@@ -430,10 +430,7 @@ class GameEngine(
         // Day gate: the runner falls face first into the hole, the world switches at the middle, and he comes up out of the ground and stands.
         // The camera only pitches (down into the hole, then up at the new sky, then level): it never rolls and never swings round.
         val dive = if (s.dive >= 0) min(1.0, s.dive / DAYGATE_TIME) else -1.0
-        // After the world has switched over (half way through the fall) the heading has turned by 180 degrees at once; the camera follows it
-        // smoothly while the runner comes up out of the hole, so that nothing jumps and left and right do not swap in one frame.
-        val diveYaw = if (dive >= .5) -PI * (1 - smoothstep(dive, .5, 1.0)) else 0.0
-        val vh = s.heading + menuLook + diveYaw
+        val vh = s.heading + menuLook
         val tx = s.x - sin(vh) * 18 + stepX
         val tz = s.z - cos(vh) * 18 + stepZ
         c.tx = tx; c.tz = tz
@@ -441,7 +438,7 @@ class GameEngine(
         val warpW = warpEnvelope(s)
         if (dive >= 0) {
             val pitch = if (dive < .5) -1.3 * sin(PI / 2 * dive / .5)             // looking down into the hole
-                        else -1.3 * (1 - smoothstep(dive, .5, 1.0))                  // raising the head again, from where it was: level
+                        else 1.3 * (1 - smoothstep(dive, .5, 1.0))                   // the same view from the new world's side (pitch mirrored), then level
             c.ey -= 1.05 * sin(PI * dive)
             c.ty = c.ey + 18 * kotlin.math.tan(pitch)
         }
