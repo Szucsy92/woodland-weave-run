@@ -825,5 +825,20 @@ fun cyclePos(hours: Double): Double {
 }
 
 /** Auto follows the clock; otherwise the slider's position (0..1) is the time of day. */
+/**
+ * The time of day a day gate leads to from [c] (0 night, .25 dawn, .5 day, .75 dusk), always a strong contrast: from dark to bright and back.
+ * When [c] is clearly dark or bright it is exactly the opposite hour (Auto: 12 hours on); at dawn or dusk, where the opposite hour would be
+ * just as dim, it goes to full day from the dawn side and to full night from the dusk side.
+ */
+fun contrastingDay(c: Double): Double {
+    val p = ((c % 1.0) + 1.0) % 1.0
+    val k = 0.5 - 0.5 * cos(2 * PI * p)
+    return when {
+        abs(k - 0.5) > 0.3 -> (p + 0.5) % 1.0
+        p < 0.5 -> 0.5
+        else -> 0.0
+    }
+}
+
 fun timeOfDayFor(mood: ForestMood, manual: Double, hours: Double): Double =
     if (mood == ForestMood.AUTO) cyclePos(hours) else manual.coerceIn(0.0, 1.0)

@@ -198,7 +198,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val GATE_MAX = 8
     private val gateBuf: FloatBuffer = GlUtil.floatBuffer(GATE_MAX * 16)
     private val dayGateBuf: FloatBuffer = GlUtil.floatBuffer(GATE_MAX * 16)   // the flat rings (same torus mesh, at most Visuals.DayGate.MAX of them)
-    private var daySlide = 0.0   // eased number of half days the sky has been turned by the day gates
+    private var dayMix = 0.0     // 0 = the time of day as set, 1 = the contrasting one the day gates lead to (eased)
+    private var dayDelta = 0.0   // from the set time of day to the contrasting one, the short way round the cycle
     private val forestLightColors = arrayOf(Palette.green, Palette.purple, Palette.lavender, Palette.purple, Palette.lavender)
     private val holeRingColors = arrayOf(Palette.lavender, Palette.purple, Palette.secret)
 
@@ -527,11 +528,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         // Day cycle: fog, moon light and hemisphere drift towards day colours, and towards blood near the pursuer.
         val hours = clockHours()
-        // Each pass through a day gate turns the sky half a day on (night <-> day, dawn <-> dusk); it glides over about a second.
-        val slideGoal = s.daySide * .5
-        if (s.daySide == 0 && s.phase != Phase.RUNNING) daySlide = 0.0
-        else daySlide += (slideGoal - daySlide) * min(1.0, dt * 3.5)
-        val target = timeOfDayFor(e.settings.mood, e.settings.timeOfDay.toDouble(), hours) + daySlide
+        // Each pass through a day gate swaps the time of day for a strongly contrasting one (dark <-> bright, in Auto the opposite hour), and the
+        // next pass swaps it back; it glides over about a second.
+        val baseCyc = timeOfDayFor(e.settings.mood, e.settings.timeOfDay.toDouble(), hours)
+        var dd = (contrastingDay(baseCyc) - baseCyc) % 1.0
+        if (dd > .5) dd -= 1.0 else if (dd <= -.5) dd += 1.0
+        dayDelta = dd
+        val mixGoal = if (s.daySide % 2 == 1) 1.0 else 0.0
+        if (s.daySide == 0 && s.phase != Phase.RUNNING) dayMix = 0.0
+        else dayMix += (mixGoal - dayMix) * min(1.0, dt * 3.5)
+        val target = baseCyc + dayMix * dayDelta
         if (cyc < 0) cyc = target
         else {
             // Ease towards the target the short way round the cycle: a slider drag or a mode switch glides, Auto just follows the clock.
@@ -753,7 +759,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 clipOn = 1f; clipY = gyP.toFloat()
                 GL.glFrontFace(GL.GL_CW)                 // a mirror turns the triangles' winding over
                 val wasShadow = shadowActive; shadowActive = false
-                computeSky(cyc + .5)
+                computeSky(cyc + (1.0 - 2.0 * dayMix) * dayDelta)   // the other time of day: where the day gate leads, or back where it came from
                 GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, 0); GL.glActiveTexture(GL.GL_TEXTURE0)   // never sample what is drawn into
                 GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, portal.fbo)
                 GL.glViewport(0, 0, portal.w, portal.h)
