@@ -123,14 +123,6 @@ object GlUtil {
         return id
     }
 
-    fun whiteTexture(): Int {
-        val bmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
-        bmp.eraseColor(0xFFFFFFFF.toInt())
-        val id = texture(bmp, repeat = false, mipmaps = false)
-        bmp.recycle()
-        return id
-    }
-
     /** Soft glowing ring with faint uneven streaks (the black hole's accretion veil). */
     fun ringTexture(): Int {
         val size = 256

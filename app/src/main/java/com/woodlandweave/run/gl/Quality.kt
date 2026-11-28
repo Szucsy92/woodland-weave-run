@@ -1,15 +1,13 @@
 package com.woodlandweave.run.gl
 
 /**
- * Graphics tiers. Only HIGH is selectable now (shown as "Normal", drawn at half resolution, see GameRenderer.RENDER_SCALE); LOW and
- * MEDIUM stay in the enum only as the automatic fallback when a device cannot compile or allocate the full effect set.
+ * Graphics tiers. The game always asks for HIGH; LOW and MEDIUM exist only as the automatic fallback when a device cannot
+ * compile the shaders or allocate the float / depth targets of the full effect set.
  *
- * Earlier description: LOW is the web-parity look of the earlier builds; the other two build on it.
- *
- *  MEDIUM  bloom, smooth round shapes (canopy, rocks, bushes, rings and posts are no longer faceted polygons),
- *          and a more lifelike trunk and roots. Nothing else changes.
- *  HIGH    + everything MEDIUM has, plus filmic tone mapping, key-light shadows, SSAO, volumetric light shafts,
- *          wet sheen and puddles, a light tree sway, film grain, depth of field and a speed-proportional motion blur.
+ *  LOW     faceted shapes, no bloom.
+ *  MEDIUM  bloom, smooth round shapes and a more lifelike trunk and roots.
+ *  HIGH    + filmic tone mapping, key-light shadows, volumetric light shafts, wet sheen, tree sway, film grain,
+ *          depth of field and a speed-proportional motion blur.
  */
 enum class Quality(val label: String) {
     LOW("Low"), MEDIUM("Medium"), HIGH("High");
@@ -43,7 +41,6 @@ class Features(val quality: Quality, val depthOk: Boolean = true) {
     val crownNearDetail = 2
     /** Crowns beyond CROWN_LOD_DISTANCE: the near crown's vertices and normals on a quarter of the triangles, mostly inside the fog. */
     val crownFarDetail = 1
-    val rockDetail = 3
     val lifelikeTrees = r >= 1
 
     /** Contrast-adaptive sharpening of the final picture; counters the softness of upscaling, MSAA and bloom. */

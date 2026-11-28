@@ -10,8 +10,8 @@ import android.view.Surface
 import com.woodlandweave.run.sim.tiltFromGravity
 
 /**
- * Reads the gravity component along the screen's horizontal axis. Unlike the old web
- * DeviceOrientation path there is no gimbal flip: the value is continuous in every rotation.
+ * Reads the gravity component along the screen's horizontal axis. The value is continuous in every
+ * rotation (no gimbal flip).
  */
 class TiltSensor(
     context: Context,

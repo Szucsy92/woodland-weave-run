@@ -78,8 +78,6 @@ class PostFx {
     private val glassRect = FloatArray(8)
     private val glassParam = FloatArray(8)
 
-    val targetWidth get() = w
-    val targetHeight get() = h
 
     fun create() {
         locs.clear()

@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
 
         repo = SettingsRepo(applicationContext)
         audio = ForestAudio(applicationContext).also { it.start() }
-        engine = GameEngine(applicationContext, lifecycleScope, repo, audio, Haptics(applicationContext))
+        engine = GameEngine(lifecycleScope, repo, audio, Haptics(applicationContext))
         gameView = GameView(this, engine)
         updates = UpdateController(this, lifecycleScope)
         tilt = TiltSensor(this, rotation = {
@@ -68,7 +68,6 @@ class MainActivity : ComponentActivity() {
             setMood = { v -> lifecycleScope.launch { repo.setMood(v) } },
             setChristmas = { v -> lifecycleScope.launch { repo.setChristmas(v) } },
             setTimeOfDay = { v -> lifecycleScope.launch { repo.setTimeOfDay(v) } },
-            setQuality = { v -> lifecycleScope.launch { repo.setQuality(v) } },
             setFx = { k, v -> lifecycleScope.launch { repo.setFx(k, v) } },
             setDev = { k, v -> lifecycleScope.launch { repo.setDev(k, v) } },
             audioStatus = { audio.status() },

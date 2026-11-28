@@ -7,15 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
 
-/**
- * Core world math and tree placement remain parity-checked against the original simulation.
- * Obstacle generation is intentionally tuned for the mobile renderer: stone hazards are removed
- * and only a sparse subset of small undergrowth hazards is retained.
- */
-class SimulationParityTest {
+/** Pins the deterministic world math (hash, terrain, forest layout, secrets, gates, holes) and the run rules. */
+class SimulationTest {
     private val eps = 1e-9
 
-    @Test fun hashMatchesJavaScript() {
+    @Test fun hashIsDeterministic() {
         assertEquals(0.0, hash(0, 0, 0), eps)
         assertEquals(0.3958342600138472, hash(1, 2, 3), eps)
         assertEquals(0.7275680230761804, hash(-5, 17, 9), eps)
@@ -23,40 +19,28 @@ class SimulationParityTest {
         assertEquals(0.485344967452191, hash(40, -40, 700), eps)
     }
 
-    @Test fun groundHeightMatches() {
+    @Test fun groundHeightIsStable() {
         assertEquals(0.0, groundHeight(0.0, 0.0), eps)
         assertEquals(0.10655377335063092, groundHeight(10.5, -3.2), 1e-12)
         assertEquals(0.16369486513153678, groundHeight(-47.3, 88.1), 1e-12)
     }
 
-    @Test fun forestLayoutMatches() {
-        val t = treesAround(0, 0, 0.57, 0)
+    @Test fun forestLayoutIsStable() {
+        val t = treesAround(0, 0, 0.57)
         assertEquals(426, t.size)
         assertEquals("-13:-13", t.first().id)
         assertEquals(-76.54528863787309, t.first().x, 1e-9)
         assertEquals(0.9151145050220924, t.first().scale, 1e-12)
         assertEquals("13:12", t.last().id)
-
-        val o = obstaclesAround(0, 0, 0.84)
-        assertEquals(17, o.size)
-        assertEquals("o-12:-12", o.first().id)
-        assertTrue(o.all { !it.big })
-
-        val t2 = treesAround(3, -4, 0.66, 2)
-        assertEquals(482, t2.size)
-        assertEquals("-10:-1~15851", t2[5].id)
-        assertEquals(-57.914679439718526, t2[5].x, 1e-9)
     }
 
-    @Test fun fullRunMatches() {
+    @Test fun fullRunStaysSane() {
         val s = Simulation()
         beginRun(s)
-        s.trees = treesAround(0, 0, 0.57, 0)
-        s.obstacles = obstaclesAround(0, 0, 0.84)
+        s.trees = treesAround(0, 0, 0.57)
         for (i in 0 until 600) stepSimulation(s, if (i % 200 < 100) 0.5 else -0.3, 1.0 / 60)
-        // The tree collision no longer matches the original game on purpose (a trunk hit slides the runner and keeps the
-        // heading instead of turning it), so the exact numbers of the TypeScript run no longer apply here. The run is
-        // checked for sane behaviour instead: still running, finite, and roughly the distance a 10 s run covers.
+        // A trunk hit slides the runner and keeps the heading, so the run is checked for sane behaviour rather than exact
+        // numbers: still running, finite, and roughly the distance a 10 s run covers.
         assertEquals(Phase.RUNNING, s.phase)
         assertTrue(s.hits >= 0)
         assertTrue(s.x.isFinite() && s.z.isFinite() && s.heading.isFinite())
@@ -65,7 +49,7 @@ class SimulationParityTest {
         assertTrue(s.z < -50.0)   // it kept running forward (-z)
     }
 
-    @Test fun specialWorldsMatch() {
+    @Test fun specialWorldsAreStable() {
         val h = holesAround(300.0, 300.0, 0)[0]
         assertEquals("h0:2", h.id)
         assertEquals(175.44222553503752, h.x, 1e-9)
@@ -82,14 +66,7 @@ class SimulationParityTest {
         assertTrue(g.angle >= 0.0 && g.angle < PI)
 
         assertEquals(1.3403078351030844, universeHue(1), 1e-12)
-        assertEquals(0.9793522178845835, universeDensity(2), 1e-12)
-        assertEquals(1.1795333569356083, universeScale(3), 1e-12)
         assertNull(placePowerUp(10.0, -20.0, 1, 150, 0.3))
-
-        val sp = placeSpore(5.0, 5.0, 3, 0, true)
-        assertEquals(26.73672940156812, sp.x, 1e-9)
-        assertEquals(-11.345431247340848, sp.z, 1e-9)
-        assertEquals(2.943499185015331, sp.h, 1e-12)
     }
 
     @Test fun fifthTreeHitEndsTheRun() {
@@ -103,6 +80,35 @@ class SimulationParityTest {
         assertEquals(Phase.RUNNING, s.phase)   // four hits are survived
         hit()
         assertEquals(Phase.FALLING, s.phase)   // the fifth ends the run
+    }
+
+    @Test fun powerUpsNeverSpawnAtRateZero() {
+        val s = Simulation()
+        beginRun(s)
+        s.phase = Phase.RUNNING
+        s.distance = 500.0
+        val before = Tuning.powerUps
+        try {
+            Tuning.powerUps = 0.0
+            assertTrue(!canSpawnPowerUp(s, 0.0, false))
+            Tuning.powerUps = 1.0
+            assertTrue(canSpawnPowerUp(s, 0.0, false))
+        } finally { Tuning.powerUps = before }
+    }
+
+    @Test fun dayGateDiveRunsOnceAndFlipsTheWorld() {
+        val s = Simulation()
+        beginRun(s)
+        s.mode = GameMode.FREEROAM
+        s.phase = Phase.RUNNING
+        val gate = DayGate(0.0, -3.0, "d")
+        s.x = 0.0; s.z = -3.0 + 2.0   // inside the trigger radius
+        assertTrue(enterDayGate(s, gate))
+        var guard = 0
+        while (s.dive >= 0 && guard++ < 200) stepSimulation(s, 0.0, 0.02)
+        assertEquals(-1.0, s.dive, 0.0)   // the fall is over
+        assertEquals(1, s.daySide)        // the world flipped exactly once
+        assertEquals(-3.0 - 2.0, s.z, 1e-6)   // came out at the opposite point of the ring
     }
 
     @Test fun pauseFreezesTimeAndExitReturnsToMenu() {

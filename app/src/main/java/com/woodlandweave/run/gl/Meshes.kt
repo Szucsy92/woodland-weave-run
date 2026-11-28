@@ -177,9 +177,6 @@ object Geo {
         return MeshData(pos, FloatArray(n * 2), ShortArray(n) { it.toShort() })
     }
 
-    /** A flat-shaded icosahedron, as three.js draws IcosahedronGeometry(1, detail) with computeVertexNormals(). */
-    fun facetedIcosahedron(detail: Int): MeshData = polyhedron(detail).also { it.computeFlatNormals() }
-
     fun box(w: Float, h: Float, d: Float): MeshData {
         val hx = w / 2; val hy = h / 2; val hz = d / 2
         val faces = arrayOf(
@@ -327,77 +324,6 @@ object Geo {
     }
 
     /**
-     * A trunk with a real shape: round cross-sections (28 sides), a buttress flare whose ridges run into the roots,
-     * slightly elliptical and lobed sections, shallow bark fissures and knots, a gentle sway of the centre line.
-     * Same height, radius and attachment points as the plain trunk, so branches and crowns still sit where they did.
-     */
-    fun trunkLifelike(radial: Int = 28, coarseRows: List<Float>? = null): MeshData {
-        // Rows run top to bottom: coarse up the stem, fine through the flare where the shape changes quickly.
-        val hs = ArrayList<Float>()
-        if (coarseRows != null) hs.addAll(coarseRows) else {
-            var h = 22f
-            while (h > 4.2f) { hs += h; h -= 1.2f }
-            h = 4.2f
-            while (h >= -0.001f) { hs += max(h, 0f); h -= 0.3f }
-        }
-        val rows = hs.size
-        val pos = FloatArray(rows * (radial + 1) * 3); val uv = FloatArray(rows * (radial + 1) * 2); val centers = FloatArray(rows * 3)
-        var n = 0
-        for (iy in 0 until rows) {
-            val y = hs[iy]
-            val wx = sin(y * .3f) * .09f + sin(y * .71f + 1.3f) * .05f
-            val wz = cos(y * .26f + .7f) * .08f
-            centers[iy * 3] = wx; centers[iy * 3 + 1] = y; centers[iy * 3 + 2] = wz
-            val r0 = .27f + .13f * (1f - y / 22f)
-            for (ix in 0..radial) {
-                val th = ix.toFloat() / radial * 2f * PI.toFloat()
-                val sx = sin(th); val cz = cos(th)
-                val a = atan2(cz, sx)
-                val knot = Math.pow(max(0.0, (sin(a * 3 + y * 1.7f) * sin(y * 2.3f + a)).toDouble()), 4.0).toFloat() * .15f
-                val swell = 1 + sin(a * 5 + y * .9f) * .06f + sin(a * 7 - y * .4f) * .03f + sin(a * 2 + y * .23f) * .05f +
-                    sin(a * 7 + sin(y * .5f) * 1.4f) * .018f + knot
-                val ell = 1 + sin(2 * a + y * .15f) * .06f
-                val foot = max(0f, 1 - y / 3.4f)
-                val ridge = Math.pow(max(0.0, cos(a * 5 + .4f).toDouble()), 2.2).toFloat()
-                val flare = 1 + foot * foot * (.55f + ridge * 1.6f)
-                val rr = r0 * swell * flare
-                pos[n * 3] = sx * rr * ell + wx; pos[n * 3 + 1] = y; pos[n * 3 + 2] = cz * rr / ell + wz
-                uv[n * 2] = ix.toFloat() / radial; uv[n * 2 + 1] = y / 22f
-                n++
-            }
-        }
-        return finishTube(pos, uv, rows, radial, centers)
-    }
-
-    /**
-     * A surface root: a smooth tube along +x that rises out of the trunk flare, meanders, tapers and dives into the
-     * soil. Wider than tall, with soft lumps, 12 sides and 24 steps.
-     */
-    fun rootLifelike(segs: Int = 24, radial: Int = 12): MeshData {
-        val rows = segs + 1
-        val pos = FloatArray(rows * (radial + 1) * 3); val uv = FloatArray(rows * (radial + 1) * 2); val centers = FloatArray(rows * 3)
-        var n = 0
-        for (iy in 0..segs) {
-            val t = iy.toFloat() / segs
-            val x = -.3f + t * 2.7f
-            val cy = -t * t * .45f + sin(t * 6) * .04f + exp(-t * 4.5f) * .14f
-            val cz = sin(t * 5.3f) * .12f * t
-            centers[iy * 3] = x; centers[iy * 3 + 1] = cy; centers[iy * 3 + 2] = cz
-            val rad = .025f + .135f * (1f - t).pow(1.15f)
-            for (ix in 0..radial) {
-                val th = ix.toFloat() / radial * 2f * PI.toFloat()
-                val lump = 1 + sin(th * 3 + t * 11) * .07f + sin(th * 2 - t * 7) * .05f
-                pos[n * 3] = x
-                pos[n * 3 + 1] = cy + cos(th) * rad * .75f * lump
-                pos[n * 3 + 2] = cz + sin(th) * rad * lump
-                uv[n * 2] = ix.toFloat() / radial; uv[n * 2 + 1] = t
-                n++
-            }
-        }
-        return finishTube(pos, uv, rows, radial, centers)
-    }
-
-    /**
      * Builds a tapered, gently irregular tube along a 3D centreline. Used for roots, primary limbs
      * and secondary forks. Every limb starts inside its parent surface, so no detached/floating ends
      * are exposed when the tree is rendered translucently by the ghost power-up.
@@ -447,24 +373,6 @@ object Geo {
         return finishTube(pos, uv, rows, radial, centers)
     }
 
-    /** Branch UV marker lets the shared bark shader avoid applying trunk-foot darkening to limbs. */
-    private fun markAsBranch(data: MeshData): MeshData {
-        val uv = data.uv.copyOf()
-        for (v in 0 until data.vertexCount) uv[v * 2] = -(uv[v * 2] + 1f)
-        return MeshData(data.pos.copyOf(), uv, data.idx).also { it.nor = data.nor.copyOf() }
-    }
-
-    /** The plain branch, with enough sides to be round up close. */
-    fun branchRound(radial: Int = 10, heightSegs: Int = 10): MeshData {
-        val g = cylinder(.03f, .07f, 2.2f, radial, heightSegs)
-        g.forEachVertex { _, p ->
-            val y = p[1] + 1.1f; val t = y / 2.2f
-            p[0] = p[0] + sin(t * 7.3f) * .09f * t + t * t * .25f; p[1] = y; p[2] = p[2] + sin(t * 5.1f + 1) * .08f * t
-        }
-        g.computeNormals()
-        return g
-    }
-
     /**
      * Joins already transformed sub-meshes into one static mesh. Tree components are merged once when a
      * quality tier is built, not per frame. The resulting geometry remains suitable for GLES 3.0 instancing.
@@ -509,114 +417,6 @@ object Geo {
         return MeshData(pos, uv, idx).also { it.nor = mergedNormals }
     }
 
-    /**
-     * The previous tree body: separate swept tubes (trunk, roots, limbs, forks) merged into one mesh. Not used by the
-     * renderer any more; kept as the reference the unit test and the triangle-count comparison measure [treeBody] against.
-     */
-    fun treeBodyLegacy(lifelike: Boolean, shadow: Boolean = false, variant: Int = 0): MeshData {
-        val parts = ArrayList<Pair<MeshData, FloatArray>>(20)
-        fun add(data: MeshData, x: Double = 0.0, y: Double = 0.0, z: Double = 0.0,
-                rx: Double = 0.0, ry: Double = 0.0, rz: Double = 0.0,
-                sx: Double = 1.0, sy: Double = 1.0, sz: Double = 1.0, order: Int = Mat.XYZ) {
-            val m = FloatArray(16)
-            Mat.compose(m, 0, x, y, z, rx, ry, rz, order, sx, sy, sz)
-            parts += data to m
-        }
-        val trunkRadial = if (shadow) 10 else if (lifelike) 16 else 12
-        val species = variant.coerceIn(0, 2) // oak, pine, ancient
-        val trunk = if (shadow) {
-            trunkLifelike(trunkRadial, listOf(22f, 16f, 10f, 5f, 2.2f, .7f, 0f))
-        } else trunkLifelike(trunkRadial)
-        // Species silhouette comes from the trunk profile, not additional geometry.
-        val trunkScale = doubleArrayOf(1.0, .80, 1.30, .70)[species]
-        val lean = doubleArrayOf(.006, .014, .032, .010)[species]
-        add(trunk, rx = lean, rz = -lean * .55, sx = trunkScale, sz = trunkScale)
-
-        fun h(salt: Int) = hash(species, 0, salt)
-        // The trunk's small centre-line wander, repeated here so roots and limbs enter the actual
-        // trunk surface rather than appearing beside it.
-        fun trunkX(y: Double) = sin(y * .3) * .09 + sin(y * .71 + 1.3) * .05
-        fun trunkZ(y: Double) = cos(y * .26 + .7) * .08
-
-        // Six broad, curved buttress roots radiate from inside the trunk flare. Their wide
-        // proximal collars blend into the buried trunk; the flattened profile and descending
-        // centreline make them read as roots rather than pipes laid on the ground.
-        val rootRadial = if (shadow) 4 else if (lifelike) 6 else 5
-        val rootCount = if (shadow) 4 else intArrayOf(6, 4, 7, 4)[species]
-        val rootLength = doubleArrayOf(1.0, .76, 1.32, .78)[species]
-        val rootWidth = doubleArrayOf(1.0, .76, 1.22, .74)[species]
-        val rootPoints = listOf(
-            floatArrayOf(-.38f, 1.34f, 0f), floatArrayOf(.02f, 1.32f, .015f),
-            floatArrayOf(.48f, 1.27f, .045f), floatArrayOf(.98f, 1.19f, .09f),
-            floatArrayOf(1.52f, 1.08f, .15f), floatArrayOf(2.10f, .91f, .22f),
-            floatArrayOf(2.62f, .66f, .29f)
-        )
-        val rootRadii = floatArrayOf(.46f, .43f, .37f, .29f, .20f, .095f, .009f).map { it * rootWidth.toFloat() }.toFloatArray()
-        val root = sweptTube(rootPoints, rootRadii, rootRadial, verticalScale = .78f)
-        for (r in 0 until rootCount) {
-            val ang = (r / rootCount.toDouble()) * PI * 2 + (h(210 + r) - .5) * .28
-            val rootScale = (.88 + h(230 + r) * .24) * rootLength
-            add(root, cos(ang) * .12, 0.0, -sin(ang) * .12, 0.0, ang, 0.0,
-                rootScale, .92, rootScale, Mat.XYZ)
-        }
-
-        // Primary limbs grow from broad collars buried in the stem. Their centre lines arc
-        // outward and upward; a long radius falloff makes the joint organic instead of a pipe
-        // inserted into the trunk. Secondary forks begin inside the parent limb for ghost safety.
-        val branchCount = if (shadow) 5 else intArrayOf(8, 9, 9, 6)[species]
-        val branchRadial = if (shadow) 4 else if (lifelike) 6 else 5
-        for (b in 0 until branchCount) {
-            val angle = b / branchCount.toDouble() * PI * 2 + (h(202 + b) - .5) * .42
-            val dx = cos(angle); val dz = sin(angle)
-            val sideX = -dz; val sideZ = dx
-            val level = b / (if (species == 1) 3.0 else 2.0)
-            val y = when (species) {
-                1 -> 5.0 + level * 4.2 + h(60 + b) * .42
-                2 -> 6.8 + b * 1.32 + h(60 + b) * .5
-                3 -> 10.0 + b * 1.55 + h(60 + b) * .45
-                else -> 7.2 + b * 1.42 + h(60 + b) * .45
-            }
-            val rawLength = when (species) {
-                1 -> 4.1 - level * .78
-                2 -> 3.1 + h(95 + b) * 1.15
-                3 -> 2.0 + h(95 + b) * .9
-                else -> 3.0 + h(95 + b) * 1.25
-            }
-            val length = rawLength.coerceAtLeast(1.0) * doubleArrayOf(1.0, .9, 1.16, .92)[species]
-            val bend = (h(80 + b) - .5) * if (species == 2) .82 else .58
-            val cx = trunkX(y); val cz = trunkZ(y)
-            val points = listOf(
-                floatArrayOf((cx + dx * .015).toFloat(), (y - .34).toFloat(), (cz + dz * .015).toFloat()),
-                floatArrayOf((cx + dx * (length * .13) + sideX * bend * .08).toFloat(), (y - .19).toFloat(), (cz + dz * (length * .13) + sideZ * bend * .08).toFloat()),
-                floatArrayOf((cx + dx * (length * .31) + sideX * bend * .28).toFloat(), (y + .015).toFloat(), (cz + dz * (length * .31) + sideZ * bend * .28).toFloat()),
-                floatArrayOf((cx + dx * (length * .55) + sideX * bend * .62).toFloat(), (y + .30).toFloat(), (cz + dz * (length * .55) + sideZ * bend * .62).toFloat()),
-                floatArrayOf((cx + dx * (length * .80) + sideX * bend).toFloat(), (y + .72).toFloat(), (cz + dz * (length * .80) + sideZ * bend).toFloat()),
-                floatArrayOf((cx + dx * length + sideX * bend * 1.12).toFloat(), (y + 1.28).toFloat(), (cz + dz * length + sideZ * bend * 1.12).toFloat())
-            )
-            val speciesThickness = doubleArrayOf(1.0, .82, 1.28, .72)[species]
-            val thickness = ((.90 + h(90 + b) * .20) * speciesThickness).toFloat()
-            val radii = floatArrayOf(.36f, .325f, .265f, .195f, .112f, .022f).map { it * thickness }.toFloatArray()
-            add(markAsBranch(sweptTube(points, radii, branchRadial)))
-
-            // A few small forks are also curved and tapered; their first ring is embedded in
-            // the parent branch so the translucent ghost pass cannot reveal a floating cut end.
-            if (lifelike && !shadow && (species >= 2 || b % 2 == 0)) {
-                val forkBase = points[3]
-                val forkDir = if (b % 4 == 0) 1.0 else -1.0
-                val fx = forkBase[0].toDouble(); val fy = forkBase[1].toDouble(); val fz = forkBase[2].toDouble()
-                val forkPoints = listOf(
-                    forkBase.copyOf(),
-                    floatArrayOf((fx + dx * .20 + sideX * .22 * forkDir).toFloat(), (fy + .12).toFloat(), (fz + dz * .20 + sideZ * .22 * forkDir).toFloat()),
-                    floatArrayOf((fx + dx * .46 + sideX * .52 * forkDir).toFloat(), (fy + .34).toFloat(), (fz + dz * .46 + sideZ * .52 * forkDir).toFloat()),
-                    floatArrayOf((fx + dx * .72 + sideX * .82 * forkDir).toFloat(), (fy + .66).toFloat(), (fz + dz * .72 + sideZ * .82 * forkDir).toFloat())
-                )
-                add(markAsBranch(sweptTube(forkPoints, floatArrayOf(.145f, .105f, .060f, .012f), max(5, branchRadial - 1))))
-            }
-        }
-
-        return mergeTreeParts(parts)
-    }
-
     // ---- one-surface trees ----
     // The trunk, its root flare and the limbs are ONE connected surface: a single grid of rings, in which each limb is
     // stitched into a hole of the trunk grid (the loop around the hole is shared with the limb's first ring). There are
@@ -648,7 +448,6 @@ object Geo {
     private val TREE_ROOT_STEEP_RAND = doubleArrayOf(3.0,  3.0,  0.6)               // Csúcsosság szórása
     private val TREE_ROOT_SPREAD = doubleArrayOf(0.7,  0.22,  0.4)                  // Elhelyezés szabálytalansága
     private val TREE_ROOT_DEPTH = doubleArrayOf(0.0,  0.0,  0.0)                    // Talaj alatti kiszélesedés
-    private val TREE_CUT_DEPTH = doubleArrayOf(0.05,  0.05,  0.1)                   // Vágás mélysége a talaj alatt
     private val TREE_BOTTOM_CAP = intArrayOf(1,  1,  1)                               // Zárt alj
     private val TREE_LIMB_COUNT = intArrayOf(5,  6,  5)                               // Ágak száma
     private val TREE_LIMBS_PER_LEVEL = intArrayOf(2,  3,  2)                          // Ágak szintenként
@@ -683,7 +482,6 @@ object Geo {
     private val TREE_FLARE_TOP = doubleArrayOf(5.0,  5.0,  6.0)                     // Sűrű gyűrűk magassága
     private val TREE_MIN_SIDES = intArrayOf(12, 12, 12, 12)                            // Legkevesebb oldal
     private val TREE_FLARE_ROWS = intArrayOf(12, 9, 12, 12)                           // Törzstő sorai
-    private val TREE_ROOT_W = doubleArrayOf(1.40,  .85,  1.85)          // (megtartva a régi kód kompatibilitásáért)
     private const val TREE_GROUND = 1.1                                    // soil level in body space (the instance sits 1.1 m low)
 
     /** Growable vertex and index lists for a hand-built surface. */
@@ -1261,17 +1059,6 @@ object Geo {
             val k = crownRadius(v[0], v[1], v[2])
             v[0] *= k; v[1] *= k; v[2] *= k
             v[1] *= if (v[1] < 0) .45f else .8f
-        }
-        if (flat) g.computeFlatNormals() else g.computeNormals()
-        return g
-    }
-
-    fun jittered(subdivisions: Int, xz: Float, y: Float, seed: Int, flat: Boolean = true): MeshData {
-        val g = if (flat) polyhedron(subdivisions) else icosphere(subdivisions)
-        g.forEachVertex { i, p ->
-            val r1 = hash(i * 7 + 1, i * 13 + 3, seed).toFloat()
-            val r2 = hash(i * 17 + 5, i * 11 + 9, seed + 1).toFloat()
-            p[0] *= 1 - xz + r1 * xz * 2; p[1] *= 1 - y + r2 * y * 2; p[2] *= 1 - xz + r2 * xz * 2
         }
         if (flat) g.computeFlatNormals() else g.computeNormals()
         return g

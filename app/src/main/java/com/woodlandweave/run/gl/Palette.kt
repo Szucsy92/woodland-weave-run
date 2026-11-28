@@ -21,7 +21,6 @@ object Palette {
     val fog = lin(0x081030); val moon = lin(0x7a92ff); val lamp = lin(0xffe6b8)
     val green = lin(0x24d975); val purple = lin(0x883cdb); val lavender = lin(0xc8b8e0); val lemon = lin(0xf6ff4f)
     val trunk = lin(0xb8a58c); val ground = lin(0x9aa896); val crown = lin(0x17251c)
-    val rock = lin(0x3a4048); val plant = lin(0x22301f)
     // Muted forest-floor pollen: soft moss-sage and warm seed-head cream, never neon.
     val pollen = lin(0xd3d5a0); val pollenWarm = lin(0xd9bd88); val pollenDay = lin(0xe8a21c)
     // Christmas: snow, the cold tint of the sky and fog, and the colours of the bulbs on the pines.

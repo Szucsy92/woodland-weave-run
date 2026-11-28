@@ -1,6 +1,6 @@
 package com.woodlandweave.run
 
-import android.content.Context
+import android.os.SystemClock
 import com.woodlandweave.run.audio.Cue
 import com.woodlandweave.run.audio.ForestAudio
 import com.woodlandweave.run.audio.Haptics
@@ -15,13 +15,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-import kotlin.math.sqrt
+import kotlin.math.tan
 
 class Orb(val p: PowerUp, var taken: Double? = null)
 
@@ -41,18 +42,16 @@ data class UiState(
     val secretCount: Int? = null,
     val bestSecrets: Int = 0,
     val settings: Settings = Settings(),
-    val notice: String = "",
     val warp: Float = 0f,
     val warpFlash: Float = 0f,
     val ready: Boolean = false,
 )
 
 /**
- * Owns the simulation and everything the web version kept in React refs. All mutation happens
+ * Owns the simulation, the camera and the UI state. All mutation happens
  * on the GL thread inside [frame]; the UI talks to it through [post].
  */
 class GameEngine(
-    context: Context,
     private val scope: CoroutineScope,
     private val repo: SettingsRepo,
     val audio: ForestAudio,
@@ -93,7 +92,6 @@ class GameEngine(
     private var lampSway = 0.0
     private var previousPhase = Phase.MENU
     private var lastImpact = 0.0
-    private var lastStumble = 0.0
     private var stage = SurviveStage.LIT
     private var lastOrbSpawn = 0.0
     private var pollenGeneration = 0
@@ -149,7 +147,7 @@ class GameEngine(
         applySelection()
         beginRun(s)
         touch = 0.0; tilt = 0.0
-        resetTilt(tiltCal, nowMs())
+        recenterTilt()
         // The relics come back every run (beginRun cleared them); only the best count is kept.
         secretCount = s.found.size
         audio.play(Sting.START)
@@ -161,23 +159,21 @@ class GameEngine(
     }
 
     fun resume() = post {
-        if (requestResume(sim)) { tilt = 0.0; resetTilt(tiltCal, nowMs()); publish(force = true) }
+        if (requestResume(sim)) { recenterTilt(); publish(force = true) }
     }
 
     fun exitToMenu() = post { if (requestExit(sim)) publish(force = true) }
 
-    fun recenterTilt() { tilt = 0.0; resetTilt(tiltCal, nowMs()) }
+    // The sensor callback (main thread) and the commands (GL thread) both touch the calibration.
+    fun recenterTilt() { synchronized(tiltCal) { tilt = 0.0; resetTilt(tiltCal, nowMs()) } }
 
     fun onTiltSample(raw: Double, angle: Int, now: Double) {
-        tilt = updateTilt(tiltCal, raw, angle, now)
+        synchronized(tiltCal) { tilt = updateTilt(tiltCal, raw, angle, now) }
     }
-
-    fun clearNotice() = post { notice = ""; publish(force = true) }
-    private var notice = ""
 
     // ---- helpers --------------------------------------------------------------------------
 
-    private fun nowMs() = System.nanoTime() / 1_000_000.0
+    private fun nowMs() = SystemClock.uptimeMillis().toDouble()   // the same clock the tilt sensor stamps its samples with
     private fun inRun() = (sim.phase == Phase.AWAKENING || sim.phase == Phase.RUNNING) && sim.pause == PauseState.NONE
 
     private fun applySelection() {
@@ -207,12 +203,13 @@ class GameEngine(
     // ---- the frame ------------------------------------------------------------------------
 
     fun frame(raw: Double) {
-        while (true) commands.poll()?.invoke() ?: break
+        var command = commands.poll()
+        while (command != null) { command(); command = commands.poll() }
         val s = sim
         rebuildWorldIfNeeded()
         // In the menu and while paused a drag (or tilt) looks around; while running it steers.
         val lookMode = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
-        steeringNow = if (lookMode && kotlin.math.abs(touch) > 0.06) touch.coerceIn(-1.0, 1.0) else getSteering(touchMode, touch, tilt)
+        steeringNow = if (lookMode && abs(touch) > 0.06) touch.coerceIn(-1.0, 1.0) else getSteering(touchMode, touch, tilt)
         stepSimulation(s, steeringNow, raw)
         handleEvents(raw)
         updateCamera(raw)
@@ -222,16 +219,13 @@ class GameEngine(
     private fun rebuildWorldIfNeeded() {
         val s = sim
         val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
-        // Compare plain numbers: the old String key was built (and thrown away) on every single frame.
         if (s.cell.isNotEmpty() && cx == keyCx && cz == keyCz && s.universe == keyUniverse) return
         keyCx = cx; keyCz = cz; keyUniverse = s.universe
         s.cell = "$cx,${cz}u${s.universe}"
         val level = levelOf(s.difficulty)
         // The forest layout is the same in every universe: nothing re-rolls (no trees popping up in front of the runner) when
         // a black hole is entered or left. Only the hue and the holes change with the universe.
-        var trees = treesAround(cx, cz, level.treeGap, 0)
-        // Undergrowth bushes are disabled: keep the forest floor clear and avoid extra collision/draw work.
-        var obstacles = emptyList<Obstacle>()
+        var trees = treesAround(cx, cz, level.treeGap)
         if (s.mode == GameMode.FREEROAM) {
             secrets = secretsAround(s.x, s.z)
             gates = gatesAround(s.x, s.z)
@@ -243,10 +237,8 @@ class GameEngine(
                     dayGates.all { hypot(x - it.x, z - it.z) > DAYGATE_CLEARING } &&
                     holes.all { hypot(x - it.x, z - it.z) > HOLE_CLEARING }
             trees = trees.filter { open(it.x, it.z) }
-            obstacles = obstacles.filter { open(it.x, it.z) }
         } else { secrets = emptyList(); gates = emptyList(); dayGates = emptyList() }
         s.trees = trees
-        s.obstacles = obstacles
         worldCx = cx; worldCz = cz
         refreshForestPollen(cx, cz, s.universe)
         worldVersion++
@@ -290,15 +282,13 @@ class GameEngine(
         audio.setMode(settings.sound, inRun())
         if (s.impact > 0 && lastImpact <= 0) { buzz(65); audio.impactDip() }
         lastImpact = s.impact
-        if (s.stumble > 0 && lastStumble <= 0) { buzz(22); audio.cue(Cue.STUMBLE) }
-        lastStumble = s.stumble
 
         // Survive sequence: lights die, a dark moment, then the pursuer arrives.
         val st = surviveStage(s)
         if (st != stage) {
             if (st == SurviveStage.DYING) audio.setMuffled(true)
             if (st == SurviveStage.RED) { audio.play(Sting.THREAT); buzz(40, 40, 90) }
-            if (st == SurviveStage.LIT && stage != SurviveStage.LIT) audio.setMuffled(false)
+            if (st == SurviveStage.LIT) audio.setMuffled(false)
             stage = st
         }
         val lying = s.phase == Phase.FALLING || s.phase == Phase.FALLEN
@@ -411,7 +401,6 @@ class GameEngine(
         val waking = if (s.phase == Phase.AWAKENING) 1 - smoothstep(s.phaseTime, 0.0, 1.15) else 0.0
         val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
         val leanAmount = lean
-        val tripping = min(1.0, s.stumble * (if (s.speedMul < .8) 1.0 else 2.0))
         val running = s.phase == Phase.RUNNING
         val steering = steeringNow
         val leanTarget = if (lying) sin(t * .13) * .035 else steering
@@ -440,14 +429,13 @@ class GameEngine(
             val pitch = if (dive < .5) -1.3 * sin(PI / 2 * dive / .5)             // looking down into the hole
                         else 1.3 * (1 - smoothstep(dive, .5, 1.0))                   // the same view from the new world's side (pitch mirrored), then level
             c.ey -= 1.05 * sin(PI * dive)
-            c.ty = c.ey + 18 * kotlin.math.tan(pitch)
+            c.ty = c.ey + 18 * tan(pitch)
         }
         c.rotX = warpW * sin(t * 1.7) * .035 + bump * .085 + waking * sin(t * 5) * .045 + fall * .065 * sin(t * .32) +
-            tripping * sin(t * 17) * .085 + (if (running) sin(s.stride) * .006 else 0.0)
+            (if (running) sin(s.stride) * .006 else 0.0)
         c.rotY = -leanAmount * .06
         c.rotZ = warpW * (sin(t * 1.1) * .12 + sin(t * 2.7) * .04) - leanAmount * .065 + bump * .12 + fall * .72 +
-            waking * sin(t * 4) * .03 + (if (running) sin(s.stride * .5) * .007 else sin(t * .4) * .008) +
-            tripping * sin(t * 13) * .06
+            waking * sin(t * 4) * .03 + (if (running) sin(s.stride * .5) * .007 else sin(t * .4) * .008)
 
         val swayTarget = if (running) -steering * .55 else 0.0
         lampSway += (swayTarget - lampSway) * min(1.0, raw * 4)
@@ -483,7 +471,6 @@ class GameEngine(
             secretCount = if (s.mode == GameMode.FREEROAM) secretCount else null,
             bestSecrets = uiBestSecrets,
             settings = settings.copy(best = uiBest, last = uiLast),
-            notice = notice,
             warp = warpEnvelope(s).toFloat(),
             warpFlash = if (s.warpOut >= 0) (1 - s.warpOut / WARP_EXIT_TIME).toFloat().coerceIn(0f, 1f) else 0f,
             ready = true,

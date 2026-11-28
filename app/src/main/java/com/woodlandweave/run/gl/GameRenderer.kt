@@ -6,7 +6,6 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.woodlandweave.run.CameraPose
 import com.woodlandweave.run.GameEngine
-import com.woodlandweave.run.Orb
 import com.woodlandweave.run.sim.*
 import java.nio.FloatBuffer
 import java.util.Calendar
@@ -32,7 +31,7 @@ import kotlin.math.tan
 class GameRenderer(private val context: Context, private val engine: GameEngine) : GLSurfaceView.Renderer {
     private companion object {
         const val CROWN_NEAR_SUBDIVISIONS = 2     // same canopy detail as the web build, close to the runner
-        const val CROWN_FAR_SUBDIVISIONS = 2      // match the Capacitor canopy mesh at every distance; avoid a visible LOD silhouette seam
+        const val CROWN_FAR_SUBDIVISIONS = 2      // same detail at every distance: avoids a visible LOD silhouette seam
         const val CROWN_LOD_DISTANCE = 0.0       // always the coarse crown (its normals are the fine crown's, so the shading stays smooth)
         // The shadow casters come from a wider lattice than the playable forest (see rebuildProps), so the light on the
         // ground depends on the real forest and not on the part of it that happens to be loaded around the runner.
@@ -40,7 +39,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val MAX_PROPS = (SHADOW_RADIUS * 2 + 1) * (SHADOW_RADIUS * 2 + 1)
         const val GROUND_STEP = 200f / 112f
         const val K_TRUNK = 0; const val K_SHADOW = 1; const val K_ROOT = 2; const val K_BRANCH = 3
-        const val K_CROWN = 4; const val K_ROCK = 5; const val K_PLANT = 6; const val K_CROWN_FAR = 7
+        const val K_CROWN = 4; const val K_CROWN_FAR = 7   // slots 5 and 6 are unused
         const val K_TRUNK_1 = 8; const val K_TRUNK_2 = 9; const val K_TRUNK_RESERVED = 10
         const val K_CROWN_1 = 11; const val K_CROWN_2 = 12; const val K_CROWN_RESERVED = 13
         const val K_CROWN_FAR_1 = 14; const val K_CROWN_FAR_2 = 15; const val K_CROWN_FAR_RESERVED = 16
@@ -65,13 +64,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val RING_N = 56
         val WORM_COUNTS = intArrayOf(260, 3, 5)
         const val FOV = 72f
-        /** The web build's crowns, rocks and bushes were flat-shaded polyhedra (three.js non-indexed geometry). */
-        const val FLAT_FACETS = true
-        /** The one resolution: the scene is drawn at half the surface's width and height and scaled up in the final pass. */
-        const val RENDER_SCALE = 0.5f
-        /** Adaptive: starts at the existing half-resolution target and scales down only when frame time requires it. */
-        const val ADAPTIVE_SCALE = true
-        // Sharp by default: start close to the device's own resolution and only give ground when 60 fps is lost.
+        // Dynamic resolution: start close to the device's own pixel density and only give ground when 60 fps is lost.
         const val MIN_DENSITY = 1.0f
         const val START_DENSITY = 1.5f
         const val TREE_SWAY = .15f
@@ -223,7 +216,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var cyc = -1.0   // eased position in the day cycle (0 night, .25 dawn, .5 day, .75 dusk)
     private var lampDay = 1f
 
-    // ---- props (trees and obstacles) ----
+    // ---- props (trees) ----
     private class Prop(val id: String, val x: Double, val z: Double, val kinds: IntArray, val m: FloatArray) {
         /** When the shockwave starts to take this tree away (sim time); +infinity = never hit. Mirrored from Simulation.clearedAt by syncCleared(). */
         var clearedAt = Double.POSITIVE_INFINITY
@@ -249,7 +242,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             Mesh(Geo.treeBody(false, variant = 0), MAX_PROPS), Mesh(Geo.flatQuad(), MAX_PROPS * 2),
             Mesh(Geo.flatQuad(), 1), Mesh(Geo.flatQuad(), 1),
             Mesh(Geo.treeCanopy(CROWN_NEAR_SUBDIVISIONS, variant = 0), MAX_PROPS),
-            Mesh(Geo.icosphere(0), 1), Mesh(Geo.jittered(1, .35f, .4f, 47, FLAT_FACETS), MAX_PROPS),
+            Mesh(Geo.flatQuad(), 1), Mesh(Geo.flatQuad(), 1), // unused slots
             Mesh(Geo.treeCanopy(CROWN_NEAR_SUBDIVISIONS, CROWN_FAR_SUBDIVISIONS, 0), MAX_PROPS),
             Mesh(Geo.treeBody(false, variant = 1), MAX_PROPS), Mesh(Geo.treeBody(false, variant = 2), MAX_PROPS),
             Mesh(Geo.flatQuad(), 1), // reserved mesh slot
@@ -317,7 +310,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glViewport(0, 0, w, h)
         aspectRatio = w.toFloat() / max(1, h)
         Matrix.perspectiveM(proj, 0, FOV, w.toFloat() / max(1, h), 0.1f, 220f)
-        post.resize(w, h, if (ADAPTIVE_SCALE) scaler.density / surfaceDensity else RENDER_SCALE)
+        post.resize(w, h, scaler.density / surfaceDensity)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -358,10 +351,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // ---- building props from the engine's world ----
     private fun rebuildProps() {
         val s = engine.sim
-        val next = ArrayList<Prop>(s.trees.size + s.obstacles.size)
+        val next = ArrayList<Prop>(s.trees.size)
         val alive = HashSet<String>()
         for (t in s.trees) { next += cache.getOrPut(t.id) { treeProp(t) }; alive += t.id }
-        for (o in s.obstacles) { next += cache.getOrPut(o.id) { obstacleProp(o) }; alive += o.id }
         // The shadow ring: the very same deterministic trees the forest has beyond the playable window, around the window's own
         // lattice centre. In Freeroam the engine clears trees around secrets, gates and black holes; the ring gets the same
         // clearing, so no shadow is cast by a tree that is not there.
@@ -374,7 +366,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 engine.gates.all { hypot(x - it.x, z - it.z) > GATE_CLEARING } &&
                 engine.dayGates.all { hypot(x - it.x, z - it.z) > DAYGATE_CLEARING } &&
                 holes.all { hypot(x - it.x, z - it.z) > HOLE_CLEARING })
-        for (t in treesAround(cx, cz, levelOf(s.difficulty).treeGap, 0, SHADOW_RADIUS, skipInner = RADIUS)) {
+        for (t in treesAround(cx, cz, levelOf(s.difficulty).treeGap, SHADOW_RADIUS, skipInner = RADIUS)) {
             if (abs(floor(t.x / CELL).toInt() - cx) <= RADIUS && abs(floor(t.z / CELL).toInt() - cz) <= RADIUS) continue   // inside the window: already a real tree (or removed on purpose)
             if (!open(t.x, t.z)) continue
             ring += cache.getOrPut(t.id) { treeProp(t) }; alive += t.id
@@ -432,20 +424,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         Mat.compose(m, 32, tree.x, base, tree.z, lx, yaw, lz, Mat.XYZ,
             bodyXZ, tree.scale * (.86 + h(314) * .30), bodyXZ)
         return Prop(tree.id, tree.x, tree.z, intArrayOf(bodyKind(species, shape), K_SHADOW, CROWN_KINDS[species]), m)
-    }
-
-    private fun obstacleProp(o: Obstacle): Prop {
-        // Stone obstacles have been removed from world generation. Keep this guard for old or
-        // externally supplied simulation snapshots so they cannot allocate or draw rock geometry.
-        if (o.big) return Prop(o.id, o.x, o.z, intArrayOf(), FloatArray(0))
-        val fx = floor(o.x).toInt(); val fz = floor(o.z).toInt()
-        val r = .7
-        val gy = minOf(groundHeight(o.x, o.z), groundHeight(o.x + r, o.z), groundHeight(o.x - r, o.z), groundHeight(o.x, o.z + r), groundHeight(o.x, o.z - r))
-        val spin = hash(fx, fz, 80) * 6
-        val bs = .85 + hash(fx, fz, 83) * .55
-        val m = FloatArray(16)
-        Mat.compose(m, 0, o.x, gy - .05, o.z, 0.0, spin, 0.0, Mat.XYZ, .8 * bs, (.4 + hash(fx, fz, 81) * .35) * bs, .8 * bs)
-        return Prop(o.id, o.x, o.z, intArrayOf(K_PLANT), m)
     }
 
     // ---- the frame ----
@@ -580,7 +558,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         effectState.aspect = aspectRatio.toDouble()
         effects.update(s, dt, effectState, { holeScreen(it, cam) }, { gateScreen(it, cam) })
 
-        if (ADAPTIVE_SCALE && scaler.tick(dt)) post.setScale(scaler.density / surfaceDensity)
+        if (scaler.tick(dt)) post.setScale(scaler.density / surfaceDensity)
         encode = if (post.linear) 0f else 1f
         camFwdX = -view[2]; camFwdY = -view[6]; camFwdZ = -view[10]
         System.arraycopy(vp, 0, pp.vp, 0, 16); System.arraycopy(proj, 0, pp.proj, 0, 16)
@@ -734,9 +712,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             material(litProg, Palette.crown, mode = 5, rough = .9f)
             CROWN_KINDS.forEach { kind -> meshes[kind].draw(bufs[kind], counts[kind]) }
             CROWN_FAR_KINDS.forEach { kind -> meshes[kind].draw(bufs[kind], counts[kind]) }
-            if (feat.wind) setSway(litProg, 0f, 0f, 0f)    // rocks and bushes stay put
-            material(litProg, Palette.plant, mode = 6, rough = .9f)
-            meshes[K_PLANT].draw(bufs[K_PLANT], counts[K_PLANT])
+            if (feat.wind) setSway(litProg, 0f, 0f, 0f)    // everything drawn after the trees stays put
             GL.glDisable(GL.GL_CULL_FACE)
         }
 
@@ -1106,7 +1082,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Low keeps the faceted web look; Medium and up get smooth, finely tessellated round shapes and shapely trees. */
     private fun rebuildTierMeshes(f: Features) {
         val flat = !f.smoothMeshes
-        val old = (BODY_KINDS + CROWN_KINDS + CROWN_FAR_KINDS + intArrayOf(K_PLANT, K_ROOT, K_BRANCH)).distinct().map { meshes[it] }
+        val old = (BODY_KINDS + CROWN_KINDS + CROWN_FAR_KINDS + intArrayOf(K_ROOT, K_BRANCH)).distinct().map { meshes[it] }
         val nearDetail = if (flat) CROWN_NEAR_SUBDIVISIONS else f.crownNearDetail
         val farDetail = if (flat) CROWN_FAR_SUBDIVISIONS else f.crownFarDetail
         for (variant in 0..2) {
@@ -1114,7 +1090,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             meshes[CROWN_KINDS[variant]] = Mesh(Geo.treeCanopy(nearDetail, variant = variant), MAX_PROPS)
             meshes[CROWN_FAR_KINDS[variant]] = Mesh(Geo.treeCanopy(nearDetail, farDetail, variant), MAX_PROPS)
         }
-        meshes[K_PLANT] = Mesh(Geo.jittered(1, .35f, .4f, 47, flat), MAX_PROPS)
         meshes[K_ROOT] = Mesh(Geo.flatQuad(), 1)
         meshes[K_BRANCH] = Mesh(Geo.flatQuad(), 1)
         shadowTreeBodies.forEach { it?.release() }
@@ -1143,19 +1118,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         sm.update(0, cam.ex.toFloat(), 1f, cam.ez.toFloat(), moonDirV, ext)
         sm.begin(0)
         GL.glUniformMatrix4fv(loc(shadowProg, "uLightVP"), 1, false, sm.vp[0], 0)
-        // Only whole-tree sway moves things, so the shadows follow the trees; rocks and bushes stay put.
-        fun draw(kind: Int, sway: Float) {
-            GL.glUniform3f(loc(shadowProg, "uSway"), 0f, 0f, 0f)   // shadows (and so the light beams) do not follow the wind: the light stays fixed
-            meshes[kind].draw(bufs[kind], shadowCounts[kind])
-        }
         // Crowns are NOT drawn into the shadow map: how much light the foliage lets through is the world-fixed sun-gap field
-        // (SUN_GAP_FN in Shaders.kt), the same for ground, trunks, bushes and the beams. The map only holds the solid parts.
+        // (SUN_GAP_FN in Shaders.kt), the same for ground, trunks and the beams. The map only holds the solid parts.
+        // Shadows (and so the light beams) do not follow the wind: the light stays fixed.
         GL.glUniform3f(loc(shadowProg, "uSway"), 0f, 0f, 0f)
         for (i in BODY_KINDS.indices) {
             val kind = BODY_KINDS[i]
             shadowTreeBodies[i]?.draw(bufs[kind], shadowCounts[kind])
         }
-        draw(K_PLANT, 0f)
         sm.end()
     }
 
@@ -1456,7 +1426,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 if (abs(-dx * lz + dz * lx) / ll > sideMax) continue
                 for (i in p.kinds.indices) {
                     val kd = p.kinds[i]
-                    if (kd == K_SHADOW || kd == K_PLANT || kd == K_ROCK || isCrownKind(kd)) continue   // foliage: see the world-fixed sun-gap field
+                    if (kd == K_SHADOW || isCrownKind(kd)) continue   // foliage: see the world-fixed sun-gap field
                     emit(kd, p.m, i * 16)
                 }
             }
@@ -1490,14 +1460,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val fp = DoubleArray(3)   // scratch: a fairy-ring sphere's position
     private val moteFairy = Array(Palette.fairy.size) { Palette.mix(Palette.pollenWarm, Palette.fairy[it], .5f) }
 
-    private fun sstep(x: Double, a: Double, b: Double): Double { val q = ((x - a) / (b - a)).coerceIn(0.0, 1.0); return q * q * (3 - 2 * q) }
     private fun relicHash(sec: Secret, salt: Int) = hash(floor(sec.x * 10).toInt(), floor(sec.z * 10).toInt(), salt)
     /** Seconds since this relic was found in this run, or -1 while it is still to be found. */
     private fun relicAge(s: Simulation, sec: Secret): Double { val at = s.foundAt[sec.id] ?: return -1.0; return max(0.0, s.elapsed - at) }
 
     /** Is this relic drawn right now (near enough, and not yet dissolved)? Used by both the meshes and the sprites, so they agree. */
     private fun relicShown(s: Simulation, sec: Secret): Boolean {
-        if (sec.type == SecretType.LANTERN) return false   // the lantern has no look
         if (hypot(sec.x - s.x, sec.z - s.z) >= Visuals.Relic.SEE) return false
         return relicAge(s, sec).let { it < 0 || it < Visuals.Relic.VANISH_TIME }
     }
@@ -1977,8 +1945,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
 
     /**
-     * Dynamic resolution: starts at the existing half-resolution target and can step down to one-third
-     * of surface resolution on sustained frame-time pressure. Only the effect target is resized.
+     * Dynamic resolution: starts at [START_DENSITY] (capped at the device's density) and steps down towards [MIN_DENSITY]
+     * on sustained frame-time pressure, then takes the mildest effects away. Only the effect target is resized.
      */
     private inner class Scaler {
         var density = minOf(START_DENSITY, surfaceDensity)

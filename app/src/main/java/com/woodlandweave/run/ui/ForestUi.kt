@@ -67,7 +67,6 @@ import com.woodlandweave.run.UiState
 import com.woodlandweave.run.data.Settings
 import com.woodlandweave.run.gl.FX_NEUTRAL
 import com.woodlandweave.run.gl.GlassState
-import com.woodlandweave.run.gl.Quality
 import com.woodlandweave.run.gl.GameView
 import com.woodlandweave.run.sim.*
 import com.woodlandweave.run.update.UpdateController
@@ -78,7 +77,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.hypot
 
 // The forest palette and glass look from styles.css.
 // oklch(0.94 .004 290), oklch(0.77 .015 290), oklch(0.36 .009 290 / .3), oklch(0.87 .01 290 / .2)
@@ -101,7 +99,6 @@ class Actions(
     val setMood: (ForestMood) -> Unit,
     val setChristmas: (ChristmasMode) -> Unit,
     val setTimeOfDay: (Float) -> Unit,
-    val setQuality: (Quality) -> Unit,
     val setFx: (String, Float) -> Unit,
     val setDev: (String, Float) -> Unit,
     val audioStatus: () -> String,

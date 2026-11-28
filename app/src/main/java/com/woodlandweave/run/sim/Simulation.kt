@@ -11,13 +11,11 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 // ---------------------------------------------------------------------------------------------
-// Pure game logic. No Android imports: this file is a line-for-line port of the original
-// simulation.ts and is covered by JVM unit tests that compare against values from the original.
+// Pure game logic. No Android imports: this file is covered by JVM unit tests (see SimulationTest).
 // ---------------------------------------------------------------------------------------------
 
 const val CELL = 6.0
@@ -38,16 +36,14 @@ enum class PowerUpType { FREEZER, GHOST, SHOCKWAVE }
 enum class ForestMood { MANUAL, AUTO }
 /** The Christmas theme: AUTO turns it on from 24 December to 31 December by itself; ON / OFF force it (for testing). */
 enum class ChristmasMode { AUTO, ON, OFF }
-enum class SecretType { SPIRAL, RING, LANTERN }
+enum class SecretType { SPIRAL, RING }
 enum class SurviveStage { LIT, DYING, DARK, RED }
 
 class Tree(val x: Double, val z: Double, val scale: Double, val id: String) {
     private var radii: Pair<Double, Double>? = null
-    // Calculated once, on first use by a collision check (no per-frame hashing). The shadow ring's trees are never collided
-    // with, so they no longer pay for two hashes and three objects each time the world is rebuilt.
+    // Calculated once, on first use by a collision check (the shadow ring's trees are never collided with).
     val collisionRadii: Pair<Double, Double> get() = radii ?: treeCollisionRadii(this).also { radii = it }
 }
-class Obstacle(val x: Double, val z: Double, val big: Boolean, val radius: Double, val id: String)
 class PowerUp(var x: Double, var z: Double, val type: PowerUpType, val id: String)
 class Secret(val x: Double, val z: Double, val type: SecretType, val id: String)
 class Gate(val x: Double, val z: Double, val angle: Double, val id: String)
@@ -63,22 +59,6 @@ class Spore(
     val strength: Double,
 )
 
-// Kept as a deterministic compatibility helper for the original simulation parity tests.
-// Runtime forest pollen is spawned in GameEngine.refreshForestPollen instead.
-fun placeSpore(
-    x: Double,
-    z: Double,
-    index: Int,
-    generation: Int = 0,
-    initial: Boolean = false,
-): Spore {
-    val sx = x + (hash(index, generation, 6) - .5) * 48
-    val sz = z - (if (initial) -12 + hash(index, generation, 5) * 70 else 8 + hash(index, generation, 5) * 50)
-    val height = .7 + hash(index, generation, 7) * 3.5
-    val phase = hash(index, generation, 8) * (2.0 * PI)
-    val strength = .48 + hash(index, generation, 9) * .52
-    return Spore(sx, sz, groundHeight(sx, sz), height, phase, strength)
-}
 class Point(val x: Double, val z: Double)
 
 const val POWERUP_START = 100.0
@@ -102,19 +82,14 @@ const val LIGHTS_DIE = 1.2
 const val DARK_PAUSE = 1.75
 const val FREEROAM_TURN = 1.5
 
-const val SECRET_CELL = 180      // was 70: far fewer relics (about 7x)
-const val SECRET_CHANCE = 0.4    // was 0.45
-const val SPIRAL_SHARE = 0.55  // the rest are fairy rings; the lantern is not drawn, so it no longer appears
+const val SECRET_CELL = 180
+const val SECRET_CHANCE = 0.4
+const val SPIRAL_SHARE = 0.55    // the rest are fairy rings
 const val SECRET_REACH = 6.0     // found as soon as the runner is within 6 m of the relic (not at its centre)
 const val SECRET_CLEARING = 6.0
-val SECRET_NAMES = mapOf(
-    SecretType.SPIRAL to "The Spore Spiral",
-    SecretType.RING to "The Fairy Ring",
-    SecretType.LANTERN to "The Lost Lantern",
-)
 
-const val GATE_CELL = 400        // was 250: one cell of the gate lattice, in metres
-const val GATE_CHANCE = 0.2      // was 0.3: the chance that a cell holds a gate (together about 4x rarer than before)
+const val GATE_CELL = 400        // one cell of the gate lattice, in metres
+const val GATE_CHANCE = 0.2      // the chance that a cell holds a gate
 const val GATE_HALF = 3.6
 const val GATE_DEPTH = 0.9
 const val GATE_CLEARING = 6.5
@@ -123,7 +98,6 @@ const val GATE_KICK_TIME = 1.6   // the lens kick when a gate is passed (into or
 
 const val DAYGATE_CELL = 320         // one cell of the day-gate lattice, in metres
 const val DAYGATE_CHANCE = 0.22      // the chance that a cell holds a day gate
-const val DAYGATE_RADIUS = 4.5       // the drawn ring (the same radius as the upright gate ring)
 const val DAYGATE_TRIGGER = 4.1      // the dive starts as soon as the runner is this close to the middle (at the ring itself)
 const val DAYGATE_CLEARING = 14.0    // no trees within this of the middle: room on both sides of the ring
 const val DAYGATE_REARM = 12.0       // the same gate works again after the runner has been this far from it
@@ -153,18 +127,17 @@ const val WARP_FADE_IN = 0.7
 const val WARP_FADE_OUT = 1.0
 const val WARP_EXIT_TIME = 1.4
 
-class Level(val treeGap: Double, val accel: Double, val maxSpeed: Double, val obstacleGap: Double)
+class Level(val treeGap: Double, val accel: Double, val maxSpeed: Double)
 
 fun levelOf(d: Difficulty) = when (d) {
-    Difficulty.EASY -> Level(0.57, 140.0, 14.5, 0.84)
-    Difficulty.NORMAL -> Level(0.66, 95.0, 17.0, 0.76)
-    Difficulty.HARD -> Level(0.75, 70.0, 19.5, 0.66)
+    Difficulty.EASY -> Level(0.57, 140.0, 14.5)
+    Difficulty.NORMAL -> Level(0.66, 95.0, 17.0)
+    Difficulty.HARD -> Level(0.75, 70.0, 19.5)
 }
 
 const val BASE_SPEED = 8.4
 const val STRIDE_RATE = 11.0
 const val STRIDE_MAX_MUL = 1.4
-const val OBSTACLE_DENSITY = 0.5
 
 fun strideMultiplier(speed: Double) = min(STRIDE_MAX_MUL, max(0.5, speed / BASE_SPEED))
 
@@ -216,10 +189,10 @@ fun shockwaveReach(ring: Int, speed: Double): Double {
 }
 
 /** The distance between two power-ups: the built-in gap divided by the developer rate (never, at rate 0). */
-fun powerUpGap(): Double = if (Tuning.powerUps <= 0.0) Double.MAX_VALUE else POWERUP_GAP / Tuning.powerUps
+fun powerUpGap(): Double = POWERUP_GAP / max(Tuning.powerUps, 1e-6)
 
 fun canSpawnPowerUp(s: Simulation, lastSpawn: Double, hasLiveOrb: Boolean) =
-    s.phase == Phase.RUNNING && s.distance >= POWERUP_START && s.powerUp == null && !hasLiveOrb &&
+    Tuning.powerUps > 0.0 && s.phase == Phase.RUNNING && s.distance >= POWERUP_START && s.powerUp == null && !hasLiveOrb &&
         (lastSpawn == 0.0 || s.distance - lastSpawn >= powerUpGap())
 
 fun placePowerUp(x: Double, z: Double, index: Int, generation: Int, heading: Double = 0.0): PowerUp? {
@@ -333,10 +306,7 @@ fun enterDayGate(s: Simulation, gate: DayGate): Boolean {
  * exactly 180 degrees: from there he comes up out of the ground and runs back the way he came (second half), to the opposite point of the ring.
  */
 private fun stepDive(s: Simulation, dt: Double) {
-    s.dive += min(dt, 0.05)   // one long frame must not make the fall jump: it takes a little longer instead
-    // The lens kick runs in real time, for the same GATE_KICK_TIME as everywhere else, however short the fall is (the normal step, which
-    // advances it, is skipped during the fall).
-    if (s.gateKick >= 0) { s.gateKick += dt; if (s.gateKick >= GATE_KICK_TIME) s.gateKick = -1.0 }
+    s.dive += dt
     val u = min(1.0, s.dive / DAYGATE_TIME)
     // One smooth move from the edge, through the middle of the ring (at u = .5, where the speed is highest: no stop in the middle), to the far edge.
     val e = smooth(u)
@@ -350,7 +320,6 @@ private fun stepDive(s: Simulation, dt: Double) {
     if (u >= 1.0) {
         s.dive = -1.0
         s.pushX = 0.0; s.pushZ = 0.0
-        s.stumble = 0.0; s.speedMul = 1.0
     }
 }
 
@@ -374,9 +343,6 @@ fun passGate(s: Simulation, gate: Gate): Boolean {
 
 fun universeSalt(universe: Int) = if (universe <= 0) 0 else universe * 7919 + 13
 fun universeHue(universe: Int) = if (universe <= 0) 0.0 else 0.9 + hash(universe, 3, 810) * 4.5
-fun universeDensity(universe: Int) = if (universe <= 0) 1.0 else 0.78 + hash(universe, 5, 811) * 0.5
-fun universeScale(universe: Int) = if (universe <= 0) 1.0 else 0.82 + hash(universe, 7, 812) * 0.5
-fun universeTime(s: Simulation) = max(0.0, s.elapsed - s.universeAt)
 
 fun holesAround(x: Double, z: Double, universe: Int = 0): List<BlackHole> {
     val cx = fl(x / HOLE_CELL); val cz = fl(z / HOLE_CELL)
@@ -421,7 +387,7 @@ fun enterHole(s: Simulation, hole: BlackHole): Boolean {
 
 /** The nearest spot to [p] (spiralling outwards) that is clear of every trunk, so the runner never comes out inside a tree. */
 private fun freeSpot(p: Point, treeGap: Double): Point {
-    val trees = treesAround(fl(p.x / CELL), fl(p.z / CELL), treeGap, 0)
+    val trees = treesAround(fl(p.x / CELL), fl(p.z / CELL), treeGap)
     fun free(x: Double, z: Double) = trees.none {
         val (rx, rz) = it.collisionRadii
         val nx = (x - it.x) / (rx + 0.8); val nz = (z - it.z) / (rz + 0.8)
@@ -445,7 +411,6 @@ fun exitWarp(s: Simulation) {
     s.x = exit.x; s.z = exit.z
     s.warp = -1.0
     s.warpOut = 0.0
-    s.stumble = 0.0; s.speedMul = 1.0
     s.pushX = 0.0; s.pushZ = 0.0
     s.universe += 1
     s.universeAt = s.elapsed
@@ -456,40 +421,18 @@ fun exitWarp(s: Simulation) {
 // ---- world generation -------------------------------------------------------------------------
 
 /** [skipInner] >= 0 leaves out the cells within that many of the centre (the caller already has them): no Tree is built for them. */
-fun treesAround(cx: Int, cz: Int, keep: Double = 0.57, universe: Int = 0, radius: Int = RADIUS, skipInner: Int = -1): List<Tree> {
+fun treesAround(cx: Int, cz: Int, keep: Double = 0.57, radius: Int = RADIUS, skipInner: Int = -1): List<Tree> {
     val trees = ArrayList<Tree>()
-    val salt = universeSalt(universe); val size = universeScale(universe)
-    val density = universeDensity(universe)
     for (i in -radius..radius) for (j in -radius..radius) {
         if (i >= -skipInner && i <= skipInner && j >= -skipInner && j <= skipInner) continue
         val gx = cx + i; val gz = cz + j
-        val hx = gx + salt; val hz = gz - salt
-        if (hash(hx, hz) > keep * density) continue
-        val x = gx * CELL + hash(hx, hz, 1) * CELL
-        val z = gz * CELL + hash(hx, hz, 2) * CELL
+        if (hash(gx, gz) > keep) continue
+        val x = gx * CELL + hash(gx, gz, 1) * CELL
+        val z = gz * CELL + hash(gx, gz, 2) * CELL
         if (x * x + z * z < 12 * 12) continue
-        trees += Tree(x, z, (0.75 + hash(hx, hz, 3) * 0.9) * size, "$gx:$gz" + (if (salt != 0) "~$salt" else ""))
+        trees += Tree(x, z, 0.75 + hash(gx, gz, 3) * 0.9, "$gx:$gz")
     }
     return trees
-}
-
-fun obstaclesAround(cx: Int, cz: Int, keep: Double = 0.84): List<Obstacle> {
-    val out = ArrayList<Obstacle>()
-    for (i in -RADIUS..RADIUS) for (j in -RADIUS..RADIUS) {
-        val gx = cx + i; val gz = cz + j
-        if (hash(gx, gz, 9) <= keep) continue
-        if (hash(gx, gz, 15) >= OBSTACLE_DENSITY) continue
-        // Large stone obstacles are intentionally removed. Keep only a sparse subset of the
-        // small undergrowth obstacles: fewer simulation objects, collision checks and draw instances.
-        if (hash(gx, gz, 13) > 0.86) continue
-        if (hash(gx, gz, 16) > 0.38) continue
-        val x = gx * CELL + hash(gx, gz, 11) * CELL
-        val z = gz * CELL + hash(gx, gz, 12) * CELL
-        if (x * x + z * z < 12 * 12) continue
-        val radius = 0.22 + hash(gx, gz, 14) * 0.15
-        out += Obstacle(x, z, false, radius, "o$gx:$gz")
-    }
-    return out
 }
 
 // ---- the simulation state ---------------------------------------------------------------------
@@ -498,8 +441,8 @@ class Simulation {
     var x = 0.0; var z = 0.0; var heading = 0.0; var distance = 0.0; var elapsed = 0.0; var phaseTime = 0.0
     var phase = Phase.MENU; var hits = 0; var cooldown = 0.0; var impact = 0.0; var impactSide = 1
     var pushX = 0.0; var pushZ = 0.0; var lastTree = ""; var cell = ""
-    var trees: List<Tree> = emptyList(); var obstacles: List<Obstacle> = emptyList()
-    var difficulty = Difficulty.EASY; var stumble = 0.0; var speedMul = 1.0; var lastObstacle = ""; var stride = 0.0
+    var trees: List<Tree> = emptyList()
+    var difficulty = Difficulty.EASY; var stride = 0.0
     var pause = PauseState.NONE; var pauseTime = 0.0
     var mode = GameMode.CLASSIC; var powerUp: PowerUpType? = null; var powerUpTime = 0.0; var waveSpeed = BASE_SPEED
     var threat = 0.0
@@ -513,12 +456,12 @@ class Simulation {
     var dive = -1.0; var diveFlipped = false; var daySide = 0; var lastDayGate = ""
     var diveX0 = 0.0; var diveZ0 = 0.0; var diveX1 = 0.0; var diveZ1 = 0.0; var diveH0 = 0.0
 
-    /** Equivalent of `Object.assign(s, makeSimulation(), { ... })`. */
+    /** Resets every field to its start-of-run value, keeping the given difficulty / mode / elapsed time. */
     fun reset(difficulty: Difficulty = this.difficulty, mode: GameMode = this.mode, phase: Phase = Phase.MENU, elapsed: Double = 0.0) {
         x = 0.0; z = 0.0; heading = 0.0; distance = 0.0; this.elapsed = elapsed; phaseTime = 0.0
         this.phase = phase; hits = 0; cooldown = 0.0; impact = 0.0; impactSide = 1
-        pushX = 0.0; pushZ = 0.0; lastTree = ""; cell = ""; trees = emptyList(); obstacles = emptyList()
-        this.difficulty = difficulty; stumble = 0.0; speedMul = 1.0; lastObstacle = ""; stride = 0.0
+        pushX = 0.0; pushZ = 0.0; lastTree = ""; cell = ""; trees = emptyList()
+        this.difficulty = difficulty; stride = 0.0
         pause = PauseState.NONE; pauseTime = 0.0
         this.mode = mode; powerUp = null; powerUpTime = 0.0; waveSpeed = BASE_SPEED
         threat = 0.0; cleared.clear(); clearedAt.clear()
@@ -596,18 +539,6 @@ fun collide(s: Simulation, tree: Tree): Boolean {
     return true
 }
 
-fun collideObstacle(s: Simulation, o: Obstacle): Boolean {
-    if (s.phase != Phase.RUNNING || s.stumble > 0) return false
-    if (s.powerUp == PowerUpType.GHOST || s.warp >= 0 || s.warpOut >= 0) return false
-    if (s.cleared.contains(o.id)) return false
-    if (hypot(s.x - o.x, s.z - o.z) >= o.radius + 0.24) return false
-    s.stumble = if (o.big) 1.0 else 0.5
-    s.speedMul = if (o.big) 0.65 else 0.85
-    s.lastObstacle = o.id
-    if (surviveOn(s)) s.threat = 1.0
-    return true
-}
-
 // ---- shockwave ----------------------------------------------------------------------------------
 
 fun inShockwave(s: Simulation, x: Double, z: Double): Boolean {
@@ -634,14 +565,9 @@ fun shockwaveHit(s: Simulation, along: Double): ShockHit? {
     return if (best.isFinite()) ShockHit(best, false) else null
 }
 
-private class Pos(val x: Double, val z: Double, val id: String)
-
 fun sweepShockwave(s: Simulation) {
     val now = if (s.powerUp == PowerUpType.SHOCKWAVE) s.powerUpTime else 0.0
-    val all = ArrayList<Pos>(s.obstacles.size + s.trees.size)
-    for (o in s.obstacles) all += Pos(o.x, o.z, o.id)
-    for (t in s.trees) all += Pos(t.x, t.z, t.id)
-    for (o in all) {
+    for (o in s.trees) {
         if (s.cleared.contains(o.id) || !inShockwave(s, o.x, o.z)) continue
         val along = -(o.x - s.x) * sin(s.heading) - (o.z - s.z) * cos(s.heading)
         val hit = shockwaveHit(s, along) ?: continue
@@ -701,7 +627,6 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     s.phaseTime += dt
     s.impact = max(0.0, s.impact - dt)
     s.cooldown = max(0.0, s.cooldown - dt)
-    s.stumble = max(0.0, s.stumble - dt)
     if (s.powerUp != null) {
         s.powerUpTime += dt
         if (s.powerUpTime >= POWERUP_DURATION) { s.powerUp = null; s.powerUpTime = 0.0 }
@@ -729,9 +654,9 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         s.surviveTime += dt
     }
     if (s.phase != Phase.RUNNING) return
+    if (s.dive >= 0) { stepDive(s, dt); return }   // falling through a day gate: no steering, no collisions
     val level = levelOf(s.difficulty)
     val free = s.mode == GameMode.FREEROAM
-    if (s.dive >= 0) { stepDive(s, dt); return }   // falling through a day gate: no steering, no collisions
     val count = ceil(dt / (1.0 / 120)).toInt()
     if (count <= 0) return
     val sub = dt / count
@@ -740,7 +665,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         if (s.phase != Phase.RUNNING) break
         val chaos = warpEnvelope(s)
         val speed = min(level.maxSpeed, BASE_SPEED + s.distance / level.accel) *
-            (if (s.stumble > 0) s.speedMul else 1.0) * (if (s.powerUp == PowerUpType.FREEZER) 0.55 else 1.0) *
+            (if (s.powerUp == PowerUpType.FREEZER) 0.55 else 1.0) *
             (1 + chaos * 0.2 * sin(s.warp * 3.1))
         if (chaos > 0) s.heading += chaos * (sin(s.warp * 2.1) * cos(s.warp * 0.73 + 1.3) * 0.7 + sin(s.warp * 5.3) * 0.25) * sub
         s.heading = if (free) s.heading - steering * FREEROAM_TURN * sub
@@ -752,7 +677,6 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         s.distance += speed * sub
         s.stride += strideMultiplier(speed) * STRIDE_RATE * sub
         for (tree in s.trees) collide(s, tree)
-        for (o in s.obstacles) collideObstacle(s, o)
     }
     if (free && s.warp < 0 && s.phase == Phase.RUNNING) {
         for (hole in holesAround(s.x, s.z, s.universe)) if (enterHole(s, hole)) break
@@ -824,7 +748,6 @@ fun cyclePos(hours: Double): Double {
     return 0.0
 }
 
-/** Auto follows the clock; otherwise the slider's position (0..1) is the time of day. */
 /**
  * The time of day a day gate leads to from [c] (0 night, .25 dawn, .5 day, .75 dusk), always a strong contrast: from dark to bright and back.
  * When [c] is clearly dark or bright it is exactly the opposite hour (Auto: 12 hours on); at dawn or dusk, where the opposite hour would be
@@ -840,5 +763,6 @@ fun contrastingDay(c: Double): Double {
     }
 }
 
+/** Auto follows the clock; otherwise the slider's position (0..1) is the time of day. */
 fun timeOfDayFor(mood: ForestMood, manual: Double, hours: Double): Double =
     if (mood == ForestMood.AUTO) cyclePos(hours) else manual.coerceIn(0.0, 1.0)

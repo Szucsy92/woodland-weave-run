@@ -39,7 +39,8 @@ data class Settings(
     val christmas: ChristmasMode = ChristmasMode.AUTO,
     /** Time of day for the manual mode: 0 night, .25 dawn, .5 day, .75 dusk, 1 night. */
     val timeOfDay: Float = 0f,
-    val quality: Quality = Quality.LOW,
+    /** Always the full effect set; the renderer steps down by itself on a device that cannot run it. */
+    val quality: Quality = Quality.HIGH,
     val fx: FxTuning = FxTuning(),
     val dev: DevTuning = DevTuning(),
     val best: Int = 0,
@@ -50,7 +51,6 @@ data class Settings(
 
 private val Context.store by preferencesDataStore("forest")
 
-/** Replaces the ten localStorage keys of the web version. */
 class SettingsRepo(private val context: Context) {
     private object K {
         val sound = booleanPreferencesKey("sound")
@@ -62,7 +62,6 @@ class SettingsRepo(private val context: Context) {
         val mood = stringPreferencesKey("mood")
         val christmas = stringPreferencesKey("christmas")
         val tod = floatPreferencesKey("time_of_day")
-        val quality = stringPreferencesKey("quality")
         val best = intPreferencesKey("best")
         val last = intPreferencesKey("last")
         val bestSecrets = intPreferencesKey("best_secrets")
@@ -87,7 +86,6 @@ class SettingsRepo(private val context: Context) {
             mood = if (p[K.mood] == "AUTO") ForestMood.AUTO else ForestMood.MANUAL,
             christmas = p.enumOf(K.christmas, ChristmasMode.AUTO),
             timeOfDay = p[K.tod] ?: (if (p[K.mood] == "DAY") .5f else 0f),
-            quality = Quality.HIGH,   // the only tier: the full effect set (Low / Medium were removed; the stored value is ignored)
             fx = FxTuning(
                 bloom = p[fxKey("bloom")] ?: FX_NEUTRAL, tone = p[fxKey("tone")] ?: FX_NEUTRAL, shadows = p[fxKey("shadows")] ?: FX_NEUTRAL,
                 ao = 0f, sharp = 0f, shafts = p[fxKey("shafts")] ?: FX_NEUTRAL, dof = p[fxKey("dof")] ?: FX_NEUTRAL, motion = p[fxKey("motion")] ?: FX_NEUTRAL,
@@ -112,7 +110,6 @@ class SettingsRepo(private val context: Context) {
     suspend fun setChristmas(v: ChristmasMode) = context.store.edit { it[K.christmas] = v.name }
     /** Dragging the slider takes over from Auto. */
     suspend fun setTimeOfDay(v: Float) = context.store.edit { it[K.tod] = v.coerceIn(0f, 1f); it[K.mood] = ForestMood.MANUAL.name }
-    suspend fun setQuality(v: Quality) = context.store.edit { it[K.quality] = v.name }
     suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = v }
     suspend fun setDev(name: String, v: Float) = context.store.edit { it[devKey(name)] = v.coerceIn(0f, 2000f) }
     suspend fun setBestSecrets(v: Int) = context.store.edit { it[K.bestSecrets] = max(it[K.bestSecrets] ?: 0, v) }

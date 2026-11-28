@@ -8,8 +8,8 @@ import android.view.SurfaceHolder
 import com.woodlandweave.run.GameEngine
 
 /**
- * The 3D surface. Its buffer is at most 2x density; the renderer's effect pass adapts the actual draw resolution
- * (starting at the web build's 1.5x) to what the device can hold at 60 fps.
+ * The 3D surface. Its buffer is at most [MAX_DENSITY]x density; the renderer's effect pass adapts the actual draw
+ * resolution (starting at 1.5x) to what the device can hold at 60 fps.
  */
 class GameView(context: Context, engine: GameEngine) : GLSurfaceView(context) {
     companion object { const val MAX_DENSITY = 3.0f }

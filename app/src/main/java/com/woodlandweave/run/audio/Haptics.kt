@@ -6,7 +6,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 
-/** Direct replacement for the old AndroidHaptics JavaScript bridge. */
+/** Thin wrapper over the system vibrator; vibration is optional and never allowed to break a run. */
 class Haptics(context: Context) {
     @Suppress("DEPRECATION")
     private val vibrator: Vibrator? =

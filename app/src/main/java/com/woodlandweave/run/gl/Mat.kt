@@ -33,6 +33,4 @@ object Mat {
         out[o + 12] = px.toFloat(); out[o + 13] = py.toFloat(); out[o + 14] = pz.toFloat(); out[o + 15] = 1f
     }
 
-    fun translate(out: FloatArray, offset: Int, x: Double, y: Double, z: Double, sx: Double = 1.0, sy: Double = 1.0, sz: Double = 1.0) =
-        compose(out, offset, x, y, z, 0.0, 0.0, 0.0, XYZ, sx, sy, sz)
 }
