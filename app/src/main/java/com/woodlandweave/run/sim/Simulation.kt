@@ -108,7 +108,10 @@ const val DAYGATE_TIME = 0.75        // the whole fall through the ring, in seco
  * Set from the Developer tab of the settings; read by the generators below.
  */
 object Tuning {
-    @Volatile var powerUps = 1.0
+    @Volatile var powerUps = 1.0     // all power-ups together (a master factor; the Developer settings set the three below)
+    @Volatile var freezer = 1.0
+    @Volatile var ghost = 1.0
+    @Volatile var shockwave = 1.0
     @Volatile var dayGates = 1.0
     @Volatile var surviveGates = 1.0
     @Volatile var blackHoles = 1.0
@@ -189,15 +192,26 @@ fun shockwaveReach(ring: Int, speed: Double): Double {
 }
 
 /** The distance between two power-ups: the built-in gap divided by the developer rate (never, at rate 0). */
-fun powerUpGap(): Double = POWERUP_GAP / max(Tuning.powerUps, 1e-6)
+/**
+ * How often power-ups come, as a multiple of the built-in rate: with the three kinds at 1 it is 1; each kind adds a third of it, so a kind at 0
+ * never comes and one at 2 comes twice as often as it did (the kinds are chosen in proportion to their rates, see [placePowerUp]).
+ */
+fun powerUpRate(): Double = Tuning.powerUps * (max(0.0, Tuning.freezer) + max(0.0, Tuning.ghost) + max(0.0, Tuning.shockwave)) / 3.0
+
+fun powerUpGap(): Double = POWERUP_GAP / max(powerUpRate(), 1e-6)
 
 fun canSpawnPowerUp(s: Simulation, lastSpawn: Double, hasLiveOrb: Boolean) =
-    Tuning.powerUps > 0.0 && s.phase == Phase.RUNNING && s.distance >= POWERUP_START && s.powerUp == null && !hasLiveOrb &&
+    powerUpRate() > 0.0 && s.phase == Phase.RUNNING && s.distance >= POWERUP_START && s.powerUp == null && !hasLiveOrb &&
         (lastSpawn == 0.0 || s.distance - lastSpawn >= powerUpGap())
 
 fun placePowerUp(x: Double, z: Double, index: Int, generation: Int, heading: Double = 0.0): PowerUp? {
     if (hash(index, generation, 31) > 0.4) return null
-    val type = PowerUpType.values()[min(2, floor(hash(index, generation, 32) * 3).toInt())]
+    // The kind, in proportion to the rates of the three (all equal: a third each, as it always was).
+    val w = doubleArrayOf(max(0.0, Tuning.freezer), max(0.0, Tuning.ghost), max(0.0, Tuning.shockwave))
+    var r = hash(index, generation, 32) * w.sum()
+    var k = 2
+    for (i in 0..2) { if (r < w[i]) { k = i; break }; r -= w[i] }
+    val type = PowerUpType.values()[k]
     val side = (hash(index, generation, 33) - .5) * 14
     val ahead = 28 + hash(index, generation, 34) * 22
     return PowerUp(

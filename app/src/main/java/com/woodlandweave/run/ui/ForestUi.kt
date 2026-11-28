@@ -565,7 +565,9 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         SettingRow("Orientation", topLine = false) { Seg(listOf(false to "Landscape", true to "Any"), s.anyOrientation, a.setAnyOrientation) }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Edge))
         Text("Occurrence", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
-        DevSlider("Power-ups", s.dev.powerUps) { a.setDev("powerups", it) }
+        DevSlider("Freezer", s.dev.freezer) { a.setDev("freezer", it) }
+        DevSlider("Ghost", s.dev.ghost) { a.setDev("ghost", it) }
+        DevSlider("Shockwave", s.dev.shockwave) { a.setDev("shockwave", it) }
         DevNumber("Day gates", s.dev.dayGates) { a.setDev("daygates", it) }
         DevSlider("Survive gates", s.dev.surviveGates) { a.setDev("survivegates", it) }
         DevSlider("Black holes", s.dev.blackHoles) { a.setDev("blackholes", it) }
@@ -574,7 +576,7 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
             Text(
                 "Reset to 100%", color = Muted, fontSize = 11.sp,
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
-                    for (k in listOf("powerups", "daygates", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
+                    for (k in listOf("freezer", "ghost", "shockwave", "daygates", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
                 }.padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }

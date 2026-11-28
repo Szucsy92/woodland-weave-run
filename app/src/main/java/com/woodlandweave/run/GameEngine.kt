@@ -133,7 +133,8 @@ class GameEngine(
         // Developer rates: applied at once, and the gates / holes / relics around the runner are generated again with them.
         val d = next.dev
         if (d != prev.dev) {
-            Tuning.powerUps = d.powerUps / 100.0; Tuning.dayGates = d.dayGates / 100.0; Tuning.surviveGates = d.surviveGates / 100.0
+            Tuning.freezer = d.freezer / 100.0; Tuning.ghost = d.ghost / 100.0; Tuning.shockwave = d.shockwave / 100.0
+            Tuning.dayGates = d.dayGates / 100.0; Tuning.surviveGates = d.surviveGates / 100.0
             Tuning.blackHoles = d.blackHoles / 100.0; Tuning.secrets = d.secrets / 100.0
             keyCx = Int.MIN_VALUE
         }

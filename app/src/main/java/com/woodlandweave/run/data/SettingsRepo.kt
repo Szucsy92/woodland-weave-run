@@ -21,7 +21,9 @@ import kotlin.math.max
 
 /** Developer tab: how often each thing occurs, in percent of the built-in rate (100 = as designed, 0 = never). */
 data class DevTuning(
-    val powerUps: Float = 100f,
+    val freezer: Float = 100f,
+    val ghost: Float = 100f,
+    val shockwave: Float = 100f,
     val dayGates: Float = 100f,
     val surviveGates: Float = 100f,
     val blackHoles: Float = 100f,
@@ -91,7 +93,8 @@ class SettingsRepo(private val context: Context) {
                 ao = 0f, sharp = 0f, shafts = p[fxKey("shafts")] ?: FX_NEUTRAL, dof = p[fxKey("dof")] ?: FX_NEUTRAL, motion = p[fxKey("motion")] ?: FX_NEUTRAL,
             ),
             dev = DevTuning(
-                powerUps = p[devKey("powerups")] ?: 100f, dayGates = p[devKey("daygates")] ?: 100f, surviveGates = p[devKey("survivegates")] ?: 100f,
+                freezer = p[devKey("freezer")] ?: p[devKey("powerups")] ?: 100f, ghost = p[devKey("ghost")] ?: p[devKey("powerups")] ?: 100f,
+                shockwave = p[devKey("shockwave")] ?: p[devKey("powerups")] ?: 100f, dayGates = p[devKey("daygates")] ?: 100f, surviveGates = p[devKey("survivegates")] ?: 100f,
                 blackHoles = p[devKey("blackholes")] ?: 100f, secrets = p[devKey("secrets")] ?: 100f,
             ),
             best = p[K.best] ?: 0,
