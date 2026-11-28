@@ -526,6 +526,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val wantQ = Quality.values()[minOf(e.settings.quality.ordinal, qualityCap.ordinal)]
         if (appliedQuality != wantQ) applyQuality(wantQ)
 
+        // The day gate's sky program and second target are made here, once, before the first gate comes near: compiling and allocating them
+        // in the middle of a run would be a hitch.
+        if (Visuals.DayGate.ON && skyProg == -1) {
+            skyProg = GlUtil.programOrNull(Shaders.PORTAL_SKY_VS, Shaders.PORTAL_SKY_FS)
+            portal.resize((post.targetW * Visuals.DayGate.PORTAL_SCALE).toInt(), (post.targetH * Visuals.DayGate.PORTAL_SCALE).toInt(), post.linear)
+        }
+
         // Day cycle: fog, moon light and hemisphere drift towards day colours, and towards blood near the pursuer.
         val hours = clockHours()
         // Each pass through a day gate swaps the time of day for a strongly contrasting one (dark <-> bright, in Auto the opposite hour), and the

@@ -139,9 +139,12 @@ class ForestAudio(private val context: Context) {
         if (canPlay()) playPcm(data, 2)
     }
 
+    // Building an AudioTrack takes a few milliseconds: never on the game thread, or every cue would be a hitch in the frame it starts in.
+    private val cueThread = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "cues").apply { isDaemon = true } }
+
     fun cue(cue: Cue) {
         val data = cues[cue] ?: return
-        if (canPlay()) playPcm(data, 1)
+        cueThread.execute { if (canPlay()) playPcm(data, 1) }
     }
 
     // ---- one-shot playback -----------------------------------------------------------------
