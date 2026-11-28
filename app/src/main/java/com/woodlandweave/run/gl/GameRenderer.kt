@@ -191,7 +191,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val GATE_MAX = 8
     private val gateBuf: FloatBuffer = GlUtil.floatBuffer(GATE_MAX * 16)
     private val dayGateBuf: FloatBuffer = GlUtil.floatBuffer(GATE_MAX * 16)   // the flat rings (same torus mesh, at most Visuals.DayGate.MAX of them)
-    private var dayMix = 0.0     // 0 = the time of day as set, 1 = the contrasting one the day gates lead to (eased)
+    private var dayMix = 0.0     // 0 = the time of day as set, 1 = the contrasting one the day gates lead to
+    private var lastDaySide = 0  // the day side of the last frame: a change snaps the time of day over at once
     private var dayDelta = 0.0   // from the set time of day to the contrasting one, the short way round the cycle
     private val forestLightColors = arrayOf(Palette.green, Palette.purple, Palette.lavender, Palette.purple, Palette.lavender)
     private val holeRingColors = arrayOf(Palette.lavender, Palette.purple, Palette.secret)
@@ -520,10 +521,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (dd > .5) dd -= 1.0 else if (dd <= -.5) dd += 1.0
         dayDelta = dd
         val mixGoal = if (s.daySide % 2 == 1) 1.0 else 0.0
-        if (s.daySide == 0 && s.phase != Phase.RUNNING) dayMix = 0.0
-        else dayMix += (mixGoal - dayMix) * min(1.0, dt * 3.5)
+        // The time of day switches over in one go, at the moment the world does (the middle of the fall, under the flash): the hole has shown
+        // the other time of day all along, so the far side is already like that when it becomes this side. Nothing glides after the crossing.
+        dayMix = mixGoal
+        val sideChanged = s.daySide != lastDaySide
+        lastDaySide = s.daySide
         val target = baseCyc + dayMix * dayDelta
-        if (cyc < 0) cyc = target
+        if (cyc < 0 || sideChanged) cyc = ((target % 1.0) + 1.0) % 1.0
         else {
             // Ease towards the target the short way round the cycle: a slider drag or a mode switch glides, Auto just follows the clock.
             var d = target - cyc; d -= Math.rint(d)
