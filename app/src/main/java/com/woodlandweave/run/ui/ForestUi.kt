@@ -648,9 +648,9 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
     }
 }
 
-/** The neutral position (0) is FX_NEUTRAL, the look the renderer is tuned for; -100 turns the group off, +100 doubles it. */
-private fun fxStrength(offset: Float): Float = (FX_NEUTRAL * (1f + offset.coerceIn(-100f, 100f) / 100f)).coerceIn(0f, 2f * FX_NEUTRAL)
-private fun fxOffset(first: Float, second: Float): Float = ((((first + second) * .5f) / FX_NEUTRAL) - 1f).coerceIn(-1f, 1f) * 100f
+/** The neutral position (0) is FX_NEUTRAL (1.5 x the designed strength); -100 is 0.5 x, +100 is 2.5 x: one step of 1 per 100 slider points. */
+private fun fxStrength(offset: Float): Float = FX_NEUTRAL + offset.coerceIn(-100f, 100f) / 100f
+private fun fxOffset(first: Float, second: Float): Float = (((first + second) * .5f - FX_NEUTRAL) * 100f).coerceIn(-100f, 100f)
 
 /** Tabs with an underline: the chosen one is bright, the others muted. */
 @Composable

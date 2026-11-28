@@ -28,8 +28,11 @@ data class FxTuning(
     val sharp: Float = 0f,
 )
 
-/** The neutral (0) position of the zero-centred fine-tune sliders: the look the renderer is tuned for. -100 turns a group off, +100 doubles it. */
-const val FX_NEUTRAL = 1f
+/**
+ * The neutral (0) position of the zero-centred fine-tune sliders. The slider range was shifted up by 50: -100 is now what -50 used to be
+ * (half the designed strength), 0 is what +50 used to be (1.5 x), +100 goes on to 2.5 x. The scale is still one step of 1 per 100 slider points.
+ */
+const val FX_NEUTRAL = 1.5f
 
 /** Everything a tier switches on. All tunables live here. */
 class Features(val quality: Quality, val depthOk: Boolean = true) {
