@@ -29,6 +29,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -49,7 +50,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -484,13 +487,15 @@ private fun PauseContent(onResume: () -> Unit, onSettings: () -> Unit, onExit: (
 private fun SettingsContent(ui: UiState, a: Actions, updates: UpdateController, onClose: () -> Unit, onFxDrag: (FxDrag?) -> Unit) {
     val s = ui.settings
     val inMenu = ui.phase == Phase.MENU
-    var tab by remember { mutableStateOf(0) }
+    // Developer settings stay hidden until the version number at the bottom has been tapped five times.
+    var devOpen by rememberSaveable { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(devOpen) { if (devOpen) { delay(360); scroll.animateScrollTo(scroll.maxValue) } }   // after the list has grown
     Column(Modifier.widthIn(max = 320.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth()) {
             Box(Modifier.align(Alignment.CenterStart)) { IconBtn("←", onClose) }
             Text("Settings", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Medium, modifier = Modifier.align(Alignment.Center))
         }
-        Tabs(listOf(0 to "General", 1 to "Developer"), tab) { tab = it }
         Spacer(Modifier.height(4.dp))
         Column(
             Modifier.heightIn(max = 340.dp)
@@ -504,37 +509,60 @@ private fun SettingsContent(ui: UiState, a: Actions, updates: UpdateController, 
                         blendMode = BlendMode.DstIn,
                     )
                 }
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scroll),
         ) {
             // Rows that open or close (the graphics fine-tuning) glide the list's height like an accordion.
-            if (tab == 1) DeveloperBlock(s, a) else Column(Modifier.fillMaxWidth().animateContentSize(tween(320, easing = FastOutSlowInEasing))) {
+            Column(Modifier.fillMaxWidth().animateContentSize(tween(320, easing = FastOutSlowInEasing))) {
                 SettingRow("Difficulty", topLine = false, hint = if (!inMenu) "Applies from the next run." else null) {
                     Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty)
                 }
-                TimeOfDayRow(s, a)
-                SettingRow("Christmas", hint = "Auto: 24-31 December.") {
-                    Seg(listOf(ChristmasMode.AUTO to "Auto", ChristmasMode.ON to "On", ChristmasMode.OFF to "Off"), s.christmas, a.setChristmas)
-                }
+                TimeOfDayRow(s, a)                  // Forest: the time-of-day slider and Auto
                 GraphicsBlock(s, a, onFxDrag)
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
-                SettingRow("Orientation") { Seg(listOf(false to "Landscape", true to "Any"), s.anyOrientation, a.setAnyOrientation) }
                 // What the audio layer believes right now (system music volume, in-app switch, whether a stream exists).
                 val audioInfo by produceState("", a) { while (true) { value = a.audioStatus(); delay(500) } }
                 SettingRow("Audio", hint = audioInfo.ifEmpty { null }) { OnOff(s.sound, a.setSound) }
                 SettingRow("Haptics") { OnOff(s.haptics, a.setHaptics) }
                 UpdateRow(updates)
+                VersionLine(onFiveTaps = { devOpen = true })
+                if (devOpen) DeveloperBlock(s, a)
             }
         }
     }
 }
 
-/** Developer tab: the Christmas mode and how often power-ups, day gates, survive gates, black holes and relics occur (100% = as designed). */
+/** The app's version at the very bottom of the settings. Five quick taps on it open the developer settings. */
+@Composable
+private fun VersionLine(onFiveTaps: () -> Unit) {
+    val ctx = LocalContext.current
+    val text = remember {
+        try {
+            val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            "Version ${info.versionName} (build ${PackageInfoCompat.getLongVersionCode(info)})"
+        } catch (_: Exception) { "Version" }
+    }
+    var taps by remember { mutableStateOf(0) }
+    var last by remember { mutableStateOf(0L) }
+    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+        Text(
+            text, color = Muted.copy(alpha = .7f), fontSize = 10.sp,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
+                val now = System.currentTimeMillis()
+                taps = if (now - last > 1500) 1 else taps + 1   // the taps must follow each other
+                last = now
+                if (taps >= 5) { taps = 0; onFiveTaps() }
+            }.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+    }
+}
+
+/** Developer settings (hidden behind the version number): the orientation, how often things occur (100% = as designed), and the Xmas mode. */
 @Composable
 private fun DeveloperBlock(s: Settings, a: Actions) {
     Column(Modifier.fillMaxWidth()) {
-        SettingRow("Xmas mode", topLine = false, hint = "Auto: 24-31 December.") {
-            Seg(listOf(ChristmasMode.AUTO to "Auto", ChristmasMode.ON to "On", ChristmasMode.OFF to "Off"), s.christmas, a.setChristmas)
-        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Edge))
+        Text("Developer settings", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 12.dp))
+        SettingRow("Orientation", topLine = false) { Seg(listOf(false to "Landscape", true to "Any"), s.anyOrientation, a.setAnyOrientation) }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Edge))
         Text("Occurrence", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
         DevSlider("Power-ups", s.dev.powerUps) { a.setDev("powerups", it) }
@@ -549,6 +577,9 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
                     for (k in listOf("powerups", "daygates", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
                 }.padding(horizontal = 8.dp, vertical = 6.dp),
             )
+        }
+        SettingRow("Xmas mode", hint = "Auto: 24-31 December.") {
+            Seg(listOf(ChristmasMode.AUTO to "Auto", ChristmasMode.ON to "On", ChristmasMode.OFF to "Off"), s.christmas, a.setChristmas)
         }
     }
 }
@@ -651,22 +682,6 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
 /** The neutral position (0) is FX_NEUTRAL (1.5 x the designed strength); -100 is 0.5 x, +100 is 2.5 x: one step of 1 per 100 slider points. */
 private fun fxStrength(offset: Float): Float = FX_NEUTRAL + offset.coerceIn(-100f, 100f) / 100f
 private fun fxOffset(first: Float, second: Float): Float = (((first + second) * .5f - FX_NEUTRAL) * 100f).coerceIn(-100f, 100f)
-
-/** Tabs with an underline: the chosen one is bright, the others muted. */
-@Composable
-private fun <T> Tabs(items: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-        for ((value, label) in items) {
-            val on = value == selected
-            val line by animateColorAsState(if (on) TextC else Edge, tween(220), label = "tab")
-            Column(Modifier.weight(1f).clickable { onPick(value) }.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(label, color = if (on) TextC else Muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal)
-                Spacer(Modifier.height(7.dp))
-                Box(Modifier.fillMaxWidth().height(2.dp).background(line))
-            }
-        }
-    }
-}
 
 @Composable
 private fun FxSlider(label: String, value: Float, onDrag: (FxDrag?) -> Unit, onChange: (Float) -> Unit) {
