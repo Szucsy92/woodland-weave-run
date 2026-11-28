@@ -321,6 +321,8 @@ fun enterDayGate(s: Simulation, gate: DayGate): Boolean {
  */
 private fun stepDive(s: Simulation, dt: Double) {
     s.dive += dt
+    // The lens kick runs in real time for the same GATE_KICK_TIME as everywhere else (this step replaces the normal one, which advances it).
+    if (s.diveKick >= 0) { s.diveKick += dt; if (s.diveKick >= GATE_KICK_TIME) s.diveKick = -1.0 }
     val u = min(1.0, s.dive / DAYGATE_TIME)
     // One smooth move from the edge, through the middle of the ring (at u = .5, where the speed is highest: no stop in the middle), to the far edge.
     val e = smooth(u)
@@ -329,7 +331,7 @@ private fun stepDive(s: Simulation, dt: Double) {
         s.diveFlipped = true
         s.daySide += 1                 // the other world is the world now
         s.heading = s.diveH0 + PI      // the movement vector turns by exactly 180 degrees; nothing else turns
-        s.gateKick = 0.0               // the gate's elastic fisheye kick (the lens), at the moment of passing
+        s.diveKick = 0.0               // the elastic fisheye kick (the lens only: no flash, no colour split), at the moment of passing
     }
     if (u >= 1.0) {
         s.dive = -1.0
@@ -467,6 +469,7 @@ class Simulation {
     var warp = -1.0; var warpOut = -1.0; var warpHole = ""; var warpFrom = Point(0.0, 0.0)
     var universe = 0; var universeAt = 0.0
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
+    var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
     var dive = -1.0; var diveFlipped = false; var daySide = 0; var lastDayGate = ""
     var diveX0 = 0.0; var diveZ0 = 0.0; var diveX1 = 0.0; var diveZ1 = 0.0; var diveH0 = 0.0
 
@@ -482,7 +485,7 @@ class Simulation {
         surviveTime = -1.0; lastGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0)
         universe = 0; universeAt = 0.0
-        dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""
+        dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
 }
 
@@ -649,6 +652,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         s.warp += dt
         if (s.warp >= WARP_DURATION) exitWarp(s)
     }
+    if (s.diveKick >= 0) { s.diveKick += dt; if (s.diveKick >= GATE_KICK_TIME) s.diveKick = -1.0 }
     if (s.gateKick >= 0) {
         s.gateKick += dt
         if (s.gateKick >= GATE_KICK_TIME) s.gateKick = -1.0

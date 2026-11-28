@@ -85,12 +85,6 @@ class EffectsModel {
         }
         val arrive = if (s.phase == Phase.MENU) max(0.0, 1 - s.phaseTime / .9) * 2.9 else 0.0
         blur = max(blur + arrive, pb)
-        // Falling through a day gate: the picture smears and flashes as the runner passes the middle.
-        if (s.dive >= 0) {
-            val u = (s.dive / DAYGATE_TIME).coerceIn(0.0, 1.0)
-            blur = max(blur, sin(PI * u).pow(2.0) * 1.2)
-            glitch += max(0.0, 1 - kotlin.math.abs(u - .5) * 2.4).pow(2.0) * 1.2
-        }
         glitch += pg + arrive * .15
 
         // Power-ups: the common punch on pickup (and on expiry, below), plus a faint shimmer while active.
@@ -117,10 +111,6 @@ class EffectsModel {
         val hitAge = clock - hitAt
         if (hitAge >= 0 && hitAge < GATE_KICK_TIME) lens += gateSpring(hitAge, out.aspect)
         var flash = 0.0
-        if (s.dive >= 0) {
-            val u = (s.dive / DAYGATE_TIME).coerceIn(0.0, 1.0)
-            flash += exp(-((u - .5) / .09).pow(2.0)) * .6
-        }
         if (s.warp >= 0 && s.warp < 1.6) {
             lens += gateSpring(s.warp, out.aspect)
             flash += max(0.0, 1 - s.warp / .3) * .6
@@ -130,8 +120,10 @@ class EffectsModel {
         // damped oscillation, and it skips the 25% reduction of the other kicks.
         val aspect = out.aspect
         var gateLens = 0.0
+        // A day gate: only this lens, at the moment the world switches over (no flash, no blur, no colour split).
+        if (s.diveKick >= 0 && s.diveKick < GATE_KICK_TIME) gateLens += gateSpring(s.diveKick, aspect)
         if (s.gateKick >= 0 && s.gateKick < GATE_KICK_TIME) {
-            gateLens = gateSpring(s.gateKick, aspect)
+            gateLens += gateSpring(s.gateKick, aspect)
             flash += max(0.0, 1 - s.gateKick / .25) * .25
         }
         if (s.warpOut >= 0) {
