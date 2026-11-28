@@ -110,6 +110,8 @@ object Visuals {
         const val GLOW_PULSE = .15
         /** The hole is a real round cut in the ground; the other world is rendered for it into a second target while a gate is this near (m). */
         const val PORTAL_SEE = 75.0
+        /** The lens kick of the cut (the moment the world switches over) as a multiple of the survive gate's: at the cut the picture is a smooth sky, so it needs more to be seen. */
+        const val LENS_GAIN = 2.4
         const val PORTAL_SCALE = 1.0f   // the second target's size relative to the scene target: the same, so the hole is pixel for pixel the scene's own sharpness
         const val HOLE_RIM = 0.6       // the cut is this many tube radii inside the ring's middle line
     }

@@ -120,8 +120,8 @@ class EffectsModel {
         // damped oscillation, and it skips the 25% reduction of the other kicks.
         val aspect = out.aspect
         var gateLens = 0.0
-        // A day gate: only this lens, at the moment the world switches over (no flash, no blur, no colour split).
-        if (s.diveKick >= 0 && s.diveKick < GATE_KICK_TIME) gateLens += gateSpring(s.diveKick, aspect)
+        // A day gate: only this lens, at the moment of the cut (the world switches over): full zoom exactly then, and it springs back from there.
+        if (s.diveKick >= 0 && s.diveKick < GATE_KICK_TIME) gateLens += gateSpring(s.diveKick, aspect) * Visuals.DayGate.LENS_GAIN
         if (s.gateKick >= 0 && s.gateKick < GATE_KICK_TIME) {
             gateLens += gateSpring(s.gateKick, aspect)
             flash += max(0.0, 1 - s.gateKick / .25) * .25
