@@ -21,7 +21,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 enum class Sting { START, END, THREAT }
-enum class Cue { GHOST, RING, END, SECRET }
+enum class Cue { GHOST, RING, END, SECRET, ORB }
 
 /**
  * Native audio engine (AudioTrack only, no web audio). The forest loop streams through a
@@ -332,8 +332,10 @@ class ForestAudio(private val context: Context) {
             // The secret: the orb pickup (GHOST) one octave deeper, a little louder to carry on a phone speaker.
             Cue.SECRET -> listOf(Blip(110f, 220f, .75f, .1f), Blip(165f, 330f, .75f, .06f, 0, .09f))
             Cue.END -> listOf(Blip(300f, 150f, .45f, .065f))
+            // The Follow orb's lens kick: the power-up pickup sound (GHOST), given a long reverb tail that lasts as long as the kick.
+            Cue.ORB -> listOf(Blip(220f, 440f, .75f, .08f), Blip(330f, 660f, .75f, .045f, 0, .08f))
         }
-        val total = b.maxOf { it.delay + it.seconds } + 0.06f
+        val total = b.maxOf { it.delay + it.seconds } + 0.06f + (if (cue == Cue.ORB) 1.9f else 0f)
         val mix = FloatArray((total * RATE).toInt())
         for (bl in b) {
             val start = (bl.delay * RATE).toInt()
@@ -356,6 +358,40 @@ class ForestAudio(private val context: Context) {
                 mix[start + i] += osc * env
             }
         }
-        return ShortArray(mix.size) { (mix[it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }
+        val heard = if (cue == Cue.ORB) reverb(mix) else mix
+        return ShortArray(heard.size) { (heard[it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }
+    }
+
+    /** A small Schroeder reverb (five damped combs into two allpasses): the sound as if heard in a big hall, with a ~1.8 s tail. */
+    private fun reverb(src: FloatArray): FloatArray {
+        val wet = FloatArray(src.size)
+        for (d in intArrayOf(1687, 1601, 2053, 2251, 2399)) {
+            val buf = FloatArray(d)
+            var idx = 0
+            var damp = 0f
+            for (i in src.indices) {
+                val y = buf[idx]
+                damp += 0.4f * (y - damp)
+                buf[idx] = src[i] + damp * 0.86f
+                if (++idx >= d) idx = 0
+                wet[i] += y
+            }
+        }
+        for (d in intArrayOf(556, 441)) {
+            val buf = FloatArray(d)
+            var idx = 0
+            for (i in wet.indices) {
+                val x = wet[i]
+                val y = buf[idx] - 0.5f * x
+                buf[idx] = x + 0.5f * y
+                wet[i] = y
+                if (++idx >= d) idx = 0
+            }
+        }
+        val fadeFrames = (RATE * 0.15f).toInt()
+        return FloatArray(src.size) { i ->
+            val fade = if (i > src.size - fadeFrames) (src.size - i).toFloat() / fadeFrames else 1f
+            (src[i] * 0.8f + wet[i] * 0.35f) * fade
+        }
     }
 }

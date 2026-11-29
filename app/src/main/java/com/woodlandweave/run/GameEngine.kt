@@ -314,7 +314,7 @@ class GameEngine(
         if (s.dive >= 0 && lastDive < 0) { buzz(40, 30, 60, 30, 80); audio.cue(Cue.GHOST) }   // into the day gate
         if (s.dive < 0 && lastDive >= 0) audio.cue(Cue.END)                                   // out of it
         lastDive = s.dive
-        if (s.foKick >= 0 && lastFoKick < 0) { buzz(40, 30, 60); audio.cue(Cue.GHOST) }   // Follow: the orb was nearly caught
+        if (s.foKick >= 0 && lastFoKick < 0) { buzz(40, 30, 60); audio.cue(Cue.ORB) }   // Follow: the orb comes into view / was nearly caught: the lens kick, with the reverbed pickup sound
         lastFoKick = s.foKick
     }
 
