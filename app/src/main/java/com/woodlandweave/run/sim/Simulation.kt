@@ -64,6 +64,7 @@ class Point(val x: Double, val z: Double)
 
 const val POWERUP_START = 100.0
 const val POWERUP_DURATION = 5.0
+const val FREEZER_SLOW = 0.55   // the Freezer orb slows the runner to this share of his pace (and the Follow orb with him)
 const val POWERUP_GAP = 120.0
 const val SHOCKWAVE_FULL = FOG_END + 6
 const val SHOCKWAVE_REACH = 0.75
@@ -751,7 +752,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         if (s.phase != Phase.RUNNING) break
         val chaos = warpEnvelope(s)
         val speed = min(level.maxSpeed, BASE_SPEED + s.distance / level.accel) *
-            (if (s.powerUp == PowerUpType.FREEZER) 0.55 else 1.0) *
+            (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0) *
             (1 + chaos * 0.2 * sin(s.warp * 3.1))
         if (chaos > 0) s.heading += chaos * (sin(s.warp * 2.1) * cos(s.warp * 0.73 + 1.3) * 0.7 + sin(s.warp * 5.3) * 0.25) * sub
         s.heading = if (roam) s.heading - steering * FREEROAM_TURN * sub
@@ -778,10 +779,15 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
  * waves of speed that never add up to much), and its path is a smooth curve: its turning rate is a sum of slow waves, low-passed, so the
  * heading changes continuously. It steers round the trunks it comes to, and keeps a gap the runner can hold: it slows when he lags.
  */
-fun stepFollowOrb(s: Simulation, dt: Double) {
+/** The runner's pace as the level and the Freezer orb set it: the pace the Follow orb keeps, so that it slows when he is slowed. */
+fun runnerPace(s: Simulation): Double {
     val level = levelOf(s.difficulty)
+    return min(level.maxSpeed, BASE_SPEED + s.distance / level.accel) * (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0)
+}
+
+fun stepFollowOrb(s: Simulation, dt: Double) {
     val t = s.elapsed
-    val runner = min(level.maxSpeed, BASE_SPEED + s.distance / level.accel)
+    val runner = runnerPace(s)
     val gap = hypot(s.fox - s.x, s.foz - s.z)
     // The intro: the orb overtakes the runner in the runner's own frame (see placeIntroOrb, called once he has moved) and settles at its start
     // point. The lens kick (and its sound) fires as it comes into the picture. When the time is up it is handed over to its own steering.
@@ -803,6 +809,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val target = runner * live * band * (1.0 - 0.10 * min(1.0, abs(s.foOmega) / 1.7))   // it eases a little into a bend and picks up again out of it
     s.fov += (target - s.fov) * min(1.0, dt * 2.5)
 
+    // The Ghost orb is the runner's privilege: whatever power-up he has, the Follow orb never goes through a trunk.
     // Its route: the plan's slow waves, plus a quick small weave on top so that it never looks as if it ran on rails.
     s.foBiasT = max(0.0, s.foBiasT - dt)
     val plan = followCurve(s.foPlan, t, s.foPhase) + 0.14 * sin(2.3 * t + s.foPhase * 2.1) + 0.09 * sin(3.9 * t + s.foPhase)

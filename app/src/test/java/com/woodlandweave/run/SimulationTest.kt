@@ -102,6 +102,34 @@ class SimulationTest {
         }
     }
 
+    /** A Freezer orb slows the Follow orb with the runner, so that the gap holds; a Ghost orb is the runner's alone: the Follow orb stays out of trunks. */
+    @Test fun followOrbSlowsWithTheFreezerAndNeverGhosts() {
+        val s = Simulation()
+        s.mode = GameMode.FOLLOW
+        beginRun(s)
+        s.trees = treesAround(0, 0, 0.57)
+        for (i in 0 until 600) { stepSimulation(s, 0.0, 1.0 / 60); if (s.phase == Phase.RUNNING && !s.foIntro) break }
+        assertTrue(!s.foIntro)
+        for (i in 0 until 30) stepSimulation(s, 0.0, 1.0 / 60)
+        val gap0 = kotlin.math.hypot(s.fox - s.x, s.foz - s.z)
+        s.powerUp = PowerUpType.FREEZER; s.powerUpTime = 0.0
+        for (i in 0 until 120) stepSimulation(s, 0.0, 1.0 / 60)
+        assertTrue(s.fov < runnerPace(s) / FREEZER_SLOW * 0.85)                              // it has slowed with him (well under the unfrozen pace)
+        assertTrue(kotlin.math.hypot(s.fox - s.x, s.foz - s.z) < gap0 + 4.0)               // and the gap has not run away
+        s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0
+        for (i in 0 until 180) {
+            stepSimulation(s, 0.0, 1.0 / 60)
+            for (tree in s.trees) {
+                if (s.cleared.contains(tree.id)) continue
+                val ddx = s.fox - tree.x; val ddz = s.foz - tree.z
+                if (ddx * ddx + ddz * ddz > 12.0) continue
+                val (cx, cz) = tree.collisionRadii
+                val e = kotlin.math.sqrt((ddx / (cx + 0.55)) * (ddx / (cx + 0.55)) + (ddz / (cz + 0.55)) * (ddz / (cz + 0.55)))
+                assertTrue("the orb went into trunk ${tree.id} while the runner had the Ghost orb", e >= 0.999)
+            }
+        }
+    }
+
     @Test fun specialWorldsAreStable() {
         val h = holesAround(300.0, 300.0, 0)[0]
         assertEquals("h0:2", h.id)
