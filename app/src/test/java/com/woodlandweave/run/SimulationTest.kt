@@ -253,4 +253,53 @@ class SimulationTest {
         stepSimulation(s, 0.0, 1.0 / 60)
         assertTrue(orbTrunkE(s, tree) >= 0.999)
     }
+
+    /**
+     * Two trunks whose clearance ellipses overlap leave a cusp where they meet: every way on is inside one of them. The orb used to be
+     * pinned there for good (the wedge check fired every half second and its swing was undone by the push out of the trunks).
+     */
+    @Test fun followOrbLeavesTheCuspBetweenTwoTrunks() {
+        val a = Tree(0.0, -40.0, 1.0, "a"); val b = Tree(3.0, -40.0, 1.0, "b")
+        val s = Simulation()
+        s.mode = GameMode.FOLLOW
+        beginRun(s)
+        s.foPlan = 0; s.foPhase = 0.0
+        s.trees = listOf(a, b)
+        s.phase = Phase.RUNNING; s.foIntro = false
+        s.x = 10.0; s.z = -20.0; s.heading = 0.0
+        // where both clearance ellipses meet, on the runner's side, with the orb heading into the cusp
+        val ea = a.collisionRadii.first + FOLLOW_CLEAR; val eb = b.collisionRadii.first + FOLLOW_CLEAR
+        val px = (3.0 * 3.0 + ea * ea - eb * eb) / (2 * 3.0)
+        s.fox = px; s.foz = -40.0 + kotlin.math.sqrt(ea * ea - px * px); s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0
+        s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+        val x0 = s.fox; val z0 = s.foz
+        for (i in 0 until 150) {
+            stepSimulation(s, 0.0, 1.0 / 60)
+            if (s.phase != Phase.RUNNING) break
+            assertTrue("orb inside a trunk at step $i", orbTrunkE(s, a) >= 0.98 && orbTrunkE(s, b) >= 0.98)
+        }
+        assertTrue("the orb is still pinned in the cusp", kotlin.math.hypot(s.fox - x0, s.foz - z0) > 8.0)
+    }
+
+    /** Two trunks too close together for the orb to use the gap between them are one wall: it goes round the pair instead of into the gap. */
+    @Test fun followOrbGoesRoundAClosedGap() {
+        val a = Tree(0.0, -45.0, 1.0, "a"); val b = Tree(3.0, -45.0, 1.0, "b")
+        val s = Simulation()
+        s.mode = GameMode.FOLLOW
+        beginRun(s)
+        s.foPlan = 0; s.foPhase = 0.0
+        s.trees = listOf(a, b)
+        s.phase = Phase.RUNNING; s.foIntro = false
+        s.x = 10.0; s.z = -20.0; s.heading = 0.0
+        s.fox = 1.5; s.foz = -30.0; s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0     // dead ahead of the middle of the gap
+        s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+        var passedAt = -1
+        for (i in 0 until 360) {
+            stepSimulation(s, 0.0, 1.0 / 60)
+            if (s.phase != Phase.RUNNING) break
+            assertTrue("orb inside a trunk at step $i", orbTrunkE(s, a) >= 0.999 && orbTrunkE(s, b) >= 0.999)
+            if (passedAt < 0 && s.foz < -48.0) passedAt = i
+        }
+        assertTrue("the orb did not get past the pair (pinned in the gap?)", passedAt >= 0)
+    }
 }

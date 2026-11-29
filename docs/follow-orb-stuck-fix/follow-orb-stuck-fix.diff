@@ -1,0 +1,192 @@
+diff --git a/app/src/main/java/com/woodlandweave/run/sim/Simulation.kt b/app/src/main/java/com/woodlandweave/run/sim/Simulation.kt
+index 2c435f0..4f9135d 100644
+--- a/app/src/main/java/com/woodlandweave/run/sim/Simulation.kt
++++ b/app/src/main/java/com/woodlandweave/run/sim/Simulation.kt
+@@ -100,6 +100,9 @@ const val FOLLOW_STUCK_CHECK = 0.5   // it is wedged when it has hardly moved ov
+ const val FOLLOW_LOOP_CHECK = 3.0    // it is going round in circles (a pocket of trunks it keeps circling in) when it got hardly anywhere over this many seconds...
+ const val FOLLOW_LOOP_RATIO = 0.2    // ...i.e. its net displacement is below this share of the path it covered meanwhile
+ const val FOLLOW_ESCAPE_TIME = 1.0   // after a wedge / loop escape its route waves are muted for this long (s), so it does not steer straight back into the pocket
++const val FOLLOW_PINCH_SLACK = 0.8   // two trunks whose collision edges are closer than twice this are one wall, not a gap: about where their clearance ellipses (FOLLOW_CLEAR each) start to overlap (m)
++const val FOLLOW_PINNED = 0.15       // it is pinned, not merely slow, when it covered less than this share of the expected path over the wedge check
++const val FOLLOW_OBS_MAX = 96        // the most obstacles (trunks and pinch walls) the steering looks at in one step
+ // The intro: the orb starts behind the runner, off to the right or the left, and overtakes him up to its start point (FOLLOW_START ahead).
+ // It is played in the runner's own frame (ahead / to the side of wherever he is heading), so whichever way he turns meanwhile, the orb still
+ // races past beside him and ends up in front of him.
+@@ -506,6 +509,7 @@ class Simulation {
+     var foBias = 1.0; var foBiasT = 0.0   // which way it goes round a trunk that is dead ahead (+ left, - right), and for how long that choice holds (s)
+     var foEscapeT = 0.0   // time left of the muted route after a wedge / loop escape (s)
+     var foLoopT = 0.0; var foLoopX = 0.0; var foLoopZ = 0.0; var foLoopPath = 0.0   // loop check: time, place at the start of the window, path covered in it
++    val foObs = DoubleArray(3 * FOLLOW_OBS_MAX)   // scratch for the steering: x, z, radius of every obstacle in turn (no allocation per step)
+     var foPlan = 0; var foPhase = 0.0   // the route the orb takes this run, and where in its waves it starts (kept over a reset: beginRun picks the next)
+     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
+     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
+@@ -835,14 +839,38 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
+     val rx0 = cos(s.foh); val rz0 = -sin(s.foh)                    // its right
+     val look = 8.0 + s.fov * 1.1
+     var turnL = 0.0; var turnR = 0.0                               // how hard it must turn left (trunk on its right) / right (trunk on its left)
++    // The obstacles: the standing trunks in a corridor round its heading (x, z, radius), then the pinch walls. Two trunks with no gap the orb can
++    // use between them are one wall: steered round one at a time, it is led into the gap, and there it is pinned where the clearance ellipses of
++    // both meet (a point it cannot leave by turning: every way on is inside one of them). The wall is a circle over both, centred between them.
++    val obs = s.foObs
++    var n = 0
+     for (tree in s.trees) {
++        if (n >= FOLLOW_OBS_MAX) break
+         if (!trunkStands(s, tree)) continue
+         val rx = tree.x - s.fox; val rz = tree.z - s.foz
+         val ahead = rx * dx + rz * dz
+-        if (ahead <= 0.2 || ahead > look) continue
++        if (ahead < -3.0 || ahead > look + 8.0 || abs(rx * rx0 + rz * rz0) > 12.0) continue
+         val (cx, cz) = tree.collisionRadii
+-        val reach = max(cx, cz) + 1.15
+-        val lateral = rx * rx0 + rz * rz0                          // + : the trunk is on its right, so turn left
++        obs[3 * n] = tree.x; obs[3 * n + 1] = tree.z; obs[3 * n + 2] = max(cx, cz); n++
++    }
++    val trunks = n
++    for (i in 0 until trunks) for (j in i + 1 until trunks) {
++        if (n >= FOLLOW_OBS_MAX) break
++        val ax = obs[3 * i]; val az = obs[3 * i + 1]; val ar = obs[3 * i + 2]
++        val bx = obs[3 * j]; val bz = obs[3 * j + 1]; val br = obs[3 * j + 2]
++        val d = hypot(ax - bx, az - bz)
++        if (d < 1e-6 || d >= ar + br + 2 * FOLLOW_PINCH_SLACK) continue
++        val mx = (ax + bx) / 2; val mz = (az + bz) / 2
++        val rho = d / 2 + max(ar, br)
++        if (hypot(mx - s.fox, mz - s.foz) < rho) continue          // it is already inside the wall: that is for orbEscape, not for the steering
++        obs[3 * n] = mx; obs[3 * n + 1] = mz; obs[3 * n + 2] = rho; n++
++    }
++    for (k in 0 until n) {
++        val rx = obs[3 * k] - s.fox; val rz = obs[3 * k + 1] - s.foz
++        val ahead = rx * dx + rz * dz
++        if (ahead <= 0.2 || ahead > look) continue
++        val reach = obs[3 * k + 2] + 1.15
++        val lateral = rx * rx0 + rz * rz0                          // + : the obstacle is on its right, so turn left
+         val missing = reach - abs(lateral)
+         if (missing <= 0.0) continue
+         val left = if (abs(lateral) < 0.25) {                      // dead ahead: pick the freer side, and keep to it for a while
+@@ -881,8 +909,9 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
+         val expected = s.fov * s.foStuckT
+         s.foPx = s.fox; s.foPz = s.foz; s.foStuckT = 0.0
+         if (moved < 0.3 * expected) {
+-            // A pocket is left by the freest way, wherever that is (even back): leading away from the runner matters little here.
+-            orbDart(s, 0.5, PI, 0.8); s.foEscapeT = FOLLOW_ESCAPE_TIME; restartLoopWindow(s)
++            // A pocket is left by the way with the longest real run, wherever that is (even back). Pinned (hardly moved at all), its heading is set
++            // at once: it stands still, so nothing shows, and a swing would lose to the trunks pushing it back (see keepOrbOutOfTrunksOnce).
++            orbEscape(s, moved < FOLLOW_PINNED * expected); s.foEscapeT = FOLLOW_ESCAPE_TIME; restartLoopWindow(s)
+         }
+     }
+     // Going round in circles: lots of path, hardly any progress over a longer window (the wedge check above cannot see that, the orb keeps moving).
+@@ -891,7 +920,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
+         val net = hypot(s.fox - s.foLoopX, s.foz - s.foLoopZ)
+         val looping = s.foLoopPath > 0.5 * s.fov * s.foLoopT && net < FOLLOW_LOOP_RATIO * s.foLoopPath
+         restartLoopWindow(s)
+-        if (looping) { orbDart(s, 0.5, PI, 0.8); s.foEscapeT = FOLLOW_ESCAPE_TIME }
++        if (looping) { orbEscape(s, false); s.foEscapeT = FOLLOW_ESCAPE_TIME }
+     }
+ 
+     // Nearly caught: a lens kick, and the orb darts off in a new direction (a swing, not a snap) with a burst of speed.
+@@ -1040,6 +1069,48 @@ private fun orbDart(s: Simulation, minTurn: Double, maxDev: Double = 1.75, awayW
+     s.foBias = if (s.foSnap >= 0.0) 1.0 else -1.0; s.foBiasT = 1.2   // a trunk dead ahead next is passed on the side it just turned to
+ }
+ 
++/** How far (up to [range] m) the orb can go along heading [h] from where it is before it would be inside a trunk's hard edge (see keepOrbOutOfTrunks). */
++private fun orbFreeRun(s: Simulation, h: Double, range: Double, near: List<Tree>): Double {
++    val dx = -sin(h); val dz = -cos(h)
++    var d = 0.2; var last = 0.0
++    while (d <= range) {
++        val px = s.fox + dx * d; val pz = s.foz + dz * d
++        for (tree in near) {
++            val (cx, cz) = tree.collisionRadii
++            val ex = (px - tree.x) / (cx + FOLLOW_CLEAR); val ez = (pz - tree.z) / (cz + FOLLOW_CLEAR)
++            if (ex * ex + ez * ez < 0.94) return last
++        }
++        last = d; d += 0.2
++    }
++    return last
++}
++
++/**
++ * Gets the orb out of a pocket (wedged between trunks, or going round in circles): 72 headings, each scored by the free run it really has
++ * (the same hard edge the orb is held to) minus a little for pointing back at the runner. With [immediate] the heading is set at once, otherwise
++ * it swings there (foSnap). Where two clearance ellipses meet the free headings are a narrow wedge; the 24-heading dart could miss it, and its
++ * slow swing was undone every step by the push out of the trunks, so the old wedge check fired every half second and the orb never moved.
++ */
++private fun orbEscape(s: Simulation, immediate: Boolean) {
++    val away = atan2(-(s.fox - s.x), -(s.foz - s.z))
++    val range = 10.0
++    val reachSq = (range + 3.0) * (range + 3.0)
++    val near = s.trees.filter {
++        val ddx = it.x - s.fox; val ddz = it.z - s.foz
++        trunkStands(s, it) && ddx * ddx + ddz * ddz < reachSq
++    }
++    var best = s.foh; var bestScore = -1e9
++    for (k in 0 until 72) {
++        val h = k * (PI / 36)
++        val score = orbFreeRun(s, h, range, near) - abs(wrapPi(h - away)) * 0.8
++        if (score > bestScore) { bestScore = score; best = h }
++    }
++    val turn = wrapPi(best - s.foh)
++    if (immediate) { s.foh = best; s.foSnap = 0.0 } else s.foSnap = turn
++    s.foOmega = 0.0
++    s.foBias = if (turn >= 0.0) 1.0 else -1.0; s.foBiasT = 1.2   // a trunk dead ahead next is passed on the side it turned to
++}
++
+ /** Pushes the orb out of every trunk it is in; a few passes, so that being pushed out of one into the next is settled too. */
+ private fun keepOrbOutOfTrunks(s: Simulation) { repeat(3) { keepOrbOutOfTrunksOnce(s) } }
+ 
+diff --git a/app/src/test/java/com/woodlandweave/run/SimulationTest.kt b/app/src/test/java/com/woodlandweave/run/SimulationTest.kt
+index fe872af..6d49513 100644
+--- a/app/src/test/java/com/woodlandweave/run/SimulationTest.kt
++++ b/app/src/test/java/com/woodlandweave/run/SimulationTest.kt
+@@ -253,4 +253,53 @@ class SimulationTest {
+         stepSimulation(s, 0.0, 1.0 / 60)
+         assertTrue(orbTrunkE(s, tree) >= 0.999)
+     }
++
++    /**
++     * Two trunks whose clearance ellipses overlap leave a cusp where they meet: every way on is inside one of them. The orb used to be
++     * pinned there for good (the wedge check fired every half second and its swing was undone by the push out of the trunks).
++     */
++    @Test fun followOrbLeavesTheCuspBetweenTwoTrunks() {
++        val a = Tree(0.0, -40.0, 1.0, "a"); val b = Tree(3.0, -40.0, 1.0, "b")
++        val s = Simulation()
++        s.mode = GameMode.FOLLOW
++        beginRun(s)
++        s.foPlan = 0; s.foPhase = 0.0
++        s.trees = listOf(a, b)
++        s.phase = Phase.RUNNING; s.foIntro = false
++        s.x = 10.0; s.z = -20.0; s.heading = 0.0
++        // where both clearance ellipses meet, on the runner's side, with the orb heading into the cusp
++        val ea = a.collisionRadii.first + FOLLOW_CLEAR; val eb = b.collisionRadii.first + FOLLOW_CLEAR
++        val px = (3.0 * 3.0 + ea * ea - eb * eb) / (2 * 3.0)
++        s.fox = px; s.foz = -40.0 + kotlin.math.sqrt(ea * ea - px * px); s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0
++        s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
++        val x0 = s.fox; val z0 = s.foz
++        for (i in 0 until 150) {
++            stepSimulation(s, 0.0, 1.0 / 60)
++            if (s.phase != Phase.RUNNING) break
++            assertTrue("orb inside a trunk at step $i", orbTrunkE(s, a) >= 0.98 && orbTrunkE(s, b) >= 0.98)
++        }
++        assertTrue("the orb is still pinned in the cusp", kotlin.math.hypot(s.fox - x0, s.foz - z0) > 8.0)
++    }
++
++    /** Two trunks too close together for the orb to use the gap between them are one wall: it goes round the pair instead of into the gap. */
++    @Test fun followOrbGoesRoundAClosedGap() {
++        val a = Tree(0.0, -45.0, 1.0, "a"); val b = Tree(3.0, -45.0, 1.0, "b")
++        val s = Simulation()
++        s.mode = GameMode.FOLLOW
++        beginRun(s)
++        s.foPlan = 0; s.foPhase = 0.0
++        s.trees = listOf(a, b)
++        s.phase = Phase.RUNNING; s.foIntro = false
++        s.x = 10.0; s.z = -20.0; s.heading = 0.0
++        s.fox = 1.5; s.foz = -30.0; s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0     // dead ahead of the middle of the gap
++        s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
++        var passedAt = -1
++        for (i in 0 until 360) {
++            stepSimulation(s, 0.0, 1.0 / 60)
++            if (s.phase != Phase.RUNNING) break
++            assertTrue("orb inside a trunk at step $i", orbTrunkE(s, a) >= 0.999 && orbTrunkE(s, b) >= 0.999)
++            if (passedAt < 0 && s.foz < -48.0) passedAt = i
++        }
++        assertTrue("the orb did not get past the pair (pinned in the gap?)", passedAt >= 0)
++    }
+ }
