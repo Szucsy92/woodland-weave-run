@@ -72,6 +72,11 @@ class GameEngine(
     @Volatile var settings = Settings()
         private set
 
+    /** Follow mode, for the edge glow: where the orb is relative to the view (rad, + = to the left, 0 = dead ahead), the gap (m), and whether it applies. */
+    @Volatile var orbBearing = 0.0
+    @Volatile var orbGap = 0.0
+    @Volatile var orbHintOn = false
+
     // World bookkeeping read by the renderer.
     @Volatile var worldVersion = 0
     /** Lattice centre (cell indices) the current trees were generated around; written before worldVersion is bumped. */
@@ -424,6 +429,12 @@ class GameEngine(
         // The camera only pitches (down into the hole, then up at the new sky, then level): it never rolls and never swings round.
         val dive = if (s.dive >= 0) min(1.0, s.dive / DAYGATE_TIME) else -1.0
         val vh = s.heading + menuLook
+        if (s.mode == GameMode.FOLLOW && running) {
+            var d = kotlin.math.atan2(-(s.fox - c.ex), -(s.foz - c.ez)) - vh
+            while (d > PI) d -= 2 * PI
+            while (d < -PI) d += 2 * PI
+            orbBearing = d; orbGap = hypot(s.fox - s.x, s.foz - s.z); orbHintOn = true
+        } else orbHintOn = false
         val tx = s.x - sin(vh) * 18 + stepX
         val tz = s.z - cos(vh) * 18 + stepZ
         c.tx = tx; c.tz = tz

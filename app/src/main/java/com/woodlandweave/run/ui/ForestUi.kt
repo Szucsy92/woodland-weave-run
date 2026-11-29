@@ -172,6 +172,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             if (power != null) PowerFrame(power, active = ui.power != null)
 
             if (running || ui.phase == Phase.FALLING) Hud(ui)
+            if (running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW) OrbCompass(engine)
             if (running && ui.pause == PauseState.NONE) PauseButton(onClick = engine::pause)
             val panel = when { settingsOpen -> PanelKind.SETTINGS; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
             PanelHost(
@@ -348,6 +349,57 @@ private fun Hud(ui: UiState) {
             }
         }
     }
+}
+
+/**
+ * Follow mode: when the orb is out of the picture, a narrow red glow on the screen edge it is on says which way to turn. It starts just
+ * before the orb leaves the view, grows as it goes further round, and is stronger the nearer the orb is to being lost (FOLLOW_FAIL).
+ */
+@Composable
+private fun OrbCompass(engine: GameEngine) {
+    var on by remember { mutableStateOf(false) }
+    var bearing by remember { mutableStateOf(0f) }
+    var gap by remember { mutableStateOf(0f) }
+    LaunchedEffect(engine) {
+        while (true) {
+            withFrameNanos {
+                on = engine.orbHintOn; bearing = engine.orbBearing.toFloat(); gap = engine.orbGap.toFloat()
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val aspect = maxWidth.value / maxHeight.value
+        // The renderer's field of view is 72 degrees vertical: the half-angle across the screen follows from the aspect ratio.
+        val halfH = kotlin.math.atan(kotlin.math.tan(Math.toRadians(36.0)) * aspect).toFloat()
+        val beyond = abs(bearing) - halfH                       // rad past the screen edge (< 0: still in view)
+        val strength = if (on) ((beyond + 0.12f) / 0.35f).coerceIn(0f, 1f) else 0f
+        val danger = ((gap - FOLLOW_GAP.toFloat()) / (FOLLOW_FAIL.toFloat() - FOLLOW_GAP.toFloat())).coerceIn(0f, 1f)
+        val target = strength * (0.55f + 0.45f * danger)
+        val left by animateFloatAsState(if (bearing > 0f) target else 0f, tween(140), label = "orbLeft")
+        val right by animateFloatAsState(if (bearing > 0f) 0f else target, tween(140), label = "orbRight")
+        Box(Modifier.fillMaxSize().drawBehind {
+            if (left > 0.01f) orbEdge(left, true)
+            if (right > 0.01f) orbEdge(right, false)
+        })
+    }
+}
+
+/** One narrow red edge glow (a soft band and a thin bright rim), [alpha] 0..1. */
+private fun DrawScope.orbEdge(alpha: Float, left: Boolean) {
+    val red = Color(0xFFFF3B30)
+    val w = 44.dp.toPx()
+    val rim = 3.dp.toPx()
+    val edge = if (left) 0f else size.width
+    val inner = if (left) w else size.width - w
+    drawRect(
+        Brush.horizontalGradient(listOf(red.copy(alpha = .60f * alpha), red.copy(alpha = .20f * alpha), Color.Transparent), startX = edge, endX = inner),
+        Offset(if (left) 0f else size.width - w, 0f), Size(w, size.height),
+    )
+    val rimInner = if (left) rim else size.width - rim
+    drawRect(
+        Brush.horizontalGradient(listOf(Color.White.copy(alpha = .40f * alpha), Color.Transparent), startX = edge, endX = rimInner),
+        Offset(if (left) 0f else size.width - rim, 0f), Size(rim, size.height),
+    )
 }
 
 @Composable
