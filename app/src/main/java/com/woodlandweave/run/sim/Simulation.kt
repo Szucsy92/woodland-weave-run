@@ -253,9 +253,11 @@ fun placePowerUp(x: Double, z: Double, index: Int, generation: Int, heading: Dou
     )
 }
 
+const val POWERUP_PICKUP_RADIUS = 1.32   // (20% more than it was: 1.1, with the bigger sphere) (m)
+
 fun collectPowerUp(s: Simulation, p: PowerUp): Boolean {
     if (s.phase != Phase.RUNNING || s.powerUp != null) return false
-    if (hypot(s.x - p.x, s.z - p.z) > 1.1) return false
+    if (hypot(s.x - p.x, s.z - p.z) > POWERUP_PICKUP_RADIUS) return false
     s.powerUp = p.type
     s.powerUpTime = 0.0
     s.waveSpeed = runSpeed(s)
