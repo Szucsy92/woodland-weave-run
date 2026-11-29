@@ -981,13 +981,25 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         java.util.Arrays.fill(localLightPositions, 0f)
         java.util.Arrays.fill(localLightColors, 0f)
         java.util.Arrays.fill(occ, 0f)
-        val lightCount = if (feat.rank >= 2) 4 else if (feat.rank >= 1) 2 else 1
+        // The orb of the Follow mode lights its surroundings (the ground and the trunks) just like a power-up does: it takes the first slot.
+        val slot0 = if (s.mode == GameMode.FOLLOW) 1 else 0
+        val lightCount = (if (feat.rank >= 2) 4 else if (feat.rank >= 1) 2 else 1) - slot0
         val baseIntensity = if (feat.rank >= 2) 19f else if (feat.rank >= 1) 13f else 8f
         val lightRadius = if (feat.rank >= 2) 15.5f else if (feat.rank >= 1) 14f else 12.5f
         // Nearest `lightCount` orbs within 23 m, ascending by squared distance (ties keep list order, as the old stable sort did).
         var picked = 0
         val orbList = e.orbs
-        for (oi in 0 until orbList.size) {
+        if (slot0 == 1) {
+            val fdist = hypot(s.fox - cam.ex, s.foz - cam.ez)
+            localLightPositions[0] = s.fox.toFloat()
+            localLightPositions[1] = (groundHeight(s.fox, s.foz) + 1.15).toFloat()
+            localLightPositions[2] = s.foz.toFloat()
+            localLightPositions[3] = baseIntensity * (1.0 - fdist / 48.0).coerceIn(0.0, 1.0).toFloat()   // it is always ahead, a good way off: a longer reach
+            val ft = Palette.ember
+            localLightColors[0] = ft[0]; localLightColors[1] = ft[1]; localLightColors[2] = ft[2]; localLightColors[3] = lightRadius
+            pickOccluders(0, s.elapsed, s.fox, s.foz, cam.ex, cam.ez)
+        }
+        if (lightCount > 0) for (oi in 0 until orbList.size) {
             if (orbList[oi].taken != null) continue   // a picked-up power-up gives no light
             val op = orbList[oi].p
             val dx = op.x - cam.ex
@@ -1006,7 +1018,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val pz = orbState.p.z
             val py = groundHeight(px, pz) + 1.15
             val distanceFade = (1.0 - (litDist[index] / 23.0)).coerceIn(0.0, 1.0).toFloat()
-            val offset = index * 4
+            val offset = (index + slot0) * 4
             localLightPositions[offset] = px.toFloat()
             localLightPositions[offset + 1] = py.toFloat()
             localLightPositions[offset + 2] = pz.toFloat()
@@ -1014,7 +1026,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val tint = orbColor(orbState.p.type)
             localLightColors[offset] = tint[0]; localLightColors[offset + 1] = tint[1]; localLightColors[offset + 2] = tint[2]
             localLightColors[offset + 3] = lightRadius
-            pickOccluders(index, s.elapsed, px, pz, cam.ex, cam.ez)
+            pickOccluders(index + slot0, s.elapsed, px, pz, cam.ex, cam.ez)
         }
         pickOccluders(4, s.elapsed, e.lampX, e.lampZ, cam.ex, cam.ez)
     }

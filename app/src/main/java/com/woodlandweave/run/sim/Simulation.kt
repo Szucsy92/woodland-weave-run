@@ -3,6 +3,7 @@ package com.woodlandweave.run.sim
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -730,19 +731,56 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
 
     var want = 0.45 * sin(0.31 * t + 1.3) + 0.30 * sin(0.77 * t + 0.4) + 0.18 * sin(1.9 * t + 2.1)
     val dx = -sin(s.foh); val dz = -cos(s.foh)
+    val rx0 = cos(s.foh); val rz0 = -sin(s.foh)                    // its right
     for (tree in s.trees) {
+        if (s.cleared.contains(tree.id)) continue
         val rx = tree.x - s.fox; val rz = tree.z - s.foz
-        val d2 = rx * rx + rz * rz
-        if (d2 > 81.0) continue
-        if (rx * dx + rz * dz <= 0.0) continue                 // behind it
-        val w = 1.0 - sqrt(d2) / 9.0
-        val lateral = rx * cos(s.foh) - rz * sin(s.foh)         // + : the trunk is on its right, so turn left
-        want += (if (lateral >= 0) 1.0 else -1.0) * w * w * 3.0
+        val ahead = rx * dx + rz * dz
+        if (ahead <= 0.0 || ahead > 11.0) continue
+        val (cx, cz) = tree.collisionRadii
+        val reach = max(cx, cz) + 1.4
+        val lateral = rx * rx0 + rz * rz0                          // + : the trunk is on its right, so turn left
+        val urge = (1.0 - ahead / 11.0) * (1.0 - abs(lateral) / reach)
+        if (urge <= 0.0) continue
+        want += (if (lateral >= 0) 1.0 else -1.0) * urge * urge * 3.4
     }
-    s.foOmega += (want.coerceIn(-1.6, 1.6) - s.foOmega) * min(1.0, dt * 3.0)
+    s.foOmega += (want.coerceIn(-1.7, 1.7) - s.foOmega) * min(1.0, dt * 3.0)
     s.foh += s.foOmega * dt
-    s.fox += -sin(s.foh) * s.fov * dt
-    s.foz += -cos(s.foh) * s.fov * dt
+
+    // Move in small steps and never let it into a trunk: it slides round the trunk it touches instead (it cannot pass through one).
+    val steps = ceil(dt / 0.016).toInt().coerceAtLeast(1)
+    val h = dt / steps
+    for (i in 0 until steps) {
+        s.fox += -sin(s.foh) * s.fov * h
+        s.foz += -cos(s.foh) * s.fov * h
+        keepOrbOutOfTrunks(s)
+    }
+}
+
+private fun keepOrbOutOfTrunks(s: Simulation) {
+    for (tree in s.trees) {
+        if (s.cleared.contains(tree.id)) continue
+        var ddx = s.fox - tree.x; var ddz = s.foz - tree.z
+        if (ddx * ddx + ddz * ddz > 12.0) continue
+        val (cx, cz) = tree.collisionRadii
+        val ax = cx + 0.5; val az = cz + 0.5                       // the orb's own size on top of the trunk's
+        if (ddx == 0.0 && ddz == 0.0) { ddx = 0.01 * cos(s.foh); ddz = -0.01 * sin(s.foh) }
+        val e = sqrt((ddx / ax) * (ddx / ax) + (ddz / az) * (ddz / az))
+        if (e >= 1.0) continue
+        s.fox = tree.x + ddx / e; s.foz = tree.z + ddz / e         // back out to the edge
+        val dl = hypot(ddx, ddz)
+        val ux = ddx / dl; val uz = ddz / dl
+        var vx = -sin(s.foh) * s.fov; var vz = -cos(s.foh) * s.fov
+        val vn = vx * ux + vz * uz
+        if (vn < 0) {                                              // moving into the trunk: keep only the part along it
+            vx -= vn * ux; vz -= vn * uz
+            var diff = atan2(-vx, -vz) - s.foh
+            while (diff > PI) diff -= 2 * PI
+            while (diff < -PI) diff += 2 * PI
+            s.foh += diff * 0.6
+            s.foOmega = 0.0
+        }
+    }
 }
 
 // ---- input helpers ----------------------------------------------------------------------------
