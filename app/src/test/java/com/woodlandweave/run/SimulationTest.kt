@@ -78,6 +78,30 @@ class SimulationTest {
         }
     }
 
+    /** The Follow orb never goes through a trunk: not in the intro, not on its route, not after a dart. */
+    @Test fun followOrbNeverEntersATrunk() {
+        for (steer in doubleArrayOf(-0.6, 0.0, 0.6)) {
+            repeat(4) {
+                val s = Simulation()
+                s.mode = GameMode.FOLLOW
+                beginRun(s)
+                s.trees = treesAround(0, 0, 0.57)
+                for (i in 0 until 480) {
+                    stepSimulation(s, steer, 1.0 / 60)
+                    if (s.phase != Phase.RUNNING) continue
+                    for (tree in s.trees) {
+                        if (s.cleared.contains(tree.id)) continue
+                        val ddx = s.fox - tree.x; val ddz = s.foz - tree.z
+                        if (ddx * ddx + ddz * ddz > 12.0) continue
+                        val (cx, cz) = tree.collisionRadii
+                        val e = kotlin.math.sqrt((ddx / (cx + 0.55)) * (ddx / (cx + 0.55)) + (ddz / (cz + 0.55)) * (ddz / (cz + 0.55)))
+                        assertTrue("orb inside trunk ${tree.id} (e=$e) at step $i", e >= 0.999)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun specialWorldsAreStable() {
         val h = holesAround(300.0, 300.0, 0)[0]
         assertEquals("h0:2", h.id)

@@ -91,7 +91,9 @@ const val FOLLOW_FAIL = 38.0    // farther behind than this and the orb is lost:
 const val FOLLOW_CATCH = 8.0    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
 const val FOLLOW_CATCH_COOLDOWN = 3.0   // seconds before it can be nearly caught again
 const val FOLLOW_DART_MIN = 0.6 // when nearly caught it turns at least this far (rad) off its heading, towards the freest way that leads away from the runner
-const val FOLLOW_GHOST = 1.0    // seconds it slips through trunks after a dart / when it was wedged, so that it can never stay stuck
+const val FOLLOW_TURN_RATE = 1.9     // the fastest it ever turns (rad/s)
+const val FOLLOW_TURN_ACCEL = 4.5    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
+const val FOLLOW_SWING = 5.5         // how quickly a dart swings it round (1/s): a curve of about half a second, not a snap
 const val FOLLOW_STUCK_CHECK = 0.5   // it is wedged when it has hardly moved over this many seconds although it is going at speed
 // The intro: the orb starts behind the runner, off to the right or the left, and overtakes him up to its start point (FOLLOW_START ahead).
 // It is played in the runner's own frame (ahead / to the side of wherever he is heading), so whichever way he turns meanwhile, the orb still
@@ -494,7 +496,8 @@ class Simulation {
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
     var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
     var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
-    var foGhost = 0.0; var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // slipping through trunks (s left), wedge check: time and place of the last sample
+    var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // wedge check: time and place of the last sample
+    var foBias = 1.0; var foBiasT = 0.0   // which way it goes round a trunk that is dead ahead (+ left, - right), and for how long that choice holds (s)
     var foPlan = 0; var foPhase = 0.0   // the route the orb takes this run, and where in its waves it starts (kept over a reset: beginRun picks the next)
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
@@ -515,7 +518,7 @@ class Simulation {
         universe = 0; universeAt = 0.0
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
-        foGhost = 0.0; foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START
+        foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foBiasT = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
@@ -785,7 +788,6 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     if (s.foIntro && s.foIntroT >= FOLLOW_INTRO_TIME) {
         s.foIntro = false
         s.foh = s.heading; s.foOmega = 0.0; s.fov = runner       // it goes on in front of him, at his pace
-        s.foGhost = 0.5                                           // and may not be snapped sideways by a trunk it was placed next to
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
     }
     if (s.foIntro) {
@@ -796,59 +798,76 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.fov = runner + introAheadRate(t0)
         return
     }
-    val live = 1.0 + 0.10 * sin(0.53 * t + 0.7) + 0.06 * sin(1.31 * t + 2.2) + 0.04 * sin(2.9 * t)
+    val live = 1.0 + 0.13 * sin(0.53 * t + 0.7) + 0.08 * sin(1.31 * t + 2.2) + 0.05 * sin(2.9 * t)
     val band = 1.0 - ((gap - FOLLOW_GAP) * 0.035).coerceIn(-0.12, 0.30)
-    val target = runner * live * band
+    val target = runner * live * band * (1.0 - 0.10 * min(1.0, abs(s.foOmega) / 1.7))   // it eases a little into a bend and picks up again out of it
     s.fov += (target - s.fov) * min(1.0, dt * 2.5)
 
-    s.foGhost = max(0.0, s.foGhost - dt)
-    var want = followCurve(s.foPlan, t, s.foPhase)
+    // Its route: the plan's slow waves, plus a quick small weave on top so that it never looks as if it ran on rails.
+    s.foBiasT = max(0.0, s.foBiasT - dt)
+    val plan = followCurve(s.foPlan, t, s.foPhase) + 0.14 * sin(2.3 * t + s.foPhase * 2.1) + 0.09 * sin(3.9 * t + s.foPhase)
+    // The trunks: it never goes through one, it swings round them in arcs. A trunk [ahead] metres in front of it, [lateral] off its line, asks
+    // for the curvature that moves it sideways by the missing clearance within that distance (an arc: 2 * clearance / ahead^2), as a turning
+    // rate. That is gentle while the trunk is far and grows as it nears, and fades again as the orb swings past.
     val dx = -sin(s.foh); val dz = -cos(s.foh)
     val rx0 = cos(s.foh); val rz0 = -sin(s.foh)                    // its right
-    if (s.foGhost <= 0.0) for (tree in s.trees) {
+    val look = 8.0 + s.fov * 1.1
+    var turnL = 0.0; var turnR = 0.0                               // how hard it must turn left (trunk on its right) / right (trunk on its left)
+    for (tree in s.trees) {
         if (s.cleared.contains(tree.id)) continue
         val rx = tree.x - s.fox; val rz = tree.z - s.foz
         val ahead = rx * dx + rz * dz
-        if (ahead <= 0.0 || ahead > 11.0) continue
+        if (ahead <= 0.2 || ahead > look) continue
         val (cx, cz) = tree.collisionRadii
-        val reach = max(cx, cz) + 1.4
+        val reach = max(cx, cz) + 1.15
         val lateral = rx * rx0 + rz * rz0                          // + : the trunk is on its right, so turn left
-        val urge = (1.0 - ahead / 11.0) * (1.0 - abs(lateral) / reach)
-        if (urge <= 0.0) continue
-        want += (if (lateral >= 0) 1.0 else -1.0) * urge * urge * 3.4
+        val missing = reach - abs(lateral)
+        if (missing <= 0.0) continue
+        val left = if (abs(lateral) < 0.25) {                      // dead ahead: pick the freer side, and keep to it for a while
+            if (s.foBiasT <= 0.0) {
+                s.foBias = if (orbClearance(s, s.foh + 0.35, 14.0) >= orbClearance(s, s.foh - 0.35, 14.0)) 1.0 else -1.0
+                s.foBiasT = 1.2
+            }
+            s.foBias > 0
+        } else lateral > 0
+        val need = 2.0 * (missing + 0.3) * s.fov / (ahead * ahead + 4.0)
+        if (left) turnL = max(turnL, need) else turnR = max(turnR, need)
     }
-    s.foOmega += (want.coerceIn(-1.7, 1.7) - s.foOmega) * min(1.0, dt * 3.0)
+    val avoid = if (turnL >= turnR) turnL - 0.4 * turnR else -(turnR - 0.4 * turnL)
+    val planScale = 1.0 - min(1.0, max(turnL, turnR))               // the plan gives way to a trunk
+    val goal = (plan * planScale + avoid).coerceIn(-FOLLOW_TURN_RATE, FOLLOW_TURN_RATE)
+    val maxStep = FOLLOW_TURN_ACCEL * dt
+    s.foOmega += (goal - s.foOmega).coerceIn(-maxStep, maxStep)
     s.foh += s.foOmega * dt
 
-    // Move in small steps and never let it into a trunk: it slides round the trunk it touches instead (it cannot pass through one).
+    // Move in small steps and never let it into a trunk: should it touch one, it slides round it (it cannot pass through one).
     val steps = ceil(dt / 0.016).toInt().coerceAtLeast(1)
     val h = dt / steps
     for (i in 0 until steps) {
         s.fox += -sin(s.foh) * s.fov * h
         s.foz += -cos(s.foh) * s.fov * h
-        if (s.foGhost <= 0.0) keepOrbOutOfTrunks(s)
+        keepOrbOutOfTrunks(s)
     }
 
-    // Wedged between trunks: it has hardly moved although it is going at speed. It darts off the freest way and slips through the trunks for a moment.
+    // Wedged between trunks: it has hardly moved although it is going at speed. It swings off the freest way (a wide choice, even back).
     s.foStuckT += dt
     if (s.foStuckT >= FOLLOW_STUCK_CHECK) {
         val moved = hypot(s.fox - s.foPx, s.foz - s.foPz)
         val expected = s.fov * s.foStuckT
         s.foPx = s.fox; s.foPz = s.foz; s.foStuckT = 0.0
-        if (s.foGhost <= 0.0 && moved < 0.3 * expected) { orbDart(s, 0.0); s.foGhost = FOLLOW_GHOST }
+        if (moved < 0.3 * expected) orbDart(s, 0.5, PI * 0.9)
     }
 
-    // Nearly caught: a lens kick, and the orb darts off in a new direction (a quick swing, not a snap) with a burst of speed.
+    // Nearly caught: a lens kick, and the orb darts off in a new direction (a swing, not a snap) with a burst of speed.
     if (s.foCool <= 0.0 && hypot(s.fox - s.x, s.foz - s.z) < FOLLOW_CATCH) {
         orbDart(s, FOLLOW_DART_MIN)
         s.fov *= 1.3
         s.foKick = 0.0
         s.foCool = FOLLOW_CATCH_COOLDOWN
-        s.foGhost = FOLLOW_GHOST
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
     }
     if (s.foSnap != 0.0) {
-        val d = s.foSnap * min(1.0, dt * 9.0)
+        val d = s.foSnap * min(1.0, dt * FOLLOW_SWING)
         s.foh += d; s.foSnap -= d
         if (abs(s.foSnap) < 1e-3) s.foSnap = 0.0
     }
@@ -896,7 +915,30 @@ fun placeIntroOrb(s: Simulation) {
     val h = s.heading
     s.fox = s.x - sin(h) * ahead + cos(h) * lat
     s.foz = s.z - cos(h) * ahead - sin(h) * lat
+    nudgeIntroOrb(s)
+    keepOrbOutOfTrunks(s)
     s.foh = h
+}
+
+/**
+ * Gives the trunks a wide berth to the intro orb, smoothly: inside a ring round each trunk it is pushed out the more the nearer it is, so that
+ * its path bends round the trunk (it never jumps), and the hard rule of [keepOrbOutOfTrunks] has next to nothing left to do.
+ */
+private fun nudgeIntroOrb(s: Simulation) {
+    for (tree in s.trees) {
+        if (s.cleared.contains(tree.id)) continue
+        var ddx = s.fox - tree.x; var ddz = s.foz - tree.z
+        if (ddx * ddx + ddz * ddz > 36.0) continue
+        val (cx, cz) = tree.collisionRadii
+        val edge = max(cx, cz) + 0.55                              // the hard edge (see keepOrbOutOfTrunks)
+        val ring = edge + 1.5                                      // the berth
+        val d = hypot(ddx, ddz)
+        if (d >= ring) continue
+        if (d < 1e-6) { ddx = cos(s.heading); ddz = -sin(s.heading) } else { ddx /= d; ddz /= d }
+        val k = smooth01((ring - d) / (ring - edge))
+        val to = d + (ring - d) * k
+        s.fox = tree.x + ddx * to; s.foz = tree.z + ddz * to
+    }
 }
 
 /**
@@ -933,14 +975,14 @@ private fun orbClearance(s: Simulation, h: Double, range: Double): Double {
  * Turns the orb (smoothly, through foSnap) to the freest heading that leads away from the runner and is at least [minTurn] rad off its
  * present one: 24 candidate headings, each scored by how far it is clear of trunks and how directly it leads away.
  */
-private fun orbDart(s: Simulation, minTurn: Double) {
+private fun orbDart(s: Simulation, minTurn: Double, maxDev: Double = 1.75) {
     val away = atan2(-(s.fox - s.x), -(s.foz - s.z))   // the heading that takes it straight away from the runner
     var best = away
     var bestScore = -1e9
     for (k in -12 until 12) {
         val h = s.foh + k * (PI / 12)
         val dev = abs(wrapPi(h - away))
-        if (dev > 1.75 || abs(wrapPi(h - s.foh)) < minTurn) continue
+        if (dev > maxDev || abs(wrapPi(h - s.foh)) < minTurn) continue
         val score = orbClearance(s, h, 14.0) - dev * 3.0
         if (score > bestScore) { bestScore = score; best = h }
     }
@@ -948,7 +990,10 @@ private fun orbDart(s: Simulation, minTurn: Double) {
     s.foOmega = 0.0
 }
 
-private fun keepOrbOutOfTrunks(s: Simulation) {
+/** Pushes the orb out of every trunk it is in; a few passes, so that being pushed out of one into the next is settled too. */
+private fun keepOrbOutOfTrunks(s: Simulation) { repeat(3) { keepOrbOutOfTrunksOnce(s) } }
+
+private fun keepOrbOutOfTrunksOnce(s: Simulation) {
     for (tree in s.trees) {
         if (s.cleared.contains(tree.id)) continue
         var ddx = s.fox - tree.x; var ddz = s.foz - tree.z
