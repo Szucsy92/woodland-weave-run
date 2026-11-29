@@ -126,6 +126,8 @@ class EffectsModel {
             gateLens += gateSpring(s.gateKick, aspect)
             flash += max(0.0, 1 - s.gateKick / .25) * .25
         }
+        // Follow mode: the orb was nearly caught: the same elastic fisheye as a pickup.
+        if (s.foKick >= 0 && s.foKick < GATE_KICK_TIME) lens += gateSpring(s.foKick, out.aspect)
         if (s.warpOut >= 0) {
             lens += if (s.warpOut < GATE_KICK_TIME) gateSpring(s.warpOut, out.aspect) else 0.0
             flash += exp(-s.warpOut * 3.4) * min(1.0, (WARP_EXIT_TIME - s.warpOut) / .5) * .9
@@ -157,7 +159,7 @@ class EffectsModel {
             if (r >= 0 && r < .45) glitch += sin((r / .45) * PI) * 1.1
         }
         // The same smooth purple/green colour split as a tree hit: black hole in and out, passing a gate, finding a secret.
-        glitch += kick(s.warp) + kick(s.warpOut) + kick(s.gateKick)
+        glitch += kick(s.warp) + kick(s.warpOut) + kick(s.gateKick) + kick(s.foKick)
         val lastFound = s.foundAt.values.maxOrNull()
         if (lastFound != null) glitch += kick(s.elapsed - lastFound)
         glitch += warp * .12

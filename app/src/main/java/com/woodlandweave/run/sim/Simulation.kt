@@ -88,6 +88,9 @@ const val FOLLOW_START = 14.0   // the orb's distance ahead of the runner at the
 const val FOLLOW_GAP = 15.0     // the gap it keeps when all goes well: it slows when the runner falls behind, hurries when he closes in
 const val FOLLOW_PLANS = 4      // how many different routes the orb can take (one is chosen at the start of every run, never the same twice in a row)
 const val FOLLOW_FAIL = 38.0    // farther behind than this and the orb is lost: the run is over (m)
+const val FOLLOW_CATCH = 8.0    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
+const val FOLLOW_CATCH_COOLDOWN = 3.0   // seconds before it can be nearly caught again
+const val FOLLOW_DART = 1.1     // how far (rad) it swings off its heading when nearly caught, away from the runner
 
 const val SECRET_CELL = 180
 const val SECRET_CHANCE = 0.4
@@ -477,6 +480,7 @@ class Simulation {
     var universe = 0; var universeAt = 0.0
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
+    var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
     var foPlan = 0; var foPhase = 0.0   // the route the orb takes this run, and where in its waves it starts (kept over a reset: beginRun picks the next)
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
@@ -496,6 +500,7 @@ class Simulation {
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0)
         universe = 0; universeAt = 0.0
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
+        foKick = -1.0; foCool = 0.0; foSnap = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
 }
@@ -691,6 +696,8 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         s.gateKick += dt
         if (s.gateKick >= GATE_KICK_TIME) s.gateKick = -1.0
     }
+    if (s.foKick >= 0) { s.foKick += dt; if (s.foKick >= GATE_KICK_TIME) s.foKick = -1.0 }
+    s.foCool = max(0.0, s.foCool - dt)
     if (s.warpOut >= 0) {
         s.warpOut += dt
         if (s.warpOut >= WARP_EXIT_TIME) s.warpOut = -1.0
@@ -779,6 +786,22 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.fox += -sin(s.foh) * s.fov * h
         s.foz += -cos(s.foh) * s.fov * h
         keepOrbOutOfTrunks(s)
+    }
+
+    // Nearly caught: a lens kick, and the orb darts off to the side away from the runner (a quick swing, not a snap) with a burst of speed.
+    if (s.foCool <= 0.0 && hypot(s.fox - s.x, s.foz - s.z) < FOLLOW_CATCH) {
+        val lateral = (s.x - s.fox) * cos(s.foh) + (s.z - s.foz) * -sin(s.foh)   // + : the runner is on its right
+        val away = if (abs(lateral) < 0.3) (if (kotlin.random.Random.nextBoolean()) 1.0 else -1.0) else if (lateral > 0) 1.0 else -1.0   // + : swing left
+        s.foSnap = away * FOLLOW_DART
+        s.foOmega = 0.0
+        s.fov *= 1.3
+        s.foKick = 0.0
+        s.foCool = FOLLOW_CATCH_COOLDOWN
+    }
+    if (s.foSnap != 0.0) {
+        val d = s.foSnap * min(1.0, dt * 9.0)
+        s.foh += d; s.foSnap -= d
+        if (abs(s.foSnap) < 1e-3) s.foSnap = 0.0
     }
 }
 

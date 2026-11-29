@@ -101,6 +101,7 @@ class GameEngine(
     private var lastRing = -1
     private var lastWarp = -1.0
     private var lastDive = -1.0
+    private var lastFoKick = -1.0
     private var lastWarpOut = -1.0
     private var activePower: PowerUpType? = null
     private var leavingPower: PowerUpType? = null
@@ -308,6 +309,8 @@ class GameEngine(
         if (s.dive >= 0 && lastDive < 0) { buzz(40, 30, 60, 30, 80); audio.cue(Cue.GHOST) }   // into the day gate
         if (s.dive < 0 && lastDive >= 0) audio.cue(Cue.END)                                   // out of it
         lastDive = s.dive
+        if (s.foKick >= 0 && lastFoKick < 0) { buzz(40, 30, 60); audio.cue(Cue.GHOST) }   // Follow: the orb was nearly caught
+        lastFoKick = s.foKick
     }
 
     private fun updateOrbs(raw: Double) {
