@@ -708,7 +708,10 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     }
     if (surviveOn(s) && (s.phase == Phase.FALLING || s.phase == Phase.FALLEN)) s.threat = 1.0
     else s.threat = max(0.0, s.threat - dt)
-    if (s.phase == Phase.AWAKENING && s.phaseTime >= 1.15) { s.phase = Phase.RUNNING; s.phaseTime = 0.0 }
+    if (s.phase == Phase.AWAKENING && s.phaseTime >= 1.15) {
+        s.phase = Phase.RUNNING; s.phaseTime = 0.0
+        if (s.mode == GameMode.FOLLOW) s.foKick = 0.0   // Follow: the start of the chase, with the same lens kick as a near-catch
+    }
     if (s.phase == Phase.FALLING && s.phaseTime >= 2.8) { s.phase = Phase.FALLEN; s.phaseTime = 2.8 }
     if (s.mode == GameMode.SURVIVE) {
         if (s.surviveTime >= 0) s.surviveTime += dt
