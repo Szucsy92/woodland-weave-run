@@ -602,9 +602,9 @@ vec3 linearToSrgb(vec3 c) {
 // A thin, rippling sheet: where a doubly domain-warped field crosses zero. The warp is what makes it flow and morph.
 float veil(vec3 p, float t) {
   vec3 q = p * 1.8;
-  q += 0.55 * sin(q.yzx * 1.7 + vec3(t * 0.7, t * 0.5, t * 0.6));
-  q += 0.35 * sin(q.zxy * 2.9 - vec3(t * 0.9, t * 0.6, t * 0.8));
-  float n = sin(q.x * 2.1 + sin(q.y * 1.9 + t * 0.4)) + sin(q.z * 2.3 + sin(q.x * 1.7 - t * 0.35));
+  q += 0.55 * sin(q.yzx * 1.7 + vec3(t * 0.91, t * 0.65, t * 0.78));
+  q += 0.35 * sin(q.zxy * 2.9 - vec3(t * 1.17, t * 0.78, t * 1.04));
+  float n = sin(q.x * 2.1 + sin(q.y * 1.9 + t * 0.52)) + sin(q.z * 2.3 + sin(q.x * 1.7 - t * 0.455));
   return exp(-n * n * 5.0);   // thinner sheets, so there is dark space between them
 }
 void main() {
