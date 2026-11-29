@@ -422,6 +422,7 @@ class GameEngine(
         c.ex = s.x + fall * .45 + leanAmount * .3 + stepX
         c.ey = groundHeight(s.x, s.z) + 1.6 - fall * 1.28 + bob
         c.ez = s.z + fall * .65 + stepZ
+        if (lying) keepCameraOutOfTrunks(c, s)
         val canLook = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
         val lookTarget = if (canLook) steering * .5 else 0.0
         menuLook += (lookTarget - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
@@ -463,6 +464,48 @@ class GameEngine(
         lampIntensity = 65 * flicker
     }
 
+    private val camPush = DoubleArray(2)
+
+    /**
+     * The final hit: the fall must never put the eye inside a trunk. The camera bounces back off every nearby trunk (eased in over the first
+     * moments of the fall, so it reads as a rebound), and whatever the easing has not yet cleared is pushed out at once, so no frame looks
+     * into the bark. Only the camera moves: the simulation does not change.
+     */
+    private fun keepCameraOutOfTrunks(c: CameraPose, s: Simulation) {
+        val soft = smoothstep(s.phaseTime, 0.0, .35)
+        pushOutOfTrunks(c.ex, c.ez, s, CAM_BOUNCE_CLEAR)
+        c.ex += (camPush[0] - c.ex) * soft; c.ez += (camPush[1] - c.ez) * soft
+        pushOutOfTrunks(c.ex, c.ez, s, CAM_HARD_CLEAR)
+        c.ex = camPush[0]; c.ez = camPush[1]
+    }
+
+    /** Moves (x, z) out of every trunk's elliptical footprint grown by [extra] metres; the result goes to [camPush]. */
+    private fun pushOutOfTrunks(x0: Double, z0: Double, s: Simulation, extra: Double) {
+        var x = x0; var z = z0
+        for (pass in 0 until 3) {            // a second trunk may lie right behind the first
+            var moved = false
+            for (tree in s.trees) {
+                if (s.cleared.contains(tree.id)) continue
+                val dx = x - tree.x; val dz = z - tree.z
+                if (dx * dx + dz * dz > 25.0) continue
+                val (cx, cz) = tree.collisionRadii
+                val rx = cx + extra; val rz = cz + extra
+                val nx = dx / rx; val nz = dz / rz
+                val d2 = nx * nx + nz * nz
+                if (d2 >= 1.0) continue
+                moved = true
+                val d = kotlin.math.sqrt(d2)
+                if (d < 1e-6) {              // dead centre: back away along the way the runner came from
+                    x = tree.x + sin(s.heading) * rx; z = tree.z + cos(s.heading) * rz
+                } else {
+                    x = tree.x + nx / d * rx; z = tree.z + nz / d * rz
+                }
+            }
+            if (!moved) break
+        }
+        camPush[0] = x; camPush[1] = z
+    }
+
     // ---- publishing to Compose --------------------------------------------------------------
 
     private fun publish(force: Boolean) {
@@ -493,5 +536,10 @@ class GameEngine(
         if (next != published || menuPhase) { published = next; _ui.value = next }
     }
 
-    companion object { const val FOREST_POLLEN_COUNT = 24 }
+    companion object {
+        const val FOREST_POLLEN_COUNT = 24
+        /** How far outside a trunk's collision footprint the eye is kept after the final hit: the rebound, and the least that is ever allowed (m). */
+        const val CAM_BOUNCE_CLEAR = .8
+        const val CAM_HARD_CLEAR = .45
+    }
 }
