@@ -210,4 +210,47 @@ class SimulationTest {
         repeat(30) { stepSimulation(s, 0.0, 0.05) }
         assertEquals(Phase.MENU, s.phase)
     }
+
+    /** Normalised distance of the Follow orb from a trunk's clearance ellipse: below 1 it is inside the trunk. */
+    private fun orbTrunkE(s: Simulation, tree: Tree): Double {
+        val (cx, cz) = tree.collisionRadii
+        val ddx = s.fox - tree.x; val ddz = s.foz - tree.z
+        return kotlin.math.sqrt((ddx / (cx + FOLLOW_CLEAR)) * (ddx / (cx + FOLLOW_CLEAR)) + (ddz / (cz + FOLLOW_CLEAR)) * (ddz / (cz + FOLLOW_CLEAR)))
+    }
+
+    /** A trunk dead ahead of the orb (nothing left to slide along): it goes round it, stays finite, and does not stay pinned to the bark. */
+    @Test fun followOrbGetsPastATrunkDeadAhead() {
+        val s = Simulation()
+        s.mode = GameMode.FOLLOW
+        beginRun(s)
+        val tree = Tree(0.0, -40.0, 1.0, "t")
+        s.trees = listOf(tree)
+        s.phase = Phase.RUNNING; s.foIntro = false
+        s.x = 10.0; s.z = -20.0; s.heading = 0.0                 // the runner passes well to the side of the trunk
+        s.fox = 0.0; s.foz = -34.0; s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0
+        s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+        val x0 = s.fox; val z0 = s.foz
+        for (i in 0 until 360) {
+            stepSimulation(s, 0.0, 1.0 / 60)
+            if (s.phase != Phase.RUNNING) break
+            assertTrue(s.fox.isFinite() && s.foz.isFinite() && s.foh.isFinite() && s.fov.isFinite())
+            assertTrue("orb inside the trunk at step $i", orbTrunkE(s, tree) >= 0.999)
+        }
+        assertTrue(kotlin.math.hypot(s.fox - x0, s.foz - z0) > 8.0)   // it got somewhere
+    }
+
+    /** A trunk the shockwave has committed to but that is still drawn (clearedAt in the future) is still a trunk for the Follow orb. */
+    @Test fun followOrbRespectsATrunkUntilTheShockwaveHasRemovedIt() {
+        val s = Simulation()
+        s.mode = GameMode.FOLLOW
+        beginRun(s)
+        val tree = Tree(0.0, -30.0, 1.0, "t")
+        s.trees = listOf(tree)
+        s.phase = Phase.RUNNING; s.foIntro = false
+        s.x = 0.0; s.z = -16.0; s.heading = 0.0
+        s.fox = 0.3; s.foz = -29.8; s.foh = 0.0; s.fov = BASE_SPEED   // inside the trunk's clearance
+        s.cleared.add(tree.id); s.clearedAt[tree.id] = s.elapsed + 5.0
+        stepSimulation(s, 0.0, 1.0 / 60)
+        assertTrue(orbTrunkE(s, tree) >= 0.999)
+    }
 }

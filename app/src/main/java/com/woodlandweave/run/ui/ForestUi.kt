@@ -392,7 +392,8 @@ private fun OrbCompass(engine: GameEngine) {
         val beyond = abs(bearing) - halfH                       // rad past the screen edge (< 0: still in view)
         val off = if (on) ((beyond + 0.12f) / 0.35f).coerceIn(0f, 1f) else 0f
         val danger = ((gap - FOLLOW_GAP.toFloat()) / (FOLLOW_FAIL.toFloat() - FOLLOW_GAP.toFloat())).coerceIn(0f, 1f)
-        val warn = if (on) ((gap - 24f) / 12f).coerceIn(0f, 1f) * 0.75f else 0f   // in view but far: a marker on the top edge
+        val warnFrom = FOLLOW_GAP.toFloat() + 9f     // where the orb is already slowing for the runner (see stepFollowOrb); full strength at the point it is lost
+        val warn = if (on) ((gap - warnFrom) / (FOLLOW_FAIL.toFloat() - warnFrom)).coerceIn(0f, 1f) * 0.75f else 0f   // in view but far: a marker on the top edge
         val target = maxOf(off * (0.75f + 0.25f * danger), warn * (1f - off))
         val glow by animateFloatAsState(target, tween(140), label = "orbGlow")
         Box(Modifier.fillMaxSize().drawBehind {
