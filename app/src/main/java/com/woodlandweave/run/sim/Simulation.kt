@@ -97,6 +97,7 @@ const val FOLLOW_STUCK_CHECK = 0.5   // it is wedged when it has hardly moved ov
 const val FOLLOW_BEHIND = 9.0   // how far behind the runner it starts (m)
 const val FOLLOW_SIDE = 4.0     // and how far to the side (m)
 const val FOLLOW_RUSH = 12.0    // how much faster than the runner it goes while overtaking (m/s)
+const val FOLLOW_DELAY = 1.0    // the intro starts with this many seconds of the orb keeping the runner's pace, out of sight behind him
 const val FOLLOW_SHOW = 2.5     // it enters the picture when it is this far ahead of the runner: the lens kick and the sound start then (m)
 
 const val SECRET_CELL = 180
@@ -528,7 +529,7 @@ fun beginRun(s: Simulation) {
         s.fox = side * (FOLLOW_SIDE + (r.nextDouble() - 0.5))
         s.foz = FOLLOW_BEHIND
         s.foh = side * 0.1                       // slightly inward: + heading turns left
-        s.fov = BASE_SPEED + FOLLOW_RUSH
+        s.fov = BASE_SPEED                       // it first keeps the runner's pace (FOLLOW_DELAY), then rushes
         s.foLane = -side * r.nextDouble() * 2.0  // it ends up on the other side of the runner's path, or near it
         s.foIntro = true
     }
@@ -782,11 +783,14 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     }
     val live = 1.0 + 0.10 * sin(0.53 * t + 0.7) + 0.06 * sin(1.31 * t + 2.2) + 0.04 * sin(2.9 * t)
     val band = 1.0 - ((gap - FOLLOW_GAP) * 0.035).coerceIn(-0.12, 0.30)
-    val target = if (s.foIntro) runner + FOLLOW_RUSH * ((FOLLOW_START - ahead) / 7.0).coerceIn(0.12, 1.0) else runner * live * band
-    s.fov += (target - s.fov) * min(1.0, dt * 2.5)
+    val waiting = s.foIntro && s.foIntroT < FOLLOW_DELAY     // the intro's first second: it keeps the runner's pace, out of sight behind him
+    val target = if (waiting) runner
+        else if (s.foIntro) runner + FOLLOW_RUSH * ((FOLLOW_START - ahead) / 7.0).coerceIn(0.12, 1.0)
+        else runner * live * band
+    s.fov += (target - s.fov) * min(1.0, dt * (if (s.foIntro) 8.0 else 2.5))   // the rush is a quick launch
 
     s.foGhost = max(0.0, s.foGhost - dt)
-    var want = if (s.foIntro) (((s.fox - s.foLane) * 0.10).coerceIn(-0.4, 0.4) - s.foh) * 2.5 else followCurve(s.foPlan, t, s.foPhase)
+    var want = if (s.foIntro) (((s.fox - (if (waiting) s.fox else s.foLane)) * 0.10).coerceIn(-0.4, 0.4) - s.foh) * 2.5 else followCurve(s.foPlan, t, s.foPhase)
     val dx = -sin(s.foh); val dz = -cos(s.foh)
     val rx0 = cos(s.foh); val rz0 = -sin(s.foh)                    // its right
     if (s.foGhost <= 0.0) for (tree in s.trees) {
@@ -813,7 +817,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         if (s.foGhost <= 0.0) keepOrbOutOfTrunks(s)
     }
 
-    if (s.foIntro && (ahead >= FOLLOW_START - 0.3 || s.foIntroT > 5.0)) {
+    if (s.foIntro && (ahead >= FOLLOW_START - 0.3 || s.foIntroT > 6.0)) {
         s.foIntro = false
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
     }
@@ -842,6 +846,12 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         if (abs(s.foSnap) < 1e-3) s.foSnap = 0.0
     }
 }
+
+/**
+ * Whether the Follow orb (its sphere, halo and light) is drawn: not in the menu, and not before it has rushed into view during the intro.
+ */
+fun followOrbShown(s: Simulation): Boolean =
+    s.mode == GameMode.FOLLOW && (s.phase == Phase.RUNNING || s.phase == Phase.FALLING) && (!s.foIntro || s.foKicked)
 
 private fun wrapPi(a: Double): Double {
     var d = a

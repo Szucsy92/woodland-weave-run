@@ -429,7 +429,7 @@ class GameEngine(
         // The camera only pitches (down into the hole, then up at the new sky, then level): it never rolls and never swings round.
         val dive = if (s.dive >= 0) min(1.0, s.dive / DAYGATE_TIME) else -1.0
         val vh = s.heading + menuLook
-        if (s.mode == GameMode.FOLLOW && running) {
+        if (s.mode == GameMode.FOLLOW && running && !s.foIntro) {     // the glow only starts once the orb has rushed past
             var d = kotlin.math.atan2(-(s.fox - c.ex), -(s.foz - c.ez)) - vh
             while (d > PI) d -= 2 * PI
             while (d < -PI) d += 2 * PI

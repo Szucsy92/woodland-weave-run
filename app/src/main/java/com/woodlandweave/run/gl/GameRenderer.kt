@@ -982,7 +982,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         java.util.Arrays.fill(localLightColors, 0f)
         java.util.Arrays.fill(occ, 0f)
         // The orb of the Follow mode lights its surroundings (the ground and the trunks) just like a power-up does: it takes the first slot.
-        val slot0 = if (s.mode == GameMode.FOLLOW) 1 else 0
+        val slot0 = if (followOrbShown(s)) 1 else 0
         val lightCount = (if (feat.rank >= 2) 4 else if (feat.rank >= 1) 2 else 1) - slot0
         val baseIntensity = if (feat.rank >= 2) 19f else if (feat.rank >= 1) 13f else 8f
         val lightRadius = if (feat.rank >= 2) 15.5f else if (feat.rank >= 1) 14f else 12.5f
@@ -1225,7 +1225,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** The power-up spheres: glass with slowly morphing, rippling veils inside (see Shaders.ORB_FS). */
     private fun drawFlowOrbs(e: GameEngine) {
         val sim = e.sim
-        val follow = sim.mode == GameMode.FOLLOW      // the red orb of the Follow mode: the same sphere, red
+        val follow = followOrbShown(sim)      // the red orb of the Follow mode: the same sphere, red
         var any = follow
         for (o in e.orbs) if (o.taken == null) { any = true; break }
         if (!any) return
@@ -1899,7 +1899,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             bOrbHalo.add(o.p.x, py, o.p.z, v.SIZE, v.SIZE, orbColor(o.p.type), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), v.HEIGHT)
         }
         val fs = e.sim
-        if (fs.mode == GameMode.FOLLOW) {
+        if (followOrbShown(fs)) {
             val py = groundHeight(fs.fox, fs.foz) + v.HEIGHT
             bOrbHalo.add(fs.fox, py, fs.foz, v.SIZE, v.SIZE, Palette.ember, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), v.HEIGHT)
         }
