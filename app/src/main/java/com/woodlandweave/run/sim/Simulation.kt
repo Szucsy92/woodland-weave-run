@@ -31,7 +31,7 @@ const val EXIT_TIME = 0.9
 enum class PauseState { NONE, SLOWING, PAUSED, RESUMING, EXITING }
 enum class Phase { MENU, AWAKENING, RUNNING, FALLING, FALLEN }
 enum class Difficulty { EASY, NORMAL, HARD }
-enum class GameMode { CLASSIC, SURVIVE, FREEROAM }
+enum class GameMode { CLASSIC, SURVIVE, FREEROAM, FOLLOW }
 enum class PowerUpType { FREEZER, GHOST, SHOCKWAVE }
 enum class ForestMood { MANUAL, AUTO }
 /** The Christmas theme: AUTO turns it on from 24 December to 31 December by itself; ON / OFF force it (for testing). */
@@ -81,6 +81,11 @@ const val SURVIVE_DARK_AT = 10.0
 const val LIGHTS_DIE = 1.2
 const val DARK_PAUSE = 1.75
 const val FREEROAM_TURN = 1.5
+
+// Follow mode: a red orb leads the way, the runner has to keep up with it wherever it goes.
+const val FOLLOW_START = 14.0   // the orb's distance ahead of the runner at the start (m)
+const val FOLLOW_GAP = 15.0     // the gap it keeps when all goes well: it slows when the runner falls behind, hurries when he closes in
+const val FOLLOW_FAIL = 38.0    // farther behind than this and the orb is lost: the run is over (m)
 
 const val SECRET_CELL = 180
 const val SECRET_CHANCE = 0.4
@@ -468,6 +473,8 @@ class Simulation {
     var gateKick = -1.0   // seconds since the gate was passed; < 0 when idle
     var warp = -1.0; var warpOut = -1.0; var warpHole = ""; var warpFrom = Point(0.0, 0.0)
     var universe = 0; var universeAt = 0.0
+    // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
+    var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
     var dive = -1.0; var diveFlipped = false; var daySide = 0; var lastDayGate = ""
@@ -485,6 +492,7 @@ class Simulation {
         surviveTime = -1.0; lastGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0)
         universe = 0; universeAt = 0.0
+        fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
 }
@@ -675,6 +683,8 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     if (s.dive >= 0) { stepDive(s, dt); return }   // falling through a day gate: no steering, no collisions
     val level = levelOf(s.difficulty)
     val free = s.mode == GameMode.FREEROAM
+    val roam = free || s.mode == GameMode.FOLLOW   // the heading is free: the runner goes wherever the orb leads
+    if (s.mode == GameMode.FOLLOW) stepFollowOrb(s, dt)
     val count = ceil(dt / (1.0 / 120)).toInt()
     if (count <= 0) return
     val sub = dt / count
@@ -686,7 +696,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
             (if (s.powerUp == PowerUpType.FREEZER) 0.55 else 1.0) *
             (1 + chaos * 0.2 * sin(s.warp * 3.1))
         if (chaos > 0) s.heading += chaos * (sin(s.warp * 2.1) * cos(s.warp * 0.73 + 1.3) * 0.7 + sin(s.warp * 5.3) * 0.25) * sub
-        s.heading = if (free) s.heading - steering * FREEROAM_TURN * sub
+        s.heading = if (roam) s.heading - steering * FREEROAM_TURN * sub
         else max(-MAX_HEADING, min(MAX_HEADING, s.heading - steering * 1.7 * sub))
         s.pushX *= exp(-7 * sub)
         s.pushZ *= exp(-7 * sub)
@@ -696,9 +706,43 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         s.stride += strideMultiplier(speed) * STRIDE_RATE * sub
         for (tree in s.trees) collide(s, tree)
     }
+    if (s.mode == GameMode.FOLLOW && s.phase == Phase.RUNNING && hypot(s.fox - s.x, s.foz - s.z) > FOLLOW_FAIL) {
+        s.phase = Phase.FALLING; s.phaseTime = 0.0      // the orb is lost
+    }
     if (free && s.warp < 0 && s.phase == Phase.RUNNING) {
         for (hole in holesAround(s.x, s.z, s.universe)) if (enterHole(s, hole)) break
     }
+}
+
+/**
+ * The orb of the Follow mode. It goes on at the runner's own pace, a little quicker, a little slower, as a living thing would (slow
+ * waves of speed that never add up to much), and its path is a smooth curve: its turning rate is a sum of slow waves, low-passed, so the
+ * heading changes continuously. It steers round the trunks it comes to, and keeps a gap the runner can hold: it slows when he lags.
+ */
+fun stepFollowOrb(s: Simulation, dt: Double) {
+    val level = levelOf(s.difficulty)
+    val t = s.elapsed
+    val runner = min(level.maxSpeed, BASE_SPEED + s.distance / level.accel)
+    val gap = hypot(s.fox - s.x, s.foz - s.z)
+    val live = 1.0 + 0.10 * sin(0.53 * t + 0.7) + 0.06 * sin(1.31 * t + 2.2) + 0.04 * sin(2.9 * t)
+    val band = 1.0 - ((gap - FOLLOW_GAP) * 0.035).coerceIn(-0.12, 0.30)
+    s.fov += (runner * live * band - s.fov) * min(1.0, dt * 2.5)
+
+    var want = 0.45 * sin(0.31 * t + 1.3) + 0.30 * sin(0.77 * t + 0.4) + 0.18 * sin(1.9 * t + 2.1)
+    val dx = -sin(s.foh); val dz = -cos(s.foh)
+    for (tree in s.trees) {
+        val rx = tree.x - s.fox; val rz = tree.z - s.foz
+        val d2 = rx * rx + rz * rz
+        if (d2 > 81.0) continue
+        if (rx * dx + rz * dz <= 0.0) continue                 // behind it
+        val w = 1.0 - sqrt(d2) / 9.0
+        val lateral = rx * cos(s.foh) - rz * sin(s.foh)         // + : the trunk is on its right, so turn left
+        want += (if (lateral >= 0) 1.0 else -1.0) * w * w * 3.0
+    }
+    s.foOmega += (want.coerceIn(-1.6, 1.6) - s.foOmega) * min(1.0, dt * 3.0)
+    s.foh += s.foOmega * dt
+    s.fox += -sin(s.foh) * s.fov * dt
+    s.foz += -cos(s.foh) * s.fov * dt
 }
 
 // ---- input helpers ----------------------------------------------------------------------------

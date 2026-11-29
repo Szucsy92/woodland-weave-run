@@ -457,7 +457,7 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
         UpdateBanner(updates)
         Spacer(Modifier.height(12.dp))
         // The three game modes live here, right where a run starts.
-        Seg(listOf(GameMode.CLASSIC to "Classic", GameMode.SURVIVE to "Survive", GameMode.FREEROAM to "Freeroam"), s.mode, a.setMode, fill = true)
+        Seg(listOf(GameMode.CLASSIC to "Classic", GameMode.SURVIVE to "Survive", GameMode.FREEROAM to "Freeroam", GameMode.FOLLOW to "Follow"), s.mode, a.setMode, fill = true)
     }
 }
 

@@ -1212,7 +1212,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** The power-up spheres: glass with slowly morphing, rippling veils inside (see Shaders.ORB_FS). */
     private fun drawFlowOrbs(e: GameEngine) {
-        var any = false
+        val sim = e.sim
+        val follow = sim.mode == GameMode.FOLLOW      // the red orb of the Follow mode: the same sphere, red
+        var any = follow
         for (o in e.orbs) if (o.taken == null) { any = true; break }
         if (!any) return
         val p = orbProg
@@ -1232,6 +1234,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val py = groundHeight(o.p.x, o.p.z) + Visuals.OrbSphere.HEIGHT
             place(parent, o.p.x, py, o.p.z, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
             uploadOne(orbMesh(o.p.x, py, o.p.z), parent)
+        }
+        if (follow) {
+            u3(p, "uColor", Palette.ember)
+            val py = groundHeight(sim.fox, sim.foz) + Visuals.OrbSphere.HEIGHT + sin(animT * 1.7) * .1
+            place(parent, sim.fox, py, sim.foz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
+            uploadOne(orbMesh(sim.fox, py, sim.foz), parent)
         }
         GL.glDisable(GL.GL_CULL_FACE); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
         GL.glUseProgram(litProg)   // the code that follows sets litProg's uniforms without binding it again
@@ -1877,6 +1885,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (o.taken != null) continue
             val py = groundHeight(o.p.x, o.p.z) + v.HEIGHT
             bOrbHalo.add(o.p.x, py, o.p.z, v.SIZE, v.SIZE, orbColor(o.p.type), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), v.HEIGHT)
+        }
+        val fs = e.sim
+        if (fs.mode == GameMode.FOLLOW) {
+            val py = groundHeight(fs.fox, fs.foz) + v.HEIGHT
+            bOrbHalo.add(fs.fox, py, fs.foz, v.SIZE, v.SIZE, Palette.ember, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), v.HEIGHT)
         }
     }
 
