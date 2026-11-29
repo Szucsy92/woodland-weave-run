@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -352,8 +353,10 @@ private fun Hud(ui: UiState) {
 }
 
 /**
- * Follow mode: when the orb is out of the picture, a narrow red glow on the screen edge it is on says which way to turn. It starts just
- * before the orb leaves the view, grows as it goes further round, and is stronger the nearer the orb is to being lost (FOLLOW_FAIL).
+ * Follow mode: a red glow on the screen's edge points to the orb like a compass, and slides round the screen with the orb's bearing
+ * (forward is up): along the top while it is ahead, down the left or right edge when it is beside you, into the bottom corner when it
+ * is behind-left / behind-right and along the bottom when it is straight behind. It shows when the orb is out of the picture; fainter,
+ * along the top edge, also when the orb is in view but far (nearly lost). Stronger the nearer the orb is to being lost (FOLLOW_FAIL).
  */
 @Composable
 private fun OrbCompass(engine: GameEngine) {
@@ -361,9 +364,24 @@ private fun OrbCompass(engine: GameEngine) {
     var bearing by remember { mutableStateOf(0f) }
     var gap by remember { mutableStateOf(0f) }
     LaunchedEffect(engine) {
+        var last = 0L
+        var wasOn = false
         while (true) {
-            withFrameNanos {
-                on = engine.orbHintOn; bearing = engine.orbBearing.toFloat(); gap = engine.orbGap.toFloat()
+            withFrameNanos { now ->
+                val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.1f)
+                last = now
+                val live = engine.orbHintOn
+                val raw = engine.orbBearing.toFloat()
+                if (!live || !wasOn) bearing = raw
+                else {
+                    // Smoothed along the shortest way round, so it never jumps when the orb passes straight behind.
+                    var d = raw - bearing
+                    while (d > kotlin.math.PI.toFloat()) d -= 2f * kotlin.math.PI.toFloat()
+                    while (d < -kotlin.math.PI.toFloat()) d += 2f * kotlin.math.PI.toFloat()
+                    bearing += d * minOf(1f, dt * 12f)
+                }
+                wasOn = live
+                on = live; gap = engine.orbGap.toFloat()
             }
         }
     }
@@ -372,34 +390,56 @@ private fun OrbCompass(engine: GameEngine) {
         // The renderer's field of view is 72 degrees vertical: the half-angle across the screen follows from the aspect ratio.
         val halfH = kotlin.math.atan(kotlin.math.tan(Math.toRadians(36.0)) * aspect).toFloat()
         val beyond = abs(bearing) - halfH                       // rad past the screen edge (< 0: still in view)
-        val strength = if (on) ((beyond + 0.12f) / 0.35f).coerceIn(0f, 1f) else 0f
+        val off = if (on) ((beyond + 0.12f) / 0.35f).coerceIn(0f, 1f) else 0f
         val danger = ((gap - FOLLOW_GAP.toFloat()) / (FOLLOW_FAIL.toFloat() - FOLLOW_GAP.toFloat())).coerceIn(0f, 1f)
-        val target = strength * (0.55f + 0.45f * danger)
-        val left by animateFloatAsState(if (bearing > 0f) target else 0f, tween(140), label = "orbLeft")
-        val right by animateFloatAsState(if (bearing > 0f) 0f else target, tween(140), label = "orbRight")
+        val warn = if (on) ((gap - 24f) / 12f).coerceIn(0f, 1f) * 0.75f else 0f   // in view but far: a marker on the top edge
+        val target = maxOf(off * (0.55f + 0.45f * danger), warn * (1f - off))
+        val glow by animateFloatAsState(target, tween(140), label = "orbGlow")
         Box(Modifier.fillMaxSize().drawBehind {
-            if (left > 0.01f) orbEdge(left, true)
-            if (right > 0.01f) orbEdge(right, false)
+            if (glow > 0.01f) orbGlow(glow, bearing, halfH)
         })
     }
 }
 
-/** One narrow red edge glow (a soft band and a thin bright rim), [alpha] 0..1. */
-private fun DrawScope.orbEdge(alpha: Float, left: Boolean) {
+/**
+ * One soft red glow centred on the screen's outline, where the orb's bearing points: its place runs round the left half of the outline
+ * (top centre, top-left corner, left middle, bottom-left corner, bottom centre) and is mirrored for the right. It is stretched along the
+ * edge it sits on and round in the corners, so it fills a corner when the orb is diagonal. [alpha] 0..1.
+ */
+private fun DrawScope.orbGlow(alpha: Float, bearing: Float, halfH: Float) {
+    val w = size.width; val h = size.height
+    val b = abs(bearing)
+    val pi = kotlin.math.PI.toFloat()
+    val b1 = 0.6f * halfH      // ahead and a little to the side: top edge up to the corner
+    val b3 = 2.356f            // 135 degrees: behind-left / behind-right is the bottom corner
+    var x: Float
+    val y: Float
+    when {
+        b <= b1 -> { x = w / 2f - (w / 2f) * (b / b1); y = 0f }                                   // top centre -> top-left corner
+        b <= halfH -> { x = 0f; y = (h / 2f) * ((b - b1) / (halfH - b1)) }                        // corner -> left middle (the edge of the view)
+        b <= b3 -> { x = 0f; y = h / 2f + (h / 2f) * ((b - halfH) / (b3 - halfH)) }               // left middle -> bottom-left corner
+        else -> { x = (w / 2f) * ((b - b3) / (pi - b3)); y = h }                                  // bottom-left corner -> bottom centre
+    }
+    if (bearing < 0f) x = w - x
+    val toSide = minOf(x, w - x)
+    val toTop = minOf(y, h - y)
+    var sx = 1f
+    var sy = 1f
+    if (toSide < toTop) sy = 1f + 0.8f * (toTop / (0.25f * h)).coerceIn(0f, 1f)   // on a side edge: stretched up and down
+    else sx = 1f + 0.8f * (toSide / (0.25f * w)).coerceIn(0f, 1f)                 // on the top or bottom: stretched across
+    val r = 0.26f * h
+    val c = Offset(x, y)
     val red = Color(0xFFFF3B30)
-    val w = 44.dp.toPx()
-    val rim = 3.dp.toPx()
-    val edge = if (left) 0f else size.width
-    val inner = if (left) w else size.width - w
-    drawRect(
-        Brush.horizontalGradient(listOf(red.copy(alpha = .60f * alpha), red.copy(alpha = .20f * alpha), Color.Transparent), startX = edge, endX = inner),
-        Offset(if (left) 0f else size.width - w, 0f), Size(w, size.height),
-    )
-    val rimInner = if (left) rim else size.width - rim
-    drawRect(
-        Brush.horizontalGradient(listOf(Color.White.copy(alpha = .40f * alpha), Color.Transparent), startX = edge, endX = rimInner),
-        Offset(if (left) 0f else size.width - rim, 0f), Size(rim, size.height),
-    )
+    withTransform({ scale(sx, sy, c) }) {
+        drawCircle(
+            Brush.radialGradient(
+                0f to red.copy(alpha = .62f * alpha), .35f to red.copy(alpha = .30f * alpha),
+                .7f to red.copy(alpha = .10f * alpha), 1f to Color.Transparent,
+                center = c, radius = r,
+            ),
+            radius = r, center = c,
+        )
+    }
 }
 
 @Composable
