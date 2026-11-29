@@ -393,7 +393,7 @@ private fun OrbCompass(engine: GameEngine) {
         val off = if (on) ((beyond + 0.12f) / 0.35f).coerceIn(0f, 1f) else 0f
         val danger = ((gap - FOLLOW_GAP.toFloat()) / (FOLLOW_FAIL.toFloat() - FOLLOW_GAP.toFloat())).coerceIn(0f, 1f)
         val warn = if (on) ((gap - 24f) / 12f).coerceIn(0f, 1f) * 0.75f else 0f   // in view but far: a marker on the top edge
-        val target = maxOf(off * (0.55f + 0.45f * danger), warn * (1f - off))
+        val target = maxOf(off * (0.75f + 0.25f * danger), warn * (1f - off))
         val glow by animateFloatAsState(target, tween(140), label = "orbGlow")
         Box(Modifier.fillMaxSize().drawBehind {
             if (glow > 0.01f) orbGlow(glow, bearing, halfH)
@@ -425,19 +425,27 @@ private fun DrawScope.orbGlow(alpha: Float, bearing: Float, halfH: Float) {
     val toTop = minOf(y, h - y)
     var sx = 1f
     var sy = 1f
-    if (toSide < toTop) sy = 1f + 0.8f * (toTop / (0.25f * h)).coerceIn(0f, 1f)   // on a side edge: stretched up and down
-    else sx = 1f + 0.8f * (toSide / (0.25f * w)).coerceIn(0f, 1f)                 // on the top or bottom: stretched across
-    val r = 0.26f * h
+    if (toSide < toTop) sy = 1f + 1.4f * (toTop / (0.25f * h)).coerceIn(0f, 1f)   // on a side edge: stretched up and down
+    else sx = 1f + 1.4f * (toSide / (0.25f * w)).coerceIn(0f, 1f)                 // on the top or bottom: stretched across
+    val r = 0.5f * h
     val c = Offset(x, y)
     val red = Color(0xFFFF3B30)
     withTransform({ scale(sx, sy, c) }) {
+        // A wide soft body and a tighter, brighter core on the edge itself.
         drawCircle(
             Brush.radialGradient(
-                0f to red.copy(alpha = .62f * alpha), .35f to red.copy(alpha = .30f * alpha),
-                .7f to red.copy(alpha = .10f * alpha), 1f to Color.Transparent,
+                0f to red.copy(alpha = .75f * alpha), .3f to red.copy(alpha = .45f * alpha),
+                .65f to red.copy(alpha = .18f * alpha), 1f to Color.Transparent,
                 center = c, radius = r,
             ),
             radius = r, center = c,
+        )
+        drawCircle(
+            Brush.radialGradient(
+                0f to Color(0xFFFF8A80).copy(alpha = .65f * alpha), 1f to Color.Transparent,
+                center = c, radius = r * 0.3f,
+            ),
+            radius = r * 0.3f, center = c,
         )
     }
 }
