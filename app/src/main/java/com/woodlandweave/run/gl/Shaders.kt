@@ -591,7 +591,7 @@ void main() {
 precision highp float;
 in vec3 vW; in vec3 vC; in float vR;
 uniform vec3 uColor, uCam, uFog;
-uniform float uT, uSteps, uGlow, uAlpha, uFogNear, uFogFar, uEncode;
+uniform float uT, uSteps, uGlow, uAlpha, uFade, uFogNear, uFogFar, uEncode;
 out vec4 o;
 vec3 linearToSrgb(vec3 c) {
   c = max(c, vec3(0.0));
@@ -605,7 +605,7 @@ float veil(vec3 p, float t) {
   q += 0.55 * sin(q.yzx * 1.7 + vec3(t * 0.7, t * 0.5, t * 0.6));
   q += 0.35 * sin(q.zxy * 2.9 - vec3(t * 0.9, t * 0.6, t * 0.8));
   float n = sin(q.x * 2.1 + sin(q.y * 1.9 + t * 0.4)) + sin(q.z * 2.3 + sin(q.x * 1.7 - t * 0.35));
-  return exp(-n * n * 5.0);   // thinner sheets, so there is dark space between them
+  return exp(-n * n * 3.6);   // thin sheets with dark space between them, but wide enough for the few ray steps not to miss them
 }
 void main() {
   vec3 rd = normalize(vW - uCam);
@@ -618,14 +618,17 @@ void main() {
   float t = uT + dot(vC.xz, vec2(0.37, 0.61));   // every sphere ripples out of step with the others
   float acc = 0.0;
   float n = max(uSteps, 1.0);
+  // Each pixel starts its ray a little off the middle of the first step, so the few steps do not stack into visible layers.
+  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
   for (int i = 0; i < 8; i++) {
     if (float(i) >= n) break;
-    vec3 p = (uCam + rd * (t0 + (float(i) + 0.5) / n * (t1 - t0)) - vC) / vR;
+    vec3 p = (uCam + rd * (t0 + (float(i) + 0.5 + jit * 0.7) / n * (t1 - t0)) - vC) / vR;
     float r2 = dot(p, p);
+    vec3 fixedP = p;                                          // the speckle is tied to the ball, not to the turning inside
     float c = cos(t * 0.2), s = sin(t * 0.2);
     p = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);   // the whole inside turns slowly
-    float g = fract(sin(dot(floor(p * 34.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-    float grain = mix(0.55, 1.45, g * g);                    // fine speckle, so the sheets read as made of points
+    float g = fract(sin(dot(floor(fixedP * 14.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    float grain = mix(0.7, 1.3, g * g);                      // a soft speckle that no longer sparkles as the inside turns
     acc += veil(p, t) * grain * (1.0 - smoothstep(0.55, 1.0, r2));
   }
   acc = clamp(acc / n * 3.2, 0.0, 1.0);
@@ -639,6 +642,7 @@ void main() {
   vec3 body = base * 0.5 * (1.0 - 0.6 * acc);
   vec3 emit = (veilCol * acc * 1.6 + body + mix(base, vec3(1.0), 0.15) * fr * 0.9) * uGlow;
   float a = clamp(uAlpha * 0.9 + fr * 0.3 + acc * 0.2, 0.0, 0.92);   // a darker glass body, so the ribbons stand out of it
+  emit *= uFade; a *= uFade;                                          // a picked-up orb fades out (premultiplied: both go down together)
   vec3 col = emit + base * 0.04 * a;
   float f = smoothstep(uFogNear, uFogFar, distance(vW, uCam));
   col = mix(col, uFog * a, f);

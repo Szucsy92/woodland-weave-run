@@ -6,6 +6,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.woodlandweave.run.CameraPose
 import com.woodlandweave.run.GameEngine
+import com.woodlandweave.run.Orb
 import com.woodlandweave.run.sim.*
 import java.nio.FloatBuffer
 import java.util.Calendar
@@ -1222,12 +1223,21 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         drawDayGates(e)
     }
 
+    /** How far a picked-up power-up is into its fade-out: 0 while it is still there, 1 once it is gone (the engine keeps it .25 s). */
+    private fun pickupK(s: Simulation, o: Orb): Double {
+        val t = o.taken ?: return 0.0
+        return ((s.elapsed - t) / .25).coerceIn(0.0, 1.0)
+    }
+
+    /** The height of the Follow orb's centre: it bobs gently, and its halo follows the same bob. */
+    private fun followOrbY(s: Simulation) = groundHeight(s.fox, s.foz) + Visuals.OrbSphere.HEIGHT + sin(animT * 1.7) * .1
+
     /** The power-up spheres: glass with slowly morphing, rippling veils inside (see Shaders.ORB_FS). */
     private fun drawFlowOrbs(e: GameEngine) {
         val sim = e.sim
         val follow = followOrbShown(sim)      // the red orb of the Follow mode: the same sphere, red
         var any = follow
-        for (o in e.orbs) if (o.taken == null) { any = true; break }
+        for (o in e.orbs) if (o.taken == null || pickupK(sim, o) < 1.0) { any = true; break }
         if (!any) return
         val p = orbProg
         val cam = engine.camera
@@ -1236,20 +1246,24 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         u3(p, "uCam", cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat())
         u3(p, "uFog", fog); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar); u1(p, "uEncode", encode)
         u1(p, "uT", animT.toFloat()); u1(p, "uSteps", (5 + min(feat.rank, 2)).toFloat())
-        u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f); u1(p, "uAlpha", Visuals.OrbSphere.ALPHA)
+        u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f); u1(p, "uAlpha", Visuals.OrbSphere.ALPHA); u1(p, "uFade", 1f)
         // Premultiplied: the veils and rim add light, the glass body darkens a little. No depth write, front faces only.
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
         GL.glEnable(GL.GL_CULL_FACE); GL.glCullFace(GL.GL_BACK)
         for (o in e.orbs) {
-            if (o.taken != null) continue
+            val k = pickupK(sim, o)
+            if (k >= 1.0) continue
             u3(p, "uColor", orbColor(o.p.type))
+            // Picked up: it swells and fades over the quarter second the engine keeps it (it used to vanish at once).
+            u1(p, "uFade", (1.0 - k).let { it * it }.toFloat())
             val py = groundHeight(o.p.x, o.p.z) + Visuals.OrbSphere.HEIGHT
-            place(parent, o.p.x, py, o.p.z, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
+            place(parent, o.p.x, py, o.p.z, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE * (1.0 + .5 * k))
             uploadOne(orbMesh(o.p.x, py, o.p.z), parent)
         }
+        u1(p, "uFade", 1f)
         if (follow) {
             u3(p, "uColor", Palette.ember)
-            val py = groundHeight(sim.fox, sim.foz) + Visuals.OrbSphere.HEIGHT + sin(animT * 1.7) * .1
+            val py = followOrbY(sim)
             place(parent, sim.fox, py, sim.foz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
             uploadOne(orbMesh(sim.fox, py, sim.foz), parent)
         }
@@ -1900,7 +1914,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
         val fs = e.sim
         if (followOrbShown(fs)) {
-            val py = groundHeight(fs.fox, fs.foz) + v.HEIGHT
+            val py = followOrbY(fs)
             bOrbHalo.add(fs.fox, py, fs.foz, v.SIZE, v.SIZE, Palette.ember, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), v.HEIGHT)
         }
     }

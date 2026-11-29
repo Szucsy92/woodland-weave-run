@@ -18,13 +18,17 @@ import com.woodlandweave.run.sim.GameMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlin.math.max
+import kotlin.math.min
+
+/** The built-in occurrence of the day gates, in percent (the other things default to 100). */
+const val DEFAULT_DAY_GATES = 350f
 
 /** Developer tab: how often each thing occurs, in percent of the built-in rate (100 = as designed, 0 = never). */
 data class DevTuning(
     val freezer: Float = 100f,
     val ghost: Float = 100f,
     val shockwave: Float = 100f,
-    val dayGates: Float = 100f,
+    val dayGates: Float = DEFAULT_DAY_GATES,
     val surviveGates: Float = 100f,
     val blackHoles: Float = 100f,
     val secrets: Float = 100f,
@@ -89,12 +93,12 @@ class SettingsRepo(private val context: Context) {
             christmas = p.enumOf(K.christmas, ChristmasMode.AUTO),
             timeOfDay = p[K.tod] ?: (if (p[K.mood] == "DAY") .5f else 0f),
             fx = FxTuning(
-                bloom = p[fxKey("bloom")] ?: FX_NEUTRAL, tone = p[fxKey("tone")] ?: FX_NEUTRAL, shadows = p[fxKey("shadows")] ?: FX_NEUTRAL,
+                bloom = min(p[fxKey("bloom")] ?: FX_NEUTRAL, FX_NEUTRAL), tone = p[fxKey("tone")] ?: FX_NEUTRAL, shadows = p[fxKey("shadows")] ?: FX_NEUTRAL,
                 ao = 0f, sharp = 0f, shafts = p[fxKey("shafts")] ?: FX_NEUTRAL, dof = p[fxKey("dof")] ?: FX_NEUTRAL, motion = p[fxKey("motion")] ?: FX_NEUTRAL,
             ),
             dev = DevTuning(
                 freezer = p[devKey("freezer")] ?: p[devKey("powerups")] ?: 100f, ghost = p[devKey("ghost")] ?: p[devKey("powerups")] ?: 100f,
-                shockwave = p[devKey("shockwave")] ?: p[devKey("powerups")] ?: 100f, dayGates = p[devKey("daygates")] ?: 100f, surviveGates = p[devKey("survivegates")] ?: 100f,
+                shockwave = p[devKey("shockwave")] ?: p[devKey("powerups")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
                 blackHoles = p[devKey("blackholes")] ?: 100f, secrets = p[devKey("secrets")] ?: 100f,
             ),
             best = p[K.best] ?: 0,
@@ -113,7 +117,7 @@ class SettingsRepo(private val context: Context) {
     suspend fun setChristmas(v: ChristmasMode) = context.store.edit { it[K.christmas] = v.name }
     /** Dragging the slider takes over from Auto. */
     suspend fun setTimeOfDay(v: Float) = context.store.edit { it[K.tod] = v.coerceIn(0f, 1f); it[K.mood] = ForestMood.MANUAL.name }
-    suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = v }
+    suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = if (name == "bloom") min(v, FX_NEUTRAL) else v }   // bloom never goes above the neutral 150%
     suspend fun setDev(name: String, v: Float) = context.store.edit { it[devKey(name)] = v.coerceIn(0f, 2000f) }
     suspend fun setBestSecrets(v: Int) = context.store.edit { it[K.bestSecrets] = max(it[K.bestSecrets] ?: 0, v) }
     suspend fun recordScore(score: Int) = context.store.edit {

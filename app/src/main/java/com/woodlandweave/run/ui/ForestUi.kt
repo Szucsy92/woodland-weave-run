@@ -55,10 +55,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.woodlandweave.run.GameEngine
 import com.woodlandweave.run.UiState
+import com.woodlandweave.run.data.DEFAULT_DAY_GATES
 import com.woodlandweave.run.data.Settings
 import com.woodlandweave.run.gl.FX_NEUTRAL
 import com.woodlandweave.run.gl.GlassState
@@ -670,15 +667,16 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         DevSlider("Freezer", s.dev.freezer) { a.setDev("freezer", it) }
         DevSlider("Ghost", s.dev.ghost) { a.setDev("ghost", it) }
         DevSlider("Shockwave", s.dev.shockwave) { a.setDev("shockwave", it) }
-        DevNumber("Day gates", s.dev.dayGates) { a.setDev("daygates", it) }
+        DevSlider("Day gates", s.dev.dayGates, max = 1000f) { a.setDev("daygates", it) }
         DevSlider("Survive gates", s.dev.surviveGates) { a.setDev("survivegates", it) }
         DevSlider("Black holes", s.dev.blackHoles) { a.setDev("blackholes", it) }
         DevSlider("Secrets", s.dev.secrets) { a.setDev("secrets", it) }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text(
-                "Reset to 100%", color = Muted, fontSize = 11.sp,
+                "Reset to default", color = Muted, fontSize = 11.sp,
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
-                    for (k in listOf("freezer", "ghost", "shockwave", "daygates", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
+                    for (k in listOf("freezer", "ghost", "shockwave", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
+                    a.setDev("daygates", DEFAULT_DAY_GATES)
                 }.padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
@@ -688,46 +686,16 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
     }
 }
 
-/**
- * An occurrence typed as a number, in percent of the built-in rate: 100 = as designed, 0 = never, up to 2000. Above about 450 every
- * cell of the lattice holds a gate and the cells shrink, so the gates get closer and closer.
- */
+/** An occurrence slider: 0% = never, 100% = as designed, up to [max] (300% unless given). */
 @Composable
-private fun DevNumber(label: String, value: Float, onChange: (Float) -> Unit) {
-    var text by remember { mutableStateOf(value.toInt().toString()) }
-    // Follow outside changes (Reset), but never rewrite what is being typed.
-    LaunchedEffect(value) { if (text.toFloatOrNull()?.toInt() != value.toInt()) text = value.toInt().toString() }
-    Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = TextC, fontSize = 11.sp, modifier = Modifier.width(96.dp))
-        Box(Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(6.dp)).background(Edge).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
-            BasicTextField(
-                value = text,
-                onValueChange = { t ->
-                    val clean = t.filter { it.isDigit() }.take(4)
-                    text = clean
-                    clean.toFloatOrNull()?.let { onChange(it.coerceIn(0f, 2000f)) }
-                },
-                singleLine = true,
-                textStyle = TextStyle(color = TextC, fontSize = 12.sp),
-                cursorBrush = SolidColor(TextC),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Text("%", color = Muted, fontSize = 10.sp, modifier = Modifier.width(28.dp), textAlign = TextAlign.End)
-    }
-}
-
-/** An occurrence slider: 0% = never, 100% = as designed, up to 300%. */
-@Composable
-private fun DevSlider(label: String, value: Float, onChange: (Float) -> Unit) {
+private fun DevSlider(label: String, value: Float, max: Float = 300f, onChange: (Float) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
-    val v = (drag ?: value).coerceIn(0f, 300f)
+    val v = (drag ?: value).coerceIn(0f, max)
     Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = TextC, fontSize = 11.sp, modifier = Modifier.width(96.dp))
         Slider(
             value = v, onValueChange = { drag = it; onChange(it) }, onValueChangeFinished = { drag = null },
-            valueRange = 0f..300f, modifier = Modifier.weight(1f),
+            valueRange = 0f..max, modifier = Modifier.weight(1f),
             colors = SliderDefaults.colors(thumbColor = TextC, activeTrackColor = TextC, inactiveTrackColor = Edge),
         )
         Text("${v.toInt()}%", color = Muted, fontSize = 10.sp, modifier = Modifier.width(40.dp), textAlign = TextAlign.End)
@@ -755,19 +723,18 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
                 exit = shrinkVertically(tween(260, easing = FastOutSlowInEasing)) + fadeOut(tween(160)),
             ) {
                 Column(Modifier.fillMaxWidth()) {
-                    FxSlider("Image & contrast", fxOffset(s.fx.bloom, s.fx.tone), onDrag) { value ->
+                    // The slider follows the contrast; the bloom rides along but stops at the neutral 150%.
+                    FxSlider("Image & contrast", fxOffset(s.fx.tone, s.fx.tone), onDrag) { value ->
                         val strength = fxStrength(value)
-                        a.setFx("bloom", strength); a.setFx("tone", strength)
+                        a.setFx("bloom", strength.coerceAtMost(FX_NEUTRAL)); a.setFx("tone", strength)
                     }
                     FxSlider("Light & atmosphere", fxOffset(s.fx.shadows, s.fx.shafts), onDrag) { value ->
                         val strength = fxStrength(value)
                         a.setFx("shadows", strength); a.setFx("shafts", strength)
                     }
-                    FxSlider("Depth of field", fxOffset(s.fx.dof, s.fx.dof), onDrag) { value ->
-                        a.setFx("dof", fxStrength(value))
-                    }
-                    FxSlider("Motion blur", fxOffset(s.fx.motion, s.fx.motion), onDrag) { value ->
-                        a.setFx("motion", fxStrength(value))
+                    FxSlider("DOF & motion blur", fxOffset(s.fx.dof, s.fx.motion), onDrag) { value ->
+                        val strength = fxStrength(value)
+                        a.setFx("dof", strength); a.setFx("motion", strength)
                     }
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                         Text(
