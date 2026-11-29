@@ -90,7 +90,9 @@ const val FOLLOW_PLANS = 4      // how many different routes the orb can take (o
 const val FOLLOW_FAIL = 38.0    // farther behind than this and the orb is lost: the run is over (m)
 const val FOLLOW_CATCH = 8.0    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
 const val FOLLOW_CATCH_COOLDOWN = 3.0   // seconds before it can be nearly caught again
-const val FOLLOW_DART = 1.1     // how far (rad) it swings off its heading when nearly caught, away from the runner
+const val FOLLOW_DART_MIN = 0.6 // when nearly caught it turns at least this far (rad) off its heading, towards the freest way that leads away from the runner
+const val FOLLOW_GHOST = 1.0    // seconds it slips through trunks after a dart / when it was wedged, so that it can never stay stuck
+const val FOLLOW_STUCK_CHECK = 0.5   // it is wedged when it has hardly moved over this many seconds although it is going at speed
 
 const val SECRET_CELL = 180
 const val SECRET_CHANCE = 0.4
@@ -481,6 +483,7 @@ class Simulation {
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
     var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
+    var foGhost = 0.0; var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // slipping through trunks (s left), wedge check: time and place of the last sample
     var foPlan = 0; var foPhase = 0.0   // the route the orb takes this run, and where in its waves it starts (kept over a reset: beginRun picks the next)
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
@@ -501,6 +504,7 @@ class Simulation {
         universe = 0; universeAt = 0.0
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
+        foGhost = 0.0; foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
 }
@@ -761,10 +765,11 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val band = 1.0 - ((gap - FOLLOW_GAP) * 0.035).coerceIn(-0.12, 0.30)
     s.fov += (runner * live * band - s.fov) * min(1.0, dt * 2.5)
 
+    s.foGhost = max(0.0, s.foGhost - dt)
     var want = followCurve(s.foPlan, t, s.foPhase)
     val dx = -sin(s.foh); val dz = -cos(s.foh)
     val rx0 = cos(s.foh); val rz0 = -sin(s.foh)                    // its right
-    for (tree in s.trees) {
+    if (s.foGhost <= 0.0) for (tree in s.trees) {
         if (s.cleared.contains(tree.id)) continue
         val rx = tree.x - s.fox; val rz = tree.z - s.foz
         val ahead = rx * dx + rz * dz
@@ -785,24 +790,75 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     for (i in 0 until steps) {
         s.fox += -sin(s.foh) * s.fov * h
         s.foz += -cos(s.foh) * s.fov * h
-        keepOrbOutOfTrunks(s)
+        if (s.foGhost <= 0.0) keepOrbOutOfTrunks(s)
     }
 
-    // Nearly caught: a lens kick, and the orb darts off to the side away from the runner (a quick swing, not a snap) with a burst of speed.
+    // Wedged between trunks: it has hardly moved although it is going at speed. It darts off the freest way and slips through the trunks for a moment.
+    s.foStuckT += dt
+    if (s.foStuckT >= FOLLOW_STUCK_CHECK) {
+        val moved = hypot(s.fox - s.foPx, s.foz - s.foPz)
+        val expected = s.fov * s.foStuckT
+        s.foPx = s.fox; s.foPz = s.foz; s.foStuckT = 0.0
+        if (s.foGhost <= 0.0 && moved < 0.3 * expected) { orbDart(s, 0.0); s.foGhost = FOLLOW_GHOST }
+    }
+
+    // Nearly caught: a lens kick, and the orb darts off in a new direction (a quick swing, not a snap) with a burst of speed.
     if (s.foCool <= 0.0 && hypot(s.fox - s.x, s.foz - s.z) < FOLLOW_CATCH) {
-        val lateral = (s.x - s.fox) * cos(s.foh) + (s.z - s.foz) * -sin(s.foh)   // + : the runner is on its right
-        val away = if (abs(lateral) < 0.3) (if (kotlin.random.Random.nextBoolean()) 1.0 else -1.0) else if (lateral > 0) 1.0 else -1.0   // + : swing left
-        s.foSnap = away * FOLLOW_DART
-        s.foOmega = 0.0
+        orbDart(s, FOLLOW_DART_MIN)
         s.fov *= 1.3
         s.foKick = 0.0
         s.foCool = FOLLOW_CATCH_COOLDOWN
+        s.foGhost = FOLLOW_GHOST
+        s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
     }
     if (s.foSnap != 0.0) {
         val d = s.foSnap * min(1.0, dt * 9.0)
         s.foh += d; s.foSnap -= d
         if (abs(s.foSnap) < 1e-3) s.foSnap = 0.0
     }
+}
+
+private fun wrapPi(a: Double): Double {
+    var d = a
+    while (d > PI) d -= 2 * PI
+    while (d < -PI) d += 2 * PI
+    return d
+}
+
+/** How far (up to [range] m) the orb can go along heading [h] from where it is before a trunk is in its way. */
+private fun orbClearance(s: Simulation, h: Double, range: Double): Double {
+    val dx = -sin(h); val dz = -cos(h)
+    val rxv = cos(h); val rzv = -sin(h)
+    var clear = range
+    for (tree in s.trees) {
+        if (s.cleared.contains(tree.id)) continue
+        val rx = tree.x - s.fox; val rz = tree.z - s.foz
+        val ahead = rx * dx + rz * dz
+        if (ahead <= 0.6 || ahead >= clear) continue
+        val lateral = rx * rxv + rz * rzv
+        val (cx, cz) = tree.collisionRadii
+        if (abs(lateral) < max(cx, cz) + 0.7) clear = ahead
+    }
+    return clear
+}
+
+/**
+ * Turns the orb (smoothly, through foSnap) to the freest heading that leads away from the runner and is at least [minTurn] rad off its
+ * present one: 24 candidate headings, each scored by how far it is clear of trunks and how directly it leads away.
+ */
+private fun orbDart(s: Simulation, minTurn: Double) {
+    val away = atan2(-(s.fox - s.x), -(s.foz - s.z))   // the heading that takes it straight away from the runner
+    var best = away
+    var bestScore = -1e9
+    for (k in -12 until 12) {
+        val h = s.foh + k * (PI / 12)
+        val dev = abs(wrapPi(h - away))
+        if (dev > 1.75 || abs(wrapPi(h - s.foh)) < minTurn) continue
+        val score = orbClearance(s, h, 14.0) - dev * 3.0
+        if (score > bestScore) { bestScore = score; best = h }
+    }
+    s.foSnap = wrapPi(best - s.foh)
+    s.foOmega = 0.0
 }
 
 private fun keepOrbOutOfTrunks(s: Simulation) {
