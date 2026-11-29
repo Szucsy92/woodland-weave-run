@@ -443,7 +443,8 @@ private fun DrawScope.frameGlow(c: Color, d: Float) {
 @Composable
 private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit) {
     val s = ui.settings
-    Column(Modifier.widthIn(max = 264.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    // Wide enough for the four game modes side by side (it was 264.dp for three).
+    Column(Modifier.widthIn(max = 344.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Title(if (ui.phase == Phase.FALLEN) "tap and run again!" else "tap and run!") }
             IconBtn("⚙", onSettings)
@@ -456,7 +457,7 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
         }
         UpdateBanner(updates)
         Spacer(Modifier.height(12.dp))
-        // The three game modes live here, right where a run starts.
+        // The four game modes live here, right where a run starts.
         Seg(listOf(GameMode.CLASSIC to "Classic", GameMode.SURVIVE to "Survive", GameMode.FREEROAM to "Freeroam", GameMode.FOLLOW to "Follow"), s.mode, a.setMode, fill = true)
     }
 }
@@ -766,7 +767,7 @@ private fun <T> Seg(items: List<Pair<T, String>>, selected: T, onPick: (T) -> Un
             val on = value == selected
             Box(
                 (if (fill) Modifier.weight(1f) else Modifier).heightIn(min = 34.dp).background(if (on) Color(0x1FFFFFFF) else Color.Transparent)
-                    .clickable { onPick(value) }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    .clickable { onPick(value) }.padding(horizontal = if (fill) 4.dp else 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, color = if (on) TextC else Muted, fontSize = 11.sp, textAlign = TextAlign.Center) }
         }
