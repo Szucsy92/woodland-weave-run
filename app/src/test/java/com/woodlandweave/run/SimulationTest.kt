@@ -49,6 +49,35 @@ class SimulationTest {
         assertTrue(s.z < -50.0)   // it kept running forward (-z)
     }
 
+    /** The Follow intro is played in the runner's frame: steering left, right or not at all, the orb passes him beside and ends up ahead. */
+    @Test fun followIntroOvertakesWhicheverWayTheRunnerTurns() {
+        for (steer in doubleArrayOf(-1.0, -0.4, 0.0, 0.4, 1.0)) {
+            val s = Simulation()
+            s.mode = GameMode.FOLLOW
+            beginRun(s)
+            var introSteps = 0
+            var besideSteps = 0
+            var closest = Double.MAX_VALUE
+            for (i in 0 until 900) {
+                stepSimulation(s, steer, 1.0 / 60)
+                if (s.phase != Phase.RUNNING) continue
+                if (!s.foIntro) break
+                introSteps++
+                val dx = s.fox - s.x; val dz = s.foz - s.z
+                val ahead = dx * -kotlin.math.sin(s.heading) + dz * -kotlin.math.cos(s.heading)
+                val lateral = dx * kotlin.math.cos(s.heading) + dz * -kotlin.math.sin(s.heading)
+                if (ahead in -2.0..2.0) { besideSteps++; closest = minOf(closest, kotlin.math.abs(lateral)) }
+            }
+            assertTrue(s.foKicked)
+            assertEquals(FOLLOW_INTRO_TIME, introSteps / 60.0, 0.1)                       // the whole overtaking lasts FOLLOW_INTRO_TIME
+            assertEquals(FOLLOW_BESIDE_TO - FOLLOW_BESIDE_FROM, besideSteps / 60.0, 0.1)  // and the orb is beside him for the slow part of it
+            assertTrue(closest > FOLLOW_PASS - 0.2)                                       // never through the runner
+            val dx = s.fox - s.x; val dz = s.foz - s.z
+            val ahead = dx * -kotlin.math.sin(s.heading) + dz * -kotlin.math.cos(s.heading)
+            assertEquals(FOLLOW_START, ahead, 0.7)                                        // in front of him, in the direction he now faces
+        }
+    }
+
     @Test fun specialWorldsAreStable() {
         val h = holesAround(300.0, 300.0, 0)[0]
         assertEquals("h0:2", h.id)
