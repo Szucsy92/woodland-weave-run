@@ -86,6 +86,7 @@ const val FREEROAM_TURN = 1.5
 // Follow mode: a red orb leads the way, the runner has to keep up with it wherever it goes.
 const val FOLLOW_START = 14.0   // the orb's distance ahead of the runner at the start (m)
 const val FOLLOW_GAP = 15.0     // the gap it keeps when all goes well: it slows when the runner falls behind, hurries when he closes in
+const val FOLLOW_PLANS = 4      // how many different routes the orb can take (one is chosen at the start of every run, never the same twice in a row)
 const val FOLLOW_FAIL = 38.0    // farther behind than this and the orb is lost: the run is over (m)
 
 const val SECRET_CELL = 180
@@ -476,6 +477,7 @@ class Simulation {
     var universe = 0; var universeAt = 0.0
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
+    var foPlan = 0; var foPhase = 0.0   // the route the orb takes this run, and where in its waves it starts (kept over a reset: beginRun picks the next)
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
     var dive = -1.0; var diveFlipped = false; var daySide = 0; var lastDayGate = ""
@@ -498,7 +500,30 @@ class Simulation {
     }
 }
 
-fun beginRun(s: Simulation) = s.reset(s.difficulty, s.mode, Phase.AWAKENING)
+fun beginRun(s: Simulation) {
+    s.reset(s.difficulty, s.mode, Phase.AWAKENING)
+    if (s.mode == GameMode.FOLLOW) {
+        // A different route every run: one of FOLLOW_PLANS (never the one just taken), started at another point of its waves, and the orb
+        // sets off a little to one side, in a slightly different direction.
+        val r = kotlin.random.Random
+        s.foPlan = (s.foPlan + 1 + r.nextInt(FOLLOW_PLANS - 1)) % FOLLOW_PLANS
+        s.foPhase = r.nextDouble() * 2 * PI
+        s.fox = (r.nextDouble() - 0.5) * 5.0
+        s.foh = (r.nextDouble() - 0.5) * 0.7
+    }
+}
+
+/**
+ * The turning rate (rad/s) the orb wants at time [t], for route [plan]: four different characters, each a sum of slow waves so that the
+ * path is always a smooth curve. 0 winds about, 1 weaves quickly from side to side, 2 swings in wide slow arcs, 3 goes nearly straight and
+ * then bends hard.
+ */
+fun followCurve(plan: Int, t: Double, ph: Double): Double = when (plan) {
+    1 -> 0.80 * sin(0.55 * t + ph) + 0.25 * sin(1.30 * t + ph * 1.7)
+    2 -> 0.70 * sin(0.18 * t + ph) + 0.35 * sin(0.47 * t + ph * 0.6) + 0.10 * sin(1.7 * t)
+    3 -> 0.15 * sin(0.9 * t + ph) + 0.95 * sin(0.21 * t + ph * 1.3).let { it * it * it }
+    else -> 0.45 * sin(0.31 * t + ph) + 0.30 * sin(0.77 * t + ph * 0.5) + 0.18 * sin(1.9 * t + ph * 1.9)
+}
 
 fun runSpeed(s: Simulation): Double {
     val level = levelOf(s.difficulty)
@@ -729,7 +754,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val band = 1.0 - ((gap - FOLLOW_GAP) * 0.035).coerceIn(-0.12, 0.30)
     s.fov += (runner * live * band - s.fov) * min(1.0, dt * 2.5)
 
-    var want = 0.45 * sin(0.31 * t + 1.3) + 0.30 * sin(0.77 * t + 0.4) + 0.18 * sin(1.9 * t + 2.1)
+    var want = followCurve(s.foPlan, t, s.foPhase)
     val dx = -sin(s.foh); val dz = -cos(s.foh)
     val rx0 = cos(s.foh); val rz0 = -sin(s.foh)                    // its right
     for (tree in s.trees) {
@@ -763,7 +788,7 @@ private fun keepOrbOutOfTrunks(s: Simulation) {
         var ddx = s.fox - tree.x; var ddz = s.foz - tree.z
         if (ddx * ddx + ddz * ddz > 12.0) continue
         val (cx, cz) = tree.collisionRadii
-        val ax = cx + 0.5; val az = cz + 0.5                       // the orb's own size on top of the trunk's
+        val ax = cx + 0.55; val az = cz + 0.55                       // the orb's own size on top of the trunk's
         if (ddx == 0.0 && ddz == 0.0) { ddx = 0.01 * cos(s.foh); ddz = -0.01 * sin(s.foh) }
         val e = sqrt((ddx / ax) * (ddx / ax) + (ddz / az) * (ddz / az))
         if (e >= 1.0) continue

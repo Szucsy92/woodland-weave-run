@@ -9,7 +9,7 @@ object Visuals {
     /** The power-up glass sphere: still, translucent, nothing inside it. */
     object OrbSphere {
         const val ON = true
-        const val SIZE = .42
+        const val SIZE = .462        // (10% bigger than it was: .42)
         const val ALPHA = .5f
         const val EMISSIVE = 1.6f
         const val ROUGH = .2f
@@ -21,7 +21,7 @@ object Visuals {
     /** The soft glow around a power-up sphere: its own additive, fogged sprite batch with its own texture. */
     object OrbHalo {
         const val ON = true
-        const val SIZE = 2.8
+        const val SIZE = 3.08        // (10% bigger than it was: 2.8, with the sphere)
         const val ALPHA = .6
         const val DAY_DIM = .12      // fraction taken off by day
         const val HEIGHT = 1.15
