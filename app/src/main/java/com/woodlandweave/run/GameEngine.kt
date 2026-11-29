@@ -419,11 +419,9 @@ class GameEngine(
         val stepZ = -sin(s.heading) * lateralStep
         lean += (leanTarget - lean) * min(1.0, raw * (if (running) 15.0 else 2.0))
         val c = camera
-        if (!lying) fallBackDone = false
-        else if (!fallBackDone) { fallBack = fallBackDistance(s); fallBackDone = true }
-        c.ex = s.x + fall * .45 + leanAmount * .3 + stepX + sin(s.heading) * fallBack * fall
+        c.ex = s.x + fall * .45 + leanAmount * .3 + stepX
         c.ey = groundHeight(s.x, s.z) + 1.6 - fall * 1.28 + bob
-        c.ez = s.z + fall * .65 + stepZ + cos(s.heading) * fallBack * fall
+        c.ez = s.z + fall * .65 + stepZ
         val canLook = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
         val lookTarget = if (canLook) steering * .5 else 0.0
         menuLook += (lookTarget - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
@@ -465,36 +463,6 @@ class GameEngine(
         lampIntensity = 65 * flicker
     }
 
-    private var fallBack = 0.0; private var fallBackDone = false
-
-    /**
-     * The final hit: the fall is the original one, only shifted straight back (opposite to the heading), eased in together with it, so the eye
-     * never gets into a trunk. The distance is worked out once when the fall starts (the runner stands still then), so nothing jumps about:
-     * the least that keeps the whole path of the fall clear of every nearby trunk.
-     */
-    private fun fallBackDistance(s: Simulation): Double {
-        val bx = sin(s.heading); val bz = cos(s.heading)
-        var back = 0.0
-        while (back < 2.5) {
-            var clear = true
-            loop@ for (tree in s.trees) {
-                if (s.cleared.contains(tree.id)) continue
-                if (hypot(tree.x - s.x, tree.z - s.z) > 5.0) continue
-                val (cx, cz) = tree.collisionRadii
-                val rx = cx + FALL_CLEAR; val rz = cz + FALL_CLEAR
-                for (k in 0..10) {
-                    val f = k / 10.0
-                    val nx = (s.x + f * .45 + bx * back * f - tree.x) / rx
-                    val nz = (s.z + f * .65 + bz * back * f - tree.z) / rz
-                    if (nx * nx + nz * nz < 1.0) { clear = false; break@loop }
-                }
-            }
-            if (clear) return back
-            back += .05
-        }
-        return back
-    }
-
     // ---- publishing to Compose --------------------------------------------------------------
 
     private fun publish(force: Boolean) {
@@ -525,9 +493,5 @@ class GameEngine(
         if (next != published || menuPhase) { published = next; _ui.value = next }
     }
 
-    companion object {
-        const val FOREST_POLLEN_COUNT = 24
-        /** How far outside a trunk's collision footprint the eye stays during the fall after the final hit (m). */
-        const val FALL_CLEAR = .45
-    }
+    companion object { const val FOREST_POLLEN_COUNT = 24 }
 }

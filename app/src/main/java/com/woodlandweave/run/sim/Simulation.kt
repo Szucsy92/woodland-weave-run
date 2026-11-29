@@ -88,7 +88,7 @@ const val FREEROAM_TURN = 1.5
 const val FOLLOW_START = 14.0   // the orb's distance ahead of the runner at the start (m)
 const val FOLLOW_GAP = 15.0     // the gap it keeps when all goes well: it slows when the runner falls behind, hurries when he closes in
 const val FOLLOW_PLANS = 4      // how many different routes the orb can take (one is chosen at the start of every run, never the same twice in a row)
-const val FOLLOW_FAIL = 50.0    // farther behind than this and the orb is lost: the run is over (m)
+const val FOLLOW_FAIL = 38.0    // farther behind than this and the orb is lost: the run is over (m)
 const val FOLLOW_CATCH = 8.0    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
 const val FOLLOW_CATCH_COOLDOWN = 3.0   // seconds before it can be nearly caught again
 const val FOLLOW_DART_MIN = 0.6 // when nearly caught it turns at least this far (rad) off its heading, towards the freest way that leads away from the runner
@@ -253,11 +253,9 @@ fun placePowerUp(x: Double, z: Double, index: Int, generation: Int, heading: Dou
     )
 }
 
-const val POWERUP_PICKUP_RADIUS = 1.32   // (20% more than it was: 1.1, with the bigger sphere) (m)
-
 fun collectPowerUp(s: Simulation, p: PowerUp): Boolean {
     if (s.phase != Phase.RUNNING || s.powerUp != null) return false
-    if (hypot(s.x - p.x, s.z - p.z) > POWERUP_PICKUP_RADIUS) return false
+    if (hypot(s.x - p.x, s.z - p.z) > 1.1) return false
     s.powerUp = p.type
     s.powerUpTime = 0.0
     s.waveSpeed = runSpeed(s)
