@@ -95,6 +95,7 @@ const val FOLLOW_DART_MIN = 0.6 // when nearly caught it turns at least this far
 const val FOLLOW_TURN_RATE = 1.9     // the fastest it ever turns (rad/s)
 const val FOLLOW_TURN_ACCEL = 4.5    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
 const val FOLLOW_SWING = 5.5         // how quickly a dart swings it round (1/s): a curve of about half a second, not a snap
+const val FOLLOW_CLEAR = 0.70   // how far outside a trunk's collision edge the orb's centre always stays (m): the orb is only .46 wide, so it never touches the bark
 const val FOLLOW_STUCK_CHECK = 0.5   // it is wedged when it has hardly moved over this many seconds although it is going at speed
 // The intro: the orb starts behind the runner, off to the right or the left, and overtakes him up to its start point (FOLLOW_START ahead).
 // It is played in the runner's own frame (ahead / to the side of wherever he is heading), so whichever way he turns meanwhile, the orb still
@@ -498,6 +499,7 @@ class Simulation {
     var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
     var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
     var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // wedge check: time and place of the last sample
+    var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
     var foBias = 1.0; var foBiasT = 0.0   // which way it goes round a trunk that is dead ahead (+ left, - right), and for how long that choice holds (s)
     var foPlan = 0; var foPhase = 0.0   // the route the orb takes this run, and where in its waves it starts (kept over a reset: beginRun picks the next)
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
@@ -519,7 +521,7 @@ class Simulation {
         universe = 0; universeAt = 0.0
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
-        foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foBiasT = 0.0
+        foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foBiasT = 0.0; foFrozen = false
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
@@ -794,6 +796,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     if (s.foIntro && s.foIntroT >= FOLLOW_INTRO_TIME) {
         s.foIntro = false
         s.foh = s.heading; s.foOmega = 0.0; s.fov = runner       // it goes on in front of him, at his pace
+        s.foFrozen = s.powerUp == PowerUpType.FREEZER
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
     }
     if (s.foIntro) {
@@ -804,6 +807,10 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.fov = runner + introAheadRate(t0)
         return
     }
+    // The Freezer orb is the runner's: it cuts his pace at once, and the Follow orb's with it (and gives it back at once when it runs out), so
+    // the gap neither grows nor shrinks; it is not eased over half a second.
+    val frozen = s.powerUp == PowerUpType.FREEZER
+    if (frozen != s.foFrozen) { s.fov *= if (frozen) FREEZER_SLOW else 1.0 / FREEZER_SLOW; s.foFrozen = frozen }
     val live = 1.0 + 0.13 * sin(0.53 * t + 0.7) + 0.08 * sin(1.31 * t + 2.2) + 0.05 * sin(2.9 * t)
     val band = 1.0 - ((gap - FOLLOW_GAP) * 0.035).coerceIn(-0.12, 0.30)
     val target = runner * live * band * (1.0 - 0.10 * min(1.0, abs(s.foOmega) / 1.7))   // it eases a little into a bend and picks up again out of it
@@ -878,6 +885,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.foh += d; s.foSnap -= d
         if (abs(s.foSnap) < 1e-3) s.foSnap = 0.0
     }
+    keepOrbOutOfTrunks(s)   // whatever happened above, it leaves this step outside every trunk
 }
 
 // The overtaking, as the orb's distance ahead of the runner over time (m, along his heading): knots (time, ahead, speed relative to him), cubic
@@ -937,7 +945,7 @@ private fun nudgeIntroOrb(s: Simulation) {
         var ddx = s.fox - tree.x; var ddz = s.foz - tree.z
         if (ddx * ddx + ddz * ddz > 36.0) continue
         val (cx, cz) = tree.collisionRadii
-        val edge = max(cx, cz) + 0.55                              // the hard edge (see keepOrbOutOfTrunks)
+        val edge = max(cx, cz) + FOLLOW_CLEAR                      // the hard edge (see keepOrbOutOfTrunks)
         val ring = edge + 1.5                                      // the berth
         val d = hypot(ddx, ddz)
         if (d >= ring) continue
@@ -1004,9 +1012,9 @@ private fun keepOrbOutOfTrunksOnce(s: Simulation) {
     for (tree in s.trees) {
         if (s.cleared.contains(tree.id)) continue
         var ddx = s.fox - tree.x; var ddz = s.foz - tree.z
-        if (ddx * ddx + ddz * ddz > 12.0) continue
+        if (ddx * ddx + ddz * ddz > 25.0) continue                   // no trunk reaches farther than 2.7 m with the clearance
         val (cx, cz) = tree.collisionRadii
-        val ax = cx + 0.55; val az = cz + 0.55                       // the orb's own size on top of the trunk's
+        val ax = cx + FOLLOW_CLEAR; val az = cz + FOLLOW_CLEAR       // the orb's own size and a little air on top of the trunk's
         if (ddx == 0.0 && ddz == 0.0) { ddx = 0.01 * cos(s.foh); ddz = -0.01 * sin(s.foh) }
         val e = sqrt((ddx / ax) * (ddx / ax) + (ddz / az) * (ddz / az))
         if (e >= 1.0) continue
