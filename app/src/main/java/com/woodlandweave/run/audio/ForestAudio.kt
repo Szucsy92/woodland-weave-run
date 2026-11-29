@@ -33,8 +33,9 @@ enum class Cue { GHOST, RING, END, SECRET }
  *    and this class never second-guesses them (no ringer-mode rule, no volume broadcasts, no per-sample scaling);
  *  - the in-app Audio switch and the activity being in the foreground decide whether a stream exists at all.
  *
- * A stream exists only while sound is audible: when Audio is off, the app is in the background or the music volume is at zero,
- * the AudioTrack is released (not merely paused), so no audio session is left open and the output path can power down.
+ * A stream exists only while the app wants sound: when Audio is off or the app is in the background, the AudioTrack is
+ * released (not merely paused). A system volume of zero does NOT close it: the system mutes the stream by itself and the
+ * sound is back the instant the volume goes up again.
  */
 class ForestAudio(private val context: Context) {
     private companion object {
@@ -44,8 +45,6 @@ class ForestAudio(private val context: Context) {
         const val MUFFLED_HZ = 380f
         const val MENU_HZ = 220f
         const val RUN_HZ = 4000f
-        /** How often the music volume is looked at while deciding whether a stream should exist. */
-        const val VOLUME_POLL_NS = 200_000_000L
     }
 
     @Volatile private var enabled = true
@@ -56,8 +55,6 @@ class ForestAudio(private val context: Context) {
     @Volatile private var dipUntilNs = 0L
     @Volatile private var dipEndedNs = 0L
     @Volatile private var released = false
-    @Volatile private var volumeZero = false
-    @Volatile private var lastVolumeCheckNs = 0L
     @Volatile private var trackOpen = false
 
     private val handler = Handler(Looper.getMainLooper())
@@ -70,16 +67,6 @@ class ForestAudio(private val context: Context) {
     private var loop: LoopThread? = null
     private val audioManager: AudioManager? by lazy { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
 
-    /** True while the system music volume is at its lowest step: then no stream is opened (the keys have the last word). */
-    private fun musicVolumeZero(): Boolean {
-        val now = System.nanoTime()
-        if (now - lastVolumeCheckNs > VOLUME_POLL_NS) {
-            lastVolumeCheckNs = now
-            volumeZero = try { (audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 1) <= 0 } catch (_: Exception) { false }
-        }
-        return volumeZero
-    }
-
     /**
      * One line for the settings screen, so what the audio layer believes can be read at the moment something is heard:
      * the music volume the system reports, the in-app switch, and whether an AudioTrack exists at all.
@@ -91,8 +78,8 @@ class ForestAudio(private val context: Context) {
         return "Music volume ${vol ?: "?"}/${max ?: "?"} · app audio ${if (enabled) "on" else "off"} · stream ${if (trackOpen) "OPEN" else "closed"}"
     }
 
-    /** Sound exists only when the app switch is on, the activity is in front and the volume keys have not taken it to zero. */
-    private fun canPlay(): Boolean = enabled && foreground && !released && !musicVolumeZero()
+    /** Sound exists when the app switch is on and the activity is in front. The loudness (even zero) is the system's business. */
+    private fun canPlay(): Boolean = enabled && foreground && !released
 
     fun start() {
         Thread({
@@ -230,7 +217,7 @@ class ForestAudio(private val context: Context) {
                         }
                     }
                     if (!canPlay()) {
-                        // Off, in the background or at zero volume: no AudioTrack exists at all.
+                        // Off or in the background: no AudioTrack exists at all.
                         track?.let { close(it) }; track = null
                         gain = 0f; lpL = 0f; lpR = 0f
                         sleep(200)
