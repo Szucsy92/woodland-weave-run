@@ -94,13 +94,8 @@ const val FOLLOW_CATCH = 8.0    // closer than this and the orb is "nearly caugh
 const val FOLLOW_CATCH_COOLDOWN = 3.0   // seconds before it can be nearly caught again
 const val FOLLOW_DART_MIN = 0.6 // when nearly caught it turns at least this far (rad) off its heading, towards the freest way that leads away from the runner
 const val FOLLOW_TURN_RATE = 1.9     // the fastest it ever turns (rad/s)
-const val FOLLOW_TURN_ACCEL = 3.8    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
-const val FOLLOW_SWING = 4.2         // how quickly a dart swings it round (1/s): a curve of about half a second, not a snap
-const val FOLLOW_SWITCH_MIN = 6.5    // the orb changes its route character every FOLLOW_SWITCH_MIN .. +FOLLOW_SWITCH_SPAN seconds...
-const val FOLLOW_SWITCH_SPAN = 8.0
-const val FOLLOW_BLEND = 4.5         // ...by crossfading into the next plan over this long (s), so a new character never shows as a kink
-const val FOLLOW_PLAN_EASE = 2.2     // how quickly the route's turning wish is low-passed (1/s): no sudden wish, no sharp turn
-const val FOLLOW_SNAP_RATE = 2.6     // the fastest a dart / escape swing turns the heading (rad/s)
+const val FOLLOW_TURN_ACCEL = 4.5    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
+const val FOLLOW_SWING = 5.5         // how quickly a dart swings it round (1/s): a curve of about half a second, not a snap
 const val FOLLOW_CLEAR = 0.70   // how far outside a trunk's collision edge the orb's centre always stays (m): the orb is only .46 wide, so it never touches the bark
 const val FOLLOW_STUCK_CHECK = 0.5   // it is wedged when it has hardly moved over this many seconds although it is going at speed
 const val FOLLOW_LOOP_CHECK = 3.0    // it is going round in circles (a pocket of trunks it keeps circling in) when it got hardly anywhere over this many seconds...
@@ -516,8 +511,6 @@ class Simulation {
     var foEscapeT = 0.0   // time left of the muted route after a wedge / loop escape (s)
     var foLoopT = 0.0; var foLoopX = 0.0; var foLoopZ = 0.0; var foLoopPath = 0.0   // loop check: time, place at the start of the window, path covered in it
     val foObs = DoubleArray(3 * FOLLOW_OBS_MAX)   // scratch for the steering: x, z, radius of every obstacle in turn (no allocation per step)
-    var foPlanB = 0; var foPhaseB = 0.0; var foBlendT = -1.0; var foNextSwitch = 9.0; var foSeg = 0   // the plan it is crossfading into (blend time < 0: idle), when the next switch starts, how many so far
-    var foPlanF = 0.0; var foAge = 0.0; var foSnapV = 0.0; var foBoost = 0.0   // low-passed route wish, seconds since the intro ended, swing rate (rad/s), burst of speed left (share)
     var foPlan = 0; var foPhase = 0.0   // the route the orb takes this run, and where in its waves it starts (kept over a reset: beginRun picks the next)
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
@@ -541,7 +534,6 @@ class Simulation {
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foBiasT = 0.0; foFrozen = false
         foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0
-        foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
 }
@@ -562,7 +554,6 @@ fun beginRun(s: Simulation) {
         s.fov = BASE_SPEED
         s.foLane = -side * r.nextDouble() * 2.0  // it ends up on the other side of the runner's path, or near it
         s.foIntro = true
-        s.foPlanB = s.foPlan; s.foNextSwitch = FOLLOW_SWITCH_MIN + 3.0 + r.nextDouble() * FOLLOW_SWITCH_SPAN
     }
 }
 
@@ -841,42 +832,15 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val frozen = s.powerUp == PowerUpType.FREEZER
     if (frozen != s.foFrozen) { s.fov *= if (frozen) FREEZER_SLOW else 1.0 / FREEZER_SLOW; s.foFrozen = frozen }
     val live = 1.0 + 0.13 * sin(0.53 * t + 0.7) + 0.08 * sin(1.31 * t + 2.2) + 0.05 * sin(2.9 * t)
-    // The gap it keeps breathes a little (it drifts closer, then farther), and a dart's burst of speed fades out instead of being a jump.
-    val gapGoal = FOLLOW_GAP + 2.6 * sin(0.17 * t + s.foPhase) + 1.2 * sin(0.41 * t + 1.9 * s.foPhase)
-    val band = 1.0 - ((gap - gapGoal) * 0.035).coerceIn(-0.12, 0.30)
-    s.foBoost *= exp(-1.1 * dt)
-    val target = runner * live * band * (1.0 + s.foBoost) * (1.0 - 0.10 * min(1.0, abs(s.foOmega) / 1.7))   // it eases a little into a bend and picks up again out of it
+    val band = 1.0 - ((gap - FOLLOW_GAP) * 0.035).coerceIn(-0.12, 0.30)
+    val target = runner * live * band * (1.0 - 0.10 * min(1.0, abs(s.foOmega) / 1.7))   // it eases a little into a bend and picks up again out of it
     s.fov += (target - s.fov) * min(1.0, dt * 2.5)
 
     // The Ghost orb is the runner's privilege: whatever power-up he has, the Follow orb never goes through a trunk.
     // Its route: the plan's slow waves, plus a quick small weave on top so that it never looks as if it ran on rails.
     s.foBiasT = max(0.0, s.foBiasT - dt)
     s.foEscapeT = max(0.0, s.foEscapeT - dt)
-    // Variety inside a run: every few seconds the route crossfades into another of the plans (another phase, too), and its strength breathes.
-    // All of it goes through a low-pass and an ease-in after the intro, so the orb is livelier without a single sharp move.
-    s.foAge += dt
-    if (s.foBlendT < 0.0 && t >= s.foNextSwitch) {
-        s.foSeg++
-        val key = (s.foPhase * 1000.0).toInt()
-        s.foPlanB = (s.foPlan + 1 + (hash(s.foSeg, key, 4711) * (FOLLOW_PLANS - 1)).toInt().coerceAtMost(FOLLOW_PLANS - 2)) % FOLLOW_PLANS
-        s.foPhaseB = hash(s.foSeg, key, 9173) * 2 * PI
-        s.foBlendT = 0.0
-    }
-    var mix = 0.0
-    if (s.foBlendT >= 0.0) {
-        s.foBlendT += dt
-        mix = smooth01(s.foBlendT / FOLLOW_BLEND)
-        if (s.foBlendT >= FOLLOW_BLEND) {
-            s.foPlan = s.foPlanB; s.foPhase = s.foPhaseB; s.foBlendT = -1.0; mix = 0.0
-            s.foNextSwitch = t + FOLLOW_SWITCH_MIN + hash(s.foSeg, (s.foPhase * 1000.0).toInt(), 3319) * FOLLOW_SWITCH_SPAN
-        }
-    }
-    val route = (1.0 - mix) * followCurve(s.foPlan, t, s.foPhase) + (if (mix > 0.0) mix * followCurve(s.foPlanB, t, s.foPhaseB) else 0.0)
-    val mood = 1.0 + 0.20 * sin(0.13 * t + s.foPhase) + 0.10 * sin(0.37 * t + 2.0 * s.foPhase)
-    val ramp = smooth01(s.foAge / 2.5)
-    val wish = (route * mood + 0.14 * sin(2.3 * t + s.foPhase * 2.1) + 0.09 * sin(3.9 * t + s.foPhase)) * ramp
-    s.foPlanF += (wish - s.foPlanF) * min(1.0, dt * FOLLOW_PLAN_EASE)
-    val plan = s.foPlanF
+    val plan = followCurve(s.foPlan, t, s.foPhase) + 0.14 * sin(2.3 * t + s.foPhase * 2.1) + 0.09 * sin(3.9 * t + s.foPhase)
     // The trunks: it never goes through one, it swings round them in arcs. A trunk [ahead] metres in front of it, [lateral] off its line, asks
     // for the curvature that moves it sideways by the missing clearance within that distance (an arc: 2 * clearance / ahead^2), as a turning
     // rate. That is gentle while the trunk is far and grows as it nears, and fades again as the orb swings past.
@@ -978,18 +942,15 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // Nearly caught: a lens kick, and the orb darts off in a new direction (a swing, not a snap) with a burst of speed.
     if (s.foCool <= 0.0 && hypot(s.fox - s.x, s.foz - s.z) < FOLLOW_CATCH) {
         orbDart(s, FOLLOW_DART_MIN)
-        s.foBoost = 0.3
+        s.fov *= 1.3
         s.foKick = 0.0
         s.foCool = FOLLOW_CATCH_COOLDOWN
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
     }
-    if (s.foSnap != 0.0 || s.foSnapV != 0.0) {
-        // The swing is eased in as well as out: its rate follows the wish through a low-pass, so a dart starts and ends as a curve, not a kink.
-        val want = (s.foSnap * FOLLOW_SWING).coerceIn(-FOLLOW_SNAP_RATE, FOLLOW_SNAP_RATE)
-        s.foSnapV += (want - s.foSnapV) * min(1.0, dt * 8.0)
-        val d = s.foSnapV * dt
+    if (s.foSnap != 0.0) {
+        val d = s.foSnap * min(1.0, dt * FOLLOW_SWING)
         s.foh += d; s.foSnap -= d
-        if (abs(s.foSnap) < 1e-3 && abs(s.foSnapV) < 1e-2) { s.foSnap = 0.0; s.foSnapV = 0.0 }
+        if (abs(s.foSnap) < 1e-3) s.foSnap = 0.0
     }
     keepOrbOutOfTrunks(s)   // whatever happened above, it leaves this step outside every trunk
 }
@@ -1151,7 +1112,7 @@ private fun orbDart(s: Simulation, minTurn: Double, maxDev: Double = 1.75, awayW
         if (score > bestScore) { bestScore = score; best = h }
     }
     s.foSnap = wrapPi(best - s.foh)
-    s.foOmega *= 0.4   // keeps part of its turn rate: no sudden stop of the curve it was on
+    s.foOmega = 0.0
     s.foBias = if (s.foSnap >= 0.0) 1.0 else -1.0; s.foBiasT = 1.2   // a trunk dead ahead next is passed on the side it just turned to
 }
 
