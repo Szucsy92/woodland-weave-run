@@ -503,7 +503,7 @@ class Simulation {
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
     var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
-    var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
+    var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0; var foIntroNudgeX = 0.0; var foIntroNudgeZ = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
     var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // wedge check: time and place of the last sample
     var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
     var foBias = 1.0; var foBiasT = 0.0   // which way it goes round a trunk that is dead ahead (+ left, - right), and for how long that choice holds (s)
@@ -532,7 +532,7 @@ class Simulation {
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foBiasT = 0.0; foFrozen = false
         foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
-        foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0
+        foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
 }
@@ -777,7 +777,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         s.stride += strideMultiplier(speed) * STRIDE_RATE * sub
         for (tree in s.trees) collide(s, tree)
     }
-    if (s.mode == GameMode.FOLLOW && s.foIntro) placeIntroOrb(s)   // the intro orb is placed relative to the runner, after he has moved
+    if (s.mode == GameMode.FOLLOW && s.foIntro) placeIntroOrb(s, dt)   // the intro orb is placed relative to the runner, after he has moved
     if (s.mode == GameMode.FOLLOW && s.phase == Phase.RUNNING && hypot(s.fox - s.x, s.foz - s.z) > FOLLOW_FAIL) {
         s.phase = Phase.FALLING; s.phaseTime = 0.0      // the orb is lost
     }
@@ -805,7 +805,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // point. The lens kick (and its sound) fires as it comes into the picture. When the time is up it is handed over to its own steering.
     if (s.foIntro && s.foIntroT >= FOLLOW_INTRO_TIME) {
         s.foIntro = false
-        s.foh = s.heading; s.foOmega = 0.0; s.fov = runner       // it goes on in front of him, at his pace
+        s.foh = s.heading; s.foOmega *= 0.5; s.fov = runner       // hand over without an abrupt turn-rate reset
         s.foFrozen = s.powerUp == PowerUpType.FREEZER
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
         restartLoopWindow(s); s.foEscapeT = 0.0
@@ -815,7 +815,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         val t0 = min(s.foIntroT, FOLLOW_INTRO_TIME)
         if (!s.foKicked && introAhead(t0) >= FOLLOW_SHOW) { s.foKicked = true; s.foKick = 0.0 }
         s.foh = s.heading; s.foOmega = 0.0
-        s.fov = runner + introAheadRate(t0)
+        val u = (t0 / FOLLOW_INTRO_TIME).coerceIn(0.0, 1.0)
+        s.fov = runner * (1.0 + 0.14 * sin(PI * u))
         return
     }
     // The Freezer orb is the runner's: it cuts his pace at once, and the Follow orb's with it (and gives it back at once when it runs out), so
@@ -951,49 +952,43 @@ private fun trunkStands(s: Simulation, tree: Tree): Boolean {
     return s.elapsed < at
 }
 
-// The overtaking, as the orb's distance ahead of the runner over time (m, along his heading): knots (time, ahead, speed relative to him), cubic
-// Hermite between them. Fast while it comes up from behind (unseen), slow while it is beside him (FOLLOW_BESIDE_FROM..TO, from 2 m behind to 2 m
-// ahead), then it pulls away and settles at FOLLOW_START with no relative speed, so it carries on at his pace.
-private val INTRO_T = doubleArrayOf(0.0, FOLLOW_BESIDE_FROM, FOLLOW_BESIDE_TO, FOLLOW_INTRO_TIME)
-private val INTRO_A = doubleArrayOf(-FOLLOW_BEHIND, -2.0, 2.0, FOLLOW_START)
-private val INTRO_M = doubleArrayOf(14.0, 8.0, 5.0, 0.0)
-
-private fun introEval(t: Double, rate: Boolean): Double {
-    var i = 0
-    while (i < INTRO_T.size - 2 && t > INTRO_T[i + 1]) i++
-    val h = INTRO_T[i + 1] - INTRO_T[i]
-    val u = ((t - INTRO_T[i]) / h).coerceIn(0.0, 1.0)
-    val a0 = INTRO_A[i]; val a1 = INTRO_A[i + 1]; val m0 = INTRO_M[i] * h; val m1 = INTRO_M[i + 1] * h
-    return if (!rate) (2 * u * u * u - 3 * u * u + 1) * a0 + (u * u * u - 2 * u * u + u) * m0 + (-2 * u * u * u + 3 * u * u) * a1 + (u * u * u - u * u) * m1
-    else ((6 * u * u - 6 * u) * a0 + (3 * u * u - 4 * u + 1) * m0 + (-6 * u * u + 6 * u) * a1 + (3 * u * u - 2 * u) * m1) / h
-}
-
-private fun introAhead(t: Double) = introEval(t, false)
-private fun introAheadRate(t: Double) = introEval(t, true)
-
+// One continuous overtaking arc: starts behind, sweeps past on a curved lane, then settles ahead.
 private fun smooth01(u: Double): Double { val c = u.coerceIn(0.0, 1.0); return c * c * (3 - 2 * c) }
 
-/** Where the orb is to the runner's right during the intro: from its start to the passing lane, held while it is beside him, then to its lane. */
-private fun introLateral(t: Double, start: Double, pass: Double, lane: Double): Double = when {
-    t < FOLLOW_BESIDE_FROM -> start + (pass - start) * smooth01(t / FOLLOW_BESIDE_FROM)
-    t < FOLLOW_BESIDE_TO -> pass
-    else -> pass + (lane - pass) * smooth01((t - FOLLOW_BESIDE_TO) / (FOLLOW_INTRO_TIME - FOLLOW_BESIDE_TO))
+private fun introPassOffset(u: Double, side: Double, startLateral: Double, endLateral: Double): Pair<Double, Double> {
+    val t = u.coerceIn(0.0, 1.0)
+    val bell = sin(PI * t)
+    val baseAhead = -FOLLOW_BEHIND + (FOLLOW_START + FOLLOW_BEHIND) * smooth01(t)
+    val ahead = baseAhead + 1.6 * bell
+    val baseLateral = startLateral + (endLateral - startLateral) * smooth01(t)
+    val lateral = baseLateral + side * FOLLOW_PASS * bell
+    return ahead to lateral
 }
 
 /**
- * Puts the intro orb in the runner's frame: [introAhead] in front of him and [introLateral] to his right, along his heading as it is *now*.
- * Called after the runner has moved this step, so that it never lags a frame behind; as it only depends on where he is and which way he
- * faces, steering left or right during the intro changes nothing: the orb still passes him on the same side and ends up in front of him.
+ * Places the intro orb in the runner's current frame. Tree-avoidance displacement is retained
+ * as a smoothed offset, rather than being discarded and recomputed as a fresh lateral jump.
  */
-fun placeIntroOrb(s: Simulation) {
-    val t = min(s.foIntroT, FOLLOW_INTRO_TIME)
+fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
+    val u = (s.foIntroT / FOLLOW_INTRO_TIME).coerceIn(0.0, 1.0)
     val side = if (s.foLat0 >= 0.0) 1.0 else -1.0
-    val ahead = introAhead(t)
-    val lat = introLateral(t, s.foLat0, side * FOLLOW_PASS, s.foLane)
+    val (ahead, lat) = introPassOffset(u, side, s.foLat0, s.foLane)
     val h = s.heading
-    s.fox = s.x - sin(h) * ahead + cos(h) * lat
-    s.foz = s.z - cos(h) * ahead - sin(h) * lat
+    val fwdX = -sin(h); val fwdZ = -cos(h)
+    val rightX = cos(h); val rightZ = -sin(h)
+    val baseX = s.x + fwdX * ahead + rightX * lat
+    val baseZ = s.z + fwdZ * ahead + rightZ * lat
+
+    s.fox = baseX
+    s.foz = baseZ
     nudgeIntroOrb(s)
+    val targetNudgeX = s.fox - baseX
+    val targetNudgeZ = s.foz - baseZ
+    val blend = 1.0 - exp(-6.0 * dt.coerceAtLeast(0.0))
+    s.foIntroNudgeX += (targetNudgeX - s.foIntroNudgeX) * blend
+    s.foIntroNudgeZ += (targetNudgeZ - s.foIntroNudgeZ) * blend
+    s.fox = baseX + s.foIntroNudgeX
+    s.foz = baseZ + s.foIntroNudgeZ
     keepOrbOutOfTrunks(s)
     s.foh = h
 }
@@ -1138,8 +1133,9 @@ private fun keepOrbOutOfTrunksOnce(s: Simulation) {
                 val sign = if ((-tx * cos(s.foh) + tz * sin(s.foh)) * s.foBias >= 0.0) 1.0 else -1.0   // its left is (-cos h, sin h); foBias + = left
                 atan2(-(tx * sign), -(tz * sign))
             } else atan2(-vx, -vz)
-            s.foh += wrapPi(target - s.foh) * 0.6
-            s.foOmega = 0.0
+            val delta = wrapPi(target - s.foh)
+            s.foSnap = (s.foSnap + delta * 0.35).coerceIn(-1.2, 1.2)
+            s.foOmega *= 0.75
         }
     }
 }
