@@ -813,11 +813,9 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     if (s.foIntro) {
         s.foIntroT += dt
         val t0 = min(s.foIntroT, FOLLOW_INTRO_TIME)
-        val u = (t0 / FOLLOW_INTRO_TIME).coerceIn(0.0, 1.0)
-        val side = if (s.foLat0 >= 0.0) 1.0 else -1.0
-        val introAheadNow = introPassOffset(u, side, s.foLat0, s.foLane).first
-        if (!s.foKicked && introAheadNow >= FOLLOW_SHOW) { s.foKicked = true; s.foKick = 0.0 }
+        if (!s.foKicked && introAhead(t0) >= FOLLOW_SHOW) { s.foKicked = true; s.foKick = 0.0 }
         s.foh = s.heading; s.foOmega = 0.0
+        val u = (t0 / FOLLOW_INTRO_TIME).coerceIn(0.0, 1.0)
         s.fov = runner * (1.0 + 0.14 * sin(PI * u))
         return
     }
