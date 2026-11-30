@@ -82,6 +82,7 @@ const val SHOCKWAVE_COMMIT = 0.35
 const val SURVIVE_DARK_AT = 10.0
 const val LIGHTS_DIE = 1.2
 const val DARK_PAUSE = 1.75
+const val SURVIVE_ORB_LEAD = 0.9   // the orb rushes past (lens kick + its sound) this long before the red glow starts (s), inside the dark pause
 const val FREEROAM_TURN = 1.5
 
 // Follow mode: a red orb leads the way, the runner has to keep up with it wherever it goes.
@@ -744,12 +745,17 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     else s.threat = max(0.0, s.threat - dt)
     if (s.phase == Phase.AWAKENING && s.phaseTime >= 1.15) { s.phase = Phase.RUNNING; s.phaseTime = 0.0 }
     if (s.phase == Phase.FALLING && s.phaseTime >= 2.8) { s.phase = Phase.FALLEN; s.phaseTime = 2.8 }
+    val surviveBefore = s.surviveTime
     if (s.mode == GameMode.SURVIVE) {
         if (s.surviveTime >= 0) s.surviveTime += dt
         else if (s.phase == Phase.RUNNING && s.distance > SURVIVE_DARK_AT) s.surviveTime = 0.0
     } else if (s.mode == GameMode.FREEROAM && s.surviveTime >= 0) {
         s.surviveTime += dt
     }
+    // The pursuer announces itself: in the dark, just before the red glow, the orb rushes past (the Follow mode's lens kick and sound; the
+    // engine plays them off foKick), so the threat sting that comes with the red is not the first thing the runner hears.
+    val orbAt = LIGHTS_DIE + DARK_PAUSE - SURVIVE_ORB_LEAD
+    if (surviveBefore >= 0 && surviveBefore < orbAt && s.surviveTime >= orbAt) s.foKick = 0.0
     if (s.phase != Phase.RUNNING) return
     if (s.dive >= 0) { stepDive(s, dt); return }   // falling through a day gate: no steering, no collisions
     val level = levelOf(s.difficulty)

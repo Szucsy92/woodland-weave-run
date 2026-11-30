@@ -303,4 +303,21 @@ class SimulationTest {
         }
         assertTrue("the orb did not get past the pair (pinned in the gap?)", passedAt >= 0)
     }
+
+    /** Survive: in the dark, before the red glow, the orb rushes past once (lens kick + sound, both driven by foKick). */
+    @Test fun surviveOrbRushesPastBeforeTheRedGlow() {
+        val s = Simulation()
+        s.mode = GameMode.SURVIVE
+        beginRun(s)
+        s.phase = Phase.RUNNING; s.distance = SURVIVE_DARK_AT + 1
+        var kicks = 0; var last = -1.0; var stageAtKick = SurviveStage.LIT
+        for (i in 0 until 600) {
+            stepSimulation(s, 0.0, 1.0 / 60)
+            if (s.foKick >= 0 && last < 0) { kicks++; stageAtKick = surviveStage(s) }
+            last = s.foKick
+            if (surviveStage(s) == SurviveStage.RED) break
+        }
+        assertEquals(1, kicks)
+        assertEquals(SurviveStage.DARK, stageAtKick)
+    }
 }
