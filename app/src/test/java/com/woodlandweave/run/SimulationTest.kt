@@ -224,6 +224,7 @@ class SimulationTest {
         s.mode = GameMode.FOLLOW
         beginRun(s)
         val tree = Tree(0.0, -40.0, 1.0, "t")
+        s.foPlan = 0; s.foPhase = 0.0                            // beginRun picks a random route: pin it, or the test is flaky
         s.trees = listOf(tree)
         s.phase = Phase.RUNNING; s.foIntro = false
         s.x = 10.0; s.z = -20.0; s.heading = 0.0                 // the runner passes well to the side of the trunk

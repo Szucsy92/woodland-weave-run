@@ -964,11 +964,33 @@ private fun trunkStands(s: Simulation, tree: Tree): Boolean {
 // One continuous overtaking arc: starts behind, sweeps past on a curved lane, then settles ahead.
 private fun smooth01(u: Double): Double { val c = u.coerceIn(0.0, 1.0); return c * c * (3 - 2 * c) }
 
+/**
+ * How far ahead of the runner the orb is, over the intro (u = 0..1 of FOLLOW_INTRO_TIME). The timeline is pinned by the constants:
+ * FOLLOW_BEHIND behind at the start, 2 m behind at FOLLOW_BESIDE_FROM, 2 m ahead at FOLLOW_BESIDE_TO (a slow, steady pass: the visible part),
+ * FOLLOW_START ahead at the end. Smooth (C1) through the knots, so the speed never jumps.
+ */
+private fun introAhead(u: Double): Double {
+    val t = u.coerceIn(0.0, 1.0) * FOLLOW_INTRO_TIME
+    val slow = 4.0 / (FOLLOW_BESIDE_TO - FOLLOW_BESIDE_FROM)
+    return when {
+        t <= FOLLOW_BESIDE_FROM -> hermite(t / FOLLOW_BESIDE_FROM, -FOLLOW_BEHIND, -2.0, FOLLOW_BESIDE_FROM, 0.0, slow)
+        t <= FOLLOW_BESIDE_TO -> -2.0 + slow * (t - FOLLOW_BESIDE_FROM)
+        else -> {
+            val h = FOLLOW_INTRO_TIME - FOLLOW_BESIDE_TO
+            hermite((t - FOLLOW_BESIDE_TO) / h, 2.0, FOLLOW_START, h, slow, 0.0)
+        }
+    }
+}
+
+private fun hermite(s: Double, y0: Double, y1: Double, h: Double, m0: Double, m1: Double): Double {
+    val s2 = s * s; val s3 = s2 * s
+    return (2 * s3 - 3 * s2 + 1) * y0 + (s3 - 2 * s2 + s) * h * m0 + (-2 * s3 + 3 * s2) * y1 + (s3 - s2) * h * m1
+}
+
 private fun introPassOffset(u: Double, side: Double, startLateral: Double, endLateral: Double): Pair<Double, Double> {
     val t = u.coerceIn(0.0, 1.0)
     val bell = sin(PI * t)
-    val baseAhead = -FOLLOW_BEHIND + (FOLLOW_START + FOLLOW_BEHIND) * smooth01(t)
-    val ahead = baseAhead + 1.6 * bell
+    val ahead = introAhead(t)
     val baseLateral = startLateral + (endLateral - startLateral) * smooth01(t)
     val lateral = baseLateral + side * FOLLOW_PASS * bell
     return ahead to lateral
