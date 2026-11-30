@@ -750,29 +750,26 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
     }
 }
 
-/** The neutral position (0) is FX_NEUTRAL (1.5 x the designed strength); -100 is 0.5 x, +100 is 2.5 x: one step of 1 per 100 slider points. */
-private fun fxStrength(offset: Float): Float = FX_NEUTRAL + offset.coerceIn(-100f, 100f) / 100f
-private fun fxOffset(first: Float, second: Float): Float = (((first + second) * .5f - FX_NEUTRAL) * 100f).coerceIn(-100f, 100f)
+/** The slider ends at FX_NEUTRAL (0 = 1.5 x the designed strength, the most it gives); -100 is 0.5 x: one step of 1 per 100 slider points. */
+private fun fxStrength(offset: Float): Float = FX_NEUTRAL + offset.coerceIn(-100f, 0f) / 100f
+private fun fxOffset(first: Float, second: Float): Float = (((first + second) * .5f - FX_NEUTRAL) * 100f).coerceIn(-100f, 0f)
 
 @Composable
 private fun FxSlider(label: String, value: Float, onDrag: (FxDrag?) -> Unit, onChange: (Float) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     DisposableEffect(Unit) { onDispose { onDrag(null) } }
-    val v = (drag ?: value).coerceIn(-100f, 100f)
+    val v = (drag ?: value).coerceIn(-100f, 0f)
     Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = TextC, fontSize = 11.sp, modifier = Modifier.width(112.dp))
-        Box(Modifier.weight(1f).height(34.dp).drawBehind {
-            val x = size.width * .5f
-            drawLine(Muted.copy(alpha = .9f), Offset(x, size.height * .5f - 4.dp.toPx()), Offset(x, size.height * .5f + 4.dp.toPx()), strokeWidth = 2.dp.toPx())
-        }, contentAlignment = Alignment.Center) {
+        Box(Modifier.weight(1f).height(34.dp), contentAlignment = Alignment.Center) {
             Slider(
                 value = v, onValueChange = { drag = it; onChange(it); onDrag(FxDrag(label, it)) }, onValueChangeFinished = { drag = null; onDrag(null) },
-                valueRange = -100f..100f, modifier = Modifier.fillMaxWidth(),
+                valueRange = -100f..0f, modifier = Modifier.fillMaxWidth(),
                 colors = SliderDefaults.colors(thumbColor = TextC, activeTrackColor = TextC, inactiveTrackColor = Edge),
             )
         }
         val shown = v.toInt()
-        Text(if (shown > 0) "+$shown%" else "$shown%", color = Muted, fontSize = 10.sp, modifier = Modifier.width(38.dp), textAlign = TextAlign.End)
+        Text("$shown%", color = Muted, fontSize = 10.sp, modifier = Modifier.width(38.dp), textAlign = TextAlign.End)
     }
 }
 

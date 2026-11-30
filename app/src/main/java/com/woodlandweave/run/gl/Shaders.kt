@@ -604,7 +604,7 @@ float veil(vec3 p, float t) {
   vec3 q = p * 1.8 + vec3(0.0, t * 0.35, t * 0.2);        // a steady drift on top, so the inside never stands still
   q += 0.7 * sin(q.yzx * 1.7 + vec3(t * 0.7, t * 0.5, t * 0.6));
   q += 0.5 * sin(q.zxy * 2.9 - vec3(t * 0.9, t * 0.6, t * 0.8));
-  q += 0.22 * sin(q.xyz * 4.3 + vec3(t * 1.1, -t * 0.8, t * 0.9));   // a third, finer swirl: the veils get busier and cloudier
+  if (uSteps > 4.5) q += 0.22 * sin(q.xyz * 4.3 + vec3(t * 1.1, -t * 0.8, t * 0.9));   // a third, finer swirl: the veils get busier and cloudier (not on Low)
   float n = sin(q.x * 2.1 + sin(q.y * 1.9 + t * 0.4)) + sin(q.z * 2.3 + sin(q.x * 1.7 - t * 0.35));
   return exp(-n * n * 3.6);   // thin sheets with dark space between them, but wide enough for the few ray steps not to miss them
 }
@@ -795,8 +795,8 @@ vec3 dofGather(vec2 uv, vec3 c0) {
   // a rotated spiral turns that into fine noise that the dither hides.
   float rot = hpn(gl_FragCoord.xy) * 6.2831853;
   vec3 acc = c0; float ws = 1.0;
-  for (int i = 0; i < 16; i++) {
-    float fi = (float(i) + 0.5) / 16.0;
+  for (int i = 0; i < 12; i++) {
+    float fi = (float(i) + 0.5) / 12.0;
     float a = float(i) * 2.39996323 + rot;
     vec2 suv = uv + vec2(cos(a), sin(a)) * sqrt(fi) * rad * vec2(1.0 / asp, 1.0);
     float sz = linZ(texture(uDepth, suv).r);

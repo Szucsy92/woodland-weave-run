@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.map
 import kotlin.math.max
 import kotlin.math.min
 
+/** A stored fine-tune value: unset means neutral, and nothing (also an older, higher saved value) goes above the neutral 1.5x. */
+private fun fxIn(v: Float?): Float = min(v ?: FX_NEUTRAL, FX_NEUTRAL)
+
 /** The built-in occurrence of the day gates, in percent (the other things default to 100). */
 const val DEFAULT_DAY_GATES = 350f
 
@@ -93,8 +96,8 @@ class SettingsRepo(private val context: Context) {
             christmas = p.enumOf(K.christmas, ChristmasMode.AUTO),
             timeOfDay = p[K.tod] ?: (if (p[K.mood] == "DAY") .5f else 0f),
             fx = FxTuning(
-                bloom = min(p[fxKey("bloom")] ?: FX_NEUTRAL, FX_NEUTRAL), tone = p[fxKey("tone")] ?: FX_NEUTRAL, shadows = p[fxKey("shadows")] ?: FX_NEUTRAL,
-                ao = 0f, sharp = 0f, shafts = p[fxKey("shafts")] ?: FX_NEUTRAL, dof = p[fxKey("dof")] ?: FX_NEUTRAL, motion = p[fxKey("motion")] ?: FX_NEUTRAL,
+                bloom = fxIn(p[fxKey("bloom")]), tone = fxIn(p[fxKey("tone")]), shadows = fxIn(p[fxKey("shadows")]),
+                ao = 0f, sharp = 0f, shafts = fxIn(p[fxKey("shafts")]), dof = fxIn(p[fxKey("dof")]), motion = fxIn(p[fxKey("motion")]),
             ),
             dev = DevTuning(
                 freezer = p[devKey("freezer")] ?: p[devKey("powerups")] ?: 100f, ghost = p[devKey("ghost")] ?: p[devKey("powerups")] ?: 100f,
@@ -117,7 +120,7 @@ class SettingsRepo(private val context: Context) {
     suspend fun setChristmas(v: ChristmasMode) = context.store.edit { it[K.christmas] = v.name }
     /** Dragging the slider takes over from Auto. */
     suspend fun setTimeOfDay(v: Float) = context.store.edit { it[K.tod] = v.coerceIn(0f, 1f); it[K.mood] = ForestMood.MANUAL.name }
-    suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = if (name == "bloom") min(v, FX_NEUTRAL) else v }   // bloom never goes above the neutral 150%
+    suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = min(v, FX_NEUTRAL) }   // no fine-tune goes above the neutral 150%
     suspend fun setDev(name: String, v: Float) = context.store.edit { it[devKey(name)] = v.coerceIn(0f, 2000f) }
     suspend fun setBestSecrets(v: Int) = context.store.edit { it[K.bestSecrets] = max(it[K.bestSecrets] ?: 0, v) }
     suspend fun recordScore(score: Int) = context.store.edit {
