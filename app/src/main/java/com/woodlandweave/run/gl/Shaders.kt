@@ -601,9 +601,10 @@ vec3 linearToSrgb(vec3 c) {
 }
 // A thin, rippling sheet: where a doubly domain-warped field crosses zero. The warp is what makes it flow and morph.
 float veil(vec3 p, float t) {
-  vec3 q = p * 1.8;
-  q += 0.55 * sin(q.yzx * 1.7 + vec3(t * 0.7, t * 0.5, t * 0.6));
-  q += 0.35 * sin(q.zxy * 2.9 - vec3(t * 0.9, t * 0.6, t * 0.8));
+  vec3 q = p * 1.8 + vec3(0.0, t * 0.35, t * 0.2);        // a steady drift on top, so the inside never stands still
+  q += 0.7 * sin(q.yzx * 1.7 + vec3(t * 0.7, t * 0.5, t * 0.6));
+  q += 0.5 * sin(q.zxy * 2.9 - vec3(t * 0.9, t * 0.6, t * 0.8));
+  q += 0.22 * sin(q.xyz * 4.3 + vec3(t * 1.1, -t * 0.8, t * 0.9));   // a third, finer swirl: the veils get busier and cloudier
   float n = sin(q.x * 2.1 + sin(q.y * 1.9 + t * 0.4)) + sin(q.z * 2.3 + sin(q.x * 1.7 - t * 0.35));
   return exp(-n * n * 3.6);   // thin sheets with dark space between them, but wide enough for the few ray steps not to miss them
 }
@@ -615,7 +616,7 @@ void main() {
   float sq = sqrt(disc);
   float t0 = max(-b - sq, 0.0), t1 = -b + sq;
   vec3 nrm = normalize(vW - vC);
-  float t = uT + dot(vC.xz, vec2(0.37, 0.61));   // every sphere ripples out of step with the others
+  float t = (uT + dot(vC.xz, vec2(0.37, 0.61))) * 1.9;   // every sphere ripples out of step with the others; the whole flow runs ~1.9x faster
   float acc = 0.0;
   float n = max(uSteps, 1.0);
   // Each pixel starts its ray a little off the middle of the first step, so the few steps do not stack into visible layers.
@@ -625,10 +626,12 @@ void main() {
     vec3 p = (uCam + rd * (t0 + (float(i) + 0.5 + jit * 0.7) / n * (t1 - t0)) - vC) / vR;
     float r2 = dot(p, p);
     vec3 fixedP = p;                                          // the speckle is tied to the ball, not to the turning inside
-    float c = cos(t * 0.2), s = sin(t * 0.2);
-    p = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);   // the whole inside turns slowly
+    float c = cos(t * 0.26), s = sin(t * 0.26);
+    p = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);   // the whole inside turns
+    float c2 = cos(t * 0.17), s2 = sin(t * 0.17);
+    p = vec3(p.x, c2 * p.y - s2 * p.z, s2 * p.y + c2 * p.z);   // and tumbles slowly around a second axis
     float g = fract(sin(dot(floor(fixedP * 14.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-    float grain = mix(0.7, 1.3, g * g);                      // a soft speckle that no longer sparkles as the inside turns
+    float grain = mix(0.6, 1.4, g * g) * (0.8 + 0.2 * sin(t * 2.5 + g * 6.2832));   // each speck twinkles on its own beat, without sparkling from the turning
     acc += veil(p, t) * grain * (1.0 - smoothstep(0.55, 1.0, r2));
   }
   acc = clamp(acc / n * 3.2, 0.0, 1.0);
