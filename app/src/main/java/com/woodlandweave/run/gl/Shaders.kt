@@ -616,7 +616,7 @@ void main() {
   float sq = sqrt(disc);
   float t0 = max(-b - sq, 0.0), t1 = -b + sq;
   vec3 nrm = normalize(vW - vC);
-  float t = (uT + dot(vC.xz, vec2(0.37, 0.61))) * 1.9;   // every sphere ripples out of step with the others; the whole flow runs ~1.9x faster
+  float t = (uT + dot(vC.xz, vec2(0.37, 0.61))) * 1.71;   // every sphere ripples out of step with the others; the whole flow runs ~1.7x faster
   float acc = 0.0;
   float n = max(uSteps, 1.0);
   // Each pixel starts its ray a little off the middle of the first step, so the few steps do not stack into visible layers.
