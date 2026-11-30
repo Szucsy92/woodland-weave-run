@@ -29,10 +29,12 @@ data class FxTuning(
 )
 
 /**
- * The neutral (0) position of the zero-centred fine-tune sliders. The slider range was shifted up by 50: -100 is now what -50 used to be
- * (half the designed strength), 0 is what +50 used to be (1.5 x), +100 goes on to 2.5 x. The scale is still one step of 1 per 100 slider points.
+ * The fine-tune sliders: the centre is Medium = FX_NEUTRAL (the designed strength, 1 x), the left end is Low = FX_MIN (0.5 x) and the
+ * right end is High = FX_MAX (1.5 x, the most any effect gets).
  */
-const val FX_NEUTRAL = 1.5f
+const val FX_NEUTRAL = 1.0f
+const val FX_MIN = 0.5f
+const val FX_MAX = 1.5f
 
 /** Everything a tier switches on. All tunables live here. */
 class Features(val quality: Quality, val depthOk: Boolean = true) {

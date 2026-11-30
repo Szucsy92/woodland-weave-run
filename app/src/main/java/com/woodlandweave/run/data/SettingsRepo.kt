@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.woodlandweave.run.sim.ChristmasMode
 import com.woodlandweave.run.sim.Difficulty
+import com.woodlandweave.run.gl.FX_MAX
 import com.woodlandweave.run.gl.FX_NEUTRAL
 import com.woodlandweave.run.gl.FxTuning
 import com.woodlandweave.run.gl.Quality
@@ -20,8 +21,8 @@ import kotlinx.coroutines.flow.map
 import kotlin.math.max
 import kotlin.math.min
 
-/** A stored fine-tune value: unset means neutral, and nothing (also an older, higher saved value) goes above the neutral 1.5x. */
-private fun fxIn(v: Float?): Float = min(v ?: FX_NEUTRAL, FX_NEUTRAL)
+/** A stored fine-tune value: unset means Medium, and nothing (also an older, higher saved value) goes above High (1.5x). */
+private fun fxIn(v: Float?): Float = min(v ?: FX_NEUTRAL, FX_MAX)
 
 /** The built-in occurrence of the day gates, in percent (the other things default to 100). */
 const val DEFAULT_DAY_GATES = 350f
@@ -120,7 +121,7 @@ class SettingsRepo(private val context: Context) {
     suspend fun setChristmas(v: ChristmasMode) = context.store.edit { it[K.christmas] = v.name }
     /** Dragging the slider takes over from Auto. */
     suspend fun setTimeOfDay(v: Float) = context.store.edit { it[K.tod] = v.coerceIn(0f, 1f); it[K.mood] = ForestMood.MANUAL.name }
-    suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = min(v, FX_NEUTRAL) }   // no fine-tune goes above the neutral 150%
+    suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = min(v, FX_MAX) }   // no fine-tune goes above High (150%)
     suspend fun setDev(name: String, v: Float) = context.store.edit { it[devKey(name)] = v.coerceIn(0f, 2000f) }
     suspend fun setBestSecrets(v: Int) = context.store.edit { it[K.bestSecrets] = max(it[K.bestSecrets] ?: 0, v) }
     suspend fun recordScore(score: Int) = context.store.edit {

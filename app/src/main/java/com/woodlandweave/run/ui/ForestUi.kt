@@ -66,6 +66,8 @@ import com.woodlandweave.run.GameEngine
 import com.woodlandweave.run.UiState
 import com.woodlandweave.run.data.DEFAULT_DAY_GATES
 import com.woodlandweave.run.data.Settings
+import com.woodlandweave.run.gl.FX_MAX
+import com.woodlandweave.run.gl.FX_MIN
 import com.woodlandweave.run.gl.FX_NEUTRAL
 import com.woodlandweave.run.gl.GlassState
 import com.woodlandweave.run.gl.GameView
@@ -228,7 +230,7 @@ private fun FxReadout(drag: FxDrag?) {
             Modifier.graphicsLayer { alpha = a }.clip(shape).background(Color(0xB30E0E14)).border(1.dp, Edge, shape).padding(horizontal = 18.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("${last.label}   ${last.value.toInt().let { if (it > 0) "+$it" else it.toString() }}%", color = TextC, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text("${last.label}   ${fxWord(last.value)}", color = TextC, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(7.dp))
             Box(Modifier.width(170.dp).height(3.dp).background(Edge)) {
                 val amount = (last.value / 100f).coerceIn(-1f, 1f)
@@ -723,10 +725,10 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
                 exit = shrinkVertically(tween(260, easing = FastOutSlowInEasing)) + fadeOut(tween(160)),
             ) {
                 Column(Modifier.fillMaxWidth()) {
-                    // The slider follows the contrast; the bloom rides along but stops at the neutral 150%.
+                    // The slider follows the contrast; the bloom rides along (it tops out at High, 150%, like everything else).
                     FxSlider("Image & contrast", fxOffset(s.fx.tone, s.fx.tone), onDrag) { value ->
                         val strength = fxStrength(value)
-                        a.setFx("bloom", strength.coerceAtMost(FX_NEUTRAL)); a.setFx("tone", strength)
+                        a.setFx("bloom", strength); a.setFx("tone", strength)
                     }
                     FxSlider("Light & atmosphere", fxOffset(s.fx.shadows, s.fx.shafts), onDrag) { value ->
                         val strength = fxStrength(value)
@@ -750,26 +752,48 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
     }
 }
 
-/** The slider ends at FX_NEUTRAL (0 = 1.5 x the designed strength, the most it gives); -100 is 0.5 x: one step of 1 per 100 slider points. */
-private fun fxStrength(offset: Float): Float = FX_NEUTRAL + offset.coerceIn(-100f, 0f) / 100f
-private fun fxOffset(first: Float, second: Float): Float = (((first + second) * .5f - FX_NEUTRAL) * 100f).coerceIn(-100f, 0f)
+/** The centre (0) is Medium = FX_NEUTRAL (1 x); -100 is Low (FX_MIN, 0.5 x) and +100 is High (FX_MAX, 1.5 x). */
+private fun fxStrength(offset: Float): Float {
+    val o = offset.coerceIn(-100f, 100f) / 100f
+    return FX_NEUTRAL + o * (if (o < 0f) FX_NEUTRAL - FX_MIN else FX_MAX - FX_NEUTRAL)
+}
+private fun fxOffset(first: Float, second: Float): Float {
+    val d = (first + second) * .5f - FX_NEUTRAL
+    return (d / (if (d < 0f) FX_NEUTRAL - FX_MIN else FX_MAX - FX_NEUTRAL) * 100f).coerceIn(-100f, 100f)
+}
+/** The ends and the centre pull the thumb in, so Low, Medium and High are easy to hit. */
+private fun fxSnap(raw: Float): Float = when {
+    raw <= -94f -> -100f
+    raw >= 94f -> 100f
+    abs(raw) < 7f -> 0f
+    else -> raw
+}
+private fun fxWord(v: Float): String = when {
+    v <= -99f -> "Low"
+    v >= 99f -> "High"
+    v.toInt() == 0 -> "Medium"
+    v > 0f -> "+${v.toInt()}%"
+    else -> "${v.toInt()}%"
+}
 
 @Composable
 private fun FxSlider(label: String, value: Float, onDrag: (FxDrag?) -> Unit, onChange: (Float) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     DisposableEffect(Unit) { onDispose { onDrag(null) } }
-    val v = (drag ?: value).coerceIn(-100f, 0f)
+    val v = (drag ?: value).coerceIn(-100f, 100f)
     Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = TextC, fontSize = 11.sp, modifier = Modifier.width(112.dp))
-        Box(Modifier.weight(1f).height(34.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.weight(1f).height(34.dp).drawBehind {
+            val x = size.width * .5f
+            drawLine(Muted.copy(alpha = .9f), Offset(x, size.height * .5f - 4.dp.toPx()), Offset(x, size.height * .5f + 4.dp.toPx()), strokeWidth = 2.dp.toPx())
+        }, contentAlignment = Alignment.Center) {
             Slider(
-                value = v, onValueChange = { drag = it; onChange(it); onDrag(FxDrag(label, it)) }, onValueChangeFinished = { drag = null; onDrag(null) },
-                valueRange = -100f..0f, modifier = Modifier.fillMaxWidth(),
+                value = v, onValueChange = { raw -> val s = fxSnap(raw); drag = s; onChange(s); onDrag(FxDrag(label, s)) }, onValueChangeFinished = { drag = null; onDrag(null) },
+                valueRange = -100f..100f, modifier = Modifier.fillMaxWidth(),
                 colors = SliderDefaults.colors(thumbColor = TextC, activeTrackColor = TextC, inactiveTrackColor = Edge),
             )
         }
-        val shown = v.toInt()
-        Text("$shown%", color = Muted, fontSize = 10.sp, modifier = Modifier.width(38.dp), textAlign = TextAlign.End)
+        Text(fxWord(v), color = Muted, fontSize = 10.sp, modifier = Modifier.width(50.dp), textAlign = TextAlign.End)
     }
 }
 
