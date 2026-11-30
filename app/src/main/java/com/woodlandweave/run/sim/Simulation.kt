@@ -777,7 +777,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         s.stride += strideMultiplier(speed) * STRIDE_RATE * sub
         for (tree in s.trees) collide(s, tree)
     }
-    if (s.mode == GameMode.FOLLOW && s.foIntro) placeIntroOrb(s)   // the intro orb is placed relative to the runner, after he has moved
+    if (s.mode == GameMode.FOLLOW && s.foIntro) placeIntroOrb(s, dt)   // obstacle-aware intro pass
     if (s.mode == GameMode.FOLLOW && s.phase == Phase.RUNNING && hypot(s.fox - s.x, s.foz - s.z) > FOLLOW_FAIL) {
         s.phase = Phase.FALLING; s.phaseTime = 0.0      // the orb is lost
     }
@@ -985,38 +985,78 @@ private fun introLateral(t: Double, start: Double, pass: Double, lane: Double): 
  * Called after the runner has moved this step, so that it never lags a frame behind; as it only depends on where he is and which way he
  * faces, steering left or right during the intro changes nothing: the orb still passes him on the same side and ends up in front of him.
  */
-fun placeIntroOrb(s: Simulation) {
+fun placeIntroOrb(s: Simulation, dt: Double) {
     val t = min(s.foIntroT, FOLLOW_INTRO_TIME)
     val side = if (s.foLat0 >= 0.0) 1.0 else -1.0
-    val ahead = introAhead(t)
-    val lat = introLateral(t, s.foLat0, side * FOLLOW_PASS, s.foLane)
     val h = s.heading
-    s.fox = s.x - sin(h) * ahead + cos(h) * lat
-    s.foz = s.z - cos(h) * ahead - sin(h) * lat
-    nudgeIntroOrb(s)
-    keepOrbOutOfTrunks(s)
-    s.foh = h
-}
+    val oldX = s.fox
+    val oldZ = s.foz
 
-/**
- * Gives the trunks a wide berth to the intro orb, smoothly: inside a ring round each trunk it is pushed out the more the nearer it is, so that
- * its path bends round the trunk (it never jumps), and the hard rule of [keepOrbOutOfTrunks] has next to nothing left to do.
- */
-private fun nudgeIntroOrb(s: Simulation) {
-    for (tree in s.trees) {
-        if (!trunkStands(s, tree)) continue
-        var ddx = s.fox - tree.x; var ddz = s.foz - tree.z
-        if (ddx * ddx + ddz * ddz > 36.0) continue
-        val (cx, cz) = tree.collisionRadii
-        val edge = max(cx, cz) + FOLLOW_CLEAR                      // the hard edge (see keepOrbOutOfTrunks)
-        val ring = edge + 1.5                                      // the berth
-        val d = hypot(ddx, ddz)
-        if (d >= ring) continue
-        if (d < 1e-6) { ddx = cos(s.heading); ddz = -sin(s.heading) } else { ddx /= d; ddz /= d }
-        val k = smooth01((ring - d) / (ring - edge))
-        val to = d + (ring - d) * k
-        s.fox = tree.x + ddx * to; s.foz = tree.z + ddz * to
+    // A broad passing arc: build lateral separation beside the runner, then ease back to the lead lane.
+    val u = (t / FOLLOW_INTRO_TIME).coerceIn(0.0, 1.0)
+    val passPulse = sin(PI * u)
+    val wantedAhead = introAhead(t)
+    val wantedLat = introLateral(t, s.foLat0, side * FOLLOW_PASS, s.foLane) + side * 0.85 * passPulse
+
+    fun point(ahead: Double, lateral: Double): Pair<Double, Double> = Pair(
+        s.x - sin(h) * ahead + cos(h) * lateral,
+        s.z - cos(h) * ahead - sin(h) * lateral
+    )
+
+    fun clear(x: Double, z: Double): Boolean {
+        for (tree in s.trees) {
+            if (!trunkStands(s, tree)) continue
+            val (cx, cz) = tree.collisionRadii
+            val ex = (x - tree.x) / (cx + FOLLOW_CLEAR)
+            val ez = (z - tree.z) / (cz + FOLLOW_CLEAR)
+            if (ex * ex + ez * ez < 1.0) return false
+        }
+        return true
     }
+
+    fun segmentClear(x: Double, z: Double): Boolean {
+        val distance = hypot(x - oldX, z - oldZ)
+        val samples = ceil(distance / 0.20).toInt().coerceAtLeast(1)
+        for (i in 1..samples) {
+            val f = i.toDouble() / samples
+            if (!clear(oldX + (x - oldX) * f, oldZ + (z - oldZ) * f)) return false
+        }
+        return true
+    }
+
+    var bestX = oldX
+    var bestZ = oldZ
+    var bestScore = Double.POSITIVE_INFINITY
+    // Search nearby points around the intended curve; prefer the smallest smooth deviation that clears every trunk.
+    for (ia in -5..5) for (il in -12..12) {
+        val ahead = wantedAhead + ia * 0.65
+        val lateral = wantedLat + il * 0.55
+        val (x, z) = point(ahead, lateral)
+        if (!clear(x, z) || !segmentClear(x, z)) continue
+        val score = ia * ia * 0.65 + il * il * 0.8 + hypot(x - oldX, z - oldZ) * 0.012
+        if (score < bestScore) {
+            bestScore = score
+            bestX = x
+            bestZ = z
+        }
+    }
+
+    if (bestScore.isFinite()) {
+        val distance = hypot(bestX - oldX, bestZ - oldZ)
+        // A modest speed burst at the pass, with smooth acceleration and deceleration.
+        val maxStep = runnerPace(s) * (1.15 + 0.22 * passPulse) * dt
+        val f = if (distance > 1e-9) min(1.0, maxStep / distance) else 1.0
+        val nextX = oldX + (bestX - oldX) * f
+        val nextZ = oldZ + (bestZ - oldZ) * f
+        if (segmentClear(nextX, nextZ)) {
+            s.fox = nextX
+            s.foz = nextZ
+        }
+    }
+
+    val movedX = s.fox - oldX
+    val movedZ = s.foz - oldZ
+    s.foh = if (hypot(movedX, movedZ) > 1e-5) atan2(-movedX, -movedZ) else h
 }
 
 /**
