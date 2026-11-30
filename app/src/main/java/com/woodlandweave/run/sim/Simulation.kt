@@ -831,7 +831,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // Its route: the plan's slow waves, plus a quick small weave on top so that it never looks as if it ran on rails.
     s.foBiasT = max(0.0, s.foBiasT - dt)
     s.foEscapeT = max(0.0, s.foEscapeT - dt)
-    val plan = followCurve(s.foPlan, t, s.foPhase) + 0.14 * sin(2.3 * t + s.foPhase * 2.1) + 0.09 * sin(3.9 * t + s.foPhase)
+    val plan = followCurve(s.foPlan, t, s.foPhase) + 0.18 * sin(2.3 * t + s.foPhase * 2.1) + 0.12 * sin(3.9 * t + s.foPhase) + 0.05 * sin(6.7 * t + s.foPhase * 1.7)
     // The trunks: it never goes through one, it swings round them in arcs. A trunk [ahead] metres in front of it, [lateral] off its line, asks
     // for the curvature that moves it sideways by the missing clearance within that distance (an arc: 2 * clearance / ahead^2), as a turning
     // rate. That is gentle while the trunk is far and grows as it nears, and fades again as the orb swings past.
