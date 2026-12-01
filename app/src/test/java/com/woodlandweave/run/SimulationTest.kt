@@ -340,7 +340,10 @@ class SimulationTest {
             assertTrue("orb slipped through the trunks (ghost) at step $i", s.foGhost == 0.0)
             assertTrue("orb inside a trunk at step $i: ${orbHardE(s, a)} / ${orbHardE(s, b)} (berth ${s.foClear})", orbHardE(s, a) >= 0.98 && orbHardE(s, b) >= 0.98)
         }
-        assertTrue("the orb is still pinned in the cusp", kotlin.math.hypot(s.fox - x0, s.foz - z0) > 8.0)
+        // Pinned, it would not have moved at all. The escape is planned at the first wedge check (half a second in), then followed as a curve
+        // (it first has to turn round), so in these 2.5 s it gets some 5 m away, not the 8 the old instant swing managed.
+        val left = kotlin.math.hypot(s.fox - x0, s.foz - z0)
+        assertTrue("the orb is still pinned in the cusp (moved $left m)", left > 3.0)
     }
 
     /** Two trunks too close together for the orb to use the gap between them are one wall: it goes round the pair instead of into the gap. */

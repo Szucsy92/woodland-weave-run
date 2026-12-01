@@ -556,10 +556,9 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
         Spacer(Modifier.height(12.dp))
         // The four game modes live here, right where a run starts.
         Seg(listOf(GameMode.CLASSIC to "Classic", GameMode.SURVIVE to "Survive", GameMode.FOLLOW to "Follow", GameMode.FREEROAM to "Freeroam"), s.mode, a.setMode, fill = true)
-        // The difficulty sits right under the modes (it used to be in the settings).
-        Spacer(Modifier.height(12.dp))
-        Text("Difficulty", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.Start).padding(start = 4.dp, bottom = 5.dp))
-        Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true)
+        // The difficulty sits right under the modes: three buttons as wide as the four above (3/4 of the row), centred beneath them.
+        Spacer(Modifier.height(8.dp))
+        Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 0.75f)
     }
 }
 
@@ -838,11 +837,11 @@ private fun SettingRow(label: String, hint: String? = null, control: @Composable
 }
 
 @Composable
-private fun <T> Seg(items: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit, fill: Boolean = false) {
+private fun <T> Seg(items: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit, fill: Boolean = false, widthFraction: Float = 1f) {
     // No frame or dividers round the row: only the chosen value is marked, with its own rounded, framed chip.
     val track = RoundedCornerShape(11.dp)
     val chip = RoundedCornerShape(8.dp)
-    Row((if (fill) Modifier.fillMaxWidth() else Modifier).clip(track).background(Color(0x0DFFFFFF)).padding(3.dp)) {
+    Row((if (fill) Modifier.fillMaxWidth(widthFraction) else Modifier).clip(track).background(Color(0x0DFFFFFF)).padding(3.dp)) {
         for ((value, label) in items) {
             val on = value == selected
             Box(
