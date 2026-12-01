@@ -94,10 +94,10 @@ const val FOLLOW_CATCH = 8.0    // closer than this and the orb is "nearly caugh
 const val FOLLOW_CATCH_COOLDOWN = 2.0   // seconds before it can be nearly caught again
 const val FOLLOW_DART_MIN = 0.6 // when nearly caught it turns at least this far (rad) off its heading, towards the freest way that leads away from the runner
 const val FOLLOW_TURN_RATE = 1.9     // the fastest it ever turns (rad/s)
-const val FOLLOW_TURN_ACCEL = 3.6    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
+const val FOLLOW_TURN_ACCEL = 3.8    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
 const val FOLLOW_SWING = 4.3         // how quickly a dart swings it round (1/s): a curve of about half a second, not a snap
-const val FOLLOW_SWITCH_MIN = 6.5    // the orb changes its route character every FOLLOW_SWITCH_MIN .. +FOLLOW_SWITCH_SPAN seconds...
-const val FOLLOW_SWITCH_SPAN = 8.0
+const val FOLLOW_SWITCH_MIN = 6.0    // the orb changes its route character every FOLLOW_SWITCH_MIN .. +FOLLOW_SWITCH_SPAN seconds...
+const val FOLLOW_SWITCH_SPAN = 7.5
 const val FOLLOW_BLEND = 4.5         // ...by crossfading into the next plan over this long (s), so a new character never shows as a kink
 const val FOLLOW_PLAN_EASE = 2.1     // how quickly the route's turning wish is low-passed (1/s): no sudden wish, no sharp turn
 const val FOLLOW_SNAP_RATE = 2.85    // the fastest a dart / escape swing turns the heading (rad/s)
@@ -839,9 +839,9 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // the gap neither grows nor shrinks; it is not eased over half a second.
     val frozen = s.powerUp == PowerUpType.FREEZER
     if (frozen != s.foFrozen) { s.fov *= if (frozen) FREEZER_SLOW else 1.0 / FREEZER_SLOW; s.foFrozen = frozen }
-    val live = 1.0 + 0.13 * sin(0.53 * t + 0.7) + 0.08 * sin(1.31 * t + 2.2) + 0.05 * sin(2.9 * t)
+    val live = 1.0 + 0.15 * sin(0.53 * t + 0.7) + 0.09 * sin(1.31 * t + 2.2) + 0.05 * sin(2.9 * t)
     // The gap it keeps breathes a little (it drifts closer, then farther), and a dart's burst of speed fades out instead of being a jump.
-    val gapGoal = FOLLOW_GAP + FOLLOW_DEEPEN * smooth01((s.foAge - 1.0) / 8.0) + 2.2 * sin(0.17 * t + s.foPhase) + 1.05 * sin(0.41 * t + 1.9 * s.foPhase)
+    val gapGoal = FOLLOW_GAP + FOLLOW_DEEPEN * smooth01((s.foAge - 1.0) / 8.0) + 2.5 * sin(0.17 * t + s.foPhase) + 1.2 * sin(0.41 * t + 1.9 * s.foPhase)
     // It hurries harder the closer the runner gets (twice as steeply inside the gap it wants), and under FOLLOW_CATCH a lasting burst keeps
     // it from being run down, even before and after the dart.
     // Quiet help, never a harder run: while the runner lags far behind (from ~22 m) the orb calms down and slows a little more, and goes
@@ -879,7 +879,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         }
     }
     val route = (1.0 - mix) * followCurve(s.foPlan, t, s.foPhase) + (if (mix > 0.0) mix * followCurve(s.foPlanB, t, s.foPhaseB) else 0.0)
-    val mood = 1.0 + 0.17 * sin(0.13 * t + s.foPhase) + 0.085 * sin(0.37 * t + 2.0 * s.foPhase)
+    val mood = 1.0 + 0.2 * sin(0.13 * t + s.foPhase) + 0.1 * sin(0.37 * t + 2.0 * s.foPhase)
     val ramp = smooth01(s.foAge / 2.5)
     val wish = (route * mood + 0.14 * sin(2.3 * t + s.foPhase * 2.1) + 0.09 * sin(3.9 * t + s.foPhase)) * ramp
     s.foPlanF += (wish - s.foPlanF) * min(1.0, dt * FOLLOW_PLAN_EASE)
