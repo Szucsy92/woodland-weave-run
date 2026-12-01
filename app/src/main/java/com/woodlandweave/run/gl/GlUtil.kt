@@ -46,11 +46,25 @@ object GlUtil {
         0
     }
 
-    fun texture(bitmap: Bitmap, repeat: Boolean, mipmaps: Boolean, srgb: Boolean = false): Int {
+    fun texture(bitmap: Bitmap, repeat: Boolean, mipmaps: Boolean, srgb: Boolean = false, gray: Boolean = false): Int {
         val t = IntArray(1)
         GL.glGenTextures(1, t, 0)
         GL.glBindTexture(GL.GL_TEXTURE_2D, t[0])
-        if (srgb) {
+        if (gray) {
+            // A one-channel map (the roughness maps: their JPEGs are grey, R = G = B, and the shader reads .g). Held as LUMINANCE, one byte per
+            // texel instead of four, it samples as (L, L, L, 1), so .g is exactly the value it was; the picture is the same, the texture a quarter
+            // of the memory and of the bandwidth.
+            val src = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            val n = src.width * src.height
+            val rgba = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder())
+            src.copyPixelsToBuffer(rgba)
+            val lum = ByteBuffer.allocateDirect(n)
+            for (i in 0 until n) lum.put(i, rgba.get(i * 4 + 1))
+            GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 1)
+            GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_LUMINANCE, src.width, src.height, 0, GL.GL_LUMINANCE, GL.GL_UNSIGNED_BYTE, lum)
+            GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4)
+            if (src !== bitmap) src.recycle()
+        } else if (srgb) {
             // Colour maps are sRGB data: let the hardware decode them *before* filtering, so mip levels and
             // anisotropic taps average in linear light, exactly like three.js's SRGBColorSpace textures.
             val src = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, false)
@@ -84,9 +98,9 @@ object GlUtil {
         return t[0]
     }
 
-    fun assetTexture(context: Context, name: String, srgb: Boolean = false): Int {
+    fun assetTexture(context: Context, name: String, srgb: Boolean = false, gray: Boolean = false): Int {
         val bmp = context.assets.open(name).use { BitmapFactory.decodeStream(it) }
-        val id = texture(bmp, repeat = true, mipmaps = true, srgb = srgb)
+        val id = texture(bmp, repeat = true, mipmaps = true, srgb = srgb, gray = gray)
         bmp.recycle()
         return id
     }

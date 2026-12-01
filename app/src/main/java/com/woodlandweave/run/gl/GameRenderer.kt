@@ -287,8 +287,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Each species occupies a padded 256x512 tile; no per-tree texture binds or extra draw calls.
         barkTex = GlUtil.assetTexture(context, "tree-bark-atlas.jpg", srgb = true)
         barkN = GlUtil.assetTexture(context, "tree-bark-normal-atlas.jpg")
-        barkR = GlUtil.assetTexture(context, "tree-bark-rough-atlas.jpg")
-        floorTex = GlUtil.assetTexture(context, "wet-ground.jpg", srgb = true); floorN = GlUtil.assetTexture(context, "ground-normal.jpg"); floorR = GlUtil.assetTexture(context, "ground-rough.jpg")
+        barkR = GlUtil.assetTexture(context, "tree-bark-rough-atlas.jpg", gray = true)
+        floorTex = GlUtil.assetTexture(context, "wet-ground.jpg", srgb = true); floorN = GlUtil.assetTexture(context, "ground-normal.jpg"); floorR = GlUtil.assetTexture(context, "ground-rough.jpg", gray = true)
         glowLow = GlUtil.glowTexture(floatArrayOf(0f, .2f, 1f), intArrayOf(255, 153, 0))
         // Medium and High: the same glows with smooth profiles (no visible kink where the gradient changes slope).
         glowSmooth = GlUtil.smoothGlowTexture { r ->

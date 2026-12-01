@@ -31,7 +31,11 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: unused code and resources are dropped, the rest is shortened (a smaller APK, a slightly quicker start). The rules are in
+            // proguard-rules.pro; the game has no reflection of its own, and AndroidX / Compose bring their own keep rules.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (!keystorePassword.isNullOrEmpty()) signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -42,8 +46,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
-    // The forest loops are Ogg Vorbis (already compressed: deflating them again only costs install time); the short stings stay WAV.
-    androidResources { noCompress += listOf("ogg", "wav", "jpg") }
+    // All the recorded sound is Ogg Vorbis and the textures are JPEG (already compressed: deflating them again only costs install time).
+    androidResources { noCompress += listOf("ogg", "jpg") }
 }
 
 dependencies {
