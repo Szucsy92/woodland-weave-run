@@ -1465,11 +1465,11 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
 /** Pushes the orb out of every trunk it is in; a few passes, so that being pushed out of one into the next is settled too. */
 private fun keepOrbOutOfTrunks(s: Simulation) {
     if (s.foGhost > 0.0) return
-    // Where two clearance ellipses meet (a cusp), the pushes out of one and out of the other only converge slowly: three passes could leave the
-    // orb a few percent inside one of them. So it goes on, pass by pass, until a pass has nothing left to push (12 at most, which is far past
-    // convergence). In the open the first pass finds nothing, as before.
+    // Where two clearance ellipses meet (a cusp), the pushes out of one and out of the other converge slowly when the wedge between them is
+    // narrow (measured: 3 passes leave the orb inside one of them in about 1 case in 9, 12 passes in 1 in 100, 40 in none). So it goes on, pass
+    // by pass, until a pass has nothing left to push (48 at most). In the open the first pass finds nothing and it stops there.
     var pass = 0
-    while (pass < 12) { pass++; if (!keepOrbOutOfTrunksOnce(s) && pass >= 3) break }
+    while (pass < 48) { pass++; if (!keepOrbOutOfTrunksOnce(s)) break }
 }
 
 private fun keepOrbOutOfTrunksOnce(s: Simulation): Boolean {

@@ -72,10 +72,8 @@ import com.woodlandweave.run.gl.GlassState
 import com.woodlandweave.run.gl.GameView
 import com.woodlandweave.run.sim.*
 import com.woodlandweave.run.update.UpdateController
-import com.woodlandweave.run.update.UpdateInfo
 import com.woodlandweave.run.update.UpdateState
 import com.woodlandweave.run.update.describeUpdateEvent
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.exp
@@ -288,7 +286,7 @@ private fun PanelHost(
                     when (k) {
                         PanelKind.MENU -> MenuContent(ui, a, updates, onSettings)
                         PanelKind.PAUSE -> PauseContent(onResume, onSettings, onExit)
-                        PanelKind.SETTINGS -> SettingsContent(ui, a, updates, onCloseSettings, onFxDrag)
+                        PanelKind.SETTINGS -> SettingsContent(ui, a, onCloseSettings, onFxDrag)
                     }
                 }
             }
@@ -587,7 +585,7 @@ private fun PauseContent(onResume: () -> Unit, onSettings: () -> Unit, onExit: (
 // ---- settings ----------------------------------------------------------------------------------
 
 @Composable
-private fun SettingsContent(ui: UiState, a: Actions, updates: UpdateController, onClose: () -> Unit, onFxDrag: (FxDrag?) -> Unit) {
+private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDrag: (FxDrag?) -> Unit) {
     val s = ui.settings
     // Developer settings stay hidden until the version number at the bottom has been tapped five times.
     var devOpen by rememberSaveable { mutableStateOf(false) }
@@ -622,7 +620,6 @@ private fun SettingsContent(ui: UiState, a: Actions, updates: UpdateController, 
                 val audioInfo by produceState("", a) { while (true) { value = a.audioStatus(); delay(500) } }
                 SettingRow("Audio", hint = audioInfo.ifEmpty { null }) { OnOff(s.sound, a.setSound) }
                 SettingRow("Haptics") { OnOff(s.haptics, a.setHaptics) }
-                UpdateRow(updates)
                 VersionLine(onFiveTaps = { devOpen = true })
                 if (devOpen) DeveloperBlock(s, a)
             }
@@ -896,38 +893,4 @@ private fun UpdateBanner(updates: UpdateController) {
             }
         }
     }
-}
-
-@Composable
-private fun UpdateRow(updates: UpdateController) {
-    val scope = rememberCoroutineScope()
-    val event by updates.event.collectAsState()
-    var state by remember { mutableStateOf("idle") }
-    var found by remember { mutableStateOf<UpdateInfo?>(null) }
-    LaunchedEffect(event) {
-        val e = event ?: return@LaunchedEffect
-        if (e.state == UpdateState.ERROR) state = "error" else if (e.state != UpdateState.PROGRESS) state = "idle"
-    }
-    val detail = event?.let { describeUpdateEvent(it) }
-    SettingRow("Update") {
-        val f = found
-        if (f != null && state != "downloading") Pill("Download", on = true) { state = "downloading"; updates.clearEvent(); updates.download(f.apkUrl) }
-        else Pill("Check", on = false, enabled = state != "checking" && state != "downloading") {
-            state = "checking"; found = null; updates.clearEvent()
-            scope.launch {
-                try { val u = updates.check(); if (u != null) { found = u; state = "idle" } else state = "latest" }
-                catch (_: Exception) { state = "error" }
-            }
-        }
-    }
-    val line = when {
-        found != null && state != "downloading" -> "New update available (build ${found!!.build})."
-        (state == "error" || state == "idle") && detail != null -> detail
-        state == "checking" -> "Checking…"
-        state == "latest" -> "Latest version installed."
-        state == "error" -> "Could not reach updates."
-        state == "downloading" -> detail ?: "Downloading…"
-        else -> null
-    }
-    if (line != null) Text(line, color = Muted.copy(alpha = .8f), fontSize = 10.sp)
 }

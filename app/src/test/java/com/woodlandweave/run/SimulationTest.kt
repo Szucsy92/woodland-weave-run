@@ -260,6 +260,17 @@ class SimulationTest {
         assertEquals(Phase.MENU, s.phase)
     }
 
+    /**
+     * Normalised distance of the Follow orb from the hard edge it is held to now (the trunk's collision edge plus the berth in force: usually
+     * FOLLOW_CLEAR, less while an escape through a narrow place is under way): below 1 it is inside the trunk.
+     */
+    private fun orbHardE(s: Simulation, tree: Tree): Double {
+        val (cx, cz) = tree.collisionRadii
+        val ddx = s.fox - tree.x; val ddz = s.foz - tree.z
+        val ax = cx + s.foClear; val az = cz + s.foClear
+        return kotlin.math.sqrt((ddx / ax) * (ddx / ax) + (ddz / az) * (ddz / az))
+    }
+
     /** Normalised distance of the Follow orb from a trunk's clearance ellipse: below 1 it is inside the trunk. */
     private fun orbTrunkE(s: Simulation, tree: Tree): Double {
         val (cx, cz) = tree.collisionRadii
@@ -326,7 +337,8 @@ class SimulationTest {
         for (i in 0 until 150) {
             stepSimulation(s, 0.0, 1.0 / 60)
             if (s.phase != Phase.RUNNING) break
-            assertTrue("orb inside a trunk at step $i", orbTrunkE(s, a) >= 0.98 && orbTrunkE(s, b) >= 0.98)
+            assertTrue("orb slipped through the trunks (ghost) at step $i", s.foGhost == 0.0)
+            assertTrue("orb inside a trunk at step $i: ${orbHardE(s, a)} / ${orbHardE(s, b)} (berth ${s.foClear})", orbHardE(s, a) >= 0.98 && orbHardE(s, b) >= 0.98)
         }
         assertTrue("the orb is still pinned in the cusp", kotlin.math.hypot(s.fox - x0, s.foz - z0) > 8.0)
     }
