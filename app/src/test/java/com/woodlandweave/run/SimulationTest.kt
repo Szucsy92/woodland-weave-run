@@ -428,9 +428,9 @@ class SimulationTest {
         s.trees = treesAround(0, 0, 0.57)
         var handedOver = false
         for (i in 0 until 600) {
-            stepSimulation(s, 0.6, 1.0 / 60)
-            if (s.phase != Phase.RUNNING) break
-            if (!s.foIntro) { handedOver = true; break }
+            stepSimulation(s, 0.6, 1.0 / 60)   // (the run starts in AWAKENING: nothing moves for the first 1.15 s)
+            if (s.phase == Phase.FALLING || s.phase == Phase.FALLEN) break
+            if (s.phase == Phase.RUNNING && !s.foIntro) { handedOver = true; break }
         }
         assertTrue(handedOver)
         assertTrue("foOmega=${s.foOmega}", kotlin.math.abs(s.foOmega) > 0.1)

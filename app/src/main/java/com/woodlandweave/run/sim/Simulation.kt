@@ -128,6 +128,7 @@ const val FOLLOW_SWING = 3.0         // how quickly a dart swings it round (1/s)
 const val FOLLOW_SWITCH_MIN = 6.0    // the orb changes its route character every FOLLOW_SWITCH_MIN .. +FOLLOW_SWITCH_SPAN seconds...
 const val FOLLOW_SWITCH_SPAN = 7.5
 const val FOLLOW_BLEND = 4.5         // ...by crossfading into the next plan over this long (s), so a new character never shows as a kink
+const val FOLLOW_ROUTE_GAIN = 0.45    // how much of the route waves' turning wish is used: at 1.0 their headings swung +-80 deg and more (0.8 rad/s at 0.55 rad/s), which looked as winding; 0.45 keeps the character, with gentle arcs
 const val FOLLOW_PLAN_EASE = 2.1     // how quickly the route's turning wish is low-passed (1/s): no sudden wish, no sharp turn
 const val FOLLOW_SNAP_RATE = 1.8     // the fastest a dart / escape swing turns the heading (rad/s)
 const val FOLLOW_DEEPEN = 2.5        // after the intro the orb eases this much farther ahead (m) over ~9 s, as if it went deeper into the forest
@@ -144,7 +145,7 @@ const val FOLLOW_ESCAPE_TIME = 1.0   // after a wedge / loop escape its route wa
 const val FOLLOW_INTRO_AGE = 0.6     // foAge at the end of the intro (s): the route's ease-in (2.5 s) and the deepening start a little way in, so the first seconds do not feel like searching
 const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
 const val FOLLOW_GHOST_TIME = 2.2    // how long the last-resort escape may slip through trunks (s); its path ends exactly then
-const val FOLLOW_NO_BACK = 1.3       // while the runner is within FOLLOW_NO_BACK_RANGE, an escape never aims more than this far (rad, ~75 deg) off the way straight away from him
+const val FOLLOW_NO_BACK = 1.7       // while the runner is within FOLLOW_NO_BACK_RANGE, an escape never aims more than this far (rad, ~97 deg) off the way straight away from him
 const val FOLLOW_AWAY_PULL = 2.0     // its steering is pulled back towards "straight away from the runner" (rad/s per rad) once its heading is more than ~20 deg off that, so it never turns back to meet him
 const val FOLLOW_ESCAPE_TURN = 0.6   // an escape may turn this much faster than FOLLOW_TURN_RATE (rad/s, more in a fast game): still the arc of a runner, not a snap...
 const val FOLLOW_ESCAPE_ACCEL = 5.0  // ...and its turning rate changes this fast at most (rad/s^2)
@@ -606,6 +607,7 @@ class Simulation {
     var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
     var foBias = 1.0; var foBiasT = 0.0   // which way it goes round a trunk that is dead ahead (+ left, - right), and for how long that choice holds (s)
     var foEscapeT = 0.0   // time left of the muted route after a wedge / loop escape (s)
+    var foSlid = false    // the heading has already been turned by a trunk contact in this step (see keepOrbOutOfTrunksOnce): one swing per step, not one per pass
     var foLoopT = 0.0; var foLoopX = 0.0; var foLoopZ = 0.0; var foLoopPath = 0.0   // loop check: time, place at the start of the window, path covered in it
     val foObs = DoubleArray(3 * FOLLOW_OBS_MAX)   // scratch for the steering: x, z, radius of every obstacle in turn (no allocation per step)
     val foNear = ArrayList<Tree>(64)              // scratch for keepOrbOutOfTrunks: the standing trunks round the orb, filtered once per call
@@ -913,6 +915,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val t = s.elapsed
     val runner = runnerPace(s)
     val gap = hypot(s.fox - s.x, s.foz - s.z)
+    s.foSlid = false
     // The intro: the orb overtakes the runner in the runner's own frame (see placeIntroOrb, called once he has moved) and settles at its start
     // point. The lens kick (and its sound) fires as it comes into the picture. When the time is up it is handed over to its own steering.
     if (s.foIntro && s.foIntroT >= FOLLOW_INTRO_TIME) {
@@ -922,6 +925,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.foFrozen = s.powerUp == PowerUpType.FREEZER
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
         restartLoopWindow(s); s.foEscapeT = 0.0
+        s.foSnap = 0.0; s.foSnapV = 0.0                            // a swing left over from touching a trunk during the intro must not be played out as a turn after it
     }
     if (s.foIntro) {
         s.foIntroT += dt
@@ -986,7 +990,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val route = (1.0 - mix) * followCurve(s.foPlan, t, s.foPhase) + (if (mix > 0.0) mix * followCurve(s.foPlanB, t, s.foPhaseB) else 0.0)
     val mood = 1.0 + 0.2 * sin(0.13 * t + s.foPhase) + 0.1 * sin(0.37 * t + 2.0 * s.foPhase)
     val ramp = smooth01(s.foAge / 2.5)
-    val wish = (route * mood + 0.14 * sin(2.3 * t + s.foPhase * 2.1) + 0.09 * sin(3.9 * t + s.foPhase)) * ramp
+    val wish = (route * mood * FOLLOW_ROUTE_GAIN + 0.05 * sin(2.3 * t + s.foPhase * 2.1) + 0.03 * sin(3.9 * t + s.foPhase)) * ramp
     s.foPlanF += (wish - s.foPlanF) * min(1.0, dt * FOLLOW_PLAN_EASE)
     // It never turns its route back towards the runner: a wish that would swing it round to face him is damped (up to 55 %), whichever
     // side he is on. It is a brake on the way back only; nothing pushes it towards him or the way he turns, so he cannot steer it. A lagging
@@ -1490,16 +1494,25 @@ private fun keepOrbOutOfTrunksOnce(s: Simulation, near: List<Tree>): Boolean {
         val vn = vx * ux + vz * uz
         if (vn < 0) {                                              // moving into the trunk: keep only the part along it
             vx -= vn * ux; vz -= vn * uz
-            val target = if (hypot(vx, vz) < 0.2 * s.fov) {
-                // Head-on: what is left along the trunk is next to nothing, and the direction of such a remainder is noise (it can point
-                // back, or flip from frame to frame and pin the orb to the bark). Take the tangent on the side it is already going round.
-                val tx = -uz; val tz = ux
-                val sign = if ((-tx * cos(s.foh) + tz * sin(s.foh)) * s.foBias >= 0.0) 1.0 else -1.0   // its left is (-cos h, sin h); foBias + = left
-                atan2(-(tx * sign), -(tz * sign))
-            } else atan2(-vx, -vz)
-            val delta = wrapPi(target - s.foh)
-            s.foSnap = (s.foSnap + delta * 0.35).coerceIn(-1.2, 1.2)
-            s.foOmega *= 0.75
+            // The heading follows the first contact of a step only (a cusp of several trunks used to add a swing per trunk and per pass, up to a
+            // quarter turn at once), and not at all during the intro, which sets its heading itself (a swing stored then was played out after it).
+            if (!s.foSlid && !s.foIntro) {
+                s.foSlid = true
+                val target = if (hypot(vx, vz) < 0.2 * s.fov) {
+                    // Head-on: what is left along the trunk is next to nothing, and the direction of such a remainder is noise (it can point
+                    // back, or flip from frame to frame and pin the orb to the bark). Take the tangent that leads away from the runner (it never
+                    // slides round the trunk back towards him); if both do about equally, the side it is already going round.
+                    val tx = -uz; val tz = ux
+                    val awx = s.fox - s.x; val awz = s.foz - s.z
+                    val toward = tx * awx + tz * awz
+                    val sign = if (abs(toward) > 0.15 * hypot(awx, awz)) { if (toward >= 0.0) 1.0 else -1.0 }
+                    else if ((-tx * cos(s.foh) + tz * sin(s.foh)) * s.foBias >= 0.0) 1.0 else -1.0   // its left is (-cos h, sin h); foBias + = left
+                    atan2(-(tx * sign), -(tz * sign))
+                } else atan2(-vx, -vz)
+                val delta = wrapPi(target - s.foh)
+                s.foSnap = (s.foSnap + delta * 0.35).coerceIn(-1.2, 1.2)
+                s.foOmega *= 0.75
+            }
         }
     }
     return pushed
