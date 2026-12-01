@@ -14,19 +14,32 @@ import com.woodlandweave.run.GameEngine
 class GameView(context: Context, engine: GameEngine) : GLSurfaceView(context) {
     companion object { const val MAX_DENSITY = 3.0f }
 
+    // True while the renderer holds a still menu / pause screen at 30 fps: the display is asked for the same rate (see applyFrameRate).
+    private var idleRate = false
+
     init {
         setEGLContextClientVersion(3)
         setEGLConfigChooser(8, 8, 8, 8, 0, 0)  // the scene is drawn into the effect pass's own target; the window needs no depth
         preserveEGLContextOnPause = true
-        setRenderer(GameRenderer(context.applicationContext, engine))
+        val renderer = GameRenderer(context.applicationContext, engine)
+        renderer.onIdleChanged = { idle -> post { idleRate = idle; applyFrameRate() } }
+        setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
     override fun surfaceCreated(h: SurfaceHolder) {
         super.surfaceCreated(h)
-        // A 90 or 120 Hz screen would otherwise ask for 90-120 renders a second of this scene (more heat, more load, a less
-        // steady frame time); 60 is what it is tuned for.
-        if (Build.VERSION.SDK_INT >= 30) h.surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+        applyFrameRate()
+    }
+
+    /**
+     * A 90 or 120 Hz screen would otherwise ask for 90-120 renders a second of this scene (more heat, more load, a less
+     * steady frame time); 60 is what it is tuned for, and 30 on a still menu / pause screen (the renderer paces itself to it).
+     */
+    private fun applyFrameRate() {
+        if (Build.VERSION.SDK_INT >= 30 && holder.surface.isValid) {
+            holder.surface.setFrameRate(if (idleRate) 30f else 60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

@@ -5,6 +5,10 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.MediaCodec
+import android.media.MediaDataSource
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -179,7 +183,7 @@ class ForestAudio(private val context: Context) {
         override fun run() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             var selectedChristmas = christmas
-            var pcm = try { soften(readWav(if (selectedChristmas) R.raw.forest_loop_xmas else R.raw.forest_loop)) } catch (_: Exception) { return }
+            var pcm = try { soften(decodeLoop(if (selectedChristmas) R.raw.forest_loop_xmas else R.raw.forest_loop)) } catch (_: Exception) { return }
             var frames = pcm.size / 2
             // Outgoing loop while a base <-> Christmas crossfade is running (null = no fade in progress).
             var oldPcm: ShortArray? = null
@@ -203,7 +207,7 @@ class ForestAudio(private val context: Context) {
                     // A switch that arrives mid-fade waits until the running fade has finished.
                     if (requestedChristmas != selectedChristmas && oldPcm == null) {
                         val replacement = try {
-                            soften(readWav(if (requestedChristmas) R.raw.forest_loop_xmas else R.raw.forest_loop))
+                            soften(decodeLoop(if (requestedChristmas) R.raw.forest_loop_xmas else R.raw.forest_loop))
                         } catch (_: Exception) { null }
                         if (replacement != null && replacement.size >= 4) {
                             if (track != null) {
@@ -269,7 +273,91 @@ class ForestAudio(private val context: Context) {
 
     // ---- decoding and synthesis ------------------------------------------------------------
 
-    /** Minimal RIFF reader: returns interleaved 16-bit stereo at 44.1 kHz (the shipped files). */
+    /**
+     * The two forest loops ship as Ogg Vorbis (about 2.5 MB instead of 22 MB of WAV) and are decoded once, at load, into the very same
+     * interleaved 16-bit stereo 44.1 kHz PCM the WAV reader used to return, so [soften], the low-pass and the base <-> Christmas
+     * crossfade work on exactly what they always did. Vorbis keeps the file's own 44.1 kHz (Opus would decode at 48 kHz and need resampling).
+     */
+    private fun decodeLoop(res: Int): ShortArray {
+        val bytes = context.resources.openRawResource(res).use { it.readBytes() }
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        try {
+            extractor.setDataSource(object : MediaDataSource() {
+                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                    if (position >= bytes.size) return -1
+                    val n = min(size, bytes.size - position.toInt())
+                    System.arraycopy(bytes, position.toInt(), buffer, offset, n)
+                    return n
+                }
+                override fun getSize(): Long = bytes.size.toLong()
+                override fun close() {}
+            })
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                if (f.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) { extractor.selectTrack(i); format = f; break }
+            }
+            if (format == null) error("no audio track")
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            // Sized from the stream's own length, so the buffer is not regrown while decoding (the growth below is only a safety net).
+            val seconds = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1e6 else 60.0
+            var out = ShortArray(((seconds * RATE).toInt() + 8192) * 2)
+            var n = 0
+            val dec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+            codec = dec
+            dec.configure(format, null, null, 0)
+            dec.start()
+            val info = MediaCodec.BufferInfo()
+            val deadline = System.nanoTime() + 30_000_000_000L
+            var inputDone = false
+            var outputDone = false
+            while (!outputDone) {
+                if (System.nanoTime() > deadline) error("decoder stalled")
+                if (!inputDone) {
+                    val i = dec.dequeueInputBuffer(10_000)
+                    if (i >= 0) {
+                        val size = extractor.readSampleData(dec.getInputBuffer(i)!!, 0)
+                        if (size < 0) { dec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inputDone = true }
+                        else { dec.queueInputBuffer(i, 0, size, extractor.sampleTime, 0); extractor.advance() }
+                    }
+                }
+                val o = dec.dequeueOutputBuffer(info, 10_000)
+                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val f = dec.outputFormat
+                    channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT); rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                } else if (o >= 0) {
+                    if (info.size > 0) {
+                        val ob = dec.getOutputBuffer(o)!!
+                        ob.position(info.offset); ob.limit(info.offset + info.size)
+                        val shorts = ob.order(ByteOrder.nativeOrder()).asShortBuffer()
+                        val count = shorts.remaining()
+                        if (n + count > out.size) out = out.copyOf(max(out.size * 3 / 2, n + count))
+                        shorts.get(out, n, count)
+                        n += count
+                    }
+                    dec.releaseOutputBuffer(o, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                }
+            }
+            if (rate != RATE) error("unexpected sample rate $rate")
+            if (channels == 1) {   // not shipped, but harmless: the loop thread always works on interleaved stereo
+                val stereo = ShortArray(n * 2)
+                for (i in 0 until n) { stereo[i * 2] = out[i]; stereo[i * 2 + 1] = out[i] }
+                return stereo
+            }
+            if (channels != 2) error("unexpected channel count $channels")
+            n = n and 1.inv()
+            return if (n == out.size) out else out.copyOf(n)
+        } finally {
+            try { codec?.stop() } catch (_: Exception) { }
+            try { codec?.release() } catch (_: Exception) { }
+            try { extractor.release() } catch (_: Exception) { }
+        }
+    }
+
+    /** Minimal RIFF reader: returns interleaved 16-bit stereo at 44.1 kHz (the shipped stings). */
     private fun readWav(res: Int): ShortArray {
         val bytes = context.resources.openRawResource(res).use { it.readBytes() }
         val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)

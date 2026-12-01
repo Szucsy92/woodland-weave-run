@@ -29,6 +29,8 @@ class PostParams {
     var exposureScale = 1f; var bloomScale = 1f; var shaftScale = 1f
     /** 0 = every effect as designed. 1 = a shorter beam march. 2 = also no depth of field or motion blur. Raised by the adaptive scaler only on a device that cannot hold 60 fps at the lowest resolution. */
     var lite = 0
+    /** A still menu / pause screen at 30 fps: the effect pass may reuse what cannot have changed (see PostFx.present). */
+    var idle = false
 }
 
 /**
@@ -58,6 +60,8 @@ class PostFx {
     private var histFbo = IntArray(2); private var histTex = IntArray(2); private var histZ = IntArray(2)
     private var histCur = 0; private var histValid = false; private var jitterSeq = 0
     private val prevVp = FloatArray(16)
+    private val beamCam = FloatArray(3)   // where the camera was when the beams were last marched
+    private var idleTick = 0
     private var shaftLowBroken = false   // a GL error in the small passes: the beams are marched at full size again, as before
     private var ssaoProg = 0; private var aoBlurProg = 0; private var bloomDownProg = 0; private var bloomUpProg = 0
     private var msaaFbo = 0; private var colorRb = 0; private var depthRb = 0
@@ -502,11 +506,25 @@ class PostFx {
         if (GL.glGetError() != GL.GL_NO_ERROR) { shaftLowBroken = true; histValid = false; return false }
         histCur = dst; histValid = true
         System.arraycopy(pp.vp, 0, prevVp, 0, 16)
+        beamCam[0] = pp.camX; beamCam[1] = pp.camY; beamCam[2] = pp.camZ
         return true
     }
 
+    /** On a still screen every other frame is a "reuse" frame (see [present]); false in a run, where nothing is ever skipped. */
+    private fun idleSkip(pp: PostParams): Boolean {
+        if (!pp.idle) { idleTick = 0; return false }
+        idleTick++
+        return (idleTick and 1) == 0
+    }
+
+    /** The camera is where it was when the beams were last marched, to well under a pixel of the (quarter size) beam texture. */
+    private fun sameViewAsLastMarch(pp: PostParams): Boolean {
+        for (i in 0 until 12) if (kotlin.math.abs(pp.vp[i] - prevVp[i]) > 2e-3f) return false
+        return kotlin.math.abs(pp.camX - beamCam[0]) < 0.03f && kotlin.math.abs(pp.camY - beamCam[1]) < 0.03f && kotlin.math.abs(pp.camZ - beamCam[2]) < 0.03f
+    }
+
     /** DOF and volumetric shafts are evaluated once at the scene target's resolution, then bilinearly upscaled. */
-    private fun depthPrepass(pp: PostParams): Boolean {
+    private fun depthPrepass(pp: PostParams, skipMarch: Boolean): Boolean {
         if (prepassProg == 0 || prepassFbo == 0 || prepassTex == 0 || depthTex == 0 || !linear) return false
         val f = effective
         // Nothing to do when both depth of field and the beams are off: skip the whole scene-resolution pass. The effect
@@ -516,7 +534,9 @@ class PostFx {
         if (!shaftsOn) histValid = false   // the beams were skipped: the history is stale
         if (dofK <= 0.001f && !shaftsOn) return false
         val shaftSteps = if (shaftsOn) (if (pp.lite >= 1) kotlin.math.floor(f.shaftSteps * 0.6f) else f.shaftSteps.toFloat()) else 0f
-        val low = shaftsOn && shaftLowPass(pp, f, shaftSteps)
+        // On a still screen at 30 fps the beams are marched every other frame; in between the last result (the history texture the prepass reads
+        // anyway) stands in, but only while the camera is where it was for that march. Moving or in a run, every frame is marched as before.
+        val low = shaftsOn && ((skipMarch && histValid && sameViewAsLastMarch(pp)) || shaftLowPass(pp, f, shaftSteps))
         while (GL.glGetError() != GL.GL_NO_ERROR) { /* isolate prepass errors */ }
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, prepassFbo)
         GL.glViewport(0, 0, w, h)
@@ -576,11 +596,12 @@ class PostFx {
         if (blitChecks > 0) { blitChecks--; if (depthTex != 0 && GL.glGetError() != GL.GL_NO_ERROR) depthFailed = true }
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND)
 
+        val skip = idleSkip(pp)
         val t = pp.tune
         if (bloomDownProg != 0 && bloomTex.isNotEmpty() && t.bloom > 0.01f) bloomPass(pp.bloomThreshold)
         val useAo = ssaoProg != 0 && aoTex[0] != 0 && depthTex != 0 && t.ao > 0.01f
-        if (useAo) ssaoPass(pp)
-        val prepassed = depthPrepass(pp)
+        if (useAo && !skip) ssaoPass(pp)
+        val prepassed = depthPrepass(pp, skip)
 
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
         GL.glViewport(0, 0, sw, sh)
@@ -604,7 +625,7 @@ class PostFx {
         if (glassCount > 0) {
             GL.glActiveTexture(GL.GL_TEXTURE5)
             GL.glBindTexture(GL.GL_TEXTURE_2D, resolveTex)
-            GL.glGenerateMipmap(GL.GL_TEXTURE_2D)
+            if (!skip) GL.glGenerateMipmap(GL.GL_TEXTURE_2D)   // (a still screen: the blur's mip chain may be a frame old)
         }
         GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glUseProgram(program)

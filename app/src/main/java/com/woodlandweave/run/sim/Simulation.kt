@@ -45,6 +45,35 @@ class Tree(val x: Double, val z: Double, val scale: Double, val id: String) {
     // Calculated once, on first use by a collision check (the shadow ring's trees are never collided with).
     val collisionRadii: Pair<Double, Double> get() = radii ?: treeCollisionRadii(this).also { radii = it }
 }
+/**
+ * The trees close to one moving point (the runner, or the Follow orb), kept between steps. [get] returns a list that holds every tree within
+ * [need] metres of the point asked about, in the order of [Simulation.trees]: a loop over it with its own distance test visits the same trees
+ * in the same order as the loop over all of them did, so nothing in the behaviour changes, but on a dozen trees instead of the whole window.
+ * The list is gathered again only when the point is more than [slack] metres from where it was gathered, or the forest itself was replaced.
+ */
+class NearTrees(private val reach: Double, private val slack: Double) {
+    /** How far from the asked-about point every tree is guaranteed to be in the list. */
+    val need: Double get() = reach - slack
+    private val list = ArrayList<Tree>(48)
+    private var cx = 0.0; private var cz = 0.0
+    private var rev = -1
+
+    fun get(s: Simulation, x: Double, z: Double): List<Tree> {
+        val dx = x - cx; val dz = z - cz
+        if (rev != s.treesRev || dx * dx + dz * dz > slack * slack) {
+            list.clear()
+            val r2 = reach * reach
+            val all = s.trees
+            for (i in all.indices) {
+                val t = all[i]
+                val ex = t.x - x; val ez = t.z - z
+                if (ex * ex + ez * ez <= r2) list.add(t)
+            }
+            cx = x; cz = z; rev = s.treesRev
+        }
+        return list
+    }
+}
 class PowerUp(var x: Double, var z: Double, val type: PowerUpType, val id: String)
 class Secret(val x: Double, val z: Double, val type: SecretType, val id: String)
 class Gate(val x: Double, val z: Double, val angle: Double, val id: String)
@@ -480,17 +509,56 @@ fun exitWarp(s: Simulation) {
 
 // ---- world generation -------------------------------------------------------------------------
 
-/** [skipInner] >= 0 leaves out the cells within that many of the centre (the caller already has them): no Tree is built for them. */
+/**
+ * Every tree of the lattice is built once and kept: the engine asks for the window again at every cell border and the renderer for its bigger
+ * shadow ring, which used to make a new [Tree] and a new id string for each of ~1 500 trees every time (garbage, and a hitch on a phone).
+ * A tree depends only on its cell, so the same object serves every request; [treesAround] still applies its own [keep] share. An open-addressing
+ * table on primitive keys, so a lookup allocates nothing; when it is full it is simply emptied (the trees already handed out stay valid).
+ */
+private object TreeStore {
+    private const val CAPACITY = 1 shl 15
+    private const val LIMIT = CAPACITY / 2
+    private val keys = LongArray(CAPACITY)
+    private val values = arrayOfNulls<Tree>(CAPACITY)
+    private var count = 0
+
+    /** The tree of cell ([gx], [gz]); null where the cell has none (the clearing round the start). */
+    @Synchronized
+    fun tree(gx: Int, gz: Int): Tree? {
+        val key = (gx.toLong() shl 32) or (gz.toLong() and 0xFFFFFFFFL)
+        var i = ((key * -7046029254386353131L) ushr 49).toInt()
+        while (true) {
+            val v = values[i] ?: break
+            if (keys[i] == key) return v
+            i = (i + 1) and (CAPACITY - 1)
+        }
+        val built = build(gx, gz) ?: return null
+        if (count >= LIMIT) {
+            java.util.Arrays.fill(values, null); count = 0
+            i = ((key * -7046029254386353131L) ushr 49).toInt()
+            while (values[i] != null) i = (i + 1) and (CAPACITY - 1)
+        }
+        keys[i] = key; values[i] = built; count++
+        return built
+    }
+
+    private fun build(gx: Int, gz: Int): Tree? {
+        val x = gx * CELL + hash(gx, gz, 1) * CELL
+        val z = gz * CELL + hash(gx, gz, 2) * CELL
+        if (x * x + z * z < 12 * 12) return null
+        return Tree(x, z, 0.75 + hash(gx, gz, 3) * 0.9, "$gx:$gz")
+    }
+}
+
+/** [skipInner] >= 0 leaves out the cells within that many of the centre (the caller already has them). */
 fun treesAround(cx: Int, cz: Int, keep: Double = 0.57, radius: Int = RADIUS, skipInner: Int = -1): List<Tree> {
-    val trees = ArrayList<Tree>()
+    val side = 2 * radius + 1
+    val trees = ArrayList<Tree>((side * side * keep.coerceIn(0.0, 1.0)).toInt() + 16)
     for (i in -radius..radius) for (j in -radius..radius) {
         if (i >= -skipInner && i <= skipInner && j >= -skipInner && j <= skipInner) continue
         val gx = cx + i; val gz = cz + j
         if (hash(gx, gz) > keep) continue
-        val x = gx * CELL + hash(gx, gz, 1) * CELL
-        val z = gz * CELL + hash(gx, gz, 2) * CELL
-        if (x * x + z * z < 12 * 12) continue
-        trees += Tree(x, z, 0.75 + hash(gx, gz, 3) * 0.9, "$gx:$gz")
+        trees += TreeStore.tree(gx, gz) ?: continue
     }
     return trees
 }
@@ -502,6 +570,15 @@ class Simulation {
     var phase = Phase.MENU; var hits = 0; var cooldown = 0.0; var impact = 0.0; var impactSide = 1
     var pushX = 0.0; var pushZ = 0.0; var lastTree = ""; var cell = ""
     var trees: List<Tree> = emptyList()
+        set(value) { field = value; treesRev++ }
+    /** Counts the times [trees] was replaced: the near-tree lists below are stale when it moves. */
+    var treesRev = 0; private set
+    // The trees that can matter to the runner (his trunk collisions: no trunk reaches him from farther than ~2.2 m) and to the Follow orb
+    // (its push-out of trunks and intro berth, and, wide, the steering corridor and the escape searches). Rebuilt only when the point has
+    // moved a few metres, not every step. Gathered on demand: nothing here needs resetting.
+    val nearRunner = NearTrees(8.0, 3.0)    // every tree within 5 m of the runner
+    val nearOrb = NearTrees(18.0, 4.0)      // ... within 14 m of the orb
+    val wideOrb = NearTrees(48.0, 6.0)      // ... within 42 m of the orb
     var difficulty = Difficulty.EASY; var stride = 0.0
     var pause = PauseState.NONE; var pauseTime = 0.0
     var mode = GameMode.CLASSIC; var powerUp: PowerUpType? = null; var powerUpTime = 0.0; var waveSpeed = BASE_SPEED
@@ -798,7 +875,9 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         s.z += (-cos(s.heading) * speed + s.pushZ) * sub
         s.distance += speed * sub
         s.stride += strideMultiplier(speed) * STRIDE_RATE * sub
-        for (tree in s.trees) collide(s, tree)
+        // Only a trunk within a couple of metres can be touched: those, in the order of the forest, instead of all of them in every substep.
+        val near = s.nearRunner.get(s, s.x, s.z)
+        for (k in near.indices) collide(s, near[k])
     }
     if (s.mode == GameMode.FOLLOW && s.foIntro) placeIntroOrb(s, dt)   // the intro orb is placed relative to the runner, after he has moved
     if (s.mode == GameMode.FOLLOW && s.phase == Phase.RUNNING && hypot(s.fox - s.x, s.foz - s.z) > FOLLOW_FAIL) {
@@ -921,7 +1000,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         // both meet (a point it cannot leave by turning: every way on is inside one of them). The wall is a circle over both, centred between them.
         val obs = s.foObs
         var n = 0
-        for (tree in s.trees) {
+        for (tree in orbTrees(s, hypot(look + 8.0, 12.0))) {   // the corridor's farthest corner
             if (n >= FOLLOW_OBS_MAX) break
             if (!trunkStands(s, tree)) continue
             val rx = tree.x - s.fox; val rz = tree.z - s.foz
@@ -1115,7 +1194,7 @@ private fun nudgeIntroOrb(s: Simulation) {
     // direction, which looked like the intro orb was zig-zagging off the bark.
     val baseX = s.fox; val baseZ = s.foz
     var pushX = 0.0; var pushZ = 0.0
-    for (tree in s.trees) {
+    for (tree in orbTrees(s, 8.0)) {   // 6 m is as far as a trunk pushes
         if (!trunkStands(s, tree)) continue
         var dx = baseX - tree.x; var dz = baseZ - tree.z
         if (dx * dx + dz * dz > 36.0) continue
@@ -1154,12 +1233,22 @@ private fun wrapPi(a: Double): Double {
     return d
 }
 
+/**
+ * The trees the Follow orb's own loops may need: every tree within [need] m of where the orb is now, in the order of the forest (the loops keep
+ * their own distance tests, so they see what they always saw). The shortest list that covers [need]; the whole forest only for a reach no list does.
+ */
+private fun orbTrees(s: Simulation, need: Double): List<Tree> = when {
+    need <= s.nearOrb.need -> s.nearOrb.get(s, s.fox, s.foz)
+    need <= s.wideOrb.need -> s.wideOrb.get(s, s.fox, s.foz)
+    else -> s.trees
+}
+
 /** How far (up to [range] m) the orb can go along heading [h] from where it is before a trunk is in its way. */
 private fun orbClearance(s: Simulation, h: Double, range: Double): Double {
     val dx = -sin(h); val dz = -cos(h)
     val rxv = cos(h); val rzv = -sin(h)
     var clear = range
-    for (tree in s.trees) {
+    for (tree in orbTrees(s, range + 4.0)) {
         if (!trunkStands(s, tree)) continue
         val rx = tree.x - s.fox; val rz = tree.z - s.foz
         val ahead = rx * dx + rz * dz
@@ -1218,7 +1307,7 @@ private fun orbEscape(s: Simulation, immediate: Boolean) {
     val range = 12.0
     val maxTurn = 1.50 // the gentle escape turns almost sideways at most
     val reachSq = (range + 3.0) * (range + 3.0)
-    val near = s.trees.filter {
+    val near = orbTrees(s, range + 3.0).filter {
         val ddx = it.x - s.fox; val ddz = it.z - s.foz
         trunkStands(s, it) && ddx * ddx + ddz * ddz < reachSq
     }
@@ -1266,7 +1355,7 @@ private fun orbPlanEscape(s: Simulation): Boolean {
     val ox = s.fox - half; val oz = s.foz - half
     val away = atan2(-(s.fox - s.x), -(s.foz - s.z))
     val reach = half + 4.0
-    val near = s.trees.filter { trunkStands(s, it) && abs(it.x - s.fox) < reach && abs(it.z - s.foz) < reach }
+    val near = orbTrees(s, reach * 1.4143).filter { trunkStands(s, it) && abs(it.x - s.fox) < reach && abs(it.z - s.foz) < reach }
     val clears = doubleArrayOf(FOLLOW_CLEAR, 0.48, 0.30)
     val blocked = BooleanArray(n * n)
     val dist = DoubleArray(n * n)
@@ -1377,7 +1466,10 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
 private fun keepOrbOutOfTrunks(s: Simulation) { if (s.foGhost > 0.0) return; repeat(3) { keepOrbOutOfTrunksOnce(s) } }
 
 private fun keepOrbOutOfTrunksOnce(s: Simulation) {
-    for (tree in s.trees) {
+    // Only trunks within 5 m are looked at; 12 m leaves room for the orb being pushed along from trunk to trunk during the pass.
+    val near = orbTrees(s, 12.0)
+    for (k in near.indices) {
+        val tree = near[k]
         if (!trunkStands(s, tree)) continue
         var ddx = s.fox - tree.x; var ddz = s.foz - tree.z
         if (ddx * ddx + ddz * ddz > 25.0) continue                   // no trunk reaches farther than 2.7 m with the clearance

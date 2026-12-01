@@ -42,8 +42,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
-    // The 9 MB loop must reach the device uncompressed so it can be streamed straight from the APK.
-    androidResources { noCompress += listOf("wav", "jpg") }
+    // The forest loops are Ogg Vorbis (already compressed: deflating them again only costs install time); the short stings stay WAV.
+    androidResources { noCompress += listOf("ogg", "wav", "jpg") }
 }
 
 dependencies {

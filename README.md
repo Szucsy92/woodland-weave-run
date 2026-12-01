@@ -34,7 +34,7 @@ system installer through a FileProvider (it sends you to the "install unknown ap
 | `sim` | Pure game logic (world generation, collisions, power-ups, gates, black holes, tilt calibration). No Android imports. |
 | `GameEngine` | Frame loop, power-ups, survive sequence, camera, UI state. |
 | `gl` | OpenGL ES 3.0 renderer: displaced terrain, wet normal-mapped bark and ground, instanced forest with crown LOD, fog, headlamp, glow sprites, black holes and wormhole relics; `PostFx` is the MSAA full-screen effect pass (blur, glitch, lens, frost, shockwave rings, wormhole, hue). |
-| `audio` | AudioTrack loop with live low-pass, stings, synthesized cues, haptics. Loudness belongs to the system volume keys; the in-app Audio switch and the foreground decide whether a stream exists (the AudioTrack is released, not paused, when it must be silent). |
+| `audio` | AudioTrack loop with live low-pass, stings, synthesized cues, haptics. The two forest loops are Ogg Vorbis, decoded once with MediaCodec into the same 44.1 kHz stereo PCM (the stings stay WAV). Loudness belongs to the system volume keys; the in-app Audio switch and the foreground decide whether a stream exists (the AudioTrack is released, not paused, when it must be silent). |
 | `data` | DataStore settings and best scores. |
 | `update` | The in-app updater. |
 | `input` | Gravity-sensor tilt steering (no gimbal flip). |
@@ -46,7 +46,9 @@ system installer through a FileProvider (it sends you to the "install unknown ap
   allocate the float / depth targets (`PostFx.configure`, `GameRenderer.applyQuality`).
 - Resolution is dynamic: the effect target starts at 1.5x the device density (capped at the device's own) and steps down to 1.0x
   when 60 fps is lost; only on a device that still cannot hold it are the mildest effects dropped (`GameRenderer.Scaler`).
-- The surface asks for 60 fps on high-refresh screens (`GameView`).
+- The surface asks for 60 fps on high-refresh screens (`GameView`). A still menu or pause screen (glass panels unmoved for 0.35 s) is
+  paced to 30 fps, the display is asked for the same, and the scaler is not fed those frames; every other frame there reuses the beam
+  march (only while the camera has not moved) and the glass mip chain. A run is never held back.
 
 ## Tests
 `SimulationTest` pins the deterministic world (hash, terrain, forest layout, secrets, gates, holes) and the run rules

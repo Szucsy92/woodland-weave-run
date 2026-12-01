@@ -3,9 +3,11 @@ package com.woodlandweave.run
 import com.woodlandweave.run.sim.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.hypot
 
 /** Pins the deterministic world math (hash, terrain, forest layout, secrets, gates, holes) and the run rules. */
 class SimulationTest {
@@ -32,6 +34,53 @@ class SimulationTest {
         assertEquals(-76.54528863787309, t.first().x, 1e-9)
         assertEquals(0.9151145050220924, t.first().scale, 1e-12)
         assertEquals("13:12", t.last().id)
+    }
+
+    /** The tree store hands out exactly the forest the plain formula gives, and the very same trees the second time (no garbage per cell border). */
+    @Test fun treeStoreMatchesTheFormulaAndReusesTrees() {
+        for ((cx, cz, keep) in listOf(Triple(0, 0, 0.57), Triple(-7, 31, 0.75), Triple(1000, -2000, 0.66))) {
+            val got = treesAround(cx, cz, keep)
+            val want = ArrayList<Tree>()
+            for (i in -RADIUS..RADIUS) for (j in -RADIUS..RADIUS) {
+                val gx = cx + i; val gz = cz + j
+                if (hash(gx, gz) > keep) continue
+                val x = gx * CELL + hash(gx, gz, 1) * CELL
+                val z = gz * CELL + hash(gx, gz, 2) * CELL
+                if (x * x + z * z < 12 * 12) continue
+                want += Tree(x, z, 0.75 + hash(gx, gz, 3) * 0.9, "$gx:$gz")
+            }
+            assertEquals(want.size, got.size)
+            for (k in want.indices) {
+                assertEquals(want[k].id, got[k].id)
+                assertEquals(want[k].x, got[k].x, 0.0)
+                assertEquals(want[k].z, got[k].z, 0.0)
+                assertEquals(want[k].scale, got[k].scale, 0.0)
+            }
+            val again = treesAround(cx, cz, keep)
+            assertEquals(got.size, again.size)
+            for (k in got.indices) assertSame(got[k], again[k])
+        }
+        // the shadow ring (a wider window without its inner cells) is built from the same trees
+        val ring = treesAround(0, 0, 0.57, 22, skipInner = RADIUS)
+        val window = treesAround(0, 0, 0.57)
+        assertTrue(ring.none { r -> window.any { it === r } })
+        assertTrue(ring.isNotEmpty())
+    }
+
+    /** A near-tree list holds every tree within its reach of the asked-about point, in the forest's own order, wherever the point has got to. */
+    @Test fun nearTreesHoldEveryTreeWithinReachInForestOrder() {
+        val s = Simulation()
+        s.trees = treesAround(0, 0, 0.66)
+        val near = NearTrees(18.0, 4.0)
+        for (step in 0 until 400) {
+            val x = -50.0 + step * 0.25; val z = -40.0 + step * 0.2
+            val got = near.get(s, x, z)
+            val want = s.trees.filter { hypot(it.x - x, it.z - z) <= near.need }.map { it.id }
+            assertEquals(want, got.filter { hypot(it.x - x, it.z - z) <= near.need }.map { it.id })
+            assertTrue(got.size < s.trees.size)
+        }
+        s.trees = emptyList()   // a replaced forest invalidates the list at once
+        assertEquals(0, near.get(s, 0.0, 0.0).size)
     }
 
     @Test fun fullRunStaysSane() {

@@ -37,6 +37,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // The shadow casters come from a wider lattice than the playable forest (see rebuildProps), so the light on the
         // ground depends on the real forest and not on the part of it that happens to be loaded around the runner.
         const val SHADOW_RADIUS = 22
+        // A still menu or pause screen is drawn at 30 fps (see onDrawFrame): "still" = the glass panels have not moved for this long (s).
+        const val IDLE_AFTER_S = 0.35
+        const val IDLE_FRAME_NS = 33_333_333L
         const val MAX_PROPS = (SHADOW_RADIUS * 2 + 1) * (SHADOW_RADIUS * 2 + 1)
         const val GROUND_STEP = 200f / 112f
         const val K_TRUNK = 0; const val K_SHADOW = 1; const val K_ROOT = 2; const val K_BRANCH = 3
@@ -203,6 +206,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val tmp = FloatArray(16); private val tmp2 = FloatArray(16); private val tg = FloatArray(16)
     private val tmpL = FloatArray(16); private val tmpM = FloatArray(16); private val parent = FloatArray(16)
     private var lastNs = 0L
+    /** True while the menu / pause screen is still and drawn at 30 fps. */
+    private var idleCap = false
+    private var glassStill = 0.0
+    private val glassSig = FloatArray(GlassState.SLOTS * 5)
+    /** Told (on the GL thread) when the 30 fps hold starts or ends, so the view can ask the display for the same rate. */
+    @Volatile var onIdleChanged: ((Boolean) -> Unit)? = null
 
     // ---- per-frame scene parameters ----
     private var fog = Palette.fog; private var sky = Palette.moon; private var groundC = Palette.fog
@@ -316,6 +325,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        // A menu or pause screen that is not being touched changes slowly: 60 fps there is heat and battery for nothing. After the glass panels have
+        // stood still for a moment, the frames are paced to 30 fps (the render thread waits out the rest of the interval); the moment anything
+        // moves (a panel animates, the run starts) the full rate is back. A run is never held back.
+        val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S
+        if (idle != idleCap) { idleCap = idle; onIdleChanged?.invoke(idle) }
+        if (idle && lastNs != 0L) {
+            val wait = lastNs + IDLE_FRAME_NS - System.nanoTime()
+            if (wait > 2_000_000L) java.util.concurrent.locks.LockSupport.parkNanos(wait - 1_000_000L)
+        }
         val now = System.nanoTime()
         val dt = if (lastNs == 0L) 1.0 / 60 else (now - lastNs) / 1e9
         lastNs = now
@@ -491,8 +509,25 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         fogNear = 8f + k * 3.5f
     }
 
+    /** How long the glass panels have been exactly where they are (they are the one thing the UI animates behind the 3D picture). */
+    private fun trackGlass(dt: Double) {
+        var same = true
+        for (slot in 0 until GlassState.SLOTS) {
+            val p = engine.glass.get(slot)
+            val k = slot * 5
+            val a = p?.left ?: -1f; val b = p?.top ?: -1f; val c = p?.right ?: -1f; val d = p?.bottom ?: -1f; val f = p?.alpha ?: -1f
+            if (glassSig[k] != a || glassSig[k + 1] != b || glassSig[k + 2] != c || glassSig[k + 3] != d || glassSig[k + 4] != f) {
+                same = false
+                glassSig[k] = a; glassSig[k + 1] = b; glassSig[k + 2] = c; glassSig[k + 3] = d; glassSig[k + 4] = f
+            }
+        }
+        glassStill = if (same) glassStill + dt else 0.0
+    }
+
     private fun draw(dt: Double) {
         val e = engine; val s = e.sim; val cam = e.camera
+        trackGlass(dt)
+        pp.idle = idleCap
         if (builtVersion != e.worldVersion) { rebuildProps(); builtVersion = e.worldVersion }
         syncCleared(s)
         animT += dt
@@ -563,7 +598,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         effectState.aspect = aspectRatio.toDouble()
         effects.update(s, dt, effectState, { holeScreen(it, cam) }, { gateScreen(it, cam) })
 
-        if (scaler.tick(dt)) post.setScale(scaler.density / surfaceDensity)
+        // At the held 30 fps every frame looks "slow" to the scaler (it measures against 60): it must not take that for load and cut the resolution.
+        if (!idleCap && scaler.tick(dt)) post.setScale(scaler.density / surfaceDensity)
         encode = if (post.linear) 0f else 1f
         camFwdX = -view[2]; camFwdY = -view[6]; camFwdZ = -view[10]
         System.arraycopy(vp, 0, pp.vp, 0, 16); System.arraycopy(proj, 0, pp.proj, 0, 16)

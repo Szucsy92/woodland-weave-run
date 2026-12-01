@@ -183,6 +183,9 @@ class GameEngine(
     private fun nowMs() = SystemClock.uptimeMillis().toDouble()   // the same clock the tilt sensor stamps its samples with
     private fun inRun() = (sim.phase == Phase.AWAKENING || sim.phase == Phase.RUNNING) && sim.pause == PauseState.NONE
 
+    /** The menu, or a fully paused run: nothing on screen moves fast, so the renderer may hold 30 fps (see GameRenderer.onDrawFrame). */
+    val idleScreen: Boolean get() = (sim.phase == Phase.MENU && sim.pause == PauseState.NONE) || sim.pause == PauseState.PAUSED
+
     private fun applySelection() {
         val s = sim
         if (s.mode == settings.mode && s.difficulty == settings.difficulty) return
