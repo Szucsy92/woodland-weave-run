@@ -1195,7 +1195,19 @@ void main() {
         vec3 bs = linearToSrgb(clamp(bl, 0.0, 1.0));
         float lum = dot(bs, vec3(0.213, 0.715, 0.072));
         bs = mix(vec3(lum), bs, pr.y);                                   // saturate()
-        bs = mix(bs, vec3(0.2385, 0.2367, 0.2574), 0.3);                 // oklch(0.36 0.009 290 / 0.3)
+        // One body colour for the whole surface, taken from what is on screen behind the panel (a wide blur of its surroundings, the same
+        // for every pixel of the panel): the hue of the scene pulled down to a dark body. The picture shows through it, blurred, but
+        // the light text on top always has the same contrast: the panel's luma is capped (about 7:1 for the text, 4.8:1 for the muted).
+        vec3 mc = backdrop(ctr / uRootDp, 70.0) * vig;
+#ifdef Q_FULL
+        mc = mix(softShoulder(mc), acesFit(mc * uExposure), uTone);
+#endif
+        vec3 ms = linearToSrgb(clamp(mc, 0.0, 1.0));
+        float ml = dot(ms, vec3(0.213, 0.715, 0.072));
+        vec3 body = clamp(ms * (mix(0.11, 0.22, smoothstep(0.0, 0.7, ml)) / max(ml, 0.02)), 0.0, 1.0);
+        bs = mix(bs, body, 0.68);
+        float bodyLum = dot(bs, vec3(0.213, 0.715, 0.072));
+        bs *= min(1.0, 0.25 / max(bodyLum, 1e-4));                       // readability: never brighter than this, whatever is behind
         float fromTop = (rc.w - dp.y);
         float line = smoothstep(0.5, 1.5, fromTop) * (1.0 - smoothstep(1.5, 2.5, fromTop));
         bs = mix(bs, vec3(1.0), 0.1 * line);                             // inset 0 1px 0 oklch(1 0 0 / 0.1)

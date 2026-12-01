@@ -1384,7 +1384,7 @@ private fun orbPlanEscape(s: Simulation): Boolean {
         val pq = java.util.PriorityQueue<Long>()
         dist[sj * n + si] = 0.0; pq.add((0L shl 14) or (sj * n + si).toLong())
         while (pq.isNotEmpty()) {
-            val top = pq.poll(); val idx = (top and 0x3FFFL).toInt(); val dc = (top shr 14) / 100.0
+            val top = pq.poll() ?: break; val idx = (top and 0x3FFFL).toInt(); val dc = (top shr 14) / 100.0
             if (dc > dist[idx] + 1e-6) continue
             val ci = idx % n; val cj = idx / n
             for (k in 0 until 8) {
@@ -1463,9 +1463,17 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
 }
 
 /** Pushes the orb out of every trunk it is in; a few passes, so that being pushed out of one into the next is settled too. */
-private fun keepOrbOutOfTrunks(s: Simulation) { if (s.foGhost > 0.0) return; repeat(3) { keepOrbOutOfTrunksOnce(s) } }
+private fun keepOrbOutOfTrunks(s: Simulation) {
+    if (s.foGhost > 0.0) return
+    // Where two clearance ellipses meet (a cusp), the pushes out of one and out of the other only converge slowly: three passes could leave the
+    // orb a few percent inside one of them. So it goes on, pass by pass, until a pass has nothing left to push (12 at most, which is far past
+    // convergence). In the open the first pass finds nothing, as before.
+    var pass = 0
+    while (pass < 12) { pass++; if (!keepOrbOutOfTrunksOnce(s) && pass >= 3) break }
+}
 
-private fun keepOrbOutOfTrunksOnce(s: Simulation) {
+private fun keepOrbOutOfTrunksOnce(s: Simulation): Boolean {
+    var pushed = false
     // Only trunks within 5 m are looked at; 12 m leaves room for the orb being pushed along from trunk to trunk during the pass.
     val near = orbTrees(s, 12.0)
     for (k in near.indices) {
@@ -1478,6 +1486,7 @@ private fun keepOrbOutOfTrunksOnce(s: Simulation) {
         if (ddx == 0.0 && ddz == 0.0) { ddx = 0.01 * cos(s.foh); ddz = -0.01 * sin(s.foh) }
         val e = sqrt((ddx / ax) * (ddx / ax) + (ddz / az) * (ddz / az))
         if (e >= 1.0) continue
+        pushed = true
         s.fox = tree.x + ddx / e; s.foz = tree.z + ddz / e         // back out to the edge
         val dl = hypot(ddx, ddz)
         val ux = ddx / dl; val uz = ddz / dl
@@ -1497,6 +1506,7 @@ private fun keepOrbOutOfTrunksOnce(s: Simulation) {
             s.foOmega *= 0.75
         }
     }
+    return pushed
 }
 
 // ---- input helpers ----------------------------------------------------------------------------

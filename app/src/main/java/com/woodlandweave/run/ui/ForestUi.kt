@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,6 +87,7 @@ private val Muted = Color(0xFFB4B3BD)
 private val GlassC = Color(0x4D3D3C42)   // only used when no GL backdrop is available
 private val Edge = Color(0x33D4D3DA)
 private val Lit = Color(0x1AFFFFFF)
+private val ChipEdge = Color(0x66FFFFFF)   // the frame of a chosen value
 
 /** The effect pass blurs the picture behind the glass panels; panels report where they are through this. */
 private val LocalGlass = staticCompositionLocalOf<GlassState?> { null }
@@ -552,13 +552,16 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Score("Last", s.last, Modifier.weight(1f))
-            Box(Modifier.width(1.dp).height(40.dp).background(Edge))
             Score("Best", s.best, Modifier.weight(1f))
         }
         UpdateBanner(updates)
         Spacer(Modifier.height(12.dp))
         // The four game modes live here, right where a run starts.
         Seg(listOf(GameMode.CLASSIC to "Classic", GameMode.SURVIVE to "Survive", GameMode.FOLLOW to "Follow", GameMode.FREEROAM to "Freeroam"), s.mode, a.setMode, fill = true)
+        // The difficulty sits right under the modes (it used to be in the settings).
+        Spacer(Modifier.height(12.dp))
+        Text("Difficulty", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.Start).padding(start = 4.dp, bottom = 5.dp))
+        Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true)
     }
 }
 
@@ -577,7 +580,6 @@ private fun Score(label: String, value: Int, modifier: Modifier) {
 private fun PauseContent(onResume: () -> Unit, onSettings: () -> Unit, onExit: () -> Unit) {
     Row(Modifier.widthIn(max = 264.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onResume).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) { Title("resume") }
-        Box(Modifier.width(1.dp).height(34.dp).background(Edge))
         Row(Modifier.padding(start = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { IconBtn("⚙", onSettings); IconBtn("✕", onExit) }
     }
 }
@@ -587,7 +589,6 @@ private fun PauseContent(onResume: () -> Unit, onSettings: () -> Unit, onExit: (
 @Composable
 private fun SettingsContent(ui: UiState, a: Actions, updates: UpdateController, onClose: () -> Unit, onFxDrag: (FxDrag?) -> Unit) {
     val s = ui.settings
-    val inMenu = ui.phase == Phase.MENU
     // Developer settings stay hidden until the version number at the bottom has been tapped five times.
     var devOpen by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
@@ -614,9 +615,6 @@ private fun SettingsContent(ui: UiState, a: Actions, updates: UpdateController, 
         ) {
             // Rows that open or close (the graphics fine-tuning) glide the list's height like an accordion.
             Column(Modifier.fillMaxWidth().animateContentSize(tween(320, easing = FastOutSlowInEasing))) {
-                SettingRow("Difficulty", topLine = false, hint = if (!inMenu) "Applies from the next run." else null) {
-                    Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty)
-                }
                 TimeOfDayRow(s, a)                  // Forest: the time-of-day slider and Auto
                 GraphicsBlock(s, a, onFxDrag)
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
@@ -646,7 +644,7 @@ private fun VersionLine(onFiveTaps: () -> Unit) {
     var last by remember { mutableStateOf(0L) }
     Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
         Text(
-            text, color = Muted.copy(alpha = .7f), fontSize = 10.sp,
+            text, color = TextC, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
                 val now = System.currentTimeMillis()
                 taps = if (now - last > 1500) 1 else taps + 1   // the taps must follow each other
@@ -661,10 +659,8 @@ private fun VersionLine(onFiveTaps: () -> Unit) {
 @Composable
 private fun DeveloperBlock(s: Settings, a: Actions) {
     Column(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Edge))
         Text("Developer settings", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 12.dp))
-        SettingRow("Orientation", topLine = false) { Seg(listOf(false to "Landscape", true to "Any"), s.anyOrientation, a.setAnyOrientation) }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Edge))
+        SettingRow("Orientation") { Seg(listOf(false to "Landscape", true to "Any"), s.anyOrientation, a.setAnyOrientation) }
         Text("Occurrence", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
         DevSlider("Freezer", s.dev.freezer) { a.setDev("freezer", it) }
         DevSlider("Ghost", s.dev.ghost) { a.setDev("ghost", it) }
@@ -709,7 +705,6 @@ private fun DevSlider(label: String, value: Float, max: Float = 300f, onChange: 
 private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Edge))
         Spacer(Modifier.height(7.dp))
         run {
             Row(
@@ -812,7 +807,6 @@ private fun TimeOfDayRow(s: Settings, a: Actions) {
     }
     val v = drag ?: if (auto) clockPos else s.timeOfDay
     Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Edge))
         Spacer(Modifier.height(7.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Forest", color = TextC, fontSize = 13.sp)
@@ -836,10 +830,8 @@ private fun TimeOfDayRow(s: Settings, a: Actions) {
 }
 
 @Composable
-private fun SettingRow(label: String, hint: String? = null, topLine: Boolean = true, control: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().border(BorderStroke(0.dp, Color.Transparent)).padding(vertical = 7.dp)) {
-        if (topLine) Box(Modifier.fillMaxWidth().height(1.dp).background(Edge))
-        Spacer(Modifier.height(7.dp))
+private fun SettingRow(label: String, hint: String? = null, control: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, color = TextC, fontSize = 13.sp)
             control()
@@ -850,15 +842,18 @@ private fun SettingRow(label: String, hint: String? = null, topLine: Boolean = t
 
 @Composable
 private fun <T> Seg(items: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit, fill: Boolean = false) {
-    val shape = RoundedCornerShape(8.dp)
-    Row((if (fill) Modifier.fillMaxWidth() else Modifier).clip(shape).border(1.dp, Edge, shape)) {
+    // No frame or dividers round the row: only the chosen value is marked, with its own rounded, framed chip.
+    val track = RoundedCornerShape(11.dp)
+    val chip = RoundedCornerShape(8.dp)
+    Row((if (fill) Modifier.fillMaxWidth() else Modifier).clip(track).background(Color(0x0DFFFFFF)).padding(3.dp)) {
         for ((value, label) in items) {
             val on = value == selected
             Box(
-                (if (fill) Modifier.weight(1f) else Modifier).heightIn(min = 34.dp).background(if (on) Color(0x1FFFFFFF) else Color.Transparent)
+                (if (fill) Modifier.weight(1f) else Modifier).heightIn(min = 34.dp).clip(chip)
+                    .then(if (on) Modifier.background(Lit).border(1.dp, ChipEdge, chip) else Modifier.border(1.dp, Color.Transparent, chip))
                     .clickable { onPick(value) }.padding(horizontal = if (fill) 4.dp else 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(label, color = if (on) TextC else Muted, fontSize = 11.sp, textAlign = TextAlign.Center) }
+            ) { Text(label, color = if (on) TextC else Muted, fontSize = 11.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal, textAlign = TextAlign.Center) }
         }
     }
 }
@@ -869,7 +864,7 @@ private fun Pill(label: String, on: Boolean, enabled: Boolean = true, onClick: (
     Box(
         Modifier.widthIn(min = 52.dp).heightIn(min = 34.dp).alpha(if (enabled) 1f else .5f).clip(shape)
             .background(if (on) Lit else Color.Transparent)
-            .border(1.dp, if (on) Color(0x59FFFFFF) else Edge, shape)
+            .border(1.dp, if (on) ChipEdge else Edge, shape)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) { Text(label, color = if (on) TextC else Muted, fontSize = 12.sp) }
