@@ -141,6 +141,9 @@ const val FOLLOW_STUCK_CHECK = 0.5   // it is wedged when it has hardly moved ov
 const val FOLLOW_LOOP_CHECK = 3.0    // it is going round in circles (a pocket of trunks it keeps circling in) when it got hardly anywhere over this many seconds...
 const val FOLLOW_LOOP_RATIO = 0.2    // ...i.e. its net displacement is below this share of the path it covered meanwhile
 const val FOLLOW_ESCAPE_TIME = 1.0   // after a wedge / loop escape its route waves are muted for this long (s), so it does not steer straight back into the pocket
+const val FOLLOW_INTRO_AGE = 0.6     // foAge at the end of the intro (s): the route's ease-in (2.5 s) and the deepening start a little way in, so the first seconds do not feel like searching
+const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
+const val FOLLOW_GHOST_TIME = 2.2    // how long the last-resort escape may slip through trunks (s); its path ends exactly then
 const val FOLLOW_PINCH_SLACK = 0.8   // two trunks whose collision edges are closer than twice this are one wall, not a gap: about where their clearance ellipses (FOLLOW_CLEAR each) start to overlap (m)
 const val FOLLOW_PINNED = 0.15       // it is pinned, not merely slow, when it covered less than this share of the expected path over the wedge check
 const val FOLLOW_OBS_MAX = 96        // the most obstacles (trunks and pinch walls) the steering looks at in one step
@@ -599,6 +602,7 @@ class Simulation {
     var foEscapeT = 0.0   // time left of the muted route after a wedge / loop escape (s)
     var foLoopT = 0.0; var foLoopX = 0.0; var foLoopZ = 0.0; var foLoopPath = 0.0   // loop check: time, place at the start of the window, path covered in it
     val foObs = DoubleArray(3 * FOLLOW_OBS_MAX)   // scratch for the steering: x, z, radius of every obstacle in turn (no allocation per step)
+    val foNear = ArrayList<Tree>(64)              // scratch for keepOrbOutOfTrunks: the standing trunks round the orb, filtered once per call
     var foPlanB = 0; var foPhaseB = 0.0; var foBlendT = -1.0; var foNextSwitch = 9.0; var foSeg = 0   // the plan it is crossfading into (blend time < 0: idle), when the next switch starts, how many so far
     var foPlanF = 0.0; var foAssist = 0.0; var foAge = 0.0; var foSnapV = 0.0; var foBoost = 0.0   // low-passed route wish, seconds since the intro ended, swing rate (rad/s), burst of speed left (share)
     // The escape: a way out of a pocket of trunks is planned on a grid (see orbPlanEscape) and followed as a smooth curve.
@@ -907,7 +911,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // point. The lens kick (and its sound) fires as it comes into the picture. When the time is up it is handed over to its own steering.
     if (s.foIntro && s.foIntroT >= FOLLOW_INTRO_TIME) {
         s.foIntro = false
-        s.foh = s.heading; s.foOmega *= 0.5; s.fov = runner       // hand over without an abrupt turn-rate reset
+        s.foh = s.heading; s.foOmega *= 0.5; s.fov = runner       // hand over without an abrupt turn-rate reset (foOmega is the runner's own, see placeIntroOrb)
+        s.foAge = FOLLOW_INTRO_AGE                                 // the route's ease-in does not start again from nothing: the orb has been running beside him
         s.foFrozen = s.powerUp == PowerUpType.FREEZER
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
         restartLoopWindow(s); s.foEscapeT = 0.0
@@ -919,7 +924,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         val side = if (s.foLat0 >= 0.0) 1.0 else -1.0
         val introAheadNow = introPassOffset(u, side, s.foLat0, s.foLane).first
         if (!s.foKicked && introAheadNow >= FOLLOW_SHOW) { s.foKicked = true; s.foKick = 0.0 }
-        s.foh = s.heading; s.foOmega = 0.0
+        s.foh = s.heading   // (foOmega is not reset here: placeIntroOrb keeps it at the runner's own turning rate, for the handover)
         s.fov = runner * (1.0 + 0.14 * sin(PI * u))
         return
     }
@@ -1041,7 +1046,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         }
         val avoid = if (turnL >= turnR) turnL - 0.4 * turnR else -(turnR - 0.4 * turnL)
         val planScale = 1.0 - min(1.0, max(turnL, turnR))               // the plan gives way to a trunk
-        val planGain = if (s.foEscapeT > 0.0) 0.25 else 1.0             // just out of a pocket: the route waves are muted so it does not turn straight back in
+        // Just out of a pocket: the route waves are muted so it does not turn straight back in, and they come back as a ramp (0.25 -> 1), not a step.
+        val planGain = if (s.foEscapeT > 0.0) 0.25 + 0.75 * smooth01(1.0 - s.foEscapeT / FOLLOW_ESCAPE_TIME) else 1.0
         val goal = (plan * planScale * planGain + avoid).coerceIn(-FOLLOW_TURN_RATE, FOLLOW_TURN_RATE)
         val maxStep = FOLLOW_TURN_ACCEL * dt
         s.foOmega += (goal - s.foOmega).coerceIn(-maxStep, maxStep)
@@ -1181,8 +1187,19 @@ fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
     s.fox = baseX + s.foIntroNudgeX
     s.foz = baseZ + s.foIntroNudgeZ
     keepOrbOutOfTrunks(s)
+    // The runner's turning rate this step (his heading was copied to foh at the start of the step), low-passed: it is what the orb takes over
+    // as foOmega when the intro ends, so the hand-over continues the curve he is on instead of starting from a straight line.
+    if (dt > 1e-6) {
+        val runnerRate = (wrapPi(h - s.foh) / dt).coerceIn(-FOLLOW_TURN_RATE, FOLLOW_TURN_RATE)
+        s.foOmega += (runnerRate - s.foOmega) * (1.0 - exp(-6.0 * dt))
+    }
     s.foh = h
 }
+
+/** 0..1: how far the orb is in its last-resort escape through the trunks ([foGhost]), faded in and out; the renderer may glow the orb with it. */
+fun orbGhostAlpha(s: Simulation): Double =
+    if (s.foGhost <= 0.0) 0.0
+    else min(smooth01((FOLLOW_GHOST_TIME - s.foGhost) / 0.25), smooth01(s.foGhost / 0.35))
 
 /**
  * Gives the trunks a wide berth to the intro orb, smoothly: inside a ring round each trunk it is pushed out the more the nearer it is, so that
@@ -1433,7 +1450,7 @@ private fun startGhostEscape(s: Simulation) {
     val away = atan2(-(s.fox - s.x), -(s.foz - s.z))
     s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz
     s.foPathX[1] = s.fox - sin(away) * 14.0; s.foPathZ[1] = s.foz - cos(away) * 14.0
-    s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0; s.foGhost = 2.2; s.foClear = 0.30
+    s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0; s.foGhost = FOLLOW_GHOST_TIME; s.foClear = 0.30
 }
 
 /**
@@ -1455,9 +1472,10 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     s.foh += s.foOmega * dt
     val vt = max(2.5, runner * (0.45 + 0.55 * max(0.0, cos(err))))
     s.fov += (vt - s.fov) * min(1.0, dt * 4.0)
-    val done = (s.foPathI >= last && hypot(s.foPathX[last] - s.fox, s.foPathZ[last] - s.foz) < 1.5) || s.foPathT > 9.0 || (s.foPathN == 2 && s.foPathT > 2.4)   // (two points: the ghost's straight line, which is over by then)
+    val done = (s.foPathI >= last && hypot(s.foPathX[last] - s.fox, s.foPathZ[last] - s.foz) < 1.5) || s.foPathT > 9.0 || (s.foPathN == 2 && s.foPathT > FOLLOW_GHOST_TIME)   // (two points: the ghost's straight line, which is over exactly when foGhost runs out: no tail with the hard edges back and the path still followed)
     if (done) {
         s.foPathN = 0; s.foClear = FOLLOW_CLEAR; s.foGhost = 0.0; s.foEscapeT = FOLLOW_ESCAPE_TIME
+        s.foPlanF *= FOLLOW_ESCAPE_PLAN_KEEP   // the turning wish that piled up while it was in the pocket is damped, so it does not swing back into it
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz; restartLoopWindow(s)
     }
 }
@@ -1468,17 +1486,33 @@ private fun keepOrbOutOfTrunks(s: Simulation) {
     // Where two clearance ellipses meet (a cusp), the pushes out of one and out of the other converge slowly when the wedge between them is
     // narrow (measured: 3 passes leave the orb inside one of them in about 1 case in 9, 12 passes in 1 in 100, 40 in none). So it goes on, pass
     // by pass, until a pass has nothing left to push (48 at most). In the open the first pass finds nothing and it stops there.
+    // The standing trunks near the orb are picked out once (8 m is far more than a push along a chain of trunks can reach); the passes then only
+    // walk this short list instead of the whole neighbourhood every time. After 16 passes a pass that moves the orb by next to nothing (< 0.1 mm)
+    // is the slow tail of a narrow cusp: it is as good as settled, and the 48 are kept for a cusp that is really still converging.
+    val near = s.foNear
+    near.clear()
+    val x0 = s.fox; val z0 = s.foz
+    for (tree in orbTrees(s, 12.0)) {
+        val ddx = tree.x - x0; val ddz = tree.z - z0
+        if (ddx * ddx + ddz * ddz > 64.0) continue
+        if (!trunkStands(s, tree)) continue
+        near.add(tree)
+    }
+    if (near.isEmpty()) return
     var pass = 0
-    while (pass < 48) { pass++; if (!keepOrbOutOfTrunksOnce(s)) break }
+    while (pass < 48) {
+        pass++
+        val px = s.fox; val pz = s.foz
+        if (!keepOrbOutOfTrunksOnce(s, near)) break
+        if (pass >= 16 && abs(s.fox - px) + abs(s.foz - pz) < 1e-4) break
+    }
 }
 
-private fun keepOrbOutOfTrunksOnce(s: Simulation): Boolean {
+private fun keepOrbOutOfTrunksOnce(s: Simulation, near: List<Tree>): Boolean {
     var pushed = false
-    // Only trunks within 5 m are looked at; 12 m leaves room for the orb being pushed along from trunk to trunk during the pass.
-    val near = orbTrees(s, 12.0)
+    // [near] is already the standing trunks within 8 m (see keepOrbOutOfTrunks); only those within 5 m are looked at here.
     for (k in near.indices) {
         val tree = near[k]
-        if (!trunkStands(s, tree)) continue
         var ddx = s.fox - tree.x; var ddz = s.foz - tree.z
         if (ddx * ddx + ddz * ddz > 25.0) continue                   // no trunk reaches farther than 2.7 m with the clearance
         val (cx, cz) = tree.collisionRadii

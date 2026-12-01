@@ -384,4 +384,56 @@ class SimulationTest {
         assertEquals(1, kicks)
         assertEquals(SurviveStage.DARK, stageAtKick)
     }
+
+    /** The ghost escape's alpha is 0 outside the escape, fades in and out inside it, and never leaves 0..1. */
+    @Test fun orbGhostAlphaFadesInAndOut() {
+        val s = Simulation()
+        s.foGhost = 0.0
+        assertEquals(0.0, orbGhostAlpha(s), eps)
+        s.foGhost = FOLLOW_GHOST_TIME - 0.01   // just started
+        assertTrue(orbGhostAlpha(s) < 0.05)
+        s.foGhost = FOLLOW_GHOST_TIME / 2      // in the middle
+        assertEquals(1.0, orbGhostAlpha(s), eps)
+        s.foGhost = 0.05                       // about to end
+        assertTrue(orbGhostAlpha(s) in 0.0..0.1)
+        for (k in 0..220) { s.foGhost = k / 100.0; assertTrue(orbGhostAlpha(s) in 0.0..1.0) }
+    }
+
+    /** When an escape ends, the route wish that built up in the pocket is damped and the muted time starts (its gain then ramps back). */
+    @Test fun escapeEndDampsTheRouteWish() {
+        val s = Simulation()
+        s.mode = GameMode.FOLLOW
+        beginRun(s)
+        s.foPlan = 0; s.foPhase = 0.0
+        s.trees = listOf()
+        s.phase = Phase.RUNNING; s.foIntro = false
+        s.x = 10.0; s.z = -20.0; s.heading = 0.0
+        s.fox = 0.0; s.foz = -34.0; s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0
+        s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+        // a finished two-point (ghost) path: the next step ends it
+        s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz; s.foPathX[1] = s.fox; s.foPathZ[1] = s.foz - 14.0
+        s.foPathN = 2; s.foPathI = 1; s.foPathT = FOLLOW_GHOST_TIME + 0.1; s.foGhost = 0.0
+        s.foPlanF = 1.0
+        stepSimulation(s, 0.0, 1.0 / 60)
+        assertEquals(0, s.foPathN)
+        assertEquals(FOLLOW_ESCAPE_TIME, s.foEscapeT, 1e-9)
+        assertTrue("the wish was not damped: ${s.foPlanF}", kotlin.math.abs(s.foPlanF) < 0.5)
+    }
+
+    /** The intro hands the runner's own turning rate over to the orb, and its route ease-in does not start again from nothing. */
+    @Test fun introHandsOverTheRunnersTurn() {
+        val s = Simulation()
+        s.mode = GameMode.FOLLOW
+        beginRun(s)
+        s.trees = treesAround(0, 0, 0.57)
+        var handedOver = false
+        for (i in 0 until 600) {
+            stepSimulation(s, 0.6, 1.0 / 60)
+            if (s.phase != Phase.RUNNING) break
+            if (!s.foIntro) { handedOver = true; break }
+        }
+        assertTrue(handedOver)
+        assertTrue("foOmega=${s.foOmega}", kotlin.math.abs(s.foOmega) > 0.1)
+        assertTrue(s.foAge >= FOLLOW_INTRO_AGE)
+    }
 }
