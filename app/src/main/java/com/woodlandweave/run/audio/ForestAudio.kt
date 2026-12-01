@@ -15,7 +15,6 @@ import android.os.Process
 import com.woodlandweave.run.R
 import com.woodlandweave.run.sim.ChristmasMode
 import java.time.LocalDate
-import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.exp
@@ -183,7 +182,7 @@ class ForestAudio(private val context: Context) {
         override fun run() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             var selectedChristmas = christmas
-            var pcm = try { soften(decodeLoop(if (selectedChristmas) R.raw.forest_loop_xmas else R.raw.forest_loop)) } catch (_: Exception) { return }
+            var pcm = try { soften(decodeOgg(if (selectedChristmas) R.raw.forest_loop_xmas else R.raw.forest_loop)) } catch (_: Exception) { return }
             var frames = pcm.size / 2
             // Outgoing loop while a base <-> Christmas crossfade is running (null = no fade in progress).
             var oldPcm: ShortArray? = null
@@ -207,7 +206,7 @@ class ForestAudio(private val context: Context) {
                     // A switch that arrives mid-fade waits until the running fade has finished.
                     if (requestedChristmas != selectedChristmas && oldPcm == null) {
                         val replacement = try {
-                            soften(decodeLoop(if (requestedChristmas) R.raw.forest_loop_xmas else R.raw.forest_loop))
+                            soften(decodeOgg(if (requestedChristmas) R.raw.forest_loop_xmas else R.raw.forest_loop))
                         } catch (_: Exception) { null }
                         if (replacement != null && replacement.size >= 4) {
                             if (track != null) {
@@ -274,11 +273,11 @@ class ForestAudio(private val context: Context) {
     // ---- decoding and synthesis ------------------------------------------------------------
 
     /**
-     * The two forest loops ship as Ogg Vorbis (about 2.5 MB instead of 22 MB of WAV) and are decoded once, at load, into the very same
-     * interleaved 16-bit stereo 44.1 kHz PCM the WAV reader used to return, so [soften], the low-pass and the base <-> Christmas
-     * crossfade work on exactly what they always did. Vorbis keeps the file's own 44.1 kHz (Opus would decode at 48 kHz and need resampling).
+     * All the recorded sound ships as Ogg Vorbis, the two forest loops (about 2.5 MB instead of 22 MB of WAV) and the three stings alike, and is
+     * decoded once, at load, into the very same interleaved 16-bit stereo 44.1 kHz PCM the WAV reader used to return, so [soften], the low-pass,
+     * the sting fades and the base <-> Christmas crossfade work on exactly what they always did. Vorbis keeps the file's own 44.1 kHz (Opus would decode at 48 kHz and need resampling).
      */
-    private fun decodeLoop(res: Int): ShortArray {
+    private fun decodeOgg(res: Int): ShortArray {
         val bytes = context.resources.openRawResource(res).use { it.readBytes() }
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
@@ -357,26 +356,6 @@ class ForestAudio(private val context: Context) {
         }
     }
 
-    /** Minimal RIFF reader: returns interleaved 16-bit stereo at 44.1 kHz (the shipped stings). */
-    private fun readWav(res: Int): ShortArray {
-        val bytes = context.resources.openRawResource(res).use { it.readBytes() }
-        val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        var p = 12
-        while (p + 8 <= bytes.size) {
-            val id = String(bytes, p, 4, Charsets.US_ASCII)
-            val size = bb.getInt(p + 4)
-            if (id == "data") {
-                val n = min(size, bytes.size - p - 8) / 2
-                val out = ShortArray(n)
-                bb.position(p + 8)
-                bb.asShortBuffer().get(out)
-                return out
-            }
-            p += 8 + size + (size and 1)
-        }
-        error("no data chunk")
-    }
-
     /** Crossfades the loop's tail into its head so the seam is inaudible. */
     private fun soften(src: ShortArray): ShortArray {
         val frames = src.size / 2
@@ -396,7 +375,7 @@ class ForestAudio(private val context: Context) {
 
     private fun loadSting(sting: Sting, res: Int, toneHz: Float) {
         try {
-            val d = readWav(res)
+            val d = decodeOgg(res)
             val frames = d.size / 2
             // Muffled start/end: roll the highs off, then fade out over the last 0.35 s.
             val a = if (toneHz > 0) 1f - exp(-2f * PI.toFloat() * toneHz / RATE) else 1f
