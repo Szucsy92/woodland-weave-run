@@ -235,7 +235,7 @@ class GameEngine(
         val level = levelOf(s.difficulty)
         // The forest layout is the same in every universe: nothing re-rolls (no trees popping up in front of the runner) when
         // a black hole is entered or left. Only the hue and the holes change with the universe.
-        var trees = treesAround(cx, cz, level.treeGap)
+        var trees = treesAround(cx, cz, treeKeep(s.difficulty, s.mode))
         if (s.mode == GameMode.FREEROAM) {
             secrets = secretsAround(s.x, s.z)
             gates = gatesAround(s.x, s.z)

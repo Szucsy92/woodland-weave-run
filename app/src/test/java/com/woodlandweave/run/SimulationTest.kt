@@ -436,4 +436,14 @@ class SimulationTest {
         assertTrue("foOmega=${s.foOmega}", kotlin.math.abs(s.foOmega) > 0.1)
         assertTrue(s.foAge >= FOLLOW_INTRO_AGE)
     }
+
+    /** Follow mode has fewer trees on the harder levels; every other mode keeps the level's own density. */
+    @Test fun followModeIsSparserOnTheHarderLevels() {
+        for (d in Difficulty.values()) {
+            assertEquals(levelOf(d).treeGap, treeKeep(d, GameMode.FREEROAM), eps)
+            assertTrue(treeKeep(d, GameMode.FOLLOW) <= levelOf(d).treeGap)
+        }
+        assertTrue(treeKeep(Difficulty.HARD, GameMode.FOLLOW) < levelOf(Difficulty.HARD).treeGap)
+        assertTrue(treeKeep(Difficulty.EASY, GameMode.FOLLOW) < treeKeep(Difficulty.HARD, GameMode.FOLLOW))
+    }
 }
