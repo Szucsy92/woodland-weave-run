@@ -334,14 +334,14 @@ class SimulationTest {
         s.fox = px; s.foz = -40.0 + kotlin.math.sqrt(ea * ea - px * px); s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
         val x0 = s.fox; val z0 = s.foz
-        for (i in 0 until 150) {
+        for (i in 0 until 210) {
             stepSimulation(s, 0.0, 1.0 / 60)
             if (s.phase != Phase.RUNNING) break
             assertTrue("orb slipped through the trunks (ghost) at step $i", s.foGhost == 0.0)
             assertTrue("orb inside a trunk at step $i: ${orbHardE(s, a)} / ${orbHardE(s, b)} (berth ${s.foClear})", orbHardE(s, a) >= 0.98 && orbHardE(s, b) >= 0.98)
         }
         // Pinned, it would not have moved at all. The escape is planned at the first wedge check (half a second in), then followed as a curve
-        // (it first has to turn round), so in these 2.5 s it gets some 5 m away, not the 8 the old instant swing managed.
+        // (it first has to turn round), so in these 3.5 s (its turn is now as wide as a runner's) it gets some 5 m away, not the 8 the old instant swing managed.
         val left = kotlin.math.hypot(s.fox - x0, s.foz - z0)
         assertTrue("the orb is still pinned in the cusp (moved $left m)", left > 3.0)
     }
@@ -437,13 +437,10 @@ class SimulationTest {
         assertTrue(s.foAge >= FOLLOW_INTRO_AGE)
     }
 
-    /** Follow mode has fewer trees on the harder levels; every other mode keeps the level's own density. */
-    @Test fun followModeIsSparserOnTheHarderLevels() {
-        for (d in Difficulty.values()) {
-            assertEquals(levelOf(d).treeGap, treeKeep(d, GameMode.FREEROAM), eps)
-            assertTrue(treeKeep(d, GameMode.FOLLOW) <= levelOf(d).treeGap)
+    /** The three levels: tree density, how fast the pace grows, and the top pace. */
+    @Test fun levelsHaveTheirTreeDensityAndPace() {
+        for ((d, v) in listOf(Difficulty.EASY to doubleArrayOf(0.57, 140.0, 13.0), Difficulty.NORMAL to doubleArrayOf(0.63, 110.0, 14.0), Difficulty.HARD to doubleArrayOf(0.69, 80.0, 15.0))) {
+            assertEquals(v[0], levelOf(d).treeGap, eps); assertEquals(v[1], levelOf(d).accel, eps); assertEquals(v[2], levelOf(d).maxSpeed, eps)
         }
-        assertTrue(treeKeep(Difficulty.HARD, GameMode.FOLLOW) < levelOf(Difficulty.HARD).treeGap)
-        assertTrue(treeKeep(Difficulty.EASY, GameMode.FOLLOW) < treeKeep(Difficulty.HARD, GameMode.FOLLOW))
     }
 }

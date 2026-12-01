@@ -122,14 +122,14 @@ const val FOLLOW_FAIL = 45.0    // farther behind than this and the orb is lost:
 const val FOLLOW_CATCH = 8.0    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
 const val FOLLOW_CATCH_COOLDOWN = 2.0   // seconds before it can be nearly caught again
 const val FOLLOW_DART_MIN = 0.6 // when nearly caught it turns at least this far (rad) off its heading, towards the freest way that leads away from the runner
-const val FOLLOW_TURN_RATE = 1.9     // the fastest it ever turns (rad/s)
-const val FOLLOW_TURN_ACCEL = 3.8    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
-const val FOLLOW_SWING = 4.3         // how quickly a dart swings it round (1/s): a curve of about half a second, not a snap
+const val FOLLOW_TURN_RATE = 1.5     // the fastest it turns while running (rad/s): what the runner can do himself (FREEROAM_TURN at full steering), so its arcs look like his
+const val FOLLOW_TURN_ACCEL = 3.0    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
+const val FOLLOW_SWING = 3.0         // how quickly a dart swings it round (1/s): a curve of about half a second, not a snap
 const val FOLLOW_SWITCH_MIN = 6.0    // the orb changes its route character every FOLLOW_SWITCH_MIN .. +FOLLOW_SWITCH_SPAN seconds...
 const val FOLLOW_SWITCH_SPAN = 7.5
 const val FOLLOW_BLEND = 4.5         // ...by crossfading into the next plan over this long (s), so a new character never shows as a kink
 const val FOLLOW_PLAN_EASE = 2.1     // how quickly the route's turning wish is low-passed (1/s): no sudden wish, no sharp turn
-const val FOLLOW_SNAP_RATE = 2.85    // the fastest a dart / escape swing turns the heading (rad/s)
+const val FOLLOW_SNAP_RATE = 1.8     // the fastest a dart / escape swing turns the heading (rad/s)
 const val FOLLOW_DEEPEN = 2.5        // after the intro the orb eases this much farther ahead (m) over ~9 s, as if it went deeper into the forest
 const val FOLLOW_FAST_CATCH = 0.5    // at full speed the "nearly caught" distance is this much larger (share): a fast game does not let him come as close
 const val FOLLOW_FAST_GAP = 3.5      // ...and the gap the orb keeps is this much larger (m)
@@ -137,14 +137,17 @@ const val FOLLOW_GRID_CELL = 0.5     // the escape planner's grid: cell size (m)
 const val FOLLOW_GRID_N = 72         // ...and cells along a side (a 36 m window round the orb)
 const val FOLLOW_PATH_MAX = 160      // the most waypoints of an escape path
 const val FOLLOW_CLEAR = 0.70   // how far outside a trunk's collision edge the orb's centre always stays (m): the orb is only .46 wide, so it never touches the bark
-const val FOLLOW_STUCK_CHECK = 0.4   // it is wedged when it has hardly moved over this many seconds although it is going at speed (0.25 s at full speed: the runner covers 4 m in that time)
+const val FOLLOW_STUCK_CHECK = 0.4   // it is wedged when it has hardly moved over this many seconds although it is going at speed (shorter still in a fast game)
 const val FOLLOW_LOOP_CHECK = 3.0    // it is going round in circles (a pocket of trunks it keeps circling in) when it got hardly anywhere over this many seconds...
 const val FOLLOW_LOOP_RATIO = 0.2    // ...i.e. its net displacement is below this share of the path it covered meanwhile
 const val FOLLOW_ESCAPE_TIME = 1.0   // after a wedge / loop escape its route waves are muted for this long (s), so it does not steer straight back into the pocket
 const val FOLLOW_INTRO_AGE = 0.6     // foAge at the end of the intro (s): the route's ease-in (2.5 s) and the deepening start a little way in, so the first seconds do not feel like searching
 const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
 const val FOLLOW_GHOST_TIME = 2.2    // how long the last-resort escape may slip through trunks (s); its path ends exactly then
-const val FOLLOW_NO_BACK = 1.9       // while the runner is within FOLLOW_NO_BACK_RANGE, an escape never aims more than this far (rad, ~109 deg) off the way straight away from him
+const val FOLLOW_NO_BACK = 1.3       // while the runner is within FOLLOW_NO_BACK_RANGE, an escape never aims more than this far (rad, ~75 deg) off the way straight away from him
+const val FOLLOW_AWAY_PULL = 1.2     // its steering is pulled back towards "straight away from the runner" (rad/s per rad) once its heading is more than ~30 deg off that, so it never turns back to meet him
+const val FOLLOW_ESCAPE_TURN = 0.6   // an escape may turn this much faster than FOLLOW_TURN_RATE (rad/s, more in a fast game): still the arc of a runner, not a snap...
+const val FOLLOW_ESCAPE_ACCEL = 5.0  // ...and its turning rate changes this fast at most (rad/s^2)
 const val FOLLOW_NO_BACK_RANGE = 30.0  // (m) so it never slips past him and ends up behind where he cannot see it; if that leaves no way out, the last resort (ghost, straight away) takes it
 const val FOLLOW_PINCH_SLACK = 0.8   // two trunks whose collision edges are closer than twice this are one wall, not a gap: about where their clearance ellipses (FOLLOW_CLEAR each) start to overlap (m)
 const val FOLLOW_PINNED = 0.15       // it is pinned, not merely slow, when it covered less than this share of the expected path over the wedge check
@@ -212,23 +215,9 @@ class Level(val treeGap: Double, val accel: Double, val maxSpeed: Double)
 
 fun levelOf(d: Difficulty) = when (d) {
     Difficulty.EASY -> Level(0.57, 140.0, 13.0)
-    Difficulty.NORMAL -> Level(0.66, 95.0, 15.0)
-    Difficulty.HARD -> Level(0.75, 70.0, 17.0)
+    Difficulty.NORMAL -> Level(0.63, 110.0, 14.0)
+    Difficulty.HARD -> Level(0.69, 80.0, 15.0)
 }
-
-/**
- * How likely a cell of the forest has a tree (the "keep" of [treesAround]). The Follow mode is sparser than the other modes on the harder levels:
- * the orb needs a berth of 0.70 m round every trunk, and in a dense forest too many gaps close for it, so it wedges and the runner catches up.
- * A lower keep only takes trees away (a cell has a tree when its hash is <= keep), it never moves one, so the world stays the same otherwise.
- * Everything that builds the forest (the engine, the renderer's far ring, the warp exit) must use this one function.
- */
-fun treeKeep(d: Difficulty, mode: GameMode): Double =
-    if (mode != GameMode.FOLLOW) levelOf(d).treeGap
-    else when (d) {
-        Difficulty.EASY -> 0.57
-        Difficulty.NORMAL -> 0.62
-        Difficulty.HARD -> 0.64
-    }
 
 const val BASE_SPEED = 8.4
 const val STRIDE_RATE = 11.0
@@ -515,7 +504,7 @@ private fun freeSpot(p: Point, treeGap: Double): Point {
 }
 
 fun exitWarp(s: Simulation) {
-    val exit = freeSpot(holeExit(BlackHole(s.warpFrom.x, s.warpFrom.z, s.warpHole)), treeKeep(s.difficulty, s.mode))
+    val exit = freeSpot(holeExit(BlackHole(s.warpFrom.x, s.warpFrom.z, s.warpHole)), levelOf(s.difficulty).treeGap)
     s.x = exit.x; s.z = exit.z
     s.warp = -1.0
     s.warpOut = 0.0
@@ -1006,6 +995,9 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val flexMax = 0.5 + 0.4 * ((22.0 - gap) / 10.0).coerceIn(0.0, 1.0)   // the closer the runner (from 22 m), the harder a wish that turns it back to him is damped (55 % -> 90 %)
     val flex = if (s.foPlanF * dAway > 0.0) 1.0 - flexMax * smooth01((abs(dAway) - 0.9) / 0.9) else 1.0
     val plan = s.foPlanF * flex * (1.0 - 0.28 * s.foAssist)
+    // Its aim is to go away from the runner, never back towards him: once its heading is more than ~30 deg off the way straight away from him, a
+    // turn back to that way grows with the error (a smooth pull, no switch), so a dart, a dodge or a wish cannot leave it coming at him.
+    val pull = -FOLLOW_AWAY_PULL * dAway * smooth01((abs(dAway) - 0.5) / 0.7)
     // The trunks: it never goes through one, it swings round them in arcs. A trunk [ahead] metres in front of it, [lateral] off its line, asks
     // for the curvature that moves it sideways by the missing clearance within that distance (an arc: 2 * clearance / ahead^2), as a turning
     // rate. That is gentle while the trunk is far and grows as it nears, and fades again as the orb swings past.
@@ -1065,7 +1057,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         val planScale = 1.0 - min(1.0, max(turnL, turnR))               // the plan gives way to a trunk
         // Just out of a pocket: the route waves are muted so it does not turn straight back in, and they come back as a ramp (0.25 -> 1), not a step.
         val planGain = if (s.foEscapeT > 0.0) 0.25 + 0.75 * smooth01(1.0 - s.foEscapeT / FOLLOW_ESCAPE_TIME) else 1.0
-        val goal = (plan * planScale * planGain + avoid).coerceIn(-FOLLOW_TURN_RATE, FOLLOW_TURN_RATE)
+        val goal = ((plan * planGain + pull) * planScale + avoid).coerceIn(-FOLLOW_TURN_RATE, FOLLOW_TURN_RATE)
         val maxStep = FOLLOW_TURN_ACCEL * dt
         s.foOmega += (goal - s.foOmega).coerceIn(-maxStep, maxStep)
         s.foh += s.foOmega * dt
@@ -1298,7 +1290,7 @@ private fun orbClearance(s: Simulation, h: Double, range: Double): Double {
  * Turns the orb (smoothly, through foSnap) to the freest heading that leads away from the runner and is at least [minTurn] rad off its
  * present one: 24 candidate headings, each scored by how far it is clear of trunks and how directly it leads away.
  */
-private fun orbDart(s: Simulation, minTurn: Double, maxDev: Double = 1.75, awayWeight: Double = 3.0) {
+private fun orbDart(s: Simulation, minTurn: Double, maxDev: Double = 1.1, awayWeight: Double = 6.0) {
     val away = atan2(-(s.fox - s.x), -(s.foz - s.z))   // the heading that takes it straight away from the runner
     var best = away
     var bestScore = -1e9
@@ -1312,68 +1304,6 @@ private fun orbDart(s: Simulation, minTurn: Double, maxDev: Double = 1.75, awayW
     s.foSnap = wrapPi(best - s.foh)
     s.foOmega *= 0.4   // keeps part of its turn rate: no sudden stop of the curve it was on
     s.foBias = if (s.foSnap >= 0.0) 1.0 else -1.0; s.foBiasT = 1.2   // a trunk dead ahead next is passed on the side it just turned to
-}
-
-/** How far (up to [range] m) the orb can go along heading [h] from where it is before it would be inside a trunk's hard edge (see keepOrbOutOfTrunks). */
-private fun orbFreeRun(s: Simulation, h: Double, range: Double, near: List<Tree>): Double {
-    val dx = -sin(h); val dz = -cos(h)
-    var d = 0.2; var last = 0.0
-    while (d <= range) {
-        val px = s.fox + dx * d; val pz = s.foz + dz * d
-        for (tree in near) {
-            val (cx, cz) = tree.collisionRadii
-            val ex = (px - tree.x) / (cx + FOLLOW_CLEAR); val ez = (pz - tree.z) / (cz + FOLLOW_CLEAR)
-            if (ex * ex + ez * ez < 0.94) return last
-        }
-        last = d; d += 0.2
-    }
-    return last
-}
-
-/**
- * Gets the orb out of a pocket (wedged between trunks, or going round in circles): 72 headings, each scored by the free run it really has
- * (the same hard edge the orb is held to) minus a little for pointing back at the runner. With [immediate] the heading is set at once, otherwise
- * it swings there (foSnap). Where two clearance ellipses meet the free headings are a narrow wedge; the 24-heading dart could miss it, and its
- * slow swing was undone every step by the push out of the trunks, so the old wedge check fired every half second and the orb never moved.
- */
-private fun orbEscape(s: Simulation, immediate: Boolean) {
-    val away = atan2(-(s.fox - s.x), -(s.foz - s.z))
-    val range = 12.0
-    val maxTurn = 1.50 // the gentle escape turns almost sideways at most
-    val reachSq = (range + 3.0) * (range + 3.0)
-    val near = orbTrees(s, range + 3.0).filter {
-        val ddx = it.x - s.fox; val ddz = it.z - s.foz
-        trunkStands(s, it) && ddx * ddx + ddz * ddz < reachSq
-    }
-    var bestTurn = 0.0; var bestScore = -1e9; var bestFree = 0.0
-    // First the forward arc (a gentle escape: never a swing back by 180 degrees if the way on is open)...
-    for (k in -30..30) {
-        val turn = k * (maxTurn / 30.0)
-        val h = s.foh + turn
-        val freeRun = orbFreeRun(s, h, range, near)
-        val score = freeRun - abs(turn) * 1.35 - abs(wrapPi(h - away)) * 0.18
-        if (score > bestScore) { bestScore = score; bestTurn = turn; bestFree = freeRun }
-    }
-    // ...but a pocket whose forward arc is closed (or one it is pinned in) is left by the way with the longest real run, wherever that is, even
-    // back. Without this the orb stayed wedged: a pinned orb that only swings gently is pushed back by the trunks every step (see
-    // keepOrbOutOfTrunksOnce), so it has to take its heading at once; it stands still then, so nothing shows.
-    if (immediate || bestFree < 4.5) {
-        var wideScore = -1e9; var wideTurn = bestTurn
-        for (k in 0 until 72) {
-            val h = k * (PI / 36)
-            val turn = wrapPi(h - s.foh)
-            val sc = orbFreeRun(s, h, range, near) - abs(wrapPi(h - away)) * 0.8 - abs(turn) * 0.25
-            if (sc > wideScore) { wideScore = sc; wideTurn = turn }
-        }
-        bestTurn = wideTurn
-    }
-    if (immediate) {
-        s.foh += bestTurn; s.foSnap = 0.0; s.foSnapV = 0.0; s.foOmega = 0.0
-    } else {
-        s.foSnap = bestTurn
-        s.foOmega *= 0.45
-    }
-    s.foBias = if (bestTurn >= 0.0) 1.0 else -1.0; s.foBiasT = 1.4
 }
 
 /**
@@ -1437,7 +1367,7 @@ private fun orbPlanEscape(s: Simulation): Boolean {
             if (hypot(px - s.fox, pz - s.foz) < 13.0) continue
             val off = abs(wrapPi(atan2(-(px - s.fox), -(pz - s.foz)) - away))
             if (off > backLimit) continue                      // never a way that leads back past the runner
-            val sc = dist[idx] + 7.0 * off
+            val sc = dist[idx] + 12.0 * off
             if (sc < bestScore) { bestScore = sc; best = idx }
         }
         if (best < 0) {                                       // no way to the rim: at least the farthest place it can reach (if that is far enough to be a way out)
@@ -1484,12 +1414,13 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     val last = s.foPathN - 1
     while (s.foPathI < last && hypot(s.foPathX[s.foPathI] - s.fox, s.foPathZ[s.foPathI] - s.foz) < 0.9) s.foPathI++
     var j = s.foPathI
-    while (j < last && hypot(s.foPathX[j] - s.fox, s.foPathZ[j] - s.foz) < 2.2) j++
+    val lookD = 2.2 + 0.1 * s.fov   // the faster it goes, the farther ahead it aims: a longer, rounder arc
+    while (j < last && hypot(s.foPathX[j] - s.fox, s.foPathZ[j] - s.foz) < lookD) j++
     val tx = s.foPathX[j]; val tz = s.foPathZ[j]
     val err = wrapPi(atan2(-(tx - s.fox), -(tz - s.foz)) - s.foh)
-    val rate = FOLLOW_TURN_RATE + 0.9 + 1.0 * fast
-    val goal = (err * 3.0).coerceIn(-rate, rate)
-    s.foOmega += (goal - s.foOmega).coerceIn(-7.0 * dt, 7.0 * dt)
+    val rate = FOLLOW_TURN_RATE + FOLLOW_ESCAPE_TURN + 0.4 * fast
+    val goal = (err * 2.5).coerceIn(-rate, rate)
+    s.foOmega += (goal - s.foOmega).coerceIn(-FOLLOW_ESCAPE_ACCEL * dt, FOLLOW_ESCAPE_ACCEL * dt)
     s.foh += s.foOmega * dt
     val vt = max(2.5, runner * (0.45 + 0.55 * max(0.0, cos(err))))
     s.fov += (vt - s.fov) * min(1.0, dt * 4.0)

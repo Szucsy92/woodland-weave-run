@@ -387,7 +387,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 engine.gates.all { hypot(x - it.x, z - it.z) > GATE_CLEARING } &&
                 engine.dayGates.all { hypot(x - it.x, z - it.z) > DAYGATE_CLEARING } &&
                 holes.all { hypot(x - it.x, z - it.z) > HOLE_CLEARING })
-        for (t in treesAround(cx, cz, treeKeep(s.difficulty, s.mode), SHADOW_RADIUS, skipInner = RADIUS)) {
+        for (t in treesAround(cx, cz, levelOf(s.difficulty).treeGap, SHADOW_RADIUS, skipInner = RADIUS)) {
             if (abs(floor(t.x / CELL).toInt() - cx) <= RADIUS && abs(floor(t.z / CELL).toInt() - cz) <= RADIUS) continue   // inside the window: already a real tree (or removed on purpose)
             if (!open(t.x, t.z)) continue
             ring += cache.getOrPut(t.id) { treeProp(t) }; alive += t.id
@@ -1032,7 +1032,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             localLightPositions[0] = s.fox.toFloat()
             localLightPositions[1] = (groundHeight(s.fox, s.foz) + 1.15).toFloat()
             localLightPositions[2] = s.foz.toFloat()
-            localLightPositions[3] = baseIntensity * (1.0 - fdist / 48.0).coerceIn(0.0, 1.0).toFloat()   // it is always ahead, a good way off: a longer reach
+            localLightPositions[3] = baseIntensity * (1.0 + 0.5 * orbGhostAlpha(s)).toFloat() * (1.0 - fdist / 48.0).coerceIn(0.0, 1.0).toFloat()   // it is always ahead, a good way off: a longer reach
             val ft = Palette.ember
             localLightColors[0] = ft[0]; localLightColors[1] = ft[1]; localLightColors[2] = ft[2]; localLightColors[3] = lightRadius
             pickOccluders(0, s.elapsed, s.fox, s.foz, cam.ex, cam.ez)
@@ -1952,7 +1952,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val fs = e.sim
         if (followOrbShown(fs)) {
             val py = followOrbY(fs)
-            bOrbHalo.add(fs.fox, py, fs.foz, v.SIZE, v.SIZE, Palette.ember, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), v.HEIGHT)
+            val ga = orbGhostAlpha(fs)   // its last-resort slip through the trunks (see startGhostEscape): the halo swells and brightens, so it reads as an effect, not a glitch
+            bOrbHalo.add(fs.fox, py, fs.foz, v.SIZE * (1.0 + 0.6 * ga), v.SIZE * (1.0 + 0.6 * ga), Palette.ember, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (1.0 + 0.5 * ga), v.HEIGHT)
         }
     }
 
