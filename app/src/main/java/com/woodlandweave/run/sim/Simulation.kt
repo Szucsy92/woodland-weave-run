@@ -206,9 +206,9 @@ const val WARP_EXIT_TIME = 1.4
 class Level(val treeGap: Double, val accel: Double, val maxSpeed: Double)
 
 fun levelOf(d: Difficulty) = when (d) {
-    Difficulty.EASY -> Level(0.57, 140.0, 14.5)
-    Difficulty.NORMAL -> Level(0.66, 95.0, 17.0)
-    Difficulty.HARD -> Level(0.75, 70.0, 19.5)
+    Difficulty.EASY -> Level(0.57, 140.0, 13.0)
+    Difficulty.NORMAL -> Level(0.66, 95.0, 15.0)
+    Difficulty.HARD -> Level(0.75, 70.0, 17.0)
 }
 
 const val BASE_SPEED = 8.4
