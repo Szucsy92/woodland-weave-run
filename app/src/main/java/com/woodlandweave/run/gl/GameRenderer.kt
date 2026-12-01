@@ -73,10 +73,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val START_DENSITY = 1.5f
         const val TREE_SWAY = .15f
         /**
-         * The shadow map is redrawn every N frames (1 = every frame). 2 halves the shadow pass but makes the frame time alternate
-         * between a heavy and a light frame, which reads as judder on a slow device; every frame is steadier.
+         * The shadow map is redrawn every N frames (1 = every frame). 2 halves the shadow pass (the map is world-fixed and stays consistent
+         * with its own matrix between redraws) but makes the frame time alternate between a heavy and a light frame, which can read as
+         * judder on a slow device. A trial: if it does not look right, set it back to 1.
          */
-        const val SHADOW_EVERY = 1
+        const val SHADOW_EVERY = 2
         private val TREE_GIRTH_R = doubleArrayOf(.8, .9, 1.15)
     }
 
