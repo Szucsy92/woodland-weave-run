@@ -1,4 +1,4 @@
-package com.woodlandweave.run.sim
+﻿package com.woodlandweave.run.sim
 
 import kotlin.math.PI
 import kotlin.math.abs
@@ -603,7 +603,7 @@ class Simulation {
     var foPlanF = 0.0; var foAssist = 0.0; var foAge = 0.0; var foSnapV = 0.0; var foBoost = 0.0   // low-passed route wish, seconds since the intro ended, swing rate (rad/s), burst of speed left (share)
     // The escape: a way out of a pocket of trunks is planned on a grid (see orbPlanEscape) and followed as a smooth curve.
     val foPathX = DoubleArray(FOLLOW_PATH_MAX); val foPathZ = DoubleArray(FOLLOW_PATH_MAX)
-    var foPathN = 0; var foPathI = 0; var foPathT = 0.0; var foPathTry = 0   // waypoints, the one it is heading for, seconds on the path, how roomy a way it may take (0..2)
+    var foPathN = 0; var foPathI = 0; var foPathT = 0.0; var foPathTry = 0   // waypoints, the one it is heading for, seconds on the path, how roomy a way it may take (0..3)
     var foClear = FOLLOW_CLEAR; var foGhost = 0.0                           // its present berth round a trunk (m), and the last-resort time it may slip through trunks (s)
     var foPlan = 0; var foPhase = 0.0   // the route the orb takes this run, and where in its waves it starts (kept over a reset: beginRun picks the next)
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
@@ -907,7 +907,9 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // point. The lens kick (and its sound) fires as it comes into the picture. When the time is up it is handed over to its own steering.
     if (s.foIntro && s.foIntroT >= FOLLOW_INTRO_TIME) {
         s.foIntro = false
-        s.foh = s.heading; s.foOmega *= 0.5; s.fov = runner       // hand over without an abrupt turn-rate reset
+        s.foh = s.heading; s.foOmega *= 0.35; s.fov = runner       // hand over smoothly with a clean initial wish and soft turn rate
+        s.foAge = 0.6
+        s.foPlanF = 0.0
         s.foFrozen = s.powerUp == PowerUpType.FREEZER
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
         restartLoopWindow(s); s.foEscapeT = 0.0
@@ -1051,12 +1053,18 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // Move in small steps and never let it into a trunk: should it touch one, it slides round it (it cannot pass through one).
     val steps = ceil(dt / 0.016).toInt().coerceAtLeast(1)
     val h = dt / steps
+    var stillWedged = false
     for (i in 0 until steps) {
         val ox = s.fox; val oz = s.foz
         s.fox += -sin(s.foh) * s.fov * h
         s.foz += -cos(s.foh) * s.fov * h
-        keepOrbOutOfTrunks(s)
+        if (keepOrbOutOfTrunks(s)) stillWedged = true
         s.foLoopPath += hypot(s.fox - ox, s.foz - oz)
+    }
+    if (stillWedged && s.foPathN == 0) {
+        s.foPathTry = 0
+        if (!orbPlanEscape(s)) startGhostEscape(s)
+        restartLoopWindow(s)
     }
 
     // Wedged between trunks: it has hardly moved although it is going at speed. It swings off the freest way (a wide choice, even back).
@@ -1069,7 +1077,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         val need = if (gap < catchD * 1.5) 0.55 else 0.3
         if (s.foPathN > 0) {
             if (moved < 0.3 * expected && s.foPathT > 0.5) {          // the way it planned is blocked after all: a roomier plan, or the last resort
-                s.foPathTry = min(2, s.foPathTry + 1)
+                s.foPathTry = min(3, s.foPathTry + 1)
                 if (!orbPlanEscape(s)) startGhostEscape(s)
             }
         } else if (moved < need * expected && (s.foEscapeT <= 0.0 || moved < FOLLOW_PINNED * expected)) {   // (pinned: the muted time must not keep it wedged)
@@ -1151,7 +1159,9 @@ private fun introPassOffset(u: Double, side: Double, startLateral: Double, endLa
     val t = u.coerceIn(0.0, 1.0)
     val bell = sin(PI * t)
     val ahead = introAhead(t)
-    val baseLateral = startLateral + (endLateral - startLateral) * smooth01(t)
+    val settle = smooth01(((t - 0.65) / 0.35).coerceIn(0.0, 1.0))
+    val targetLat = endLateral * (1.0 - settle)
+    val baseLateral = startLateral + (targetLat - startLateral) * smooth01(t)
     val lateral = baseLateral + side * FOLLOW_PASS * bell
     return ahead to lateral
 }
@@ -1347,7 +1357,7 @@ private fun orbEscape(s: Simulation, immediate: Boolean) {
  * clearance ellipse is a wall), and Dijkstra finds the cheapest way to every free cell; the way out is the cell on the rim of the window
  * (13 m or more away) that costs least, with a preference for the side that leads away from the runner. Because it is a real search, it
  * finds the gap if there is one, however winding. The rule is that the orb always gets out: if no way is found with the usual berth round the
- * trunks, one with a smaller berth is tried (0.48, then 0.30 m: the orb is only .46 wide), and if even that fails, [startGhostEscape].
+ * trunks, one with a smaller berth is tried (0.48, 0.30, then 0.24 m: the orb is only .46 wide), and if even that fails, [startGhostEscape].
  * Returns false when no way was found.
  */
 private fun orbPlanEscape(s: Simulation): Boolean {
@@ -1356,13 +1366,13 @@ private fun orbPlanEscape(s: Simulation): Boolean {
     val away = atan2(-(s.fox - s.x), -(s.foz - s.z))
     val reach = half + 4.0
     val near = orbTrees(s, reach * 1.4143).filter { trunkStands(s, it) && abs(it.x - s.fox) < reach && abs(it.z - s.foz) < reach }
-    val clears = doubleArrayOf(FOLLOW_CLEAR, 0.48, 0.30)
+    val clears = doubleArrayOf(FOLLOW_CLEAR, 0.48, 0.30, 0.24)
     val blocked = BooleanArray(n * n)
     val dist = DoubleArray(n * n)
     val prev = IntArray(n * n)
     val si = ((s.fox - ox) / cell).toInt().coerceIn(0, n - 1); val sj = ((s.foz - oz) / cell).toInt().coerceIn(0, n - 1)
     val dxs = intArrayOf(1, -1, 0, 0, 1, 1, -1, -1); val dzs = intArrayOf(0, 0, 1, -1, 1, -1, 1, -1)
-    for (attempt in s.foPathTry.coerceIn(0, 2)..2) {
+    for (attempt in s.foPathTry.coerceIn(0, 3)..3) {
         val clear = clears[attempt]
         java.util.Arrays.fill(blocked, false)
         for (tree in near) {
@@ -1433,7 +1443,7 @@ private fun startGhostEscape(s: Simulation) {
     val away = atan2(-(s.fox - s.x), -(s.foz - s.z))
     s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz
     s.foPathX[1] = s.fox - sin(away) * 14.0; s.foPathZ[1] = s.foz - cos(away) * 14.0
-    s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0; s.foGhost = 2.2; s.foClear = 0.30
+    s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0; s.foGhost = 2.2; s.foClear = 0.24
 }
 
 /**
@@ -1458,18 +1468,17 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     val done = (s.foPathI >= last && hypot(s.foPathX[last] - s.fox, s.foPathZ[last] - s.foz) < 1.5) || s.foPathT > 9.0 || (s.foPathN == 2 && s.foPathT > 2.4)   // (two points: the ghost's straight line, which is over by then)
     if (done) {
         s.foPathN = 0; s.foClear = FOLLOW_CLEAR; s.foGhost = 0.0; s.foEscapeT = FOLLOW_ESCAPE_TIME
+        s.foPlanF *= 0.25
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz; restartLoopWindow(s)
     }
 }
 
-/** Pushes the orb out of every trunk it is in; a few passes, so that being pushed out of one into the next is settled too. */
-private fun keepOrbOutOfTrunks(s: Simulation) {
-    if (s.foGhost > 0.0) return
-    // Where two clearance ellipses meet (a cusp), the pushes out of one and out of the other converge slowly when the wedge between them is
-    // narrow (measured: 3 passes leave the orb inside one of them in about 1 case in 9, 12 passes in 1 in 100, 40 in none). So it goes on, pass
-    // by pass, until a pass has nothing left to push (48 at most). In the open the first pass finds nothing and it stops there.
+/** Pushes the orb out of every trunk it is in; returns true if the pass cap is hit while still wedged. */
+private fun keepOrbOutOfTrunks(s: Simulation): Boolean {
+    if (s.foGhost > 0.0) return false
     var pass = 0
-    while (pass < 48) { pass++; if (!keepOrbOutOfTrunksOnce(s)) break }
+    while (pass < 16) { pass++; if (!keepOrbOutOfTrunksOnce(s)) return false }
+    return true
 }
 
 private fun keepOrbOutOfTrunksOnce(s: Simulation): Boolean {
