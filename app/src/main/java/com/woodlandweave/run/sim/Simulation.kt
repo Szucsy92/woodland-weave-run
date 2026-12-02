@@ -12,6 +12,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -144,6 +145,15 @@ const val FOLLOW_LOOP_CHECK = 3.0    // it is going round in circles (a pocket o
 const val FOLLOW_LOOP_RATIO = 0.2    // ...i.e. its net displacement is below this share of the path it covered meanwhile
 const val FOLLOW_ESCAPE_TIME = 1.0   // after a wedge / loop escape its route waves are muted for this long (s), so it does not steer straight back into the pocket
 const val FOLLOW_INTRO_AGE = 0.6     // foAge at the end of the intro (s): the route's ease-in (2.5 s) and the deepening start a little way in, so the first seconds do not feel like searching
+// The turn episode: now and then, in the open, it turns off its course by 25-40 deg and then turns back by exactly as much (to the heading it had, not to
+// the middle of anything), so it plays right and left without ever drifting away or coming at the runner.
+const val FOLLOW_EPI_RATE = 0.5       // the turning wish while it turns off and back (rad/s)
+const val FOLLOW_EPI_MIN = 0.45       // the size of a turn off the course (rad, ~26 deg)...
+const val FOLLOW_EPI_SPAN = 0.25      // ...up to this much more
+const val FOLLOW_EPI_PAUSE = 4.0      // the pause between two episodes (s)...
+const val FOLLOW_EPI_PAUSE_SPAN = 6.0 // ...up to this much more
+const val FOLLOW_EPI_FREE = 20.0      // an episode starts only when the way ahead is free this far (m)
+const val FOLLOW_EPI_BACK_MAX = 6.0   // the way back may take this long at most (s)
 const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
 const val FOLLOW_GHOST_TTC = 0.6     // a pocket is not left by a planned way when the runner needs less than this long (s) to reach the orb: it slips straight on (the run log: planned at 8.5 m, he ran past)
 const val FOLLOW_GHOST_SWITCH = 0.5  // ...and a way already being flown turns into the same straight dash when he gets that near
@@ -654,6 +664,7 @@ class Simulation {
     var foLoopT = 0.0; var foLoopX = 0.0; var foLoopZ = 0.0; var foLoopPath = 0.0   // loop check: time, place at the start of the window, path covered in it
     val foNear = ArrayList<Tree>(64)              // scratch for keepOrbOutOfTrunks: the standing trunks round the orb, filtered once per call
     var foPlanB = 0; var foPhaseB = 0.0; var foBlendT = -1.0; var foNextSwitch = 9.0; var foSeg = 0   // the plan it is crossfading into (blend time < 0: idle), when the next switch starts, how many so far
+    var foEpi = 0; var foEpiT = 0.0; var foEpiH0 = 0.0; var foEpiDir = 1.0; var foEpiAmt = 0.0; var foEpiNext = 0.0; var foEpiN = 0   // turn episode: phase (0 none, 1 off, 2 back), time in phase, heading before, side, size, next start, count
     var foPlanF = 0.0; var foGapGoal = 0.0; var foAlert = 0.0; var foAssist = 0.0; var foAge = 0.0; var foSnapV = 0.0; var foBoost = 0.0; var foBeh = FOLLOW_DRIFT   // (foBeh: which of the three behaviours it is in)  low-passed route wish, seconds since the intro ended, swing rate (rad/s), burst of speed left (share)
     // The escape: a way out of a pocket of trunks is planned on a grid (see orbPlanEscape) and followed as a smooth curve.
     val foPathX = DoubleArray(FOLLOW_PATH_MAX); val foPathZ = DoubleArray(FOLLOW_PATH_MAX)
@@ -680,7 +691,7 @@ class Simulation {
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
-        foBeh = FOLLOW_DRIFT; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
+        foBeh = FOLLOW_DRIFT; foEpi = 0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foClear = FOLLOW_CLEAR; foGhost = 0.0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
@@ -1080,7 +1091,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         // takes the one that is free the longest, leads least back towards the runner and fits the route's wish and its present turn: so it
         // avoids a trunk in good time and never runs into a bay it could not get out of (every way out of it would be short).
         s.foPlanT -= dt
-        if (s.foPlanT <= 0.0) { s.foPlanT = FOLLOW_REPLAN; orbLookAhead(s, awayH, plan * planGain + pull, turnCap) }
+        if (s.foPlanT <= 0.0) { s.foPlanT = FOLLOW_REPLAN; orbLookAhead(s, awayH, plan * planGain + pull + followTurnEpisode(s, t, FOLLOW_REPLAN, awayH), turnCap) }
         // A swing that is still being played out (a trunk it slid round) has first call on the turning budget; the steering gets what is left (at least a quarter).
         val budget = max(0.25 * turnCap, turnCap - abs(s.foSnapV))
         val goal = s.foGoal.coerceIn(-budget, budget)
@@ -1152,6 +1163,37 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         if (abs(s.foSnap) < 1e-3 && abs(s.foSnapV) < 1e-2) { s.foSnap = 0.0; s.foSnapV = 0.0 }
     }
     keepOrbOutOfTrunks(s)   // whatever happened above, it leaves this step outside every trunk
+}
+
+/**
+ * The turn episode's wish (rad/s, added to the steering wish): phase 1 turns off the heading it had by a set amount, phase 2 turns back to exactly that
+ * heading (never further, never to a "middle"), within [FOLLOW_EPI_BACK_MAX] s. It starts only in the open, never in a flee, an escape or soon after
+ * one, and only to the side that does not face the runner; a trunk in the way ends it (the look-ahead steers round it as always, and the way back
+ * then simply starts from there). Called once per look-ahead step, [step] seconds.
+ */
+private fun followTurnEpisode(s: Simulation, t: Double, step: Double, awayH: Double): Double {
+    if (s.foEpi == 0) {
+        if (t < s.foEpiNext || s.foBeh == FOLLOW_FLEE || s.foEscapeT > 0.0 || s.foFree < FOLLOW_EPI_FREE || s.foAge < 12.0) return 0.0
+        val amt = FOLLOW_EPI_MIN + FOLLOW_EPI_SPAN * hash(s.foEpiN, (s.foPhase * 1000.0).toInt(), 5501)
+        var dir = if (hash(s.foEpiN, (s.foPhase * 1000.0).toInt(), 7717) < 0.5) -1.0 else 1.0
+        // never to the side that turns it towards the runner: it must stay within ~50 deg of the way straight away from him
+        if (abs(wrapPi(s.foh + dir * amt - awayH)) > 0.9) dir = -dir
+        if (abs(wrapPi(s.foh + dir * amt - awayH)) > 0.9) { s.foEpiNext = t + 2.0; return 0.0 }
+        s.foEpi = 1; s.foEpiT = 0.0; s.foEpiH0 = s.foh; s.foEpiDir = dir; s.foEpiAmt = amt; s.foEpiN++
+    }
+    s.foEpiT += step
+    val off = wrapPi(s.foh - s.foEpiH0)          // how far it has turned off (signed)
+    if (s.foEpi == 1) {
+        // aborted by an escape, a flee or a short way: go straight to the way back
+        if (s.foBeh == FOLLOW_FLEE || s.foEscapeT > 0.0 || s.foPathN > 0 || s.foFree < 8.0 || abs(off) >= s.foEpiAmt || s.foEpiT > 4.0) { s.foEpi = 2; s.foEpiT = 0.0 }
+        else return s.foEpiDir * FOLLOW_EPI_RATE
+    }
+    // phase 2: back to the heading it had (at most as far as it turned), then it is over
+    if (abs(off) < 0.08 || s.foEpiT > FOLLOW_EPI_BACK_MAX || s.foPathN > 0) {
+        s.foEpi = 0; s.foEpiNext = t + FOLLOW_EPI_PAUSE + FOLLOW_EPI_PAUSE_SPAN * hash(s.foEpiN, 91, 3187)
+        return 0.0
+    }
+    return -sign(off) * FOLLOW_EPI_RATE * min(1.0, 0.25 + abs(off) / 0.3)   // eases off as it nears the old heading
 }
 
 private fun restartLoopWindow(s: Simulation) { s.foLoopT = 0.0; s.foLoopX = s.fox; s.foLoopZ = s.foz; s.foLoopPath = 0.0 }
