@@ -121,7 +121,7 @@ const val FOLLOW_GAP = 8.5      // the gap it keeps when all goes well: it slows
 const val FOLLOW_PLANS = 3      // how many different routes the orb can take (one is chosen at the start of every run, never the same twice in a row)
 const val FOLLOW_FAIL = 34.0    // farther behind than this and the orb is lost: the run is over (m)
 const val FOLLOW_CATCH = 7.4    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
-const val FOLLOW_CATCH_COOLDOWN = 2.0   // seconds before it can be nearly caught again
+const val FOLLOW_CATCH_COOLDOWN = 3.5   // seconds before it can be nearly caught again
 const val FOLLOW_TURN_RATE = 1.5     // the fastest it turns while running (rad/s): what the runner can do himself (FREEROAM_TURN at full steering), so its arcs look like his
 const val FOLLOW_TURN_ACCEL = 3.0    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
 const val FOLLOW_SWING = 3.0         // how quickly a dart swings it round (1/s): a curve of about half a second, not a snap
@@ -1553,7 +1553,31 @@ private fun startGhostEscape(s: Simulation) {
     // at its turning rate swings it out wide and it ends up beside and behind him (the run log: 32 m to the side). It dashes on at most 70 deg off
     // the way it is facing, towards the away side.
     val lead = s.foh + 0.4 * s.foOmega   // where it will be heading in a moment: a dash that starts against the turn it is on makes an S
-    val away = lead + wrapPi(lineAway - lead).coerceIn(-1.2, 1.2)
+    val awayBase = lead + wrapPi(lineAway - lead).coerceIn(-1.2, 1.2)
+    // It slips through as few trunks as it can: of the headings within ~50 deg of that one, the one whose line (16 m) crosses the least trunk wins
+    // (a small price for every bit it turns off the way away from the runner, so that it does not turn without need).
+    var away = awayBase; var bestCost = 1e9
+    val trees = orbTrees(s, 20.0)
+    var k = -6
+    while (k <= 6) {
+        val h = awayBase + 0.15 * k
+        var inside = 0
+        var d = 1.0
+        while (d <= 16.0) {
+            val px = s.fox - sin(h) * d; val pz = s.foz - cos(h) * d
+            for (tree in trees) {
+                val dx = px - tree.x; val dz = pz - tree.z
+                if (dx * dx + dz * dz > 9.0) continue
+                val (cx, cz) = tree.collisionRadii
+                val r = max(cx, cz) + 0.3
+                if (dx * dx + dz * dz < r * r && trunkStands(s, tree)) { inside++; break }
+            }
+            d += 0.8
+        }
+        val cost = inside + 2.0 * abs(0.15 * k) / 0.15 * 0.25
+        if (cost < bestCost) { bestCost = cost; away = h }
+        k++
+    }
     s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz
     s.foPathX[1] = s.fox - sin(away) * 14.0; s.foPathZ[1] = s.foz - cos(away) * 14.0
     s.foGhostH = away     // the dash keeps this heading: steering for a fixed point 14 m off made it circle that point at full turn (the run log)
@@ -1588,13 +1612,29 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     s.fov += ((vt - s.fov) * min(1.0, dt / 0.4)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
     val reached = if (s.foPathN > 2) max(1.5, 0.6 * lookD) else 1.5      // (how near the last waypoint counts as there; the ghost's straight line keeps the exact 1.5 m)
     val toLast = hypot(s.foPathX[last] - s.fox, s.foPathZ[last] - s.foz)
-    val done = (s.foPathI >= last && toLast < reached) || s.foPathT > 3.5 || (s.foPathN == 2 && s.foPathT > FOLLOW_GHOST_TIME)   // (two points: the ghost's straight line, which is over exactly when its time is)
+    // The ghost's dash is not over while the orb is still inside a trunk's berth (it would stop in the middle of the trees, in plain sight, and start
+    // another one): it goes on until it is out, 4 s at most.
+    if (s.foPathN == 2 && s.foGhost <= 0.0 && s.foPathT < 4.0 && orbInsideTrunk(s)) s.foGhost = 0.1
+    val done = (s.foPathN > 2 && ((s.foPathI >= last && toLast < reached) || s.foPathT > 3.5)) ||
+        (s.foPathN == 2 && ((s.foPathI >= last && toLast < reached && !orbInsideTrunk(s)) || (s.foPathT > FOLLOW_GHOST_TIME && s.foGhost <= 0.0) || s.foPathT >= 4.0))   // (two points: the ghost's straight line: over when it has gone its 14 m and is out of the trunks, or when its time is, 4 s at most)
     if (done) {
         s.foPathN = 0; s.foClear = FOLLOW_CLEAR; s.foGhost = 0.0; s.foEscapeT = FOLLOW_ESCAPE_TIME
         s.foPlanT = 0.0; s.foGoal = s.foOmega        // it chooses its way again at once, starting from the turn it is on
         s.foPlanF *= FOLLOW_ESCAPE_PLAN_KEEP   // the turning wish that piled up while it was in the pocket is damped, so it does not swing back into it
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz; restartLoopWindow(s)
     }
+}
+
+/** Whether the orb is inside the berth of a standing trunk (a little looser than the push of [keepOrbOutOfTrunks]). */
+private fun orbInsideTrunk(s: Simulation): Boolean {
+    for (tree in orbTrees(s, 12.0)) {
+        val dx = s.fox - tree.x; val dz = s.foz - tree.z
+        if (dx * dx + dz * dz > 25.0) continue
+        val (cx, cz) = tree.collisionRadii
+        val r = max(cx, cz) + 0.25
+        if (dx * dx + dz * dz < r * r && trunkStands(s, tree)) return true
+    }
+    return false
 }
 
 /** Pushes the orb out of every trunk it is in; a few passes, so that being pushed out of one into the next is settled too. */
