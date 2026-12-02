@@ -62,3 +62,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+// The unit tests print what they measure (FollowBehaviorTest: how the orb behaves over whole runs): show it in the CI log, not only for failures.
+tasks.withType<Test>().configureEach {
+    testLogging { showStandardStreams = true }
+}

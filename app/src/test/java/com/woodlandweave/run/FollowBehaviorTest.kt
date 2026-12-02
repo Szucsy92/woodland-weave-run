@@ -1,0 +1,186 @@
+package com.woodlandweave.run
+
+import com.woodlandweave.run.sim.*
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * How the Follow orb behaves over whole runs, on every level (its tree density, pace and acceleration), against a simulated player: he runs after
+ * the orb the way a person does (he steers towards it, a little late, and never crashes into a trunk, so only the orb's behaviour is measured).
+ *
+ * What it looks for is what goes wrong in play: the orb sticks somewhere (the player runs up to it and then it is gone), it comes back at the
+ * player and goes by beside him, it ends up behind him (where he cannot see it, so he is not following it any more), or it is lost.
+ *
+ * Every run prints one line of what was measured (the CI log shows it, also when everything passes), so the limits below can be tightened
+ * from real numbers. A failing run reports the same line.
+ */
+class FollowBehaviorTest {
+    private val dt = 1.0 / 60
+
+    private fun wrap(a: Double): Double { var r = a; while (r > PI) r -= 2 * PI; while (r < -PI) r += 2 * PI; return r }
+
+    private class Stats {
+        var lost = false
+        var steps = 0
+        var behind = 0          // steps with the orb behind the player (more than ~100 deg off his heading)
+        var toward = 0          // steps with the orb heading at the player (within 60 deg of the line to him), nearer than 30 m, not in a ghost escape
+        var ghost = 0           // steps in the ghost escape (slipping through the trunks)
+        var inTrunk = 0         // steps with the orb inside a trunk although it was not in the ghost escape
+        var gapSum = 0.0; var gapMin = 1e9; var gapMax = 0.0
+        var longestStall = 0.0  // the longest time it hardly moved (s)
+        var escapes = 0         // escape paths planned
+        var ghosts = 0          // ghost escapes started
+        var passes = 0          // times it went from ahead of the player to behind him
+        var turned = 0.0; var travelled = 0.0   // for how winding its way is
+        fun pct(n: Int) = if (steps == 0) 0.0 else 100.0 * n / steps
+        fun line(tag: String) = "FOLLOW $tag | lost=$lost sec=${"%.0f".format(steps / 60.0)} gap avg/min/max=${"%.1f".format(if (steps == 0) 0.0 else gapSum / steps)}/" +
+            "${"%.1f".format(gapMin)}/${"%.1f".format(gapMax)} behind=${"%.1f".format(pct(behind))}% toward=${"%.1f".format(pct(toward))}% " +
+            "stall=${"%.1f".format(longestStall)}s ghost=${"%.1f".format(ghost / 60.0)}s escapes=$escapes ghosts=$ghosts passes=$passes " +
+            "inTrunk=$inTrunk winding=${"%.0f".format(if (travelled > 0) 100.0 * turned / travelled else 0.0)}rad/100m"
+    }
+
+    private fun hardE(s: Simulation, t: Tree): Double {
+        val (cx, cz) = t.collisionRadii
+        val ex = (s.fox - t.x) / cx; val ez = (s.foz - t.z) / cz
+        return sqrt(ex * ex + ez * ez)
+    }
+
+    /** The player: steers towards the orb, a little late (a reaction of ~0.12 s), runs straight on during the intro; he cannot hit a trunk. */
+    private fun steerFor(s: Simulation, steer: Double): Double {
+        val want = if (s.foIntro || s.phase != Phase.RUNNING) 0.0
+        else (-wrap(atan2(-(s.fox - s.x), -(s.foz - s.z)) - s.heading) * 2.0).coerceIn(-1.0, 1.0)
+        return steer + (want - steer) * (1.0 - exp(-dt / 0.12))
+    }
+
+    private fun play(d: Difficulty, seed: Int, startDistance: Double, seconds: Double): Stats {
+        val s = Simulation()
+        s.reset(d, GameMode.FOLLOW, Phase.MENU)
+        beginRun(s)
+        // A fixed start (what beginRun picks at random): another place of the world, another route, another side for every seed.
+        val r = java.util.Random(seed * 7919L + d.ordinal)
+        s.x = seed * 1731.0 + d.ordinal * 400.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.0; s.distance = startDistance
+        s.foPlan = seed % FOLLOW_PLANS; s.foPhase = r.nextDouble() * 2 * PI
+        val side = if (r.nextBoolean()) 1.0 else -1.0
+        s.foLat0 = side * (FOLLOW_SIDE + (r.nextDouble() - 0.5))
+        s.fox = s.x + s.foLat0; s.foz = s.z + FOLLOW_BEHIND; s.foh = s.heading
+        s.foLane = -side * r.nextDouble() * 2.0
+        s.foPlanB = s.foPlan; s.foNextSwitch = FOLLOW_SWITCH_MIN + 3.0 + r.nextDouble() * FOLLOW_SWITCH_SPAN
+        s.foPx = s.fox; s.foPz = s.foz
+
+        val keep = levelOf(d).treeGap
+        var keyX = Int.MIN_VALUE; var keyZ = Int.MIN_VALUE
+        val st = Stats()
+        var steer = 0.0
+        var t = 0.0
+        var prevFoh = s.foh; var prevX = s.fox; var prevZ = s.foz
+        var winX = s.fox; var winZ = s.foz; var winT = 0.0; var stall = 0.0
+        var prevPath = 0; var prevGhost = 0.0
+        var armed = false
+        val n = ((seconds + 12.0) * 60).toInt()
+        for (i in 0 until n) {
+            val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
+            if (cx != keyX || cz != keyZ) { keyX = cx; keyZ = cz; s.trees = treesAround(cx, cz, keep) }
+            s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0      // the player never hits a trunk: only the orb is on trial
+            steer = steerFor(s, steer)
+            stepSimulation(s, steer, dt)
+            if (s.phase == Phase.FALLING || s.phase == Phase.FALLEN) { st.lost = true; break }
+            if (s.phase != Phase.RUNNING || s.foIntro) continue
+            if (t >= seconds) break
+            t += dt; st.steps++
+            val dx = s.fox - s.x; val dz = s.foz - s.z
+            val gap = hypot(dx, dz)
+            st.gapSum += gap; st.gapMin = minOf(st.gapMin, gap); st.gapMax = max(st.gapMax, gap)
+            val fx = -sin(s.heading); val fz = -cos(s.heading)
+            val ahead = dx * fx + dz * fz
+            if (gap > 1e-6) {
+                if (gap < 40.0 && ahead / gap < -0.17) st.behind++
+                val toward = -((-sin(s.foh)) * dx + (-cos(s.foh)) * dz) / gap
+                if (gap < 30.0 && toward > 0.5 && s.foGhost <= 0.0) st.toward++
+            }
+            if (s.foGhost > 0.0) st.ghost++
+            if (s.foGhost <= 0.0) for (tree in s.trees) {
+                if (abs(tree.x - s.fox) > 4.0 || abs(tree.z - s.foz) > 4.0) continue
+                if (hardE(s, tree) < 1.0) { st.inTrunk++; break }
+            }
+            if (!armed && ahead > 3.0) armed = true
+            if (armed && ahead < -3.0 && gap < 30.0) { st.passes++; armed = false }
+            if (s.foPathN > 0 && prevPath == 0) st.escapes++
+            if (s.foGhost > 0.0 && prevGhost <= 0.0) st.ghosts++
+            prevPath = s.foPathN; prevGhost = s.foGhost
+            st.turned += abs(wrap(s.foh - prevFoh)); st.travelled += hypot(s.fox - prevX, s.foz - prevZ)
+            prevFoh = s.foh; prevX = s.fox; prevZ = s.foz
+            winT += dt
+            if (winT >= 0.5) {
+                if (hypot(s.fox - winX, s.foz - winZ) < 0.6) stall += winT else stall = 0.0
+                st.longestStall = max(st.longestStall, stall)
+                winX = s.fox; winZ = s.foz; winT = 0.0
+            }
+        }
+        return st
+    }
+
+    /**
+     * Every seed at the start of a run (the pace still low) and at the top pace of the level. The limits are generous on purpose: they catch the
+     * orb going wrong for good, and the printed lines are for tightening them.
+     */
+    private fun check(d: Difficulty) {
+        val lv = levelOf(d)
+        val top = (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0
+        val problems = ArrayList<String>()
+        for (seed in 1..4) for (v0 in doubleArrayOf(0.0, top)) {
+            val st = play(d, seed, v0, 50.0)
+            val line = st.line("${d.name} seed=$seed ${if (v0 == 0.0) "start" else "top-pace"}")
+            println(line)
+            if (st.lost) problems += "the orb was lost: $line"
+            if (st.inTrunk > 0) problems += "the orb was inside a trunk: $line"
+            if (st.longestStall > 3.0) problems += "the orb stuck for ${st.longestStall} s: $line"
+            if (st.pct(st.behind) > 12.0) problems += "the orb was behind the player too long: $line"
+            if (st.pct(st.toward) > 12.0) problems += "the orb came back at the player too long: $line"
+            if (st.passes > 4) problems += "the orb went past the player ${st.passes} times: $line"
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    @Test fun followOrbOnEasyStaysAheadOfThePlayer() = check(Difficulty.EASY)
+    @Test fun followOrbOnNormalStaysAheadOfThePlayer() = check(Difficulty.NORMAL)
+    @Test fun followOrbOnHardStaysAheadOfThePlayer() = check(Difficulty.HARD)
+
+    /**
+     * A wall of trunks across the way, wider than the orb can squeeze through anywhere: the orb has to go round it (or, as the last resort, slip
+     * through straight on); it must not turn back and come out past the player. The player runs straight at the wall after it.
+     */
+    @Test fun followOrbGetsPastAWallWithoutComingBackAtThePlayer() {
+        val wall = (-3..3).map { Tree(it * 3.0, -40.0, 1.0, "w$it") }
+        val s = Simulation()
+        s.reset(Difficulty.HARD, GameMode.FOLLOW, Phase.MENU)
+        beginRun(s)
+        s.foPlan = 0; s.foPhase = 0.0
+        s.trees = wall
+        s.phase = Phase.RUNNING; s.foIntro = false
+        s.x = 0.0; s.z = -20.0; s.heading = 0.0; s.distance = 300.0
+        s.fox = 0.4; s.foz = -34.0; s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0
+        s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+        var steer = 0.0
+        var behind = 0.0
+        for (i in 0 until 60 * 15) {
+            s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0
+            steer = steerFor(s, steer)
+            stepSimulation(s, steer, dt)
+            if (s.phase != Phase.RUNNING) break
+            val dx = s.fox - s.x; val dz = s.foz - s.z
+            if (dx * -sin(s.heading) + dz * -cos(s.heading) < -3.0) behind += dt
+        }
+        assertTrue("the orb is not past the wall after 15 s: at (${s.fox}, ${s.foz})", s.foz < -41.0)
+        assertTrue("the orb was behind the player for $behind s", behind < 2.0)
+    }
+}
