@@ -1316,7 +1316,6 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
 }
 
 /**
- * Plans a way out of a pocket of trunks/**
  * Plans a way out of a pocket of trunks, and sets it up to be followed ([followEscapePath]). The surroundings are put on a grid (every trunk's
  * clearance ellipse is a wall), and Dijkstra finds the cheapest way to every free cell; the way out is the cell on the rim of the window
  * (13 m or more away) that costs least, with a preference for the side that leads away from the runner. Because it is a real search, it
