@@ -44,7 +44,7 @@ class Features(val quality: Quality, val depthOk: Boolean = true) {
     // Shapes
     val smoothMeshes = r >= 1
     val crownNearDetail = 2
-    /** Crowns beyond CROWN_LOD_DISTANCE: the near crown's vertices and normals on a quarter of the triangles, mostly inside the fog. */
+    /** Every crown is drawn coarse: the near crown's vertices and normals on a quarter of the triangles, mostly inside the fog. */
     val crownFarDetail = 1
     val lifelikeTrees = r >= 1
 

@@ -272,17 +272,6 @@ object Geo {
         return g
     }
 
-    fun branch(): MeshData {
-        val g = cylinder(.03f, .07f, 2.2f, 6, 8)
-        g.forEachVertex { _, p ->
-            val y = p[1] + 1.1f; val t = y / 2.2f
-            p[0] = p[0] + sin(t * 7.3f) * .09f * t + t * t * .25f; p[1] = y; p[2] = p[2] + sin(t * 5.1f + 1) * .08f * t
-        }
-        g.computeNormals()
-        return g
-    }
-
-
     // ---- lifelike trees (Medium and High) ----
 
     /**
@@ -441,13 +430,10 @@ object Geo {
     private val TREE_ROOT_LEN = doubleArrayOf(1.09,  4.24,  0.49)                   // Gyökerek hossza
     private val TREE_ROOT_LEN_MIN = doubleArrayOf(0.4,  0.06,  2.0)                 // Legrövidebb gyökér
     private val TREE_ROOT_LEN_RAND = doubleArrayOf(0.0,  0.04,  0.31)              // Hossz szórása
-    private val TREE_ROOT_STUB = doubleArrayOf(0.0,  0.0,  0.0)                     // Csonka gyökerek esélye
-    private val TREE_ROOT_STUB_SCALE = doubleArrayOf(0.71,  0.0,  0.45)             // Csonka gyökér hossza
     private val TREE_ROOT_H_RAND = doubleArrayOf(0.6,  0.0,  0.0)                   // Csatlakozási magasság szórása
     private val TREE_ROOT_STEEP = doubleArrayOf(6.0,  0.95,  5.5)                  // Csúcsosság
     private val TREE_ROOT_STEEP_RAND = doubleArrayOf(3.0,  3.0,  0.6)               // Csúcsosság szórása
     private val TREE_ROOT_SPREAD = doubleArrayOf(0.7,  0.22,  0.4)                  // Elhelyezés szabálytalansága
-    private val TREE_ROOT_DEPTH = doubleArrayOf(0.0,  0.0,  0.0)                    // Talaj alatti kiszélesedés
     private val TREE_BOTTOM_CAP = intArrayOf(1,  1,  1)                               // Zárt alj
     private val TREE_LIMB_COUNT = intArrayOf(5,  6,  5)                               // Ágak száma
     private val TREE_LIMBS_PER_LEVEL = intArrayOf(2,  3,  2)                          // Ágak szintenként
@@ -546,8 +532,7 @@ object Geo {
             }
         }
         private val rootReach = DoubleArray(k) {
-            1.6 * TREE_ROOT_LEN[sp] * (TREE_ROOT_LEN_MIN[sp] + r(230 + it) * TREE_ROOT_LEN_RAND[sp]) *
-                (if (r(250 + it) < TREE_ROOT_STUB[sp]) TREE_ROOT_STUB_SCALE[sp] else 1.0)
+            1.6 * TREE_ROOT_LEN[sp] * (TREE_ROOT_LEN_MIN[sp] + r(230 + it) * TREE_ROOT_LEN_RAND[sp])
         }
         // How high each buttress ridge climbs the trunk, and how concave (peaked) its profile is.
         private val rootHeight = DoubleArray(k) { maxOf(.05, TREE_ROOT_H[sp] + r(260 + it) * TREE_ROOT_H_RAND[sp]) }
@@ -574,7 +559,7 @@ object Geo {
                 // How far this root still reaches at height y: its crest falls from rootHeight above the soil to the soil.
                 val f = maxOf(0.0, if (y >= TREE_GROUND) {
                     if (y < TREE_GROUND + rootHeight[i]) (1.0 - (y - TREE_GROUND) / rootHeight[i]).pow(rootSteep[i]) else 0.0
-                } else 1.0 + (TREE_GROUND - y) * TREE_ROOT_DEPTH[sp])
+                } else 1.0)
                 var crest = rootReach[i] * f
                 if (TREE_ROOT_ANGLE[sp] < 90.0 && f > 0.0 && y > TREE_GROUND) {
                     // Joint angle: near the joint the crest may leave the trunk at most TREE_ROOT_ANGLE off vertical

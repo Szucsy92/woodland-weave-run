@@ -33,7 +33,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private companion object {
         const val CROWN_NEAR_SUBDIVISIONS = 2     // same canopy detail as the web build, close to the runner
         const val CROWN_FAR_SUBDIVISIONS = 2      // same detail at every distance: avoids a visible LOD silhouette seam
-        const val CROWN_LOD_DISTANCE = 0.0       // always the coarse crown (its normals are the fine crown's, so the shading stays smooth)
         // The shadow casters come from a wider lattice than the playable forest (see rebuildProps), so the light on the
         // ground depends on the real forest and not on the part of it that happens to be loaded around the runner.
         const val SHADOW_RADIUS = 22
@@ -1032,9 +1031,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             localLightPositions[0] = s.fox.toFloat()
             localLightPositions[1] = (groundHeight(s.fox, s.foz) + 1.15).toFloat()
             localLightPositions[2] = s.foz.toFloat()
-            localLightPositions[3] = baseIntensity * (1.0 + 0.5 * orbGhostAlpha(s)).toFloat() * (1.0 - fdist / 48.0).coerceIn(0.0, 1.0).toFloat()   // it is always ahead, a good way off: a longer reach
+            localLightPositions[3] = baseIntensity * (1.0 + 0.5 * orbGhostAlpha(s) + 1.2 * s.foAlert).toFloat() * (1.0 - fdist / 48.0).coerceIn(0.0, 1.0).toFloat()   // it is always ahead, a good way off: a longer reach
             val ft = Palette.ember
-            localLightColors[0] = ft[0]; localLightColors[1] = ft[1]; localLightColors[2] = ft[2]; localLightColors[3] = lightRadius
+            localLightColors[0] = ft[0]; localLightColors[1] = ft[1]; localLightColors[2] = ft[2]; localLightColors[3] = lightRadius * (1f + 0.35f * s.foAlert.toFloat())   // nearly caught: the light swells
             pickOccluders(0, s.elapsed, s.fox, s.foz, cam.ex, cam.ez)
         }
         if (lightCount > 0) for (oi in 0 until orbList.size) {
@@ -1448,7 +1447,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val dist = sqrt(dx * dx + dz * dz)
             if (dist > reach) continue
             if (cullBehind && (dx * fwx + dz * fwz) / fl < -12) continue
-            val far = dist > CROWN_LOD_DISTANCE
             var dissolving = false; var k = 0.0
             val age = s.elapsed - p.clearedAt   // -infinity for a tree the shockwave never touched
             if (age >= SHOCKWAVE_DISSOLVE) continue
@@ -1456,7 +1454,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (!dissolving) {
                 for (i in p.kinds.indices) {
                     val kind = p.kinds[i]
-                    emit(if (far) farCrownKind(kind) else kind, p.m, i * 16)
+                    emit(farCrownKind(kind), p.m, i * 16)
                 }
                 continue
             }
@@ -1471,11 +1469,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                     if (f <= 0f) continue
                     System.arraycopy(p.m, i * 16, tmp2, 0, 16)
                     for (j in 0..2) { tmp2[j] *= f; tmp2[8 + j] *= f }
-                    emit(if (far) farCrownKind(kd) else kd, tmp2, 0)
+                    emit(farCrownKind(kd), tmp2, 0)
                     continue
                 }
                 Matrix.multiplyMM(tmp2, 0, tg, 0, p.m, i * 16)
-                emit(if (far) farCrownKind(kd) else kd, tmp2, 0)
+                emit(farCrownKind(kd), tmp2, 0)
             }
         }
         // Shadow casters beyond the view. The light shines from ahead, so a tree 60 m away still throws its shadow (and a
