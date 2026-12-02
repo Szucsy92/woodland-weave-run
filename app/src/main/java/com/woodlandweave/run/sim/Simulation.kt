@@ -703,7 +703,7 @@ fun beginRun(s: Simulation) {
         s.fov = BASE_SPEED
         s.foLane = -side * r.nextDouble() * 2.0  // it ends up on the other side of the runner's path, or near it
         s.foIntro = true
-        s.foPlanB = s.foPlan; s.foNextSwitch = FOLLOW_SWITCH_MIN + 3.0 + r.nextDouble() * FOLLOW_SWITCH_SPAN
+        s.foPlanB = s.foPlan; s.foNextSwitch = FOLLOW_SWITCH_MIN + 9.0 + r.nextDouble() * FOLLOW_SWITCH_SPAN
     }
 }
 
@@ -1048,7 +1048,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     }
     val route = (1.0 - mix) * followCurve(s.foPlan, t, s.foPhase) + (if (mix > 0.0) mix * followCurve(s.foPlanB, t, s.foPhaseB) else 0.0)
     val mood = 1.0 + 0.2 * sin(0.13 * t + s.foPhase) + 0.1 * sin(0.37 * t + 2.0 * s.foPhase)
-    val ramp = smooth01((s.foAge - 0.5) / 5.0)   // the weave grows in slowly after the intro: no zigzag while it is still sorting out the first trunks
+    val ramp = smooth01((s.foAge - 1.0) / 11.0)   // the weave grows in slowly after the intro (full after ~12 s): the start is calm, the winding comes with the pace (the run log: a zigzag at the start was ugly)
     // The weave grows with the distance: close to the runner it goes straight (he must see where it is going), far from him it winds.
     val open = 0.6 + 0.4 * smooth01((s.foFree - 6.0) / 20.0)   // winds more where the way is open, calmer where trunks are near
     val zig = open * when (s.foBeh) { FOLLOW_WIND -> 1.15; FOLLOW_DRIFT -> 0.95; else -> 0.55 }   // the weave: full when it winds far off, a little in the middle, none when it flees
