@@ -162,6 +162,9 @@ const val FOLLOW_WIND_IN = 20.0    // it starts to wind farther than this (m)...
 const val FOLLOW_WIND_OUT = 17.0   // ...and stops closer than this
 const val FOLLOW_DRIFT_GAP = 1.3   // in DRIFT it aims for this share of the catch distance: it lets him close in to about here
 const val FOLLOW_FLEE_GAP = 2.0    // in FLEE it aims for the cruise gap plus this (m)
+const val FOLLOW_LEAD_FROM = 0.35   // the aim is bent towards the runner's heading once the orb is more than this many rad off it...
+const val FOLLOW_LEAD_GAIN = 1.0    // ...by this much per rad beyond that...
+const val FOLLOW_LEAD_MAX = 0.6     // ...and by 0.6 rad (35 deg) at most
 const val FOLLOW_FLEE_AWAY = 1.0   // in FLEE the look-ahead charges this much more for a heading off "straight away from the runner"
 const val FOLLOW_GAP_GAIN = 0.025    // how much its pace follows the gap: 1 m short of the gap it wants is +2.5 % (1 m too far, -2.5 %)
 const val FOLLOW_BEND = 0.18         // it eases up to this much into a bend (share of the pace), as a runner does
@@ -1040,7 +1043,12 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // It never turns its route back towards the runner: a wish that would swing it round to face him is damped (up to 55 %), whichever
     // side he is on. It is a brake on the way back only; nothing pushes it towards him or the way he turns, so he cannot steer it. A lagging
     // runner (foAssist) also gets a calmer route.
-    val awayH = atan2(-(s.fox - s.x), -(s.foz - s.z))
+    val lineH = atan2(-(s.fox - s.x), -(s.foz - s.z))
+    // "Straight away" along the line from the runner would carry it more and more to the side when he does not turn after it (he runs straight on,
+    // it goes off along the line, ends up abeam of him and then behind): the aim is bent towards the way he is heading once the orb is more than
+    // ~20 deg off his heading, by up to 35 deg. It still goes away from him; it just stays ahead of where he is going.
+    val bearing = wrapPi(lineH - s.heading)
+    val awayH = lineH - (if (bearing > 0.0) 1.0 else -1.0) * min(FOLLOW_LEAD_GAIN * max(0.0, abs(bearing) - FOLLOW_LEAD_FROM), FOLLOW_LEAD_MAX)
     val dAway = wrapPi(s.foh - awayH)
     val flexMax = 0.5 + 0.4 * ((22.0 - gap) / 10.0).coerceIn(0.0, 1.0)   // the closer the runner (from 22 m), the harder a wish that turns it back to him is damped (55 % -> 90 %)
     val flex = if (s.foPlanF * dAway > 0.0) 1.0 - flexMax * smooth01((abs(dAway) - 0.5) / 0.7) else 1.0

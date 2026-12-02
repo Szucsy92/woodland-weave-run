@@ -44,3 +44,17 @@ charges more for any heading off "straight away", the gap goal opens to cruise +
 Letting him in closer and the stronger turn towards "straight away" both made it pass him or wedge more in the model, so v11 keeps the safe setting;
 the model's player is a perfect chaser (it overstates how often he gets close). Tuning knobs: `FOLLOW_DRIFT_GAP`, `FOLLOW_FLEE_IN/OUT`, `FOLLOW_FLEE_AWAY`.
 Not done: a side hysteresis for the flee (keep the side for ~2 s) if the CI lines show it flipping.
+
+### v11c: the aim follows his heading (after a video of the three-behaviours build)
+
+The video showed the orb going off to his left from 460 m and ending abeam and behind him while he ran straight on: "straight away" along the
+line from the runner carries it more and more sideways when he does not turn after it. The pursuit player of the model always turns after the orb and
+hides this, so `orbsim.py` got a `lazy` player (a third of the steering, 0.4 s late). Over 18 runs (3 seeds x 3 levels x start/top pace):
+
+| aim | passes | behind % | orb lost | pursuit player |
+|---|--:|--:|--:|---|
+| along the line (v11) | 4 | 1.6 | 3 | unchanged |
+| bent towards his heading, from 20 deg, up to 35 deg (v11c) | 2 | 1.4 | 2 | unchanged |
+
+The gain is modest in the model; `FollowBehaviorTest.followOrbStaysAheadOfAPlayerWhoTurnsLate` watches it in the game (the lazy player). Knobs:
+`FOLLOW_LEAD_FROM`, `FOLLOW_LEAD_GAIN`, `FOLLOW_LEAD_MAX`.

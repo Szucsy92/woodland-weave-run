@@ -66,13 +66,14 @@ class FollowBehaviorTest {
     }
 
     /** The player: steers towards the orb, a little late (a reaction of ~0.12 s), runs straight on during the intro; he cannot hit a trunk. */
-    private fun steerFor(s: Simulation, steer: Double): Double {
+    private fun steerFor(s: Simulation, steer: Double, lazy: Boolean = false): Double {
+        val gain = if (lazy) 0.7 else 2.0          // the lazy player turns after the orb a third as hard and half a second late: it must not run off to his side and behind him
         val want = if (s.foIntro || s.phase != Phase.RUNNING) 0.0
-        else (-wrap(atan2(-(s.fox - s.x), -(s.foz - s.z)) - s.heading) * 2.0).coerceIn(-1.0, 1.0)
-        return steer + (want - steer) * (1.0 - exp(-dt / 0.12))
+        else (-wrap(atan2(-(s.fox - s.x), -(s.foz - s.z)) - s.heading) * gain).coerceIn(-1.0, 1.0)
+        return steer + (want - steer) * (1.0 - exp(-dt / (if (lazy) 0.4 else 0.12)))
     }
 
-    private fun play(d: Difficulty, seed: Int, startDistance: Double, seconds: Double, openField: Boolean = false): Stats {
+    private fun play(d: Difficulty, seed: Int, startDistance: Double, seconds: Double, openField: Boolean = false, lazy: Boolean = false): Stats {
         val s = Simulation()
         s.reset(d, GameMode.FOLLOW, Phase.MENU)
         beginRun(s)
@@ -104,7 +105,7 @@ class FollowBehaviorTest {
             val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
             if (cx != keyX || cz != keyZ) { keyX = cx; keyZ = cz; s.trees = if (openField) emptyList() else treesAround(cx, cz, keep) }   // (open field: every trunk shot down)
             s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0      // the player never hits a trunk: only the orb is on trial
-            steer = steerFor(s, steer)
+            steer = steerFor(s, steer, lazy)
             stepSimulation(s, steer, dt)
             if (s.phase == Phase.FALLING || s.phase == Phase.FALLEN) { st.lost = true; break }
             if (s.phase != Phase.RUNNING || s.foIntro) continue
@@ -155,7 +156,7 @@ class FollowBehaviorTest {
     /** What a run may show at most; one set for the forest, one (a little looser on the player's side) for the open field. */
     private class Limits(
         val behind: Double = 8.0, val toward: Double = 8.0, val passes: Int = 2, val abreast: Double = 2.5,
-        val ratio: Double = 1.35, val accel: Double = 8.0, val turn: Double = 1.7, val stall: Double = 3.0, val forest: Boolean = true,
+        val ratio: Double = 1.35, val accel: Double = 8.0, val turn: Double = 1.7, val stall: Double = 3.0, val forest: Boolean = true, val mayBeLost: Boolean = false,
     )
 
     private val forestLimits = Limits()
@@ -165,7 +166,7 @@ class FollowBehaviorTest {
     private fun problemsOf(st: Stats, line: String, lim: Limits): List<String> {
         val out = ArrayList<String>()
         fun need(ok: Boolean, what: String) { if (!ok) out += "$what: $line" }
-        need(!st.lost, "the orb was lost")
+        need(lim.mayBeLost || !st.lost, "the orb was lost")
         need(st.pct(st.behind) <= lim.behind, "the orb was behind the player too long")
         need(st.pct(st.toward) <= lim.toward, "the orb came back at the player too long")
         need(st.passes <= lim.passes, "the orb went past the player ${st.passes} times")
@@ -181,12 +182,12 @@ class FollowBehaviorTest {
     }
 
     /** Every seed at the start of a run (the pace still low) and at the top pace of the level; [body] sees each run. */
-    private fun forEachRun(d: Difficulty, seeds: IntRange, seconds: Double, openField: Boolean, body: (Stats, String) -> Unit) {
+    private fun forEachRun(d: Difficulty, seeds: IntRange, seconds: Double, openField: Boolean, lazy: Boolean = false, body: (Stats, String) -> Unit) {
         val lv = levelOf(d)
         val top = (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0
         for (seed in seeds) for (v0 in doubleArrayOf(0.0, top)) {
-            val st = play(d, seed, v0, seconds, openField)
-            val line = st.line("${if (openField) "OPEN " else ""}${d.name} seed=$seed ${if (v0 == 0.0) "start" else "top-pace"}")
+            val st = play(d, seed, v0, seconds, openField, lazy)
+            val line = st.line("${if (lazy) "LAZY " else ""}${if (openField) "OPEN " else ""}${d.name} seed=$seed ${if (v0 == 0.0) "start" else "top-pace"}")
             println(line)
             body(st, line)
         }
@@ -217,6 +218,18 @@ class FollowBehaviorTest {
     @Test fun followOrbInAnOpenFieldTurnsNoSharperThanThePlayerCan() {
         val problems = ArrayList<String>()
         for (d in Difficulty.values()) forEachRun(d, 1..3, 50.0, openField = true) { st, line -> problems += problemsOf(st, line, openLimits) }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /**
+     * A player who does not turn after the orb at once (he turns a third as hard, half a second late), as a person on a phone often does: the orb
+     * must not drift off to his side and behind him (it used to go off along the line from him and end up abeam of him). It may get away from him
+     * (and be lost, as then it would be), but must not pass him or wait abreast.
+     */
+    @Test fun followOrbStaysAheadOfAPlayerWhoTurnsLate() {
+        val problems = ArrayList<String>()
+        val lim = Limits(behind = 10.0, toward = 10.0, passes = 3, abreast = 3.0, mayBeLost = true)
+        for (d in Difficulty.values()) forEachRun(d, 1..3, 50.0, openField = false, lazy = true) { st, line -> problems += problemsOf(st, line, lim) }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
 

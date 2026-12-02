@@ -153,6 +153,9 @@ def step(o,t,dt,runner,fast,keep,C,st):
         beta=wrap(awayH-rh)
         if abs(beta)>0.35:
             r=min(0.8*(abs(beta)-0.35),0.7*cone); hstar=awayH-(1 if beta>0 else -1)*r
+    if C.get('lead') and not C['cone']:
+        beta=wrap(awayH-rh); ex=abs(beta)-0.35
+        if ex>0: hstar=awayH-(1 if beta>0 else -1)*min(C['lead']*ex,C.get('lead_cap',0.6))
     dev_s=wrap(o.h-hstar)
     pull=-2.0*dev_s*sm01((abs(dev_s)-(cone if C['cone'] else 0.35))/(0.4 if C['cone'] else 0.6))
     o.o_cone=cone
@@ -217,14 +220,17 @@ def run(cfg,level,seed,start_dist,secs=50.0,player='pursuit',overrides=None):
     gaps=[];bearing_beside=0;pass_ev=0;inpass=False;maxrate=0.0;ratesN=0;rate_hi=0
     prevlam=None;prevh=o.h;prevv=o.v;amax=0.0;turn_near=[];turn_far=[];rmax=0;rmin=9
     close=mid=far=0; tmax=0.0; cone_viol=0; devnear=0; nnear=0
-    lamhist=[]; abr=0.0; abr_max=0.0; nflee=0
+    nbehind=0; lamhist=[]; abr=0.0; abr_max=0.0; nflee=0
     for i in range(n):
         runner=min(vmax,BASE+dist/accel); fast=clamp((runner-BASE)/(vmax-BASE),0,1)
         dx=o.x-o.rx; dz=o.z-o.rz
         if player=='trail':
             lagn=int(0.8*math.hypot(dx,dz)/max(runner,1.0)/dt); ti=max(0,len(trail)-1-lagn); dx=trail[ti][0]-o.rx; dz=trail[ti][1]-o.rz
         want=clamp(-wrap(math.atan2(-dx,-dz)-o.rh)*2.0,-1,1)
-        steer+=(want-steer)*(1-math.exp(-dt/0.12)); o.rh-=steer*1.5*dt
+        if player=='straight': want=0.0
+        if player=='lazy': want*=0.35
+        if player=='wander': want=0.6*math.sin(0.4*t)+0.3*math.sin(1.1*t+1)
+        steer+=(want-steer)*(1-math.exp(-dt/(0.4 if player=='lazy' else 0.12))); o.rh-=steer*1.5*dt
         o.rx+=-math.sin(o.rh)*runner*dt; o.rz+=-math.cos(o.rh)*runner*dt; dist+=runner*dt; t+=dt
         step(o,t,dt,runner,fast,keep,C,st); trail.append((o.x,o.z))
         dx=o.x-o.rx; dz=o.z-o.rz; gap=math.hypot(dx,dz)
@@ -237,6 +243,7 @@ def run(cfg,level,seed,start_dist,secs=50.0,player='pursuit',overrides=None):
         elif abs(beta)<1.0: inpass=False
         lamhist.append(lam)
         ah=dx*(-math.sin(o.rh))+dz*(-math.cos(o.rh))
+        if ah<-0.17*gap: nbehind+=1
         if abs(ah)<3 and gap<14: abr+=dt; abr_max=max(abr_max,abr)
         else: abr=0.0
         if len(lamhist)>6:
@@ -257,5 +264,5 @@ def run(cfg,level,seed,start_dist,secs=50.0,player='pursuit',overrides=None):
     N=max(1,len(gaps))
     return dict(cfg=cfg,level=level,seed=seed,v0=int(start_dist),lost=M['lost'],gapavg=sum(gaps)/N,gapmin=min(gaps),gapmax=max(gaps),
         close=100*close/N,mid=100*mid/N,far=100*far/N,beside=100*bearing_beside/N,passes=pass_ev,
-        abreast=abr_max,rate_hi=100*rate_hi/max(1,nnear),devnear=100*devnear/max(1,nnear),rmax=rmax,rmin=rmin,amax=amax,
+        abreast=abr_max,behind=100*nbehind/max(1,len(gaps)),rate_hi=100*rate_hi/max(1,nnear),devnear=100*devnear/max(1,nnear),rmax=rmax,rmin=rmin,amax=amax,
         tn=sum(turn_near)/max(1,len(turn_near)),tf=sum(turn_far)/max(1,len(turn_far)),**st)
