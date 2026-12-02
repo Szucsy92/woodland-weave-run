@@ -48,7 +48,7 @@ class FollowBehaviorTest {
         val behSteps = IntArray(3)          // steps in each behaviour (WIND, DRIFT, FLEE)
         var behChanges = 0                // how often it changed behaviour (it must not flicker)
         var besideT = 0.0; var longestBeside = 0.0   // the longest time abreast of the player (within 3 m along his heading, nearer than 14 m): it must not wait for him
-        var closeSteps = 0; var farSteps = 0         // steps nearer than 10 m / farther than 22 m
+        var closeSteps = 0; var farSteps = 0         // steps nearer than 8 m / farther than 17 m
         var worstFleeDev = 0.0   // while fleeing: its worst heading error against straight away from the player (rad)
         var maxTurn = 0.0       // its sharpest turn outside an escape (rad/s): the runner's own best is FREEROAM_TURN
         fun pct(n: Int) = if (steps == 0) 0.0 else 100.0 * n / steps
@@ -129,7 +129,7 @@ class FollowBehaviorTest {
             st.behSteps[s.foBeh]++
             if (s.foBeh == FOLLOW_FLEE && s.foGhost <= 0.0 && s.foPathN == 0 && gap > 1e-6) st.worstFleeDev = max(st.worstFleeDev, abs(wrap(s.foh - atan2(-dx, -dz))))
             if (s.foBeh != prevBeh) { st.behChanges++; prevBeh = s.foBeh }
-            if (gap < 10.0) st.closeSteps++ else if (gap > 22.0) st.farSteps++
+            if (gap < 8.0) st.closeSteps++ else if (gap > 17.0) st.farSteps++
             if (abs(ahead) < 3.0 && gap < 14.0) { st.besideT += dt; st.longestBeside = max(st.longestBeside, st.besideT) } else st.besideT = 0.0
             if (!armed && ahead > 3.0) armed = true
             if (armed && ahead < -3.0 && gap < 30.0) { st.passes++; armed = false }
@@ -156,7 +156,7 @@ class FollowBehaviorTest {
     /** What a run may show at most; one set for the forest, one (a little looser on the player's side) for the open field. */
     private class Limits(
         val behind: Double = 8.0, val toward: Double = 8.0, val passes: Int = 2, val abreast: Double = 2.5,
-        val ratio: Double = 1.35, val accel: Double = 8.0, val turn: Double = 1.7, val stall: Double = 3.0, val forest: Boolean = true, val mayBeLost: Boolean = false,
+        val ratio: Double = 1.35, val accel: Double = 8.0, val turn: Double = 1.7, val stall: Double = 3.0, val forest: Boolean = true, val mayBeLost: Boolean = false, val maxGap: Double = 26.0,
     )
 
     private val forestLimits = Limits()
@@ -169,6 +169,7 @@ class FollowBehaviorTest {
         need(lim.mayBeLost || !st.lost, "the orb was lost")
         need(st.pct(st.behind) <= lim.behind, "the orb was behind the player too long")
         need(st.pct(st.toward) <= lim.toward, "the orb came back at the player too long")
+        need(st.gapMax <= lim.maxGap, "the orb went ${"%.1f".format(st.gapMax)} m away (its furthest is meant to be ~17 m, 22 m at the top pace)")
         need(st.passes <= lim.passes, "the orb went past the player ${st.passes} times")
         need(st.longestBeside <= lim.abreast, "the orb waited abreast of the player for ${st.longestBeside} s")
         need(st.maxRatio <= lim.ratio, "the orb ran away at ${st.maxRatio} x the player's pace")
@@ -228,7 +229,7 @@ class FollowBehaviorTest {
      */
     @Test fun followOrbStaysAheadOfAPlayerWhoTurnsLate() {
         val problems = ArrayList<String>()
-        val lim = Limits(behind = 10.0, toward = 10.0, passes = 3, abreast = 3.0, mayBeLost = true)
+        val lim = Limits(behind = 10.0, toward = 10.0, passes = 3, abreast = 3.0, mayBeLost = true, maxGap = 1e9)
         for (d in Difficulty.values()) forEachRun(d, 1..3, 50.0, openField = false, lazy = true) { st, line -> problems += problemsOf(st, line, lim) }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }

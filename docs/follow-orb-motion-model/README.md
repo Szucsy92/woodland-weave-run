@@ -58,3 +58,12 @@ hides this, so `orbsim.py` got a `lazy` player (a third of the steering, 0.4 s l
 
 The gain is modest in the model; `FollowBehaviorTest.followOrbStaysAheadOfAPlayerWhoTurnsLate` watches it in the game (the lazy player). Knobs:
 `FOLLOW_LEAD_FROM`, `FOLLOW_LEAD_GAIN`, `FOLLOW_LEAD_MAX`.
+
+### v11d: closer (about 28 %), more winding
+
+After the first real logs (the orb was 17-23 m away at most of the time): the cruise gap 15 -> 11 m (FOLLOW_GAP), +3.5 -> +2.5 m at the top pace, the
+settling-in +2.5 -> +1.8 m, the breathing +-1.5 -> +-1.1 m; the orb is lost at 34 m (was 45). The behaviours are cut to the new distances: FLEE below 1.15 x the
+catch distance (9-14 m), out at 1.6 x (never above cruise + 2.5 m), WIND above cruise + 3 m (it was a fixed 20 m); the route waves 0.45 -> 0.6, in DRIFT
+0.35 -> 0.6, in FLEE 0 -> 0.2. In the model (pursuit player, 3 seeds x 3 levels x 2 paces, 60 s) the mean gap went 18.1 -> 13.6 m (-25 %) and the time over 17 m
+from 9.5 % to ~0.5 %. The price: a closer orb is caught up with more easily, so more passes (0 -> 1-3 of 18 runs with a perfect chaser) and wedges (9 -> 14-20).
+`FollowBehaviorTest` now fails when the orb goes farther than 26 m (`Limits.maxGap`).
