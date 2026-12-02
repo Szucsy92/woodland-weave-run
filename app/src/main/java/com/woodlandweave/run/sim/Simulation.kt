@@ -124,10 +124,10 @@ const val FOLLOW_CATCH_COOLDOWN = 2.0   // seconds before it can be nearly caugh
 const val FOLLOW_TURN_RATE = 1.5     // the fastest it turns while running (rad/s): what the runner can do himself (FREEROAM_TURN at full steering), so its arcs look like his
 const val FOLLOW_TURN_ACCEL = 3.0    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
 const val FOLLOW_SWING = 3.0         // how quickly a dart swings it round (1/s): a curve of about half a second, not a snap
-const val FOLLOW_SWITCH_MIN = 6.0    // the orb changes its route character every FOLLOW_SWITCH_MIN .. +FOLLOW_SWITCH_SPAN seconds...
-const val FOLLOW_SWITCH_SPAN = 7.5
+const val FOLLOW_SWITCH_MIN = 5.0    // the orb changes its route character every FOLLOW_SWITCH_MIN .. +FOLLOW_SWITCH_SPAN seconds...
+const val FOLLOW_SWITCH_SPAN = 6.5
 const val FOLLOW_BLEND = 4.5         // ...by crossfading into the next plan over this long (s), so a new character never shows as a kink
-const val FOLLOW_ROUTE_GAIN = 0.6    // how much of the route waves' turning wish is used: at 1.0 their headings swung +-80 deg and more (0.8 rad/s at 0.55 rad/s), which looked as winding; 0.45 keeps the character, with gentle arcs
+const val FOLLOW_ROUTE_GAIN = 0.68    // how much of the route waves' turning wish is used: at 1.0 their headings swung +-80 deg and more (0.8 rad/s at 0.55 rad/s), which looked as winding; 0.45 keeps the character, with gentle arcs
 const val FOLLOW_PLAN_EASE = 2.1     // how quickly the route's turning wish is low-passed (1/s): no sudden wish, no sharp turn
 const val FOLLOW_SNAP_RATE = 1.8     // the fastest a dart / escape swing turns the heading (rad/s)
 const val FOLLOW_RHYTHM = 3.0        // the gap it wants swings by this much (m, up to 1.45 x with the slow wave) round the cruise gap: it comes in and drifts out again, about every 12 s
@@ -1050,7 +1050,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val mood = 1.0 + 0.2 * sin(0.13 * t + s.foPhase) + 0.1 * sin(0.37 * t + 2.0 * s.foPhase)
     val ramp = smooth01((s.foAge - 0.5) / 5.0)   // the weave grows in slowly after the intro: no zigzag while it is still sorting out the first trunks
     // The weave grows with the distance: close to the runner it goes straight (he must see where it is going), far from him it winds.
-    val zig = when (s.foBeh) { FOLLOW_WIND -> 1.0; FOLLOW_DRIFT -> 0.8; else -> 0.45 }   // the weave: full when it winds far off, a little in the middle, none when it flees
+    val open = 0.6 + 0.4 * smooth01((s.foFree - 6.0) / 20.0)   // winds more where the way is open, calmer where trunks are near
+    val zig = open * when (s.foBeh) { FOLLOW_WIND -> 1.15; FOLLOW_DRIFT -> 0.95; else -> 0.55 }   // the weave: full when it winds far off, a little in the middle, none when it flees
     val wish = (route * mood * FOLLOW_ROUTE_GAIN + 0.05 * sin(2.3 * t + s.foPhase * 2.1) + 0.03 * sin(3.9 * t + s.foPhase)) * ramp * zig
     s.foPlanF += (wish - s.foPlanF) * min(1.0, dt * FOLLOW_PLAN_EASE)
     // It never turns its route back towards the runner: a wish that would swing it round to face him is damped (up to 55 %), whichever
@@ -1476,7 +1477,11 @@ private fun runnerTooNear(s: Simulation, runner: Double, seconds: Double): Boole
 
 /** The last resort, which the rules ask for ("it always gets out"): for a moment the orb slips through trunks, straight away from the runner. */
 private fun startGhostEscape(s: Simulation) {
-    val away = atan2(-(s.fox - s.x), -(s.foz - s.z))
+    val lineAway = atan2(-(s.fox - s.x), -(s.foz - s.z))
+    // Straight away from the runner, but never a U-turn: when the orb faces the runner (a bay that opens towards him) a turn of more than ~70 deg
+    // at its turning rate swings it out wide and it ends up beside and behind him (the run log: 32 m to the side). It dashes on at most 70 deg off
+    // the way it is facing, towards the away side.
+    val away = s.foh + wrapPi(lineAway - s.foh).coerceIn(-1.2, 1.2)
     s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz
     s.foPathX[1] = s.fox - sin(away) * 14.0; s.foPathZ[1] = s.foz - cos(away) * 14.0
     s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0; s.foGhost = FOLLOW_GHOST_TIME; s.foClear = 0.30
