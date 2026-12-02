@@ -67,3 +67,15 @@ catch distance (9-14 m), out at 1.6 x (never above cruise + 2.5 m), WIND above c
 0.35 -> 0.6, in FLEE 0 -> 0.2. In the model (pursuit player, 3 seeds x 3 levels x 2 paces, 60 s) the mean gap went 18.1 -> 13.6 m (-25 %) and the time over 17 m
 from 9.5 % to ~0.5 %. The price: a closer orb is caught up with more easily, so more passes (0 -> 1-3 of 18 runs with a perfect chaser) and wedges (9 -> 14-20).
 `FollowBehaviorTest` now fails when the orb goes farther than 26 m (`Limits.maxGap`).
+
+### v11e: a pocket with the runner close is left by a straight dash (after the run log of a HARD game, 3340 m)
+
+The game was good until 234 s: the orb flew at 15 m/s into a bay of trunks (the free way fell 19 -> 12 -> 9 -> 6 -> 3 -> 0 m in a second), was pinned
+(0.3 m moved per quarter second), and the wedge check planned a way out only when the runner was 8.5 m behind it: the planned way (a curve round the
+pocket, with a turning circle of ~10 m at that pace) could not be flown in the 0.57 s he needed, he ran past and the orb ended behind him (lost at 34 m).
+An earlier escape in the same run, planned at 11.8 m, worked. Now, when the runner needs less than 0.6 s to cover the gap (gap - 3 m < 0.6 x pace; 12 m
+at 15 m/s) and the orb is ahead of him, the wedge check does not plan a way: it starts the straight dash through the trunks at once (`startGhostEscape`),
+and a way already being flown turns into the same dash when he gets within 0.5 s (`FOLLOW_GHOST_TTC`, `FOLLOW_GHOST_SWITCH`). The dash keeps the orb
+ahead of him (it moves at his pace through the trunks), which a plan out of a pocket that opens towards him cannot.
+Tried and left alone: more winding in FLEE with a growing gap (the model, 2 seeds x 3 levels x 2 paces: sudden turns 22 -> 24-27, wedges 12 -> 8 with the
+perfect chaser but 5 -> 6-9 with the lazy one; inside the noise, so the weave stays as it is, the log showed the orb well behaved).

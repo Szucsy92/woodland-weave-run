@@ -143,6 +143,9 @@ const val FOLLOW_LOOP_RATIO = 0.2    // ...i.e. its net displacement is below th
 const val FOLLOW_ESCAPE_TIME = 1.0   // after a wedge / loop escape its route waves are muted for this long (s), so it does not steer straight back into the pocket
 const val FOLLOW_INTRO_AGE = 0.6     // foAge at the end of the intro (s): the route's ease-in (2.5 s) and the deepening start a little way in, so the first seconds do not feel like searching
 const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
+const val FOLLOW_GHOST_TTC = 0.6     // a pocket is not left by a planned way when the runner needs less than this long (s) to reach the orb: it slips straight on (the run log: planned at 8.5 m, he ran past)
+const val FOLLOW_GHOST_SWITCH = 0.5  // ...and a way already being flown turns into the same straight dash when he gets that near
+const val FOLLOW_CATCH_REACH = 3.0   // (m) he has caught it when the gap is this small
 const val FOLLOW_GHOST_TIME = 2.2    // how long the last-resort escape may slip through trunks (s); its path ends exactly then
 const val FOLLOW_NO_BACK = 1.7       // while the runner is within FOLLOW_NO_BACK_RANGE, an escape never aims more than this far (rad, ~97 deg) off the way straight away from him
 const val FOLLOW_AWAY_PULL = 2.0     // its steering is pulled back towards "straight away from the runner" (rad/s per rad) once its heading is more than ~20 deg off that, so it never turns back to meet him
@@ -1098,11 +1101,11 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         if (s.foPathN > 0) {
             if (moved < 0.3 * expected && s.foPathT > 0.5) {          // the way it planned is blocked after all: a roomier plan, or the last resort
                 s.foPathTry = min(2, s.foPathTry + 1)
-                if (!orbPlanEscape(s)) startGhostEscape(s)
+                if (runnerTooNear(s, runner, FOLLOW_GHOST_TTC) || !orbPlanEscape(s)) startGhostEscape(s)
             }
         } else if (moved < need * expected && (s.foEscapeT <= 0.0 || moved < FOLLOW_PINNED * expected)) {   // (pinned: the muted time must not keep it wedged)
             s.foPathTry = 0
-            if (!orbPlanEscape(s)) startGhostEscape(s)
+            if (runnerTooNear(s, runner, FOLLOW_GHOST_TTC) || !orbPlanEscape(s)) startGhostEscape(s)
             restartLoopWindow(s)
         }
     }
@@ -1451,6 +1454,16 @@ private fun orbPlanEscape(s: Simulation): Boolean {
     return false
 }
 
+/**
+ * True when the runner is so near that no way out of a pocket could be flown before he is there: he needs less than [seconds] to cover the gap (less
+ * the 3 m at which he has caught it). Only while the orb is ahead of him; behind him the dash away from him would only lead it further back.
+ */
+private fun runnerTooNear(s: Simulation, runner: Double, seconds: Double): Boolean {
+    val dx = s.fox - s.x; val dz = s.foz - s.z
+    val ahead = dx * (-sin(s.heading)) + dz * (-cos(s.heading))
+    return ahead > 1.0 && hypot(dx, dz) - FOLLOW_CATCH_REACH < seconds * runner
+}
+
 /** The last resort, which the rules ask for ("it always gets out"): for a moment the orb slips through trunks, straight away from the runner. */
 private fun startGhostEscape(s: Simulation) {
     val away = atan2(-(s.fox - s.x), -(s.foz - s.z))
@@ -1466,6 +1479,8 @@ private fun startGhostEscape(s: Simulation) {
  */
 private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Double) {
     s.foPathT += dt
+    // He is nearly on it while it still flies the planned way round: a straight dash on, through the trunks, is all that is left (see runnerTooNear).
+    if (s.foGhost <= 0.0 && s.foPathT > 0.2 && runnerTooNear(s, runner, FOLLOW_GHOST_SWITCH)) startGhostEscape(s)
     val last = s.foPathN - 1
     val rate = FOLLOW_TURN_RATE + FOLLOW_ESCAPE_TURN + 0.4 * fast
     // The smallest circle it can fly is v / rate (6 m at 15 m/s). A point nearer than that, to the side, can never be reached: it would fly round it
