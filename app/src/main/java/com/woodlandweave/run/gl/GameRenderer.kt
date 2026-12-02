@@ -1031,7 +1031,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             localLightPositions[0] = s.fox.toFloat()
             localLightPositions[1] = (groundHeight(s.fox, s.foz) + 1.15).toFloat()
             localLightPositions[2] = s.foz.toFloat()
-            localLightPositions[3] = baseIntensity * (1.0 + 0.5 * orbGhostAlpha(s) + 1.2 * s.foAlert).toFloat() * (1.0 - fdist / 48.0).coerceIn(0.0, 1.0).toFloat()   // it is always ahead, a good way off: a longer reach
+            localLightPositions[3] = baseIntensity * (1.0 + 0.5 * orbGhostAlpha(s) + 1.2 * s.foAlert + 0.14 * s.foPulse).toFloat() * (1.0 - fdist / 48.0).coerceIn(0.0, 1.0).toFloat()   // it is always ahead, a good way off: a longer reach
             val ft = Palette.ember
             localLightColors[0] = ft[0]; localLightColors[1] = ft[1]; localLightColors[2] = ft[2]; localLightColors[3] = lightRadius * (1f + 0.35f * s.foAlert.toFloat())   // nearly caught: the light swells
             pickOccluders(0, s.elapsed, s.fox, s.foz, cam.ex, cam.ez)
