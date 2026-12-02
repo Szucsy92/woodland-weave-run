@@ -147,6 +147,7 @@ const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed
 const val FOLLOW_GHOST_TIME = 2.2    // how long the last-resort escape may slip through trunks (s); its path ends exactly then
 const val FOLLOW_NO_BACK = 1.7       // while the runner is within FOLLOW_NO_BACK_RANGE, an escape never aims more than this far (rad, ~97 deg) off the way straight away from him
 const val FOLLOW_AWAY_PULL = 2.0     // its steering is pulled back towards "straight away from the runner" (rad/s per rad) once its heading is more than ~20 deg off that, so it never turns back to meet him
+const val FOLLOW_MATCH = 0.85        // the orb never turns sharper than this share of what the runner can (FREEROAM_TURN at his pace, scaled by how fast it goes against him): its arc must be one he can follow. Its ordinary steering, a dart's swing and a slide round a trunk share this one budget (they used to add up to twice the runner's rate, so he could not follow a dart and it went by beside him); an escape out of a pocket is exempt
 const val FOLLOW_ESCAPE_TURN = 0.6   // an escape may turn this much faster than FOLLOW_TURN_RATE (rad/s, more in a fast game): still the arc of a runner, not a snap...
 const val FOLLOW_ESCAPE_ACCEL = 5.0  // ...and its turning rate changes this fast at most (rad/s^2)
 const val FOLLOW_NO_BACK_TIGHT = 0.8   // the escape first looks for a way within this (rad, ~46 deg) of straight away; only if there is none does it widen to FOLLOW_NO_BACK
@@ -1009,6 +1010,9 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // for the curvature that moves it sideways by the missing clearance within that distance (an arc: 2 * clearance / ahead^2), as a turning
     // rate. That is gentle while the trunk is far and grows as it nears, and fades again as the orb swings past.
     s.foGhost = max(0.0, s.foGhost - dt)
+    // What it may turn this step at most (rad/s): the runner's own best, less a margin (he steers a little late), and in proportion to how fast it goes
+    // against him: at the same pace the same turn is the same arc.
+    val turnCap = FOLLOW_MATCH * FREEROAM_TURN * (s.fov / runner).coerceIn(0.7, 1.3)
     if (s.foPathN > 0) {
         followEscapePath(s, dt, runner, fast)
     } else {
@@ -1064,9 +1068,11 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         val planScale = 1.0 - min(1.0, max(turnL, turnR))               // the plan gives way to a trunk
         // Just out of a pocket: the route waves are muted so it does not turn straight back in, and they come back as a ramp (0.25 -> 1), not a step.
         val planGain = if (s.foEscapeT > 0.0) 0.25 + 0.75 * smooth01(1.0 - s.foEscapeT / FOLLOW_ESCAPE_TIME) else 1.0
-        val goal = ((plan * planGain + pull) * planScale + avoid).coerceIn(-FOLLOW_TURN_RATE, FOLLOW_TURN_RATE)
+        // A swing that is still being played out (a dart) has first call on the turning budget; the ordinary steering gets what is left (at least a quarter).
+        val budget = max(0.25 * turnCap, turnCap - abs(s.foSnapV))
+        val goal = ((plan * planGain + pull) * planScale + avoid).coerceIn(-budget, budget)
         val maxStep = FOLLOW_TURN_ACCEL * dt
-        s.foOmega += (goal - s.foOmega).coerceIn(-maxStep, maxStep)
+        s.foOmega = (s.foOmega + (goal - s.foOmega).coerceIn(-maxStep, maxStep)).coerceIn(-turnCap, turnCap)
         s.foh += s.foOmega * dt
     }
 
@@ -1124,7 +1130,13 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         // The swing is eased in as well as out: its rate follows the wish through a low-pass, so a dart starts and ends as a curve, not a kink.
         val want = (s.foSnap * FOLLOW_SWING).coerceIn(-FOLLOW_SNAP_RATE, FOLLOW_SNAP_RATE)
         s.foSnapV += (want - s.foSnapV) * min(1.0, dt * 8.0)
-        val d = s.foSnapV * dt
+        var d = s.foSnapV * dt
+        if (s.foPathN == 0 && s.foGhost <= 0.0) {
+            // The swing shares the step's turning budget with the ordinary steering: together they never turn it sharper than the runner could.
+            val room = max(0.0, (turnCap - abs(s.foOmega)) * dt)
+            d = d.coerceIn(-room, room)
+            s.foSnapV = d / dt
+        }
         s.foh += d; s.foSnap -= d
         if (abs(s.foSnap) < 1e-3 && abs(s.foSnapV) < 1e-2) { s.foSnap = 0.0; s.foSnapV = 0.0 }
     }

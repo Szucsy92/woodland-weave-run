@@ -42,11 +42,12 @@ class FollowBehaviorTest {
         var ghosts = 0          // ghost escapes started
         var passes = 0          // times it went from ahead of the player to behind him
         var turned = 0.0; var travelled = 0.0   // for how winding its way is
+        var maxTurn = 0.0       // its sharpest turn outside an escape (rad/s): the runner's own best is FREEROAM_TURN
         fun pct(n: Int) = if (steps == 0) 0.0 else 100.0 * n / steps
         fun line(tag: String) = "FOLLOW $tag | lost=$lost sec=${"%.0f".format(steps / 60.0)} gap avg/min/max=${"%.1f".format(if (steps == 0) 0.0 else gapSum / steps)}/" +
             "${"%.1f".format(gapMin)}/${"%.1f".format(gapMax)} behind=${"%.1f".format(pct(behind))}% toward=${"%.1f".format(pct(toward))}% " +
             "stall=${"%.1f".format(longestStall)}s ghost=${"%.1f".format(ghost / 60.0)}s escapes=$escapes ghosts=$ghosts passes=$passes " +
-            "inTrunk=$inTrunk winding=${"%.0f".format(if (travelled > 0) 100.0 * turned / travelled else 0.0)}rad/100m"
+            "maxTurn=${"%.2f".format(maxTurn)}rad/s inTrunk=$inTrunk winding=${"%.0f".format(if (travelled > 0) 100.0 * turned / travelled else 0.0)}rad/100m"
     }
 
     private fun hardE(s: Simulation, t: Tree): Double {
@@ -62,7 +63,7 @@ class FollowBehaviorTest {
         return steer + (want - steer) * (1.0 - exp(-dt / 0.12))
     }
 
-    private fun play(d: Difficulty, seed: Int, startDistance: Double, seconds: Double): Stats {
+    private fun play(d: Difficulty, seed: Int, startDistance: Double, seconds: Double, openField: Boolean = false): Stats {
         val s = Simulation()
         s.reset(d, GameMode.FOLLOW, Phase.MENU)
         beginRun(s)
@@ -85,11 +86,12 @@ class FollowBehaviorTest {
         var prevFoh = s.foh; var prevX = s.fox; var prevZ = s.foz
         var winX = s.fox; var winZ = s.foz; var winT = 0.0; var stall = 0.0
         var prevPath = 0; var prevGhost = 0.0
+        var wasEscaping = false
         var armed = false
         val n = ((seconds + 12.0) * 60).toInt()
         for (i in 0 until n) {
             val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
-            if (cx != keyX || cz != keyZ) { keyX = cx; keyZ = cz; s.trees = treesAround(cx, cz, keep) }
+            if (cx != keyX || cz != keyZ) { keyX = cx; keyZ = cz; s.trees = if (openField) emptyList() else treesAround(cx, cz, keep) }   // (open field: every trunk shot down)
             s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0      // the player never hits a trunk: only the orb is on trial
             steer = steerFor(s, steer)
             stepSimulation(s, steer, dt)
@@ -114,6 +116,8 @@ class FollowBehaviorTest {
             }
             if (!armed && ahead > 3.0) armed = true
             if (armed && ahead < -3.0 && gap < 30.0) { st.passes++; armed = false }
+            if (!wasEscaping && s.foPathN == 0 && s.foGhost <= 0.0) st.maxTurn = max(st.maxTurn, abs(wrap(s.foh - prevFoh)) / dt)   // (not the step an escape ends in)
+            wasEscaping = s.foPathN > 0 || s.foGhost > 0.0
             if (s.foPathN > 0 && prevPath == 0) st.escapes++
             if (s.foGhost > 0.0 && prevGhost <= 0.0) st.ghosts++
             prevPath = s.foPathN; prevGhost = s.foGhost
@@ -147,6 +151,7 @@ class FollowBehaviorTest {
             if (st.pct(st.behind) > 12.0) problems += "the orb was behind the player too long: $line"
             if (st.pct(st.toward) > 12.0) problems += "the orb came back at the player too long: $line"
             if (st.passes > 4) problems += "the orb went past the player ${st.passes} times: $line"
+            if (st.maxTurn > 1.7) problems += "the orb turned sharper (${st.maxTurn} rad/s) than the player can follow: $line"
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
@@ -154,6 +159,28 @@ class FollowBehaviorTest {
     @Test fun followOrbOnEasyStaysAheadOfThePlayer() = check(Difficulty.EASY)
     @Test fun followOrbOnNormalStaysAheadOfThePlayer() = check(Difficulty.NORMAL)
     @Test fun followOrbOnHardStaysAheadOfThePlayer() = check(Difficulty.HARD)
+
+    /**
+     * Every trunk shot down (the shockwave): the orb has nothing to dodge, so how it moves is all its own steering. It must not turn sharper than
+     * the player can (that is how it used to dart off along an arc he could not follow and go by beside him), nor come back at him.
+     */
+    @Test fun followOrbInAnOpenFieldTurnsNoSharperThanThePlayerCan() {
+        val problems = ArrayList<String>()
+        for (d in Difficulty.values()) for (seed in 1..3) {
+            val lv = levelOf(d)
+            for (v0 in doubleArrayOf(0.0, (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0)) {
+                val st = play(d, seed, v0, 50.0, openField = true)
+                val line = st.line("OPEN ${d.name} seed=$seed ${if (v0 == 0.0) "start" else "top-pace"}")
+                println(line)
+                if (st.lost) problems += "the orb was lost: $line"
+                if (st.maxTurn > 1.7) problems += "the orb turned sharper (${st.maxTurn} rad/s) than the player can follow: $line"
+                if (st.pct(st.behind) > 10.0) problems += "the orb was behind the player too long: $line"
+                if (st.pct(st.toward) > 10.0) problems += "the orb came back at the player too long: $line"
+                if (st.passes > 3) problems += "the orb went past the player ${st.passes} times: $line"
+            }
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
 
     /**
      * A wall of trunks across the way, wider than the orb can squeeze through anywhere: the orb has to go round it (or, as the last resort, slip
