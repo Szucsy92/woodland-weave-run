@@ -1019,7 +1019,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     if (gap < catchD) s.foBoost = max(s.foBoost, ((catchD - gap) / catchD).coerceIn(0.0, 1.0) * 0.10)
     s.foBoost *= exp(-1.1 * dt)
     val ratio = (1.0 + FOLLOW_GAP_GAIN * (gapGoal - gap)).coerceIn(FOLLOW_RATIO_MIN, FOLLOW_RATIO_MAX) * live * (1.0 + s.foBoost) *
-        (1.0 - 0.10 * s.foAssist) * (1.0 - FOLLOW_BEND * min(1.0, abs(s.foOmega) / turnCap))
+        (1.0 - 0.10 * s.foAssist) * (1.0 - FOLLOW_BEND * min(1.0, abs(s.foOmega) / turnCap)) *
+        (1.0 - 0.12 * smooth01((10.0 - s.foFree) / 8.0))   // a trunk close ahead on its way: it eases off gradually (up to 12 %) and goes round it, no snap
     val target = runner * ratio.coerceIn(0.7, FOLLOW_RATIO_MAX + 0.08)
     s.fov += ((target - s.fov) * min(1.0, dt / FOLLOW_SPEED_TAU)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
 
@@ -1047,7 +1048,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     }
     val route = (1.0 - mix) * followCurve(s.foPlan, t, s.foPhase) + (if (mix > 0.0) mix * followCurve(s.foPlanB, t, s.foPhaseB) else 0.0)
     val mood = 1.0 + 0.2 * sin(0.13 * t + s.foPhase) + 0.1 * sin(0.37 * t + 2.0 * s.foPhase)
-    val ramp = smooth01(s.foAge / 2.5)
+    val ramp = smooth01((s.foAge - 0.5) / 5.0)   // the weave grows in slowly after the intro: no zigzag while it is still sorting out the first trunks
     // The weave grows with the distance: close to the runner it goes straight (he must see where it is going), far from him it winds.
     val zig = when (s.foBeh) { FOLLOW_WIND -> 1.0; FOLLOW_DRIFT -> 0.8; else -> 0.45 }   // the weave: full when it winds far off, a little in the middle, none when it flees
     val wish = (route * mood * FOLLOW_ROUTE_GAIN + 0.05 * sin(2.3 * t + s.foPhase * 2.1) + 0.03 * sin(3.9 * t + s.foPhase)) * ramp * zig
@@ -1110,7 +1111,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         if (s.foPathN > 0) {
             if (moved < 0.3 * expected && s.foPathT > 0.5) {          // the way it planned is blocked after all: a roomier plan, or the last resort
                 s.foPathTry = min(2, s.foPathTry + 1)
-                if (runnerTooNear(s, runner, FOLLOW_GHOST_TTC) || !orbPlanEscape(s)) startGhostEscape(s)
+                if (s.foPathTry >= 2 || runnerTooNear(s, runner, FOLLOW_GHOST_TTC) || !orbPlanEscape(s)) startGhostEscape(s)   // (a second blocked way: it does not circle in the pocket, it slips out)
             }
         } else if (moved < need * expected && (s.foEscapeT <= 0.0 || moved < FOLLOW_PINNED * expected)) {   // (pinned: the muted time must not keep it wedged)
             s.foPathTry = 0
@@ -1509,7 +1510,7 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     s.fov += ((vt - s.fov) * min(1.0, dt / 0.4)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
     val reached = if (s.foPathN > 2) max(1.5, 0.6 * lookD) else 1.5      // (how near the last waypoint counts as there; the ghost's straight line keeps the exact 1.5 m)
     val toLast = hypot(s.foPathX[last] - s.fox, s.foPathZ[last] - s.foz)
-    val done = (s.foPathI >= last && toLast < reached) || s.foPathT > 5.0 || (s.foPathN == 2 && s.foPathT > FOLLOW_GHOST_TIME)   // (two points: the ghost's straight line, which is over exactly when its time is)
+    val done = (s.foPathI >= last && toLast < reached) || s.foPathT > 3.5 || (s.foPathN == 2 && s.foPathT > FOLLOW_GHOST_TIME)   // (two points: the ghost's straight line, which is over exactly when its time is)
     if (done) {
         s.foPathN = 0; s.foClear = FOLLOW_CLEAR; s.foGhost = 0.0; s.foEscapeT = FOLLOW_ESCAPE_TIME
         s.foPlanT = 0.0; s.foGoal = s.foOmega        // it chooses its way again at once, starting from the turn it is on
