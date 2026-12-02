@@ -1483,7 +1483,9 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     // Slower in a sharp turn, but only a little: it is the runner who must not catch up with it (the log: at 0.6 x his pace he ran past it and it ended behind him).
     val vt = runner * (0.85 + 0.15 * max(0.0, cos(err)))
     s.fov += ((vt - s.fov) * min(1.0, dt / 0.4)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
-    val done = (s.foPathI >= last && hypot(s.foPathX[last] - s.fox, s.foPathZ[last] - s.foz) < (if (s.foPathN > 2) max(1.5, 0.6 * lookD) else 1.5)) || s.foPathT > 5.0 || (s.foPathN == 2 && s.foPathT > FOLLOW_GHOST_TIME)   // (two points: the ghost's straight line, which is over exactly when its time is)
+    val reached = if (s.foPathN > 2) max(1.5, 0.6 * lookD) else 1.5      // (how near the last waypoint counts as there; the ghost's straight line keeps the exact 1.5 m)
+    val toLast = hypot(s.foPathX[last] - s.fox, s.foPathZ[last] - s.foz)
+    val done = (s.foPathI >= last && toLast < reached) || s.foPathT > 5.0 || (s.foPathN == 2 && s.foPathT > FOLLOW_GHOST_TIME)   // (two points: the ghost's straight line, which is over exactly when its time is)
     if (done) {
         s.foPathN = 0; s.foClear = FOLLOW_CLEAR; s.foGhost = 0.0; s.foEscapeT = FOLLOW_ESCAPE_TIME
         s.foPlanT = 0.0; s.foGoal = s.foOmega        // it chooses its way again at once, starting from the turn it is on
