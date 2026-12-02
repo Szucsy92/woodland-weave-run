@@ -433,6 +433,7 @@ class GameEngine(
         c.ex = s.x + fall * .45 + leanAmount * .3 + stepX + sin(s.heading) * fallBack * fall
         c.ey = groundHeight(s.x, s.z) + 1.6 - fall * 1.28 + bob
         c.ez = s.z + fall * .65 + stepZ + cos(s.heading) * fallBack * fall
+        if (!lying && s.phase != Phase.MENU) keepEyeOutOfTrunks(c, s)
         val canLook = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
         val lookTarget = if (canLook) steering * .5 else 0.0
         menuLook += (lookTarget - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
@@ -475,6 +476,24 @@ class GameEngine(
     }
 
     private var fallBack = 0.0; private var fallBackDone = false
+
+    /**
+     * The runner may touch a trunk (his body is 0.16 m wide), but his eye sways 0.09 m with the stride and leans up to 0.3 m with the steering: beside
+     * a trunk it ended up inside it, the near plane (0.1 m) cut it open and the view flickered. The eye is pushed out of the trunk's ellipse to
+     * [EYE_TRUNK_CLEAR] from the bark, on the same ellipse the body uses (so it is a few centimetres at most and moves as smoothly as he does).
+     */
+    private fun keepEyeOutOfTrunks(c: CameraPose, s: Simulation) {
+        for (tree in s.trees) {
+            val dx = c.ex - tree.x; val dz = c.ez - tree.z
+            if (dx * dx + dz * dz > 16.0) continue
+            if (s.cleared.contains(tree.id)) continue
+            val (cx, cz) = tree.collisionRadii
+            val rx = cx - BODY_RADIUS + EYE_TRUNK_CLEAR; val rz = cz - BODY_RADIUS + EYE_TRUNK_CLEAR
+            val nx = dx / rx; val nz = dz / rz
+            val len = hypot(nx, nz)
+            if (len < 1.0 && len > 1e-6) { c.ex = tree.x + dx / len; c.ez = tree.z + dz / len }
+        }
+    }
 
     /**
      * The final hit: the fall is the original one, only shifted straight back (opposite to the heading), eased in together with it, so the eye
@@ -538,5 +557,7 @@ class GameEngine(
         const val FOREST_POLLEN_COUNT = 24
         /** How far outside a trunk's collision footprint the eye stays during the fall after the final hit (m). */
         const val FALL_CLEAR = .45
+        const val BODY_RADIUS = .16        // the runner's body radius used for trunk contact (see Simulation.kt)
+        const val EYE_TRUNK_CLEAR = .22    // the least distance of the eye from the bark: more than the near plane (0.1 m) and the stride's sway
     }
 }
