@@ -42,12 +42,15 @@ class FollowBehaviorTest {
         var ghosts = 0          // ghost escapes started
         var passes = 0          // times it went from ahead of the player to behind him
         var turned = 0.0; var travelled = 0.0   // for how winding its way is
+        var maxRatio = 0.0      // its fastest pace against the player's (1.0 = the same)
+        var maxAccel = 0.0      // its sharpest change of pace outside an escape (m/s^2)
+        var turnNear = 0.0; var nNear = 0; var turnFar = 0.0; var nFar = 0   // its mean turning rate while the player is near (< 17 m) / far (> 26 m)
         var maxTurn = 0.0       // its sharpest turn outside an escape (rad/s): the runner's own best is FREEROAM_TURN
         fun pct(n: Int) = if (steps == 0) 0.0 else 100.0 * n / steps
         fun line(tag: String) = "FOLLOW $tag | lost=$lost sec=${"%.0f".format(steps / 60.0)} gap avg/min/max=${"%.1f".format(if (steps == 0) 0.0 else gapSum / steps)}/" +
             "${"%.1f".format(gapMin)}/${"%.1f".format(gapMax)} behind=${"%.1f".format(pct(behind))}% toward=${"%.1f".format(pct(toward))}% " +
             "stall=${"%.1f".format(longestStall)}s ghost=${"%.1f".format(ghost / 60.0)}s escapes=$escapes ghosts=$ghosts passes=$passes " +
-            "maxTurn=${"%.2f".format(maxTurn)}rad/s inTrunk=$inTrunk winding=${"%.0f".format(if (travelled > 0) 100.0 * turned / travelled else 0.0)}rad/100m"
+            "maxTurn=${"%.2f".format(maxTurn)}rad/s ratio=${"%.2f".format(maxRatio)} accel=${"%.1f".format(maxAccel)}m/s2 turn near/far=${"%.2f".format(if (nNear > 0) turnNear / nNear else 0.0)}/${"%.2f".format(if (nFar > 0) turnFar / nFar else 0.0)} inTrunk=$inTrunk winding=${"%.0f".format(if (travelled > 0) 100.0 * turned / travelled else 0.0)}rad/100m"
     }
 
     private fun hardE(s: Simulation, t: Tree): Double {
@@ -87,6 +90,7 @@ class FollowBehaviorTest {
         var winX = s.fox; var winZ = s.foz; var winT = 0.0; var stall = 0.0
         var prevPath = 0; var prevGhost = 0.0
         var wasEscaping = false
+        var prevFov = s.fov
         var armed = false
         val n = ((seconds + 12.0) * 60).toInt()
         for (i in 0 until n) {
@@ -117,6 +121,9 @@ class FollowBehaviorTest {
             if (!armed && ahead > 3.0) armed = true
             if (armed && ahead < -3.0 && gap < 30.0) { st.passes++; armed = false }
             if (!wasEscaping && s.foPathN == 0 && s.foGhost <= 0.0) st.maxTurn = max(st.maxTurn, abs(wrap(s.foh - prevFoh)) / dt)   // (not the step an escape ends in)
+            if (!wasEscaping && s.foPathN == 0 && s.foGhost <= 0.0) st.maxAccel = max(st.maxAccel, abs(s.fov - prevFov) / dt)
+            st.maxRatio = max(st.maxRatio, s.fov / runnerPace(s)); prevFov = s.fov
+            if (gap < 17.0) { st.turnNear += abs(s.foOmega); st.nNear++ } else if (gap > 26.0) { st.turnFar += abs(s.foOmega); st.nFar++ }
             wasEscaping = s.foPathN > 0 || s.foGhost > 0.0
             if (s.foPathN > 0 && prevPath == 0) st.escapes++
             if (s.foGhost > 0.0 && prevGhost <= 0.0) st.ghosts++
@@ -148,9 +155,11 @@ class FollowBehaviorTest {
             if (st.lost) problems += "the orb was lost: $line"
             if (st.inTrunk > 0) problems += "the orb was inside a trunk: $line"
             if (st.longestStall > 3.0) problems += "the orb stuck for ${st.longestStall} s: $line"
-            if (st.pct(st.behind) > 12.0) problems += "the orb was behind the player too long: $line"
-            if (st.pct(st.toward) > 12.0) problems += "the orb came back at the player too long: $line"
-            if (st.passes > 4) problems += "the orb went past the player ${st.passes} times: $line"
+            if (st.pct(st.behind) > 8.0) problems += "the orb was behind the player too long: $line"
+            if (st.pct(st.toward) > 8.0) problems += "the orb came back at the player too long: $line"
+            if (st.passes > 3) problems += "the orb went past the player ${st.passes} times: $line"
+            if (st.maxRatio > 1.35) problems += "the orb ran away at ${st.maxRatio} x the player's pace: $line"
+            if (st.maxAccel > 8.0) problems += "the orb changed its pace by ${st.maxAccel} m/s2: $line"
             if (st.maxTurn > 1.7) problems += "the orb turned sharper (${st.maxTurn} rad/s) than the player can follow: $line"
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
@@ -174,6 +183,8 @@ class FollowBehaviorTest {
                 println(line)
                 if (st.lost) problems += "the orb was lost: $line"
                 if (st.maxTurn > 1.7) problems += "the orb turned sharper (${st.maxTurn} rad/s) than the player can follow: $line"
+                if (st.maxRatio > 1.35) problems += "the orb ran away at ${st.maxRatio} x the player's pace: $line"
+                if (st.maxAccel > 8.0) problems += "the orb changed its pace by ${st.maxAccel} m/s2: $line"
                 if (st.pct(st.behind) > 10.0) problems += "the orb was behind the player too long: $line"
                 if (st.pct(st.toward) > 10.0) problems += "the orb came back at the player too long: $line"
                 if (st.passes > 3) problems += "the orb went past the player ${st.passes} times: $line"
