@@ -45,11 +45,13 @@ class FollowBehaviorTest {
         var maxRatio = 0.0      // its fastest pace against the player's (1.0 = the same)
         var maxAccel = 0.0      // its sharpest change of pace outside an escape (m/s^2)
         var turnNear = 0.0; var nNear = 0; var turnFar = 0.0; var nFar = 0   // its mean turning rate while the player is near (< 17 m) / far (> 26 m)
+        var closeSteps = 0; var farSteps = 0   // steps nearer than 10 m / farther than 22 m: the orb should let him come closer now and then, and open the gap again
+        var besideT = 0.0; var longestBeside = 0.0   // the longest time it stayed abreast of the player (within 3 m along his heading, nearer than 14 m): it must not wait for him to pass
         var maxTurn = 0.0       // its sharpest turn outside an escape (rad/s): the runner's own best is FREEROAM_TURN
         fun pct(n: Int) = if (steps == 0) 0.0 else 100.0 * n / steps
         fun line(tag: String) = "FOLLOW $tag | lost=$lost sec=${"%.0f".format(steps / 60.0)} gap avg/min/max=${"%.1f".format(if (steps == 0) 0.0 else gapSum / steps)}/" +
             "${"%.1f".format(gapMin)}/${"%.1f".format(gapMax)} behind=${"%.1f".format(pct(behind))}% toward=${"%.1f".format(pct(toward))}% " +
-            "stall=${"%.1f".format(longestStall)}s ghost=${"%.1f".format(ghost / 60.0)}s escapes=$escapes ghosts=$ghosts passes=$passes " +
+            "stall=${"%.1f".format(longestStall)}s ghost=${"%.1f".format(ghost / 60.0)}s escapes=$escapes ghosts=$ghosts passes=$passes close=${"%.1f".format(pct(closeSteps))}% far=${"%.1f".format(pct(farSteps))}% abreast=${"%.1f".format(longestBeside)}s " +
             "maxTurn=${"%.2f".format(maxTurn)}rad/s ratio=${"%.2f".format(maxRatio)} accel=${"%.1f".format(maxAccel)}m/s2 turn near/far=${"%.2f".format(if (nNear > 0) turnNear / nNear else 0.0)}/${"%.2f".format(if (nFar > 0) turnFar / nFar else 0.0)} inTrunk=$inTrunk winding=${"%.0f".format(if (travelled > 0) 100.0 * turned / travelled else 0.0)}rad/100m"
     }
 
@@ -118,6 +120,8 @@ class FollowBehaviorTest {
                 if (abs(tree.x - s.fox) > 4.0 || abs(tree.z - s.foz) > 4.0) continue
                 if (hardE(s, tree) < 1.0) { st.inTrunk++; break }
             }
+            if (gap < 10.0) st.closeSteps++ else if (gap > 22.0) st.farSteps++
+            if (abs(ahead) < 3.0 && gap < 14.0) { st.besideT += dt; st.longestBeside = max(st.longestBeside, st.besideT) } else st.besideT = 0.0
             if (!armed && ahead > 3.0) armed = true
             if (armed && ahead < -3.0 && gap < 30.0) { st.passes++; armed = false }
             if (!wasEscaping && s.foPathN == 0 && s.foGhost <= 0.0) st.maxTurn = max(st.maxTurn, abs(wrap(s.foh - prevFoh)) / dt)   // (not the step an escape ends in)
@@ -157,7 +161,8 @@ class FollowBehaviorTest {
             if (st.longestStall > 3.0) problems += "the orb stuck for ${st.longestStall} s: $line"
             if (st.pct(st.behind) > 8.0) problems += "the orb was behind the player too long: $line"
             if (st.pct(st.toward) > 8.0) problems += "the orb came back at the player too long: $line"
-            if (st.passes > 3) problems += "the orb went past the player ${st.passes} times: $line"
+            if (st.passes > 2) problems += "the orb went past the player ${st.passes} times: $line"
+            if (st.longestBeside > 2.5) problems += "the orb waited abreast of the player for ${st.longestBeside} s: $line"
             if (st.maxRatio > 1.35) problems += "the orb ran away at ${st.maxRatio} x the player's pace: $line"
             if (st.maxAccel > 8.0) problems += "the orb changed its pace by ${st.maxAccel} m/s2: $line"
             if (st.maxTurn > 1.7) problems += "the orb turned sharper (${st.maxTurn} rad/s) than the player can follow: $line"
@@ -187,7 +192,8 @@ class FollowBehaviorTest {
                 if (st.maxAccel > 8.0) problems += "the orb changed its pace by ${st.maxAccel} m/s2: $line"
                 if (st.pct(st.behind) > 10.0) problems += "the orb was behind the player too long: $line"
                 if (st.pct(st.toward) > 10.0) problems += "the orb came back at the player too long: $line"
-                if (st.passes > 3) problems += "the orb went past the player ${st.passes} times: $line"
+                if (st.passes > 2) problems += "the orb went past the player ${st.passes} times: $line"
+            if (st.longestBeside > 2.5) problems += "the orb waited abreast of the player for ${st.longestBeside} s: $line"
             }
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())

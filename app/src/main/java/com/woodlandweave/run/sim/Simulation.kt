@@ -148,8 +148,10 @@ const val FOLLOW_NO_BACK = 1.7       // while the runner is within FOLLOW_NO_BAC
 const val FOLLOW_AWAY_PULL = 2.0     // its steering is pulled back towards "straight away from the runner" (rad/s per rad) once its heading is more than ~20 deg off that, so it never turns back to meet him
 const val FOLLOW_MATCH = 0.85        // the orb never turns sharper than this share of what the runner can (FREEROAM_TURN at his pace, scaled by how fast it goes against him): its arc must be one he can follow. Its ordinary steering, a dart's swing and a slide round a trunk share this one budget (they used to add up to twice the runner's rate, so he could not follow a dart and it went by beside him); an escape out of a pocket is exempt
 const val FOLLOW_RATIO_MIN = 0.85    // its pace against the runner's: never below this...
-const val FOLLOW_LURE_GAP = 0.8     // while it lets the runner close in it aims for this share of the catch distance
-const val FOLLOW_LURE_MAX = 6.0     // ...for at most this long (s), then draws away again
+const val FOLLOW_LURE_GAP = 1.0     // while it lets the runner close in it aims for this share of the catch distance (it never waits for him: its pace stays at FOLLOW_LURE_MIN of his)
+const val FOLLOW_LURE_MIN = 0.97    // ...so he cannot run up to it and past it, which would leave it behind him
+const val FOLLOW_LURE_ABORT = 1.35  // and the closing-in ends at this share of the catch distance (or when it is less than 4 m ahead of him)
+const val FOLLOW_LURE_MAX = 4.0     // ...at the latest after this long (s), then it draws away again
 const val FOLLOW_RECOVER_ADD = 4.0  // after being nearly caught it opens the gap by this much more than the cruise gap (m)
 const val FOLLOW_RATIO_MAX = 1.22    // ...and never above this (it used to sprint away at 1.5-2.7 x and be lost; nothing goes that much faster than the one it leads)
 const val FOLLOW_GAP_GAIN = 0.025    // how much its pace follows the gap: 1 m short of the gap it wants is +2.5 % (1 m too far, -2.5 %)
@@ -981,11 +983,12 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // A rhythm instead of a constant gap: it cruises, now and then it lets the runner come closer (never when it has just escaped a pocket),
     // and once he is near it draws away again, opening the gap wider than the cruise gap before it settles.
     s.foMoodT -= dt
+    val aheadOfRunner = (s.fox - s.x) * -sin(s.heading) + (s.foz - s.z) * -cos(s.heading)   // how far in front of the runner (along his heading) the orb is
     when (s.foMood) {
         0 -> if (s.foMoodT <= 0.0) {
             if (gap > 1.15 * catchD && gap < 30.0 && s.foGhost <= 0.0 && s.foEscapeT <= 0.0 && s.foAge > 3.0) { s.foMood = 1; s.foMoodT = FOLLOW_LURE_MAX } else s.foMoodT = 1.0
         }
-        1 -> if (gap < catchD) { s.foBoost = max(s.foBoost, 0.12); s.foMood = 2; s.foMoodT = 3.5 }
+        1 -> if (gap < catchD * FOLLOW_LURE_ABORT || aheadOfRunner < 4.0) { s.foBoost = max(s.foBoost, 0.12); s.foMood = 2; s.foMoodT = 3.5 }
              else if (s.foMoodT <= 0.0) { s.foMood = 0; s.foMoodT = 4.0 + 6.0 * (0.5 + 0.5 * sin(1.7 * t + s.foPhase)) }
         else -> if (s.foMoodT <= 0.0 && gap >= (cruiseGap + FOLLOW_RECOVER_ADD) * 0.95) { s.foMood = 0; s.foMoodT = 4.0 + 6.0 * (0.5 + 0.5 * sin(1.7 * t + s.foPhase)) }
     }
@@ -996,7 +999,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     s.foAssist += (assistWant - s.foAssist) * min(1.0, dt * (if (assistWant > s.foAssist) 0.25 else 0.12))
     if (gap < catchD && s.foMood != 1) s.foBoost = max(s.foBoost, ((catchD - gap) / catchD).coerceIn(0.0, 1.0) * 0.10)
     s.foBoost *= exp(-1.1 * dt)
-    val ratio = (1.0 + FOLLOW_GAP_GAIN * (gapGoal - gap)).coerceIn(if (s.foMood == 1) 0.78 else FOLLOW_RATIO_MIN, FOLLOW_RATIO_MAX) * live * (1.0 + s.foBoost) *
+    val ratio = (1.0 + FOLLOW_GAP_GAIN * (gapGoal - gap)).coerceIn(if (s.foMood == 1) FOLLOW_LURE_MIN else FOLLOW_RATIO_MIN, FOLLOW_RATIO_MAX) * live * (1.0 + s.foBoost) *
         (1.0 - 0.10 * s.foAssist) * (1.0 - FOLLOW_BEND * min(1.0, abs(s.foOmega) / turnCap))
     val target = runner * ratio.coerceIn(0.7, FOLLOW_RATIO_MAX + 0.08)
     s.fov += ((target - s.fov) * min(1.0, dt / FOLLOW_SPEED_TAU)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
