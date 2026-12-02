@@ -6,6 +6,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -28,6 +29,7 @@ class RunTrace(private val log: RunLog) {
     private var prevKick = -1.0
     private var prevIntro = false
     private var closest = 1e9
+    private var prevH = 0.0; private var prevHT = 0.0; private var lastLineT = -1.0; private var trunk = "-"; private var nextCheck = 0.0
 
     fun flush() = log.flush()
 
@@ -41,15 +43,21 @@ class RunTrace(private val log: RunLog) {
         val follow = s.mode == GameMode.FOLLOW
         if (s.hits > prevHits) { log.line("  t=${f1(runT)} HIT #${s.hits} at (${f1(s.x)}, ${f1(s.z)})" + (if (follow) " orb gap=${f1(gap(s))}" else "")); prevHits = s.hits }
         if (follow) followEvents(s)
-        if (runT >= nextSample) {
-            nextSample = runT + (if (follow) SAMPLE_FOLLOW else SAMPLE_OTHER)
-            log.line(if (follow) followLine(s) else plainLine(s))
+        // His own way is recorded too (to learn from how he goes round trunks): where he is, how fast he turns, the nearest trunk within 5 m
+        // ahead of him (edge distance / bearing). While a trunk is that near the lines come every 0.1 s, so that the whole dodge is on record.
+        if (runT >= nextCheck) { nextCheck = runT + 0.1; trunk = trunkAhead(s) }
+        val dense = trunk != "-" && runT - lastLineT >= 0.1
+        if (runT >= nextSample || dense) {
+            if (runT >= nextSample) nextSample = runT + (if (follow) SAMPLE_FOLLOW else SAMPLE_OTHER)
+            lastLineT = runT
+            log.line((if (follow) followLine(s) else plainLine(s)) + mine(s))
+            prevH = s.heading; prevHT = runT
         }
         if (phase == Phase.FALLING || phase == Phase.FALLEN || phase == Phase.MENU) end(s)
     }
 
     private fun begin(s: Simulation) {
-        inRun = true; runT = 0.0; nextSample = 0.0; prevHits = 0; prevBeh = -1; prevPath = 0; prevGhost = 0.0; prevKick = -1.0; prevIntro = false; closest = 1e9
+        inRun = true; runT = 0.0; nextSample = 0.0; prevHits = 0; prevBeh = -1; prevPath = 0; prevGhost = 0.0; prevKick = -1.0; prevIntro = false; closest = 1e9; prevH = s.heading; prevHT = 0.0; lastLineT = -1.0; trunk = "-"; nextCheck = 0.0
         val lv = levelOf(s.difficulty)
         log.beginRun("mode=${s.mode} level=${s.difficulty} treeGap=${lv.treeGap} accel=${lv.accel} maxSpeed=${lv.maxSpeed}" +
             (if (s.mode == GameMode.FOLLOW) " plan=${s.foPlan} side=${f1(s.foLat0)}" else ""))
@@ -98,6 +106,26 @@ class RunTrace(private val log: RunLog) {
             (if (ahead < -3.0) " BEHIND" else "") + (if (s.foPathN > 0) " esc" else "") + (if (s.foGhost > 0.0) " ghost" else "") + (if (s.foEpi == 1) " turn-off" else if (s.foEpi == 2) " turn-back" else "")
         return "t=${f1(runT)} d=${s.distance.roundToInt()} v=${f1(rv)} h=${deg(s.heading)} | gap=${f1(g)} ahead=${f1(ahead)} side=${f1(side)} brg=${deg(bearing)} " +
             "ov=${f1(s.fov)}(x${"%.2f".format(if (rv > 0.0) s.fov / rv else 0.0)}) beh=${name(s.foBeh)} om=${"%+.2f".format(s.foOmega)} free=${f1(s.foFree)} hits=${s.hits}$tag"
+    }
+
+    private fun mine(s: Simulation): String {
+        val w = if (runT > prevHT + 1e-6) wrap(s.heading - prevH) / (runT - prevHT) * 180.0 / PI else 0.0
+        return " me=(${f1(s.x)},${f1(s.z)}) w=${"%+d".format(w.roundToInt())} tr=$trunk"
+    }
+
+    /** The nearest standing trunk within 5 m, in front of him: "edge distance m/bearing deg" (+ bearing = to his left), or "-". */
+    private fun trunkAhead(s: Simulation): String {
+        val fx = -sin(s.heading); val fz = -cos(s.heading)
+        var best = 1e9; var bear = 0.0
+        for (tree in s.nearRunner.get(s, s.x, s.z)) {
+            if (s.cleared.contains(tree.id)) continue
+            val dx = tree.x - s.x; val dz = tree.z - s.z
+            if (dx * fx + dz * fz < -0.3) continue
+            val (cx, cz) = tree.collisionRadii
+            val edge = hypot(dx, dz) - max(cx, cz)
+            if (edge < best) { best = edge; bear = wrap(atan2(-dx, -dz) - s.heading) }
+        }
+        return if (best > 5.0) "-" else "${f1(best)}/${deg(bear)}"
     }
 
     private fun gap(s: Simulation) = hypot(s.fox - s.x, s.foz - s.z)

@@ -16,6 +16,8 @@ A Follow line (4 a second; other modes 1 a second, `t d v h hits`):
 - `gap` distance to the orb, `ahead` how far in front of him along his heading (negative = behind), `side` + = to his right,
   `brg` bearing of the orb from his heading (+ = left, the same as the edge glow).
 - `ov` orb pace (and its ratio to his), `beh` WIND / DRIFT / FLEE, `om` its turning rate (rad/s), `free` how far its look-ahead found the way free (m).
+- `me=(x,z)` his place, `w` his turning rate (deg/s, + = left) and `tr=edge/bearing` the nearest trunk within 5 m in front of him (edge distance in m, bearing in degrees,
+  + = to his left; `-` = none). While a trunk is that near the lines come every 0.1 s, so that his whole dodge is on record.
 - Tags at the end: `TOWARD` (the orb is heading back at him, within 30 m), `BEHIND` (more than 3 m behind him), `intro`, `esc` (escape path), `ghost`.
 - Events between the lines: behaviour changes, escape / ghost escape, near catches, hits, the end of the intro, the end of the run and why.
 
