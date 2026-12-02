@@ -7,6 +7,8 @@ import com.woodlandweave.run.audio.Haptics
 import com.woodlandweave.run.audio.Sting
 import com.woodlandweave.run.data.Settings
 import com.woodlandweave.run.data.SettingsRepo
+import com.woodlandweave.run.diag.RunLog
+import com.woodlandweave.run.diag.RunTrace
 import com.woodlandweave.run.gl.GlassState
 import com.woodlandweave.run.sim.*
 import kotlinx.coroutines.CoroutineScope
@@ -56,7 +58,10 @@ class GameEngine(
     private val repo: SettingsRepo,
     val audio: ForestAudio,
     private val haptics: Haptics,
+    /** The diary of the runs (see RunTrace); the settings save it as a .txt. */
+    val runLog: RunLog = RunLog(),
 ) {
+    private val trace = RunTrace(runLog)
     val sim = Simulation()
     val camera = CameraPose()
     /** Where the UI's glass panels are, for the effect pass's backdrop blur. */
@@ -162,7 +167,7 @@ class GameEngine(
     }
 
     fun pause() = post {
-        if (requestPause(sim)) { touch = 0.0; publish(force = true) }
+        if (requestPause(sim)) { touch = 0.0; trace.flush(); publish(force = true) }
     }
 
     fun resume() = post {
@@ -221,6 +226,7 @@ class GameEngine(
         val lookMode = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
         steeringNow = if (lookMode && abs(touch) > 0.06) touch.coerceIn(-1.0, 1.0) else getSteering(touchMode, touch, tilt)
         stepSimulation(s, steeringNow, raw)
+        trace.onStep(s, raw)
         handleEvents(raw)
         updateCamera(raw)
         publish(force = false)

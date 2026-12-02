@@ -103,6 +103,9 @@ class Actions(
     val setFx: (String, Float) -> Unit,
     val setDev: (String, Float) -> Unit,
     val audioStatus: () -> String,
+    val runLogInfo: () -> String,
+    val saveRunLog: () -> Unit,
+    val clearRunLog: () -> Unit,
     val finish: () -> Unit,
 )
 
@@ -619,6 +622,11 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
                 val audioInfo by produceState("", a) { while (true) { value = a.audioStatus(); delay(500) } }
                 SettingRow("Audio", hint = audioInfo.ifEmpty { null }) { OnOff(s.sound, a.setSound) }
                 SettingRow("Haptics") { OnOff(s.haptics, a.setHaptics) }
+                // The diary of every run (with the Follow orb's track): saved as a .txt to send in when something looks wrong.
+                val logInfo by produceState(a.runLogInfo(), a) { while (true) { value = a.runLogInfo(); delay(1000) } }
+                SettingRow("Run log", hint = logInfo) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pill("Save .txt", false) { a.saveRunLog() }; Pill("Clear", false) { a.clearRunLog() } }
+                }
                 VersionLine(onFiveTaps = { devOpen = true })
                 if (devOpen) DeveloperBlock(s, a)
             }

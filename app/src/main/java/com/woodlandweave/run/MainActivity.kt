@@ -4,6 +4,10 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import com.woodlandweave.run.diag.RunLog
+import java.io.File
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -43,7 +47,13 @@ class MainActivity : ComponentActivity() {
 
         repo = SettingsRepo(applicationContext)
         audio = ForestAudio(applicationContext).also { it.start() }
-        engine = GameEngine(lifecycleScope, repo, audio, Haptics(applicationContext))
+        val runLog = RunLog(File(filesDir, "run-log.txt")).also {
+            it.appInfo = try {
+                val info = packageManager.getPackageInfo(packageName, 0)
+                "v${info.versionName}(${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)})"
+            } catch (_: Exception) { "" }
+        }
+        engine = GameEngine(lifecycleScope, repo, audio, Haptics(applicationContext), runLog)
         gameView = GameView(this, engine)
         updates = UpdateController(this, lifecycleScope)
         tilt = TiltSensor(this, rotation = {
@@ -55,6 +65,16 @@ class MainActivity : ComponentActivity() {
                 engine.applySettings(s)
                 requestedOrientation = if (s.anyOrientation) ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                 else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        }
+
+        // Settings, Run log, Save: the system's "save as" asks where; the text of every run since the log was last cleared goes into the file.
+        val saveLog = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            if (uri != null) {
+                val ok = try {
+                    contentResolver.openOutputStream(uri)?.use { it.write(runLog.text().toByteArray(Charsets.UTF_8)) } != null
+                } catch (_: Exception) { false }
+                Toast.makeText(this, if (ok) "Run log saved" else "Could not save the run log", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -71,6 +91,9 @@ class MainActivity : ComponentActivity() {
             setFx = { k, v -> lifecycleScope.launch { repo.setFx(k, v) } },
             setDev = { k, v -> lifecycleScope.launch { repo.setDev(k, v) } },
             audioStatus = { audio.status() },
+            runLogInfo = { runLog.summary() },
+            saveRunLog = { saveLog.launch("woodland-run-log.txt") },
+            clearRunLog = { runLog.clear() },
             finish = { finish() },
         )
         setContent { ForestApp(engine, gameView, actions, updates) }

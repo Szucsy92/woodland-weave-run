@@ -1,0 +1,110 @@
+package com.woodlandweave.run.diag
+
+import com.woodlandweave.run.sim.*
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Writes what happens in a run into the [RunLog]: a header at the start, a line a few times a second, the events (hits, the Follow orb's
+ * behaviour changes, escapes, near catches) and how the run ended. Called once a frame with the simulation; it only reads it.
+ * In Follow mode a line says where the orb is relative to the runner (ahead / to the side, bearing, gap), what it does (pace against his, turn,
+ * behaviour, how far its look-ahead found the way free) and whether it is heading back at him ("TOWARD"), which is what to look for when
+ * it comes at the runner or goes behind him.
+ */
+class RunTrace(private val log: RunLog) {
+    private var prevPhase = Phase.MENU
+    private var inRun = false
+    private var runT = 0.0
+    private var nextSample = 0.0
+    private var prevHits = 0
+    private var prevBeh = -1
+    private var prevPath = 0
+    private var prevGhost = 0.0
+    private var prevKick = -1.0
+    private var prevIntro = false
+    private var closest = 1e9
+
+    fun flush() = log.flush()
+
+    fun onStep(s: Simulation, dt: Double) {
+        val phase = s.phase
+        if (!inRun && (phase == Phase.AWAKENING) && (prevPhase == Phase.MENU || prevPhase == Phase.FALLEN)) begin(s)
+        prevPhase = phase
+        if (!inRun) return
+        if (s.pause != PauseState.NONE) return
+        runT += dt
+        val follow = s.mode == GameMode.FOLLOW
+        if (s.hits > prevHits) { log.line("  t=${f1(runT)} HIT #${s.hits} at (${f1(s.x)}, ${f1(s.z)})" + (if (follow) " orb gap=${f1(gap(s))}" else "")); prevHits = s.hits }
+        if (follow) followEvents(s)
+        if (runT >= nextSample) {
+            nextSample = runT + (if (follow) SAMPLE_FOLLOW else SAMPLE_OTHER)
+            log.line(if (follow) followLine(s) else plainLine(s))
+        }
+        if (phase == Phase.FALLING || phase == Phase.FALLEN || phase == Phase.MENU) end(s)
+    }
+
+    private fun begin(s: Simulation) {
+        inRun = true; runT = 0.0; nextSample = 0.0; prevHits = 0; prevBeh = -1; prevPath = 0; prevGhost = 0.0; prevKick = -1.0; prevIntro = false; closest = 1e9
+        val lv = levelOf(s.difficulty)
+        log.beginRun("mode=${s.mode} level=${s.difficulty} treeGap=${lv.treeGap} accel=${lv.accel} maxSpeed=${lv.maxSpeed}" +
+            (if (s.mode == GameMode.FOLLOW) " plan=${s.foPlan} side=${f1(s.foLat0)}" else ""))
+    }
+
+    private fun end(s: Simulation) {
+        inRun = false
+        val why = when {
+            s.mode == GameMode.FOLLOW && gap(s) > FOLLOW_FAIL - 1.0 -> "the orb was lost (gap ${f1(gap(s))} m)"
+            s.hits >= MAX_IMPACTS -> "too many hits (${s.hits})"
+            s.phase == Phase.MENU -> "left to the menu"
+            else -> "phase ${s.phase}"
+        }
+        log.line("  END t=${f1(runT)} distance=${s.distance.roundToInt()} m hits=${s.hits} reason: $why" +
+            (if (s.mode == GameMode.FOLLOW) " closest sampled orb gap=${f1(closest)} m" else ""))
+        log.flush()
+    }
+
+    private fun followEvents(s: Simulation) {
+        if (s.foBeh != prevBeh) { if (prevBeh >= 0) log.line("  t=${f1(runT)} BEHAVIOUR ${name(prevBeh)} -> ${name(s.foBeh)} gap=${f1(gap(s))}"); prevBeh = s.foBeh }
+        if (s.foPathN > 0 && prevPath == 0) log.line("  t=${f1(runT)} ESCAPE path planned (${s.foPathN} points) gap=${f1(gap(s))}")
+        prevPath = s.foPathN
+        if (s.foGhost > 0.0 && prevGhost <= 0.0) log.line("  t=${f1(runT)} GHOST escape through the trunks gap=${f1(gap(s))}")
+        prevGhost = s.foGhost
+        if (s.foKick >= 0.0 && prevKick < 0.0) log.line("  t=${f1(runT)} NEARLY CAUGHT gap=${f1(gap(s))}")
+        prevKick = s.foKick
+        if (prevIntro && !s.foIntro) log.line("  t=${f1(runT)} INTRO over, the orb is ahead (gap=${f1(gap(s))})")
+        prevIntro = s.foIntro
+    }
+
+    private fun plainLine(s: Simulation) =
+        "t=${f1(runT)} d=${s.distance.roundToInt()} v=${f1(runnerPace(s))} h=${deg(s.heading)} hits=${s.hits}"
+
+    private fun followLine(s: Simulation): String {
+        val dx = s.fox - s.x; val dz = s.foz - s.z
+        val g = hypot(dx, dz)
+        if (!s.foIntro && g < closest) closest = g
+        val fx = -sin(s.heading); val fz = -cos(s.heading)
+        val ahead = dx * fx + dz * fz
+        val side = dx * cos(s.heading) + dz * -sin(s.heading)               // + = to his right
+        val bearing = wrap(atan2(-dx, -dz) - s.heading)                       // + = to his left (the same as the edge glow)
+        val rv = runnerPace(s)
+        // Heading at him: the orb's own heading against the line from it to the runner (|angle| < 60 deg: it is coming at him).
+        val toward = if (g > 1e-6) -((-sin(s.foh)) * dx + (-cos(s.foh)) * dz) / g else 0.0
+        val tag = (if (s.foIntro) " intro" else "") + (if (toward > 0.5 && g < 30.0 && s.foGhost <= 0.0) " TOWARD" else "") +
+            (if (ahead < -3.0) " BEHIND" else "") + (if (s.foPathN > 0) " esc" else "") + (if (s.foGhost > 0.0) " ghost" else "")
+        return "t=${f1(runT)} d=${s.distance.roundToInt()} v=${f1(rv)} h=${deg(s.heading)} | gap=${f1(g)} ahead=${f1(ahead)} side=${f1(side)} brg=${deg(bearing)} " +
+            "ov=${f1(s.fov)}(x${"%.2f".format(if (rv > 0.0) s.fov / rv else 0.0)}) beh=${name(s.foBeh)} om=${"%+.2f".format(s.foOmega)} free=${f1(s.foFree)} hits=${s.hits}$tag"
+    }
+
+    private fun gap(s: Simulation) = hypot(s.fox - s.x, s.foz - s.z)
+    private fun name(b: Int) = when (b) { FOLLOW_WIND -> "WIND"; FOLLOW_DRIFT -> "DRIFT"; else -> "FLEE" }
+    private fun f1(x: Double) = "%.1f".format(x)
+    private fun deg(r: Double) = "%+d".format((wrap(r) * 180.0 / PI).roundToInt())
+    private fun wrap(a: Double): Double { var d = a; while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI; return d }
+
+    private companion object { const val SAMPLE_FOLLOW = 0.25; const val SAMPLE_OTHER = 1.0 }
+}
