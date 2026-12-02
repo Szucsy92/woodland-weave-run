@@ -153,7 +153,7 @@ const val FOLLOW_EPI_SPAN = 0.2      // ...up to this much more
 const val FOLLOW_EPI_PAUSE = 3.0      // the pause between two episodes (s)...
 const val FOLLOW_EPI_PAUSE_SPAN = 4.5 // ...up to this much more
 const val FOLLOW_EPI_FREE = 20.0      // an episode starts only when the way ahead is free this far (m)
-const val FOLLOW_EPI_BACK_MAX = 6.0   // the way back may take this long at most (s)
+const val FOLLOW_EPI_BACK_MAX = 8.0   // the way back may take this long at most (s)
 const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
 const val FOLLOW_GHOST_TTC = 0.6     // a pocket is not left by a planned way when the runner needs less than this long (s) to reach the orb: it slips straight on (the run log: planned at 8.5 m, he ran past)
 const val FOLLOW_GHOST_SWITCH = 0.5  // ...and a way already being flown turns into the same straight dash when he gets that near
@@ -211,7 +211,7 @@ const val FOLLOW_PINNED = 0.15       // it is pinned, not merely slow, when it c
 const val FOLLOW_BEHIND = 9.0   // how far behind the runner it starts (m)
 const val FOLLOW_SIDE = 4.0     // and how far to the side (m)
 const val FOLLOW_PASS = 2.4     // how far to the side it is while it passes him, close enough to be in the picture (m)
-const val FOLLOW_INTRO_TIME = 2.57   // the whole overtaking (s): was 2.07, the extra 0.5 s is spent beside the runner (FOLLOW_BESIDE_FROM..TO)
+const val FOLLOW_INTRO_TIME = 3.3   // the whole overtaking (s): was 2.07, the extra 0.5 s is spent beside the runner (FOLLOW_BESIDE_FROM..TO)
 const val FOLLOW_BESIDE_FROM = 0.5   // it is level with the runner's back (2 m behind him) from here (s)
 const val FOLLOW_BESIDE_TO = 1.35    // and 2 m in front of him at this moment (s): the slow, visible part of the pass (0.85 s, was 0.33 s)
 const val FOLLOW_SHOW = 1.0    // it enters the picture when it is this far ahead of the runner: the lens kick and the sound start then (m)
@@ -664,7 +664,7 @@ class Simulation {
     var foLoopT = 0.0; var foLoopX = 0.0; var foLoopZ = 0.0; var foLoopPath = 0.0   // loop check: time, place at the start of the window, path covered in it
     val foNear = ArrayList<Tree>(64)              // scratch for keepOrbOutOfTrunks: the standing trunks round the orb, filtered once per call
     var foPlanB = 0; var foPhaseB = 0.0; var foBlendT = -1.0; var foNextSwitch = 9.0; var foSeg = 0   // the plan it is crossfading into (blend time < 0: idle), when the next switch starts, how many so far
-    var foEpiW = 0.0; var foEpi = 0; var foEpiT = 0.0; var foEpiH0 = 0.0; var foEpiDir = 1.0; var foEpiAmt = 0.0; var foEpiNext = 0.0; var foEpiN = 0   // turn episode: phase (0 none, 1 off, 2 back), time in phase, heading before, side, size, next start, count
+    var foGhostH = 0.0; var foEpiHold = 0.6; var foEpiW = 0.0; var foEpi = 0; var foEpiT = 0.0; var foEpiH0 = 0.0; var foEpiDir = 1.0; var foEpiAmt = 0.0; var foEpiNext = 0.0; var foEpiN = 0   // turn episode: phase (0 none, 1 off, 2 back), time in phase, heading before, side, size, next start, count
     var foPlanF = 0.0; var foGapGoal = 0.0; var foAlert = 0.0; var foAssist = 0.0; var foAge = 0.0; var foSnapV = 0.0; var foBoost = 0.0; var foBeh = FOLLOW_DRIFT   // (foBeh: which of the three behaviours it is in)  low-passed route wish, seconds since the intro ended, swing rate (rad/s), burst of speed left (share)
     // The escape: a way out of a pocket of trunks is planned on a grid (see orbPlanEscape) and followed as a smooth curve.
     val foPathX = DoubleArray(FOLLOW_PATH_MAX); val foPathZ = DoubleArray(FOLLOW_PATH_MAX)
@@ -1184,7 +1184,8 @@ private fun followTurnWish(s: Simulation, t: Double, step: Double, awayH: Double
         if (t < s.foEpiNext || s.foBeh == FOLLOW_FLEE || s.foEscapeT > 0.0 || s.foFree < FOLLOW_EPI_FREE || s.foAge < 12.0) return 0.0
         // Near the runner the turn is small, far from him it may be bigger.
         val far = smooth01((gap - 10.0) / 12.0)
-        val amt = (FOLLOW_EPI_MIN + FOLLOW_EPI_SPAN * hash(s.foEpiN, (s.foPhase * 1000.0).toInt(), 5501)) * (0.7 + 0.6 * far)
+        val amt = (FOLLOW_EPI_MIN + FOLLOW_EPI_SPAN * hash(s.foEpiN, (s.foPhase * 1000.0).toInt(), 5501)) * (0.7 + 0.9 * far)
+        s.foEpiHold = 0.6 + 2.6 * far   // far from him it holds the new heading for long (a long straight way), near him only briefly
         var dir = if (hash(s.foEpiN, (s.foPhase * 1000.0).toInt(), 7717) < 0.5) -1.0 else 1.0
         // never to the side that turns it towards the runner: it must stay within ~50 deg of the way straight away from him
         if (abs(wrapPi(s.foh + dir * amt - awayH)) > 0.9) dir = -dir
@@ -1203,7 +1204,7 @@ private fun followTurnWish(s: Simulation, t: Double, step: Double, awayH: Double
         s.foEpi = 0; s.foEpiNext = t + FOLLOW_EPI_PAUSE + FOLLOW_EPI_PAUSE_SPAN * hash(s.foEpiN, 91, 3187)
         return 0.0
     }
-    if (s.foEpiT < 0.6) return 0.0
+    if (s.foEpiT < s.foEpiHold) return 0.0
     return -sign(off) * FOLLOW_EPI_RATE * min(1.0, 0.25 + abs(off) / 0.3)   // eases off as it nears the old heading
 }
 
@@ -1555,6 +1556,7 @@ private fun startGhostEscape(s: Simulation) {
     val away = lead + wrapPi(lineAway - lead).coerceIn(-1.2, 1.2)
     s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz
     s.foPathX[1] = s.fox - sin(away) * 14.0; s.foPathZ[1] = s.foz - cos(away) * 14.0
+    s.foGhostH = away     // the dash keeps this heading: steering for a fixed point 14 m off made it circle that point at full turn (the run log)
     s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0; s.foGhost = FOLLOW_GHOST_TIME; s.foClear = 0.30
 }
 
@@ -1577,8 +1579,8 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     var j = s.foPathI
     while (j < last && hypot(s.foPathX[j] - s.fox, s.foPathZ[j] - s.foz) < lookD) j++
     val tx = s.foPathX[j]; val tz = s.foPathZ[j]
-    val err = wrapPi(atan2(-(tx - s.fox), -(tz - s.foz)) - s.foh)
-    val goal = (err * 2.5).coerceIn(-rate, rate)
+    val err = if (s.foGhost > 0.0) wrapPi(s.foGhostH - s.foh) else wrapPi(atan2(-(tx - s.fox), -(tz - s.foz)) - s.foh)
+    val goal = (err * 2.5).coerceIn(-rate, rate) * (if (s.foGhost > 0.0) 0.7 else 1.0)
     s.foOmega += (goal - s.foOmega).coerceIn(-FOLLOW_ESCAPE_ACCEL * dt, FOLLOW_ESCAPE_ACCEL * dt)
     s.foh += s.foOmega * dt
     // Slower in a sharp turn, but only a little: it is the runner who must not catch up with it (the log: at 0.6 x his pace he ran past it and it ended behind him).
