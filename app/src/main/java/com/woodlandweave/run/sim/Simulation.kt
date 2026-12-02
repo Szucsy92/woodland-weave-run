@@ -116,7 +116,7 @@ const val FREEROAM_TURN = 1.5
 
 // Follow mode: a red orb leads the way, the runner has to keep up with it wherever it goes.
 const val FOLLOW_START = 14.0   // the orb's distance ahead of the runner at the start (m)
-const val FOLLOW_GAP = 11.0     // the gap it keeps when all goes well: it slows when the runner falls behind, hurries when he closes in
+const val FOLLOW_GAP = 8.5      // the gap it keeps when all goes well: it slows when the runner falls behind, hurries when he closes in
 const val FOLLOW_PLANS = 3      // how many different routes the orb can take (one is chosen at the start of every run, never the same twice in a row)
 const val FOLLOW_FAIL = 34.0    // farther behind than this and the orb is lost: the run is over (m)
 const val FOLLOW_CATCH = 8.0    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
@@ -130,6 +130,8 @@ const val FOLLOW_BLEND = 4.5         // ...by crossfading into the next plan ove
 const val FOLLOW_ROUTE_GAIN = 0.6    // how much of the route waves' turning wish is used: at 1.0 their headings swung +-80 deg and more (0.8 rad/s at 0.55 rad/s), which looked as winding; 0.45 keeps the character, with gentle arcs
 const val FOLLOW_PLAN_EASE = 2.1     // how quickly the route's turning wish is low-passed (1/s): no sudden wish, no sharp turn
 const val FOLLOW_SNAP_RATE = 1.8     // the fastest a dart / escape swing turns the heading (rad/s)
+const val FOLLOW_RHYTHM = 3.0        // the gap it wants swings by this much (m, up to 1.45 x with the slow wave) round the cruise gap: it comes in and drifts out again, about every 12 s
+const val FOLLOW_RHYTHM_W = 0.5      // ...at this angular speed (rad/s); a slow wave of the old kind (0.17) rides on it
 const val FOLLOW_DEEPEN = 1.8        // after the intro the orb eases this much farther ahead (m) over ~9 s, as if it went deeper into the forest
 const val FOLLOW_FAST_CATCH = 0.5    // at full speed the "nearly caught" distance is this much larger (share): a fast game does not let him come as close
 const val FOLLOW_FAST_GAP = 2.5      // ...and the gap the orb keeps is this much larger (m)
@@ -169,7 +171,7 @@ const val FOLLOW_LEAD_FROM = 0.35   // the aim is bent towards the runner's head
 const val FOLLOW_LEAD_GAIN = 1.0    // ...by this much per rad beyond that...
 const val FOLLOW_LEAD_MAX = 0.6     // ...and by 0.6 rad (35 deg) at most
 const val FOLLOW_FLEE_AWAY = 1.0   // in FLEE the look-ahead charges this much more for a heading off "straight away from the runner"
-const val FOLLOW_GAP_GAIN = 0.025    // how much its pace follows the gap: 1 m short of the gap it wants is +2.5 % (1 m too far, -2.5 %)
+const val FOLLOW_GAP_GAIN = 0.04     // how much its pace follows the gap: 1 m short of the gap it wants is +4 % (1 m too far, -4 %); quick enough to follow the rhythm above
 const val FOLLOW_BEND = 0.18         // it eases up to this much into a bend (share of the pace), as a runner does
 const val FOLLOW_ACC = 3.5           // the most it speeds up (m/s^2) and...
 const val FOLLOW_DEC = 5.0           // ...slows down (m/s^2): a pace that is eased in and out, never a jump
@@ -992,7 +994,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // so it speeds up and slows down as a runner does: never a jump, never by more than the runner could follow.
     val turnCap = FOLLOW_MATCH * FREEROAM_TURN * (s.fov / runner).coerceIn(0.7, 1.3)
     val live = 1.0 + 0.04 * sin(0.53 * t + 0.7) + 0.02 * sin(1.31 * t + 2.2)
-    val cruiseGap = FOLLOW_GAP + FOLLOW_FAST_GAP * fast + FOLLOW_DEEPEN * smooth01((s.foAge - 1.0) / 8.0) + 1.1 * sin(0.17 * t + s.foPhase)
+    val cruiseGap = max(0.8 * catchD, FOLLOW_GAP + FOLLOW_FAST_GAP * fast + FOLLOW_DEEPEN * smooth01((s.foAge - 1.0) / 8.0) +
+        FOLLOW_RHYTHM * (sin(FOLLOW_RHYTHM_W * t + 1.7 * s.foPhase) + 0.45 * sin(0.17 * t + s.foPhase)))   // (never nearer than 0.8 x the catch distance)
     // Which behaviour: by the distance, with a gap between going in and coming out of each (hysteresis). After a pocket escape it is not flung back
     // into a flee: the choice is made from where it is, as always.
     s.foBeh = when {
@@ -1040,7 +1043,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val mood = 1.0 + 0.2 * sin(0.13 * t + s.foPhase) + 0.1 * sin(0.37 * t + 2.0 * s.foPhase)
     val ramp = smooth01(s.foAge / 2.5)
     // The weave grows with the distance: close to the runner it goes straight (he must see where it is going), far from him it winds.
-    val zig = when (s.foBeh) { FOLLOW_WIND -> 1.0; FOLLOW_DRIFT -> 0.6; else -> 0.2 }   // the weave: full when it winds far off, a little in the middle, none when it flees
+    val zig = when (s.foBeh) { FOLLOW_WIND -> 1.0; FOLLOW_DRIFT -> 0.8; else -> 0.45 }   // the weave: full when it winds far off, a little in the middle, none when it flees
     val wish = (route * mood * FOLLOW_ROUTE_GAIN + 0.05 * sin(2.3 * t + s.foPhase * 2.1) + 0.03 * sin(3.9 * t + s.foPhase)) * ramp * zig
     s.foPlanF += (wish - s.foPlanF) * min(1.0, dt * FOLLOW_PLAN_EASE)
     // It never turns its route back towards the runner: a wish that would swing it round to face him is damped (up to 55 %), whichever
