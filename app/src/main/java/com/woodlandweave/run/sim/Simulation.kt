@@ -1467,19 +1467,23 @@ private fun startGhostEscape(s: Simulation) {
 private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Double) {
     s.foPathT += dt
     val last = s.foPathN - 1
-    while (s.foPathI < last && hypot(s.foPathX[s.foPathI] - s.fox, s.foPathZ[s.foPathI] - s.foz) < 0.9) s.foPathI++
+    val rate = FOLLOW_TURN_RATE + FOLLOW_ESCAPE_TURN + 0.4 * fast
+    // The smallest circle it can fly is v / rate (6 m at 15 m/s). A point nearer than that, to the side, can never be reached: it would fly round it
+    // (the run log showed an escape of 10 s going round and round the runner). So it aims at least 1.4 turning radii ahead, and a waypoint counts as
+    // passed once it is nearer than half of that.
+    val lookD = max(2.2 + 0.1 * s.fov, 1.4 * s.fov / rate)
+    while (s.foPathI < last && hypot(s.foPathX[s.foPathI] - s.fox, s.foPathZ[s.foPathI] - s.foz) < max(0.9, 0.5 * lookD)) s.foPathI++
     var j = s.foPathI
-    val lookD = 2.2 + 0.1 * s.fov   // the faster it goes, the farther ahead it aims: a longer, rounder arc
     while (j < last && hypot(s.foPathX[j] - s.fox, s.foPathZ[j] - s.foz) < lookD) j++
     val tx = s.foPathX[j]; val tz = s.foPathZ[j]
     val err = wrapPi(atan2(-(tx - s.fox), -(tz - s.foz)) - s.foh)
-    val rate = FOLLOW_TURN_RATE + FOLLOW_ESCAPE_TURN + 0.4 * fast
     val goal = (err * 2.5).coerceIn(-rate, rate)
     s.foOmega += (goal - s.foOmega).coerceIn(-FOLLOW_ESCAPE_ACCEL * dt, FOLLOW_ESCAPE_ACCEL * dt)
     s.foh += s.foOmega * dt
-    val vt = runner * (0.5 + 0.5 * max(0.0, cos(err)))   // slower in a sharp turn, never below half the runner's pace
+    // Slower in a sharp turn, but only a little: it is the runner who must not catch up with it (the log: at 0.6 x his pace he ran past it and it ended behind him).
+    val vt = runner * (0.85 + 0.15 * max(0.0, cos(err)))
     s.fov += ((vt - s.fov) * min(1.0, dt / 0.4)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
-    val done = (s.foPathI >= last && hypot(s.foPathX[last] - s.fox, s.foPathZ[last] - s.foz) < 1.5) || s.foPathT > 9.0 || (s.foPathN == 2 && s.foPathT > FOLLOW_GHOST_TIME)   // (two points: the ghost's straight line, which is over exactly when foGhost runs out: no tail with the hard edges back and the path still followed)
+    val done = (s.foPathI >= last && hypot(s.foPathX[last] - s.fox, s.foPathZ[last] - s.foz) < (if (s.foPathN > 2) max(1.5, 0.6 * lookD) else 1.5)) || s.foPathT > 5.0 || (s.foPathN == 2 && s.foPathT > FOLLOW_GHOST_TIME)   // (two points: the ghost's straight line, which is over exactly when its time is)
     if (done) {
         s.foPathN = 0; s.foClear = FOLLOW_CLEAR; s.foGhost = 0.0; s.foEscapeT = FOLLOW_ESCAPE_TIME
         s.foPlanT = 0.0; s.foGoal = s.foOmega        // it chooses its way again at once, starting from the turn it is on

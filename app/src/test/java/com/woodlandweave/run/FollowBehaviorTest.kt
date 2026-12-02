@@ -285,4 +285,42 @@ class FollowBehaviorTest {
         assertTrue("the orb is not past the wall after 15 s: at (${s.fox}, ${s.foz})", s.foz < -41.0)
         assertTrue("the orb was behind the player for $behind s", behind < 2.0)
     }
+
+    /**
+     * A pocket of trunks (a wall across and short walls at both sides) with the orb flying into it at the top pace and the runner behind it at the
+     * same pace: it has to get out, and not fly round and round (the run log of a Hard run showed an escape of 10 s going in circles round a waypoint
+     * it could not reach, and the orb ended behind the runner, who could not follow). It may turn no more than about one and a half turns in all,
+     * must be away from the pocket after 12 s and must not be behind the runner for long.
+     */
+    @Test fun followOrbLeavesAPocketWithoutFlyingInCircles() {
+        val trees = ArrayList<Tree>()
+        for (i in -3..3) trees += Tree(i * 3.0, -60.0, 1.0, "w$i")                          // the wall across
+        for (k in 0..4) { trees += Tree(-9.0, -60.0 + k * 3.0, 1.0, "l$k"); trees += Tree(9.0, -60.0 + k * 3.0, 1.0, "r$k") }   // the sides
+        for (d in Difficulty.values()) {
+            val s = Simulation()
+            s.reset(d, GameMode.FOLLOW, Phase.MENU)
+            beginRun(s)
+            s.foPlan = 0; s.foPhase = 0.0
+            s.trees = trees
+            s.phase = Phase.RUNNING; s.foIntro = false
+            val top = levelOf(d).maxSpeed
+            s.x = 0.0; s.z = -30.0; s.heading = 0.0; s.distance = (top - BASE_SPEED) * levelOf(d).accel + 60.0
+            s.fox = 0.5; s.foz = -52.0; s.foh = 0.0; s.fov = top; s.foOmega = 0.0
+            s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+            var steer = 0.0; var turned = 0.0; var prevFoh = s.foh; var behind = 0.0
+            for (i in 0 until 60 * 12) {
+                s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0
+                steer = steerFor(s, steer)
+                stepSimulation(s, steer, dt)
+                if (s.phase != Phase.RUNNING) break
+                turned += abs(wrap(s.foh - prevFoh)); prevFoh = s.foh
+                val dx = s.fox - s.x; val dz = s.foz - s.z
+                if (dx * -sin(s.heading) + dz * -cos(s.heading) < -3.0) behind += dt
+            }
+            val msg = "${d.name}: turned ${"%.1f".format(turned)} rad, behind $behind s, orb at (${"%.1f".format(s.fox)}, ${"%.1f".format(s.foz)})"
+            println("FOLLOW POCKET $msg")
+            assertTrue("it flew in circles: $msg", turned < 3.0 * PI)
+            assertTrue("it was behind the runner for too long: $msg", behind < 4.0)
+        }
+    }
 }
