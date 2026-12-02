@@ -24,26 +24,23 @@ Result (8 seeds x start pace / top pace per level, 50 s each = 800 s per level):
 ("new" = look-ahead with wf 8, L1 1.8, wa 1.2; wedges that remain are at the top pace of the denser levels, where the turning radius that matches the
 runner's own (v / (0.85 x 1.5 rad/s)) is larger than the gaps between trunks.)
 
-## v11: letting the runner close in, without waiting for him (`v11/`)
+## v11: three behaviours (`v11/`)
 
-`v11/orbsim.py` is a fuller model of the *current* rules (pace controller, route waves, away cone, look-ahead, wedge check) with a pursuit player, and it
-measures what the user sees: share of time closer than 10 m / farther than 22 m, passes (the orb ahead -> behind), time abreast, bearing rate.
-Run: `cd docs/follow-orb-motion-model/v11 && PYTHONPATH=. python3 cmp.py` (about 2 min).
+The user's wish: it lets the runner come closer and then moves away; winding only when far; near, it flees away from him without ever getting behind
+him or circling; no waiting. v11 chooses one of three behaviours from its distance (with hysteresis): WIND (far, > 20 m, full route waves), DRIFT
+(middle, a straight calm way, aims to let him in to ~1.3 x the catch distance) and FLEE (< 1.4 x the catch distance until 1.9 x: no weave, the look-ahead
+charges more for any heading off "straight away", the gap goal opens to cruise + 2 m). The pace ratio never goes below 0.95 (v10: 0.85, which was the
+"waiting" that let him run up to it and past it).
 
-Findings (4 seeds x 3 levels x start/top pace, 50 s):
+`v11/orbsim.py` models the rules of v10 with a pursuit player (`PYTHONPATH=. python3 cmp.py`, ~2 min). 3 seeds x 3 levels x start/top pace, 50 s:
 
-| rules | close <10 m | passes | wedges |
-|-------|------------:|-------:|-------:|
-| v10 (constant gap ~15-21 m) | 1.4 % | 0 | 5 |
-| lure slows to 0.85 x runner | 5.2 % | 1 | 9 |
-| lure at >= 0.97 x runner, ends at 1.35 x catch distance (**v11**) | 3.2 % | 1 | 9 |
+| variant | far >22 m | close <10 m | passes | abreast (s) | wedges |
+|---|--:|--:|--:|--:|--:|
+| v10 | 2.5 % | 1.4 % | 0 | 0 | 5/24 runs |
+| three behaviours (**v11**) | 9.7 % | 1.4 % | 0 | 0 | 6/18 runs |
+| ...with the heading cone and the hard turn of an earlier try | 12 % | 5 % | 2-3 | 1.7 | 20-24 |
+| ...letting him in closer (drift 1.0-1.1, flee 1.2-1.25) | 0 % | 3.4-4.7 % | 1 | 0.7-2.5 | 12-14 |
 
-- Waiting (the orb slower than the runner) is what lets him run up to it and past it, so it ends behind him. v11 therefore never goes below 0.97 x his
-  pace while it lets him come closer, ends that phase at 1.35 x the catch distance or when it is less than 4 m ahead of him, and then opens the gap
-  4 m wider than the cruise gap (`FOLLOW_RECOVER_ADD`) before it cruises again.
-- Winding grows with the distance (from 11 m, full at 21 m); inside 22 m the look-ahead charges more for a heading off "straight away" (up to 2.8 vs 1.2).
-- The model's player is a perfect chaser and the model has no escape planner or intro, so absolute numbers are only a guide.
-
-Ideas from the older docs, not done: the pinch walls of `follow-orb-stuck-fix` (two trunks with no gap between them as one obstacle; the grid
-planner `orbPlanEscape` covers it now), `orbFreeRun`/`orbEscape` (dead code, removed in v8, so its README describes code that is gone).
-Idea not done: a direction hysteresis for the near flee (keep the side it fled to for ~2 s) if CI logs show it flipping sides.
+Letting him in closer and the stronger turn towards "straight away" both made it pass him or wedge more in the model, so v11 keeps the safe setting;
+the model's player is a perfect chaser (it overstates how often he gets close). Tuning knobs: `FOLLOW_DRIFT_GAP`, `FOLLOW_FLEE_IN/OUT`, `FOLLOW_FLEE_AWAY`.
+Not done: a side hysteresis for the flee (keep the side for ~2 s) if the CI lines show it flipping.

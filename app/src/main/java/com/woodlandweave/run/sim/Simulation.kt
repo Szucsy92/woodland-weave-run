@@ -147,20 +147,27 @@ const val FOLLOW_GHOST_TIME = 2.2    // how long the last-resort escape may slip
 const val FOLLOW_NO_BACK = 1.7       // while the runner is within FOLLOW_NO_BACK_RANGE, an escape never aims more than this far (rad, ~97 deg) off the way straight away from him
 const val FOLLOW_AWAY_PULL = 2.0     // its steering is pulled back towards "straight away from the runner" (rad/s per rad) once its heading is more than ~20 deg off that, so it never turns back to meet him
 const val FOLLOW_MATCH = 0.85        // the orb never turns sharper than this share of what the runner can (FREEROAM_TURN at his pace, scaled by how fast it goes against him): its arc must be one he can follow. Its ordinary steering, a dart's swing and a slide round a trunk share this one budget (they used to add up to twice the runner's rate, so he could not follow a dart and it went by beside him); an escape out of a pocket is exempt
-const val FOLLOW_RATIO_MIN = 0.85    // its pace against the runner's: never below this...
-const val FOLLOW_LURE_GAP = 1.0     // while it lets the runner close in it aims for this share of the catch distance (it never waits for him: its pace stays at FOLLOW_LURE_MIN of his)
-const val FOLLOW_LURE_MIN = 0.97    // ...so he cannot run up to it and past it, which would leave it behind him
-const val FOLLOW_LURE_ABORT = 1.35  // and the closing-in ends at this share of the catch distance (or when it is less than 4 m ahead of him)
-const val FOLLOW_LURE_MAX = 4.0     // ...at the latest after this long (s), then it draws away again
-const val FOLLOW_RECOVER_ADD = 4.0  // after being nearly caught it opens the gap by this much more than the cruise gap (m)
+const val FOLLOW_RATIO_MIN = 0.95    // its pace against the runner's: never below this (below ~0.9 it was waiting for him and he ran up to it and past it)...
 const val FOLLOW_RATIO_MAX = 1.22    // ...and never above this (it used to sprint away at 1.5-2.7 x and be lost; nothing goes that much faster than the one it leads)
+// The three behaviours of the Follow orb, chosen by its distance from the runner (with hysteresis, so it never flickers between them):
+//   FOLLOW_WIND  (far)   it winds, with the route waves at their full strength, and keeps the cruise gap;
+//   FOLLOW_DRIFT (middle) it lets him come closer: a straight, calm way at his pace (never slower: it does not wait for him);
+//   FOLLOW_FLEE  (near)  it flees straight away from him, harder the nearer he is, opening the gap again; no weave, no turning back, never past him.
+const val FOLLOW_WIND = 0
+const val FOLLOW_DRIFT = 1
+const val FOLLOW_FLEE = 2
+const val FOLLOW_FLEE_IN = 1.4     // it starts to flee nearer than this share of the catch distance...
+const val FOLLOW_FLEE_OUT = 1.9    // ...and stops when he is farther than this share
+const val FOLLOW_WIND_IN = 20.0    // it starts to wind farther than this (m)...
+const val FOLLOW_WIND_OUT = 17.0   // ...and stops closer than this
+const val FOLLOW_DRIFT_GAP = 1.3   // in DRIFT it aims for this share of the catch distance: it lets him close in to about here
+const val FOLLOW_FLEE_GAP = 2.0    // in FLEE it aims for the cruise gap plus this (m)
+const val FOLLOW_FLEE_AWAY = 1.0   // in FLEE the look-ahead charges this much more for a heading off "straight away from the runner"
 const val FOLLOW_GAP_GAIN = 0.025    // how much its pace follows the gap: 1 m short of the gap it wants is +2.5 % (1 m too far, -2.5 %)
 const val FOLLOW_BEND = 0.18         // it eases up to this much into a bend (share of the pace), as a runner does
 const val FOLLOW_ACC = 3.5           // the most it speeds up (m/s^2) and...
 const val FOLLOW_DEC = 5.0           // ...slows down (m/s^2): a pace that is eased in and out, never a jump
 const val FOLLOW_SPEED_TAU = 0.5     // the time constant (s) with which its pace follows the wanted pace, inside those limits
-const val FOLLOW_ZIG_NEAR = 11.0     // the route's weave grows with the distance: none while the runner is closer than this (m), where he must see which way it goes...
-const val FOLLOW_ZIG_SPAN = 10.0     // ...and all of it from this much farther
 const val FOLLOW_LOOK0 = 10.0        // how far ahead it looks for trunks: this much (m) plus FOLLOW_LOOK1 per m/s of its pace (at most FOLLOW_LOOK_MAX): it sees a bay long before it is in it
 const val FOLLOW_LOOK1 = 1.8
 const val FOLLOW_LOOK_MAX = 34.0
@@ -639,7 +646,7 @@ class Simulation {
     var foLoopT = 0.0; var foLoopX = 0.0; var foLoopZ = 0.0; var foLoopPath = 0.0   // loop check: time, place at the start of the window, path covered in it
     val foNear = ArrayList<Tree>(64)              // scratch for keepOrbOutOfTrunks: the standing trunks round the orb, filtered once per call
     var foPlanB = 0; var foPhaseB = 0.0; var foBlendT = -1.0; var foNextSwitch = 9.0; var foSeg = 0   // the plan it is crossfading into (blend time < 0: idle), when the next switch starts, how many so far
-    var foPlanF = 0.0; var foAssist = 0.0; var foAge = 0.0; var foSnapV = 0.0; var foBoost = 0.0; var foMood = 0; var foMoodT = 3.0   // follow mood (0 cruise, 1 lets him close in, 2 draws away again) and its timer;  low-passed route wish, seconds since the intro ended, swing rate (rad/s), burst of speed left (share)
+    var foPlanF = 0.0; var foAssist = 0.0; var foAge = 0.0; var foSnapV = 0.0; var foBoost = 0.0; var foBeh = FOLLOW_DRIFT   // (foBeh: which of the three behaviours it is in)  low-passed route wish, seconds since the intro ended, swing rate (rad/s), burst of speed left (share)
     // The escape: a way out of a pocket of trunks is planned on a grid (see orbPlanEscape) and followed as a smooth curve.
     val foPathX = DoubleArray(FOLLOW_PATH_MAX); val foPathZ = DoubleArray(FOLLOW_PATH_MAX)
     var foPathN = 0; var foPathI = 0; var foPathT = 0.0; var foPathTry = 0   // waypoints, the one it is heading for, seconds on the path, how roomy a way it may take (0..2)
@@ -665,7 +672,7 @@ class Simulation {
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
-        foMood = 0; foMoodT = 3.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
+        foBeh = FOLLOW_DRIFT; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foClear = FOLLOW_CLEAR; foGhost = 0.0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
@@ -980,26 +987,23 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val turnCap = FOLLOW_MATCH * FREEROAM_TURN * (s.fov / runner).coerceIn(0.7, 1.3)
     val live = 1.0 + 0.04 * sin(0.53 * t + 0.7) + 0.02 * sin(1.31 * t + 2.2)
     val cruiseGap = FOLLOW_GAP + FOLLOW_FAST_GAP * fast + FOLLOW_DEEPEN * smooth01((s.foAge - 1.0) / 8.0) + 1.5 * sin(0.17 * t + s.foPhase)
-    // A rhythm instead of a constant gap: it cruises, now and then it lets the runner come closer (never when it has just escaped a pocket),
-    // and once he is near it draws away again, opening the gap wider than the cruise gap before it settles.
-    s.foMoodT -= dt
-    val aheadOfRunner = (s.fox - s.x) * -sin(s.heading) + (s.foz - s.z) * -cos(s.heading)   // how far in front of the runner (along his heading) the orb is
-    when (s.foMood) {
-        0 -> if (s.foMoodT <= 0.0) {
-            if (gap > 1.15 * catchD && gap < 30.0 && s.foGhost <= 0.0 && s.foEscapeT <= 0.0 && s.foAge > 3.0) { s.foMood = 1; s.foMoodT = FOLLOW_LURE_MAX } else s.foMoodT = 1.0
-        }
-        1 -> if (gap < catchD * FOLLOW_LURE_ABORT || aheadOfRunner < 4.0) { s.foBoost = max(s.foBoost, 0.12); s.foMood = 2; s.foMoodT = 3.5 }
-             else if (s.foMoodT <= 0.0) { s.foMood = 0; s.foMoodT = 4.0 + 6.0 * (0.5 + 0.5 * sin(1.7 * t + s.foPhase)) }
-        else -> if (s.foMoodT <= 0.0 && gap >= (cruiseGap + FOLLOW_RECOVER_ADD) * 0.95) { s.foMood = 0; s.foMoodT = 4.0 + 6.0 * (0.5 + 0.5 * sin(1.7 * t + s.foPhase)) }
+    // Which behaviour: by the distance, with a gap between going in and coming out of each (hysteresis). After a pocket escape it is not flung back
+    // into a flee: the choice is made from where it is, as always.
+    s.foBeh = when {
+        s.foBeh == FOLLOW_FLEE && gap > FOLLOW_FLEE_OUT * catchD -> FOLLOW_DRIFT
+        s.foBeh != FOLLOW_FLEE && gap < FOLLOW_FLEE_IN * catchD -> FOLLOW_FLEE
+        s.foBeh == FOLLOW_DRIFT && gap > FOLLOW_WIND_IN -> FOLLOW_WIND
+        s.foBeh == FOLLOW_WIND && gap < FOLLOW_WIND_OUT -> FOLLOW_DRIFT
+        else -> s.foBeh
     }
-    val gapGoal = when (s.foMood) { 1 -> FOLLOW_LURE_GAP * catchD; 2 -> cruiseGap + FOLLOW_RECOVER_ADD; else -> cruiseGap }
+    val gapGoal = when (s.foBeh) { FOLLOW_WIND -> cruiseGap; FOLLOW_FLEE -> cruiseGap + FOLLOW_FLEE_GAP; else -> FOLLOW_DRIFT_GAP * catchD }
     // Quiet help, never a harder run: while the runner lags far behind (from ~22 m) the orb calms down and slows a little more, and goes
     // back to normal, slowly, once he is back in range.
     val assistWant = ((gap - 22.0) / 18.0).coerceIn(0.0, 1.0)
     s.foAssist += (assistWant - s.foAssist) * min(1.0, dt * (if (assistWant > s.foAssist) 0.25 else 0.12))
-    if (gap < catchD && s.foMood != 1) s.foBoost = max(s.foBoost, ((catchD - gap) / catchD).coerceIn(0.0, 1.0) * 0.10)
+    if (gap < catchD) s.foBoost = max(s.foBoost, ((catchD - gap) / catchD).coerceIn(0.0, 1.0) * 0.10)
     s.foBoost *= exp(-1.1 * dt)
-    val ratio = (1.0 + FOLLOW_GAP_GAIN * (gapGoal - gap)).coerceIn(if (s.foMood == 1) FOLLOW_LURE_MIN else FOLLOW_RATIO_MIN, FOLLOW_RATIO_MAX) * live * (1.0 + s.foBoost) *
+    val ratio = (1.0 + FOLLOW_GAP_GAIN * (gapGoal - gap)).coerceIn(FOLLOW_RATIO_MIN, FOLLOW_RATIO_MAX) * live * (1.0 + s.foBoost) *
         (1.0 - 0.10 * s.foAssist) * (1.0 - FOLLOW_BEND * min(1.0, abs(s.foOmega) / turnCap))
     val target = runner * ratio.coerceIn(0.7, FOLLOW_RATIO_MAX + 0.08)
     s.fov += ((target - s.fov) * min(1.0, dt / FOLLOW_SPEED_TAU)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
@@ -1030,7 +1034,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val mood = 1.0 + 0.2 * sin(0.13 * t + s.foPhase) + 0.1 * sin(0.37 * t + 2.0 * s.foPhase)
     val ramp = smooth01(s.foAge / 2.5)
     // The weave grows with the distance: close to the runner it goes straight (he must see where it is going), far from him it winds.
-    val zig = smooth01((gap - FOLLOW_ZIG_NEAR) / FOLLOW_ZIG_SPAN) * (if (s.foMood == 2) 0.25 else 1.0)
+    val zig = when (s.foBeh) { FOLLOW_WIND -> 1.0; FOLLOW_DRIFT -> 0.35; else -> 0.0 }   // the weave: full when it winds far off, a little in the middle, none when it flees
     val wish = (route * mood * FOLLOW_ROUTE_GAIN + 0.05 * sin(2.3 * t + s.foPhase * 2.1) + 0.03 * sin(3.9 * t + s.foPhase)) * ramp * zig
     s.foPlanF += (wish - s.foPlanF) * min(1.0, dt * FOLLOW_PLAN_EASE)
     // It never turns its route back towards the runner: a wish that would swing it round to face him is damped (up to 55 %), whichever
@@ -1284,8 +1288,6 @@ private val LOOK_ARCS = doubleArrayOf(-1.0, -0.7, -0.45, -0.25, -0.1, 0.0, 0.1, 
  * is left in [Simulation.foFree]. A trunk whose berth it is already inside only counts when the arc goes deeper into it.
  */
 private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double) {
-    // The nearer the runner, the dearer a heading off "straight away": close to him it flees, far from him it may wind.
-    val wAway = FOLLOW_W_AWAY + 1.6 * (1.0 - smooth01((hypot(s.fox - s.x, s.foz - s.z) - 10.0) / 12.0))
     val v = max(s.fov, 4.0)
     val len = min(FOLLOW_LOOK0 + FOLLOW_LOOK1 * v, FOLLOW_LOOK_MAX)
     val q = s.foRoll
@@ -1327,7 +1329,7 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
             if (hit) { free = (k - 1).toDouble(); break }
         }
         val dev = abs(wrapPi(h - awayH))
-        val j = FOLLOW_W_FREE * min(1.0, free / len) - wAway * max(0.0, dev - 0.35) -
+        val j = FOLLOW_W_FREE * min(1.0, free / len) - (FOLLOW_W_AWAY + (if (s.foBeh == FOLLOW_FLEE) FOLLOW_FLEE_AWAY else 0.0)) * max(0.0, dev - 0.35) -
             FOLLOW_W_PLAN * abs(omc - wish) / cap - FOLLOW_W_STEADY * abs(omc - s.foGoal) / cap
         if (j > bestJ) { bestJ = j; bestOm = omc; bestFree = free }
     }

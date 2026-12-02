@@ -61,7 +61,7 @@ def prep(o,near,margin):
 def look(o,keep,hstar,cone,wish,cap,C,gap):
     v=max(o.v,4.0); L=min(10.0+1.8*v,34.0)
     near2=prep(o,trees_near(o.x,o.z,L+6,keep),0.80)
-    waE=C['wa']+(C['wa_near']*(1-sm01((gap-10)/12)) if C['cone'] else 0.0)
+    waE=C['wa']+(C['wa_flee'] if C.get('b3') and o.beh==2 else 0.0)+(C['wa_near']*(1-sm01((gap-10)/12)) if C['cone'] else 0.0)
     bj=-1e18; best=(0.0,L)
     for c in (-1.0,-0.7,-0.45,-0.25,-0.1,0.0,0.1,0.25,0.45,0.7,1.0):
         omc=c*cap; x=o.x; z=o.z; h=o.h; free=L; k=0; hmid=None
@@ -92,9 +92,16 @@ def step(o,t,dt,runner,fast,keep,C,st):
     cap=0.85*1.5*clamp(o.v/runner,0.7,1.3)
     live=1+0.04*math.sin(0.53*t+0.7)+0.02*math.sin(1.31*t+2.2)
     cruise=C['cruise']+3.5*fast*(1 if not C['mood'] else 0.85)+2.5*sm01((o.age-1)/8)+1.5*math.sin(0.17*t+o.ph)
-    # --- mood machine
     goal=cruise
-    if C['mood']:
+    if C.get('b3'):
+        b=o.beh
+        if b==2 and gap>C['flee_out']*catchD: b=1
+        elif b!=2 and gap<C['flee_in']*catchD: b=2
+        elif b==1 and gap>C['wind_in']: b=0
+        elif b==0 and gap<C['wind_out']: b=1
+        o.beh=b
+        goal=[C['g_wind'],C['g_drift']*catchD,C['g_flee']+3.0*fast][b]
+    if C['mood'] and not C.get('b3'):
         o.moodT-=dt
         if o.mood==0:
             if o.moodT<=0 and 1.15*catchD<gap<30 and o.ghost<=0 and o.escT<=0:
@@ -107,7 +114,7 @@ def step(o,t,dt,runner,fast,keep,C,st):
         else:
             if o.moodT<=0 and gap>=(cruise+C['rec_add'])*0.95: o.mood=0; o.moodT=C['cr_min']+C['cr_span']*o.rnd.random()
         goal=cruise if o.mood==0 else (C['lure_gap']*catchD if o.mood==1 else cruise+C['rec_add'])
-    else:
+    elif not C.get('b3'):
         if gap<catchD: o.boost=max(o.boost,clamp((catchD-gap)/catchD,0,1)*C['startle'])
     aw=clamp((gap-22)/18,0,1); o.assist+=(aw-o.assist)*min(1,dt*(0.25 if aw>o.assist else 0.12))
     o.boost*=math.exp(-1.1*dt if not C['mood'] else -0.8*dt)
@@ -129,7 +136,8 @@ def step(o,t,dt,runner,fast,keep,C,st):
     mood_=1+0.2*math.sin(0.13*t+o.ph)+0.1*math.sin(0.37*t+2*o.ph)
     ramp=sm01(o.age/2.5)
     zig=sm01((gap-C['zig0'])/C['zig1'])
-    if C['mood'] and o.mood==2: zig=min(zig,0.25)
+    if C.get('b3'): zig=[1.0,0.35,0.0][o.beh]
+    if C['mood'] and not C.get('b3') and o.mood==2: zig=min(zig,0.25)
     wish=(route*mood_*0.45+0.05*math.sin(2.3*t+o.ph*2.1)+0.03*math.sin(3.9*t+o.ph))*ramp*zig
     o.planF+=(wish-o.planF)*min(1,dt*2.1)
     awayH=math.atan2(-(o.x-rx),-(o.z-rz)); dA=wrap(o.h-awayH)
@@ -202,14 +210,14 @@ def run(cfg,level,seed,start_dist,secs=50.0,player='pursuit',overrides=None):
     o.om=0.0;o.planF=0.0;o.snap=0.0;o.snapV=0.0;o.boost=0.0;o.assist=0.0;o.bias=1.0
     o.stuckT=0.0;o.px=o.x;o.pz=o.z;o.ghost=0.0;o.goal=0.0;o.age=0.6;o.slid=False;o.escT=0.0
     o.plan=seed%3;o.ph=rnd.random()*2*PI;o.planT=0.0;o.free=99;o.planB=0;o.phB=0;o.blend=-1;o.nextSw=9+rnd.random()*7
-    o.mood=0;o.moodT=3.0+3*rnd.random()
+    o.mood=0;o.moodT=3.0+3*rnd.random();o.beh=1
     st=dict(contacts=0,wedges=0,startles=0)
     dt=1/60; steer=0.0; t=0.0; trail=[(o.x,o.z)]
     n=int(secs*60); M=dict(lost=False,sec=0)
     gaps=[];bearing_beside=0;pass_ev=0;inpass=False;maxrate=0.0;ratesN=0;rate_hi=0
     prevlam=None;prevh=o.h;prevv=o.v;amax=0.0;turn_near=[];turn_far=[];rmax=0;rmin=9
     close=mid=far=0; tmax=0.0; cone_viol=0; devnear=0; nnear=0
-    lamhist=[]
+    lamhist=[]; abr=0.0; abr_max=0.0; nflee=0
     for i in range(n):
         runner=min(vmax,BASE+dist/accel); fast=clamp((runner-BASE)/(vmax-BASE),0,1)
         dx=o.x-o.rx; dz=o.z-o.rz
@@ -228,6 +236,9 @@ def run(cfg,level,seed,start_dist,secs=50.0,player='pursuit',overrides=None):
             if not inpass: pass_ev+=1; inpass=True
         elif abs(beta)<1.0: inpass=False
         lamhist.append(lam)
+        ah=dx*(-math.sin(o.rh))+dz*(-math.cos(o.rh))
+        if abs(ah)<3 and gap<14: abr+=dt; abr_max=max(abr_max,abr)
+        else: abr=0.0
         if len(lamhist)>6:
             rate=abs(wrap(lam-lamhist[-7]))/(6*dt)
             if gap<16:
@@ -246,5 +257,5 @@ def run(cfg,level,seed,start_dist,secs=50.0,player='pursuit',overrides=None):
     N=max(1,len(gaps))
     return dict(cfg=cfg,level=level,seed=seed,v0=int(start_dist),lost=M['lost'],gapavg=sum(gaps)/N,gapmin=min(gaps),gapmax=max(gaps),
         close=100*close/N,mid=100*mid/N,far=100*far/N,beside=100*bearing_beside/N,passes=pass_ev,
-        rate_hi=100*rate_hi/max(1,nnear),devnear=100*devnear/max(1,nnear),rmax=rmax,rmin=rmin,amax=amax,
+        abreast=abr_max,rate_hi=100*rate_hi/max(1,nnear),devnear=100*devnear/max(1,nnear),rmax=rmax,rmin=rmin,amax=amax,
         tn=sum(turn_near)/max(1,len(turn_near)),tf=sum(turn_far)/max(1,len(turn_far)),**st)

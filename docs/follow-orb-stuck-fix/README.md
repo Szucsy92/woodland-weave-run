@@ -39,5 +39,3 @@ PORT=port  POLICY=trail python3 bench.py 30   # eredeti
 PORT=port2 POLICY=trail python3 bench.py 30   # javított
 PORT=port2 python3 scen.py                    # a két célzott forgatókönyv
 ```
-
-> Megjegyzés (v11): az itt leírt `orbFreeRun` / `orbEscape` és a pinch-falak azóta kikerültek a kódból; a kitörést az `orbPlanEscape` (rácsos Dijkstra) és a `followEscapePath` végzi. A tesztek közül a `FollowBehaviorTest` az aktuális. Lásd: `docs/follow-orb-motion-model/README.md`.

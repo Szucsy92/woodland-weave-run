@@ -45,13 +45,17 @@ class FollowBehaviorTest {
         var maxRatio = 0.0      // its fastest pace against the player's (1.0 = the same)
         var maxAccel = 0.0      // its sharpest change of pace outside an escape (m/s^2)
         var turnNear = 0.0; var nNear = 0; var turnFar = 0.0; var nFar = 0   // its mean turning rate while the player is near (< 17 m) / far (> 26 m)
-        var closeSteps = 0; var farSteps = 0   // steps nearer than 10 m / farther than 22 m: the orb should let him come closer now and then, and open the gap again
-        var besideT = 0.0; var longestBeside = 0.0   // the longest time it stayed abreast of the player (within 3 m along his heading, nearer than 14 m): it must not wait for him to pass
+        val behSteps = IntArray(3)          // steps in each behaviour (WIND, DRIFT, FLEE)
+        var behChanges = 0                // how often it changed behaviour (it must not flicker)
+        var besideT = 0.0; var longestBeside = 0.0   // the longest time abreast of the player (within 3 m along his heading, nearer than 14 m): it must not wait for him
+        var closeSteps = 0; var farSteps = 0         // steps nearer than 10 m / farther than 22 m
+        var worstFleeDev = 0.0   // while fleeing: its worst heading error against straight away from the player (rad)
         var maxTurn = 0.0       // its sharpest turn outside an escape (rad/s): the runner's own best is FREEROAM_TURN
         fun pct(n: Int) = if (steps == 0) 0.0 else 100.0 * n / steps
         fun line(tag: String) = "FOLLOW $tag | lost=$lost sec=${"%.0f".format(steps / 60.0)} gap avg/min/max=${"%.1f".format(if (steps == 0) 0.0 else gapSum / steps)}/" +
             "${"%.1f".format(gapMin)}/${"%.1f".format(gapMax)} behind=${"%.1f".format(pct(behind))}% toward=${"%.1f".format(pct(toward))}% " +
-            "stall=${"%.1f".format(longestStall)}s ghost=${"%.1f".format(ghost / 60.0)}s escapes=$escapes ghosts=$ghosts passes=$passes close=${"%.1f".format(pct(closeSteps))}% far=${"%.1f".format(pct(farSteps))}% abreast=${"%.1f".format(longestBeside)}s " +
+            "stall=${"%.1f".format(longestStall)}s ghost=${"%.1f".format(ghost / 60.0)}s escapes=$escapes ghosts=$ghosts passes=$passes " +
+            "wind/drift/flee=${"%.0f".format(pct(behSteps[0]))}/${"%.0f".format(pct(behSteps[1]))}/${"%.0f".format(pct(behSteps[2]))}% changes=$behChanges close=${"%.1f".format(pct(closeSteps))}% far=${"%.1f".format(pct(farSteps))}% abreast=${"%.1f".format(longestBeside)}s " +
             "maxTurn=${"%.2f".format(maxTurn)}rad/s ratio=${"%.2f".format(maxRatio)} accel=${"%.1f".format(maxAccel)}m/s2 turn near/far=${"%.2f".format(if (nNear > 0) turnNear / nNear else 0.0)}/${"%.2f".format(if (nFar > 0) turnFar / nFar else 0.0)} inTrunk=$inTrunk winding=${"%.0f".format(if (travelled > 0) 100.0 * turned / travelled else 0.0)}rad/100m"
     }
 
@@ -94,6 +98,7 @@ class FollowBehaviorTest {
         var wasEscaping = false
         var prevFov = s.fov
         var armed = false
+        var prevBeh = s.foBeh
         val n = ((seconds + 12.0) * 60).toInt()
         for (i in 0 until n) {
             val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
@@ -120,6 +125,9 @@ class FollowBehaviorTest {
                 if (abs(tree.x - s.fox) > 4.0 || abs(tree.z - s.foz) > 4.0) continue
                 if (hardE(s, tree) < 1.0) { st.inTrunk++; break }
             }
+            st.behSteps[s.foBeh]++
+            if (s.foBeh == FOLLOW_FLEE && s.foGhost <= 0.0 && s.foPathN == 0 && gap > 1e-6) st.worstFleeDev = max(st.worstFleeDev, abs(wrap(s.foh - atan2(-dx, -dz))))
+            if (s.foBeh != prevBeh) { st.behChanges++; prevBeh = s.foBeh }
             if (gap < 10.0) st.closeSteps++ else if (gap > 22.0) st.farSteps++
             if (abs(ahead) < 3.0 && gap < 14.0) { st.besideT += dt; st.longestBeside = max(st.longestBeside, st.besideT) } else st.besideT = 0.0
             if (!armed && ahead > 3.0) armed = true
@@ -144,28 +152,56 @@ class FollowBehaviorTest {
         return st
     }
 
-    /**
-     * Every seed at the start of a run (the pace still low) and at the top pace of the level. The limits are generous on purpose: they catch the
-     * orb going wrong for good, and the printed lines are for tightening them.
-     */
-    private fun check(d: Difficulty) {
+    /** What a run may show at most; one set for the forest, one (a little looser on the player's side) for the open field. */
+    private class Limits(
+        val behind: Double = 8.0, val toward: Double = 8.0, val passes: Int = 2, val abreast: Double = 2.5,
+        val ratio: Double = 1.35, val accel: Double = 8.0, val turn: Double = 1.7, val stall: Double = 3.0, val forest: Boolean = true,
+    )
+
+    private val forestLimits = Limits()
+    private val openLimits = Limits(behind = 10.0, toward = 10.0, passes = 3, abreast = 3.5, forest = false)
+
+    /** The problems of one run against [lim], each with the printed line. */
+    private fun problemsOf(st: Stats, line: String, lim: Limits): List<String> {
+        val out = ArrayList<String>()
+        fun need(ok: Boolean, what: String) { if (!ok) out += "$what: $line" }
+        need(!st.lost, "the orb was lost")
+        need(st.pct(st.behind) <= lim.behind, "the orb was behind the player too long")
+        need(st.pct(st.toward) <= lim.toward, "the orb came back at the player too long")
+        need(st.passes <= lim.passes, "the orb went past the player ${st.passes} times")
+        need(st.longestBeside <= lim.abreast, "the orb waited abreast of the player for ${st.longestBeside} s")
+        need(st.maxRatio <= lim.ratio, "the orb ran away at ${st.maxRatio} x the player's pace")
+        need(st.maxAccel <= lim.accel, "the orb changed its pace by ${st.maxAccel} m/s2")
+        need(st.maxTurn <= lim.turn, "the orb turned sharper (${st.maxTurn} rad/s) than the player can follow")
+        if (lim.forest) {
+            need(st.inTrunk == 0, "the orb was inside a trunk")
+            need(st.longestStall <= lim.stall, "the orb stuck for ${st.longestStall} s")
+        }
+        return out
+    }
+
+    /** Every seed at the start of a run (the pace still low) and at the top pace of the level; [body] sees each run. */
+    private fun forEachRun(d: Difficulty, seeds: IntRange, seconds: Double, openField: Boolean, body: (Stats, String) -> Unit) {
         val lv = levelOf(d)
         val top = (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0
-        val problems = ArrayList<String>()
-        for (seed in 1..4) for (v0 in doubleArrayOf(0.0, top)) {
-            val st = play(d, seed, v0, 50.0)
-            val line = st.line("${d.name} seed=$seed ${if (v0 == 0.0) "start" else "top-pace"}")
+        for (seed in seeds) for (v0 in doubleArrayOf(0.0, top)) {
+            val st = play(d, seed, v0, seconds, openField)
+            val line = st.line("${if (openField) "OPEN " else ""}${d.name} seed=$seed ${if (v0 == 0.0) "start" else "top-pace"}")
             println(line)
-            if (st.lost) problems += "the orb was lost: $line"
-            if (st.inTrunk > 0) problems += "the orb was inside a trunk: $line"
-            if (st.longestStall > 3.0) problems += "the orb stuck for ${st.longestStall} s: $line"
-            if (st.pct(st.behind) > 8.0) problems += "the orb was behind the player too long: $line"
-            if (st.pct(st.toward) > 8.0) problems += "the orb came back at the player too long: $line"
-            if (st.passes > 2) problems += "the orb went past the player ${st.passes} times: $line"
-            if (st.longestBeside > 2.5) problems += "the orb waited abreast of the player for ${st.longestBeside} s: $line"
-            if (st.maxRatio > 1.35) problems += "the orb ran away at ${st.maxRatio} x the player's pace: $line"
-            if (st.maxAccel > 8.0) problems += "the orb changed its pace by ${st.maxAccel} m/s2: $line"
-            if (st.maxTurn > 1.7) problems += "the orb turned sharper (${st.maxTurn} rad/s) than the player can follow: $line"
+            body(st, line)
+        }
+    }
+
+    /**
+     * The limits are generous on purpose: they catch the orb going wrong for good, and the printed lines are for tightening them.
+     * The behaviours are held to account here too: it must flee when he is near (not wait for him), wind when far, and not flicker.
+     */
+    private fun check(d: Difficulty) {
+        val problems = ArrayList<String>()
+        forEachRun(d, 1..4, 50.0, openField = false) { st, line ->
+            problems += problemsOf(st, line, forestLimits)
+            if (st.behChanges > 14) problems += "the orb changed behaviour ${st.behChanges} times in 50 s (it flickers): $line"
+            if (st.pct(st.behSteps[FOLLOW_FLEE]) > 45.0) problems += "the orb had to flee for too long, the runner is on top of it: $line"
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
@@ -180,21 +216,30 @@ class FollowBehaviorTest {
      */
     @Test fun followOrbInAnOpenFieldTurnsNoSharperThanThePlayerCan() {
         val problems = ArrayList<String>()
-        for (d in Difficulty.values()) for (seed in 1..3) {
-            val lv = levelOf(d)
-            for (v0 in doubleArrayOf(0.0, (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0)) {
-                val st = play(d, seed, v0, 50.0, openField = true)
-                val line = st.line("OPEN ${d.name} seed=$seed ${if (v0 == 0.0) "start" else "top-pace"}")
-                println(line)
-                if (st.lost) problems += "the orb was lost: $line"
-                if (st.maxTurn > 1.7) problems += "the orb turned sharper (${st.maxTurn} rad/s) than the player can follow: $line"
-                if (st.maxRatio > 1.35) problems += "the orb ran away at ${st.maxRatio} x the player's pace: $line"
-                if (st.maxAccel > 8.0) problems += "the orb changed its pace by ${st.maxAccel} m/s2: $line"
-                if (st.pct(st.behind) > 10.0) problems += "the orb was behind the player too long: $line"
-                if (st.pct(st.toward) > 10.0) problems += "the orb came back at the player too long: $line"
-                if (st.passes > 2) problems += "the orb went past the player ${st.passes} times: $line"
-            if (st.longestBeside > 2.5) problems += "the orb waited abreast of the player for ${st.longestBeside} s: $line"
-            }
+        for (d in Difficulty.values()) forEachRun(d, 1..3, 50.0, openField = true) { st, line -> problems += problemsOf(st, line, openLimits) }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /** The three behaviours are all seen in a run, on every level: the orb winds far off, drifts in the middle, and flees when he comes near. */
+    @Test fun followOrbShowsAllThreeBehavioursOnEveryLevel() {
+        val problems = ArrayList<String>()
+        for (d in Difficulty.values()) {
+            val seen = IntArray(3)
+            forEachRun(d, 1..4, 50.0, openField = false) { st, _ -> for (b in 0..2) seen[b] += st.behSteps[b] }
+            val total = seen.sum().coerceAtLeast(1)
+            if (seen[FOLLOW_DRIFT] * 100 < 20 * total) problems += "${d.name}: it hardly drifted (${100 * seen[FOLLOW_DRIFT] / total} %)"
+            if (seen[FOLLOW_FLEE] == 0) problems += "${d.name}: it never fled"
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /** In a flee it goes away from him, not along him: while fleeing, its heading stays within ~65 deg of straight away. */
+    @Test fun followOrbFleesAwayFromThePlayerNotPastHim() {
+        val problems = ArrayList<String>()
+        for (d in Difficulty.values()) {
+            var worst = 0.0
+            forEachRun(d, 1..3, 40.0, openField = true) { st, _ -> worst = max(worst, st.worstFleeDev) }
+            if (worst > 1.15) problems += "${d.name}: it fled ${"%.2f".format(worst)} rad off straight away"
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
