@@ -150,6 +150,8 @@ const val FOLLOW_AWAY_PULL = 2.0     // its steering is pulled back towards "str
 const val FOLLOW_ESCAPE_TURN = 0.6   // an escape may turn this much faster than FOLLOW_TURN_RATE (rad/s, more in a fast game): still the arc of a runner, not a snap...
 const val FOLLOW_ESCAPE_ACCEL = 5.0  // ...and its turning rate changes this fast at most (rad/s^2)
 const val FOLLOW_NO_BACK_TIGHT = 0.8   // the escape first looks for a way within this (rad, ~46 deg) of straight away; only if there is none does it widen to FOLLOW_NO_BACK
+const val FOLLOW_ESCAPE_BACK_COST = 1.2    // an escape path pays this much extra (x the step) for a step towards the runner: going back out the way it came in costs 2.2 x, the way on 1 x
+const val FOLLOW_ESCAPE_RUNNER_CLEAR = 5.0  // (m) an escape path never goes closer than this to the runner, and never behind the line across him (see orbPlanEscape): it cannot slip past him
 const val FOLLOW_NO_BACK_RANGE = 30.0  // (m) so it never slips past him and ends up behind where he cannot see it; if that leaves no way out, the last resort (ghost, straight away) takes it
 const val FOLLOW_PINCH_SLACK = 0.8   // two trunks whose collision edges are closer than twice this are one wall, not a gap: about where their clearance ellipses (FOLLOW_CLEAR each) start to overlap (m)
 const val FOLLOW_PINNED = 0.15       // it is pinned, not merely slow, when it covered less than this share of the expected path over the wedge check
@@ -1321,6 +1323,9 @@ private fun orbDart(s: Simulation, minTurn: Double, maxDev: Double = 1.1, awayWe
  * (13 m or more away) that costs least, with a preference for the side that leads away from the runner. Because it is a real search, it
  * finds the gap if there is one, however winding. The rule is that the orb always gets out: if no way is found with the usual berth round the
  * trunks, one with a smaller berth is tried (0.48, then 0.30 m: the orb is only .46 wide), and if even that fails, [startGhostEscape].
+ * The way is never allowed to go past the runner: a pocket usually opens towards him (that is where the orb came in from), and the cheapest way out
+ * was back out of it, round him and on, i.e. the orb turned round and came at him; now the cells close to him and the ones behind his line are
+ * walls, and every step towards him costs more, so the way leads on, and when there is none the ghost takes it straight away.
  * Returns false when no way was found.
  */
 private fun orbPlanEscape(s: Simulation): Boolean {
@@ -1328,6 +1333,10 @@ private fun orbPlanEscape(s: Simulation): Boolean {
     val ox = s.fox - half; val oz = s.foz - half
     val away = atan2(-(s.fox - s.x), -(s.foz - s.z))
     val backLimit = if (hypot(s.fox - s.x, s.foz - s.z) < FOLLOW_NO_BACK_RANGE) FOLLOW_NO_BACK else 4.0   // 4.0 > pi: no limit
+    val gap0 = hypot(s.fox - s.x, s.foz - s.z)
+    val awx = if (gap0 > 1e-6) (s.fox - s.x) / gap0 else 0.0; val awz = if (gap0 > 1e-6) (s.foz - s.z) / gap0 else 0.0   // unit vector from the runner to the orb
+    val minAhead = min(4.0, 0.5 * gap0)                        // cells must be at least this far ahead of the runner along that vector
+    val runnerClear = min(FOLLOW_ESCAPE_RUNNER_CLEAR, 0.6 * gap0)
     val reach = half + 4.0
     val near = orbTrees(s, reach * 1.4143).filter { trunkStands(s, it) && abs(it.x - s.fox) < reach && abs(it.z - s.foz) < reach }
     val clears = doubleArrayOf(FOLLOW_CLEAR, 0.48, 0.30)
@@ -1365,7 +1374,11 @@ private fun orbPlanEscape(s: Simulation): Boolean {
                 val ni = ci + dxs[k]; val nj = cj + dzs[k]
                 if (ni < 0 || nj < 0 || ni >= n || nj >= n || blocked[nj * n + ni]) continue
                 if (k >= 4 && (blocked[cj * n + ni] || blocked[nj * n + ci])) continue      // no cutting a corner of a wall
-                val nd = dc + (if (k >= 4) 1.4142 else 1.0) * cell
+                val nx = ox + (ni + 0.5) * cell; val nz = oz + (nj + 0.5) * cell
+                if (gap0 > 1.0 && ((nx - s.x) * awx + (nz - s.z) * awz < minAhead || hypot(nx - s.x, nz - s.z) < runnerClear)) continue   // not past the runner
+                val stepLen = if (k >= 4) 1.4142 else 1.0
+                val toward = -(dxs[k] * awx + dzs[k] * awz) / stepLen                       // 1 = straight at the runner, -1 = straight away
+                val nd = dc + stepLen * cell * (1.0 + FOLLOW_ESCAPE_BACK_COST * max(0.0, toward))
                 if (nd < dist[nj * n + ni]) { dist[nj * n + ni] = nd; prev[nj * n + ni] = idx; pq.add(((nd * 100).toLong() shl 14) or (nj * n + ni).toLong()) }
             }
         }
