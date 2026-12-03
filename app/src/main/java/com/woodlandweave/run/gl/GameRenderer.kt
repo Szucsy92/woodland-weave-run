@@ -46,10 +46,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val K_TRUNK_1 = 8; const val K_TRUNK_2 = 9   // (10, 13 and 16 are left free: the third body of each kind)
         const val K_CROWN_1 = 11; const val K_CROWN_2 = 12
         const val K_CROWN_FAR_1 = 14; const val K_CROWN_FAR_2 = 15
-        const val CROWN_LIFT_MAX = 5.0   // the most the canopy is moved to meet its stem top (m)
         // Every species has SHAPES different tree bodies (sway, roots, limbs); shape 0 is the original batch of the species,
         // the others have their own batches after the base kinds. A tree picks its shape from its position.
-        const val SHAPES = Geo.TREE_SHAPES
+        const val SHAPES = 4
         const val KINDS = 17 + 3 * (SHAPES - 1)
         val TRUNK_KINDS = intArrayOf(K_TRUNK, K_TRUNK_1, K_TRUNK_2)
         /** Batch of body shape [shape] of species [species]. */
@@ -442,14 +441,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         Mat.compose(m, 16, tree.x, gy + .05, tree.z,
             0.0, 0.0, 0.0, Mat.XYZ, 3.4 * tree.scale, 1.0, 3.4 * tree.scale)
         val bodyXZ = tree.scale * (.88 + h(313) * .26)
-        // The canopy sits on the stem it belongs to: its lobes were drawn for the species' average stem top, and every shape's stem ends at its own
-        // height, so the crown is lifted or lowered by the difference (the stem's height scale and the crown's own differ, hence the two terms).
-        // It used to hang a few metres off the stem top on some trees (floating lobes).
-        val stemScale = .94 + h(312) * .14
-        val crownScale = tree.scale * (.86 + h(314) * .30)
-        val crownLift = (stemScale * Geo.trunkTop(species, shape) - crownScale * Geo.trunkTopMean(species)).coerceIn(-CROWN_LIFT_MAX, CROWN_LIFT_MAX)
-        Mat.compose(m, 32, tree.x, base + crownLift, tree.z, lx, yaw, lz, Mat.XYZ,
-            bodyXZ, crownScale, bodyXZ)
+        Mat.compose(m, 32, tree.x, base, tree.z, lx, yaw, lz, Mat.XYZ,
+            bodyXZ, tree.scale * (.86 + h(314) * .30), bodyXZ)
         return Prop(tree.id, tree.x, tree.z, intArrayOf(bodyKind(species, shape), K_SHADOW, CROWN_KINDS[species]), m)
     }
 
