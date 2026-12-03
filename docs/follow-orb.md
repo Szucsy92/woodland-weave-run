@@ -9,7 +9,7 @@ and does not go through a trunk unless it is the last resort. Its speed is never
 
 ## Parts, in the order a run meets them
 1. **Intro** (`introAhead`, `placeIntroOrb`, `nudgeIntroOrb`): scripted in the runner's frame, `FOLLOW_INTRO_TIME` = 3.3 s. The orb starts behind him, passes
-   beside him (slowly, `FOLLOW_BESIDE_FROM..TO`), is invisible until it is 1 m ahead, and glides to `FOLLOW_START` (14 m) with a long easing tail (no brake).
+   beside him (slowly, `FOLLOW_BESIDE_FROM..TO`), is invisible until it is 1 m ahead, and glides to `FOLLOW_START` (14 m) with a long easing tail (no brake). Its sideways path is a quintic ease with a sin-squared swing (no sideways speed at either end); a trunk in its way is looked for 22 m ahead, the give is smoothed (2/s) and limited to ~2.4 m/s.
    While it is scripted it looks 12 m ahead: a trunk in its way bends its path sideways from afar (`lead`, an even arc), and the nudge is smoothed (2.6/s).
    The hand-over gives the orb the runner's heading and turning rate and starts its route ease-in (`FOLLOW_INTRO_AGE`).
 2. **Pace**: a ratio controller (`ratio = 1 + GAIN * (gapGoal - gap)`, clamped 0.95..1.22) with a gap rhythm. The gap goal glides between behaviours (no jump).
@@ -24,10 +24,10 @@ and does not go through a trunk unless it is the last resort. Its speed is never
 7. **The runner's rhythm** (`foEnergy`, `foPulse`, `foLeadDir`): a slow measure of how lively he steers makes the episodes a little bigger / more frequent;
    a turn he has stuck to (0.6 s) chooses the side of the next episode (it looks as if it leads him); the same turning rate pulses the orb's light (+14 %).
    None of it steers the orb directly: he cannot drive it, and it never turns at him.
-8. **Bay** (`foBayT`): when every way ahead ends within 8 m for 0.3 s while it is going at speed, it plans its way out at once (`orbPlanEscape`, a grid search),
+8. **Bay** (`foBayT`): when every way ahead ends within 8 m (0.75 x its speed above 10.7 m/s: 11 m at the top pace) for 0.3 s while it is going at speed, it plans its way out at once (`orbPlanEscape`, a grid search),
    not after it is pinned.
 9. **Wedge and escape**: pinned between trunks -> a planned escape path (three tries, each roomier), followed by pure pursuit with the turn eased.
-   Only when the third is blocked as well, or the runner is about to catch it in the pocket: the **ghost dash** (2.2 s, up to 4 s while still inside a trunk).
+   Only when the third is blocked as well, or the runner is about to catch it in the pocket: the **ghost dash** (1.8 s, up to 3 s while still inside a trunk; not again within 3 s of one - a planned way out is tried first; the runner counts as "about to catch it" at 0.4 s of his pace, not 0.6).
    The ghost keeps one heading (never a point it can circle), at most ~70 degrees off the way it faces and through as few trunks as possible (13 headings are tried).
 10. **Nearly caught**: `FOLLOW_CATCH` = 7.4 m (grows with the pace). The warning is a lens kick plus `foAlert`: the orb's light and halo grow from 1.6 x the catch
     distance to the catch reach (fast up, slow down), so the danger is seen before it is felt.
@@ -44,3 +44,9 @@ sampled or written (`RunTrace.enabled`). The format is in `run-log.md`; it recor
 * The runner steers towards the orb with a lag of 0.5-1 s, weaves with a half period of ~1.9 s and ~45 degrees; most of his hits are on a straight run.
 * A fast, dense Hard forest is the critical case: the escape plan must start before the pocket (the bay rule), the ghost is rare (~1 %).
 * The constants are named `FOLLOW_*` at the top of `Simulation.kt`; change one at a time and read the next log (`TURN`/`turn-off`/`turn-back`, `esc`, `ghost` tags).
+
+## Log of 08:25 (3rd of December), what it changed
+* 7.4 s of ghost (two dashes, ~100 m through the trees): the dash is shorter (1.8 / 3 s), the "runner too near" test is 0.4 s of his pace, a second dash within 3 s tries a planned way first.
+* The bay is found earlier at the top pace (the free way at 15 m/s is 1 s long at 15 m).
+* A planned way whose target stays more than ~57 degrees off the heading for 0.9 s is given up (it had circled at 2.5 rad/s for 3 s); the escape pace drops only to 0.92 x his.
+* The intro's sideways jerk (~7 m/s for half a second as a trunk came into range) is gone: longer look-ahead, rate limit, smooth ends.

@@ -127,6 +127,35 @@ class SimulationTest {
         }
     }
 
+    /** The intro's sideways movement is smooth: in the open it never exceeds a few m/s, changes gently, and is nil at the hand-over (no kink as the orb joins him). */
+    @Test fun followIntroSidewaysMoveIsSmooth() {
+        for (seed in 0 until 6) {
+            val s = Simulation()
+            s.mode = GameMode.FOLLOW
+            beginRun(s)
+            s.trees = emptyList()
+            var prevLat = Double.NaN; var prevV = Double.NaN
+            var maxV = 0.0; var maxJump = 0.0; var lastV = 0.0
+            for (i in 0 until 900) {
+                stepSimulation(s, 0.0, 1.0 / 60)
+                if (s.phase != Phase.RUNNING) continue
+                if (!s.foIntro) break
+                val dx = s.fox - s.x; val dz = s.foz - s.z
+                val lat = dx * kotlin.math.cos(s.heading) + dz * -kotlin.math.sin(s.heading)
+                if (!prevLat.isNaN()) {
+                    val v = (lat - prevLat) * 60.0
+                    maxV = maxOf(maxV, kotlin.math.abs(v))
+                    if (!prevV.isNaN()) maxJump = maxOf(maxJump, kotlin.math.abs(v - prevV) * 60.0)   // m/s2
+                    prevV = v; lastV = v
+                }
+                prevLat = lat
+            }
+            assertTrue("sideways speed in the intro $maxV (seed $seed)", maxV < 4.5)
+            assertTrue("sideways acceleration in the intro $maxJump (seed $seed)", maxJump < 14.0)
+            assertTrue("sideways speed at the hand-over $lastV (seed $seed)", kotlin.math.abs(lastV) < 0.6)
+        }
+    }
+
     /** The Follow orb never goes through a trunk: not in the intro, not on its route, not after a dart. */
     @Test fun followOrbNeverEntersATrunk() {
         for (steer in doubleArrayOf(-0.6, 0.0, 0.6)) {
