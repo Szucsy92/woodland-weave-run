@@ -147,6 +147,8 @@ const val FOLLOW_ESCAPE_TIME = 1.0   // after a wedge / loop escape its route wa
 const val FOLLOW_INTRO_AGE = 0.6     // foAge at the end of the intro (s): the route's ease-in (2.5 s) and the deepening start a little way in, so the first seconds do not feel like searching
 // The turn episode: now and then, in the open, it turns off its course by about 12-45 deg (less near the runner) and then turns back by exactly as much (to the heading it had, not to
 // the middle of anything), so it plays right and left without ever drifting away or coming at the runner.
+const val FOLLOW_BAY_FREE = 5.0       // the way ahead is a bay when its free length is below this (m) for...
+const val FOLLOW_BAY_TIME = 0.35      // ...this long (s)
 const val FOLLOW_OPEN_TURN = 1.1     // the sharpest turn (rad/s) it takes while the way ahead is free (his own 90th percentile is ~1.0)
 const val FOLLOW_EPI_RATE = 0.4       // the turning wish while it turns off and back (rad/s)
 const val FOLLOW_EPI_MIN = 0.28       // the size of a turn off the course (rad, ~16 deg; x0.7 near the runner, x1.3 far from him)...
@@ -665,7 +667,7 @@ class Simulation {
     var foLoopT = 0.0; var foLoopX = 0.0; var foLoopZ = 0.0; var foLoopPath = 0.0   // loop check: time, place at the start of the window, path covered in it
     val foNear = ArrayList<Tree>(64)              // scratch for keepOrbOutOfTrunks: the standing trunks round the orb, filtered once per call
     var foPlanB = 0; var foPhaseB = 0.0; var foBlendT = -1.0; var foNextSwitch = 9.0; var foSeg = 0   // the plan it is crossfading into (blend time < 0: idle), when the next switch starts, how many so far
-    var foRunH = Double.NaN; var foEnergy = 0.5; var foPulse = 0.0; var foLeadDir = 0.0; var foLeadT = -99.0; var foLeadHold = 0.0   // his heading last step, how lively his steering has been (slow), its quick shadow (for the light), a turn of his worth following and when it was, how long he has been turning
+    var foBayT = 0.0; var foBayLast = -99.0; var foRunH = Double.NaN; var foEnergy = 0.5; var foPulse = 0.0; var foLeadDir = 0.0; var foLeadT = -99.0; var foLeadHold = 0.0   // his heading last step, how lively his steering has been (slow), its quick shadow (for the light), a turn of his worth following and when it was, how long he has been turning
     var foGhostH = 0.0; var foEpiHold = 0.6; var foEpiW = 0.0; var foEpi = 0; var foEpiT = 0.0; var foEpiH0 = 0.0; var foEpiDir = 1.0; var foEpiAmt = 0.0; var foEpiNext = 0.0; var foEpiN = 0   // turn episode: phase (0 none, 1 off, 2 back), time in phase, heading before, side, size, next start, count
     var foPlanF = 0.0; var foGapGoal = 0.0; var foAlert = 0.0; var foAssist = 0.0; var foAge = 0.0; var foSnapV = 0.0; var foBoost = 0.0; var foBeh = FOLLOW_DRIFT   // (foBeh: which of the three behaviours it is in)  low-passed route wish, seconds since the intro ended, swing rate (rad/s), burst of speed left (share)
     // The escape: a way out of a pocket of trunks is planned on a grid (see orbPlanEscape) and followed as a smooth curve.
@@ -693,7 +695,7 @@ class Simulation {
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
-        foBeh = FOLLOW_DRIFT; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
+        foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foClear = FOLLOW_CLEAR; foGhost = 0.0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
@@ -1043,7 +1045,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     s.foBoost *= exp(-1.1 * dt)
     val ratio = (1.0 + FOLLOW_GAP_GAIN * (gapGoal - gap)).coerceIn(FOLLOW_RATIO_MIN, FOLLOW_RATIO_MAX) * live * (1.0 + s.foBoost) *
         (1.0 - 0.10 * s.foAssist) * (1.0 - FOLLOW_BEND * min(1.0, abs(s.foOmega) / turnCap)) *
-        (1.0 - 0.12 * smooth01((10.0 - s.foFree) / 8.0))   // a trunk close ahead on its way: it eases off gradually (up to 12 %) and goes round it, no snap
+        (1.0 - 0.12 * smooth01((10.0 - s.foFree) / 8.0) - 0.15 * smooth01((5.0 - s.foFree) / 4.0))   // a trunk close ahead on its way: it eases off gradually (up to 12 %) and goes round it, no snap
     val target = runner * ratio.coerceIn(0.7, FOLLOW_RATIO_MAX + 0.08)
     s.fov += ((target - s.fov) * min(1.0, dt / FOLLOW_SPEED_TAU)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
 
@@ -1143,6 +1145,13 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
             if (runnerTooNear(s, runner, FOLLOW_GHOST_TTC) || !orbPlanEscape(s)) startGhostEscape(s)
             restartLoopWindow(s)
         }
+    }
+    // A bay: every way ahead ends within a few metres although it is going at speed (the log: the free way 15 -> 0 m with hardly any turn, and the planned way
+    // only started once it was pinned: gap 8 m, then the ghost). It plans its way out of the bay while there is still room to turn, not after the wedge.
+    s.foBayT = if (s.foFree < FOLLOW_BAY_FREE && s.fov > 6.0 && s.foPathN == 0 && !s.foIntro) s.foBayT + dt else 0.0
+    if (s.foBayT > FOLLOW_BAY_TIME && s.foEscapeT <= 0.0 && s.foPathN == 0 && s.foAge > 6.0 && t - s.foBayLast > 2.5) {
+        s.foBayLast = t; s.foBayT = 0.0; s.foPathTry = 0
+        orbPlanEscape(s)   // (no way found: nothing yet, the wedge check below is still the last resort)
     }
     // Going round in circles: lots of path, hardly any progress over a longer window (the wedge check above cannot see that, the orb keeps moving).
     s.foLoopT += dt
