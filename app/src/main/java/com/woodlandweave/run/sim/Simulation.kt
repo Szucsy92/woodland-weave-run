@@ -151,9 +151,11 @@ const val FOLLOW_BAY_FREE = 8.0       // the way ahead is a bay when its free le
 const val FOLLOW_GHOST_MAX = 3.0    // the dash never lasts longer than this (s), even while it is still inside a trunk's berth
 const val FOLLOW_GHOST_REST = 3.0   // after a dash another one is not the first resort for this long (s): a planned way out is tried first
 const val FOLLOW_BAY_TIME = 0.3       // ...this long (s)
-const val FOLLOW_SWAY = 0.34        // the always-present sway of its steering wish (rad/s)
-const val FOLLOW_SWAY_W = 1.05       // its angular frequency (rad/s)
+const val FOLLOW_SWAY = 0.46        // the always-present sway of its steering wish (rad/s)
+const val FOLLOW_SWAY_W = 1.25       // its angular frequency (rad/s)
 const val FOLLOW_W_GENTLE = 0.9      // a gentle arc is preferred to a sharp one when both are free: dodges start early and stay curved (was none)
+const val FOLLOW_SAFE_GAP = 15.0     // from this gap (m) down the orb stops braking (bends, trunks ahead, escape paths) and starts to pick up pace; full push at FOLLOW_SAFE_GAP - 5
+const val FOLLOW_CLOSE_PUSH = 0.14   // the pace it goes faster than the runner at full push (share): the gap grows again at once, the closest he comes stays ~10 m
 const val FOLLOW_OPEN_TURN = 1.1     // the sharpest turn (rad/s) it takes while the way ahead is free (his own 90th percentile is ~1.0)
 const val FOLLOW_EPI_RATE = 0.4       // the turning wish while it turns off and back (rad/s)
 const val FOLLOW_EPI_MIN = 0.28       // the size of a turn off the course (rad, ~16 deg; x0.7 near the runner, x1.3 far from him)...
@@ -1049,9 +1051,14 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     s.foAssist += (assistWant - s.foAssist) * min(1.0, dt * (if (assistWant > s.foAssist) 0.25 else 0.12))
     if (gap < catchD) s.foBoost = max(s.foBoost, ((catchD - gap) / catchD).coerceIn(0.0, 1.0) * 0.10)
     s.foBoost *= exp(-1.1 * dt)
-    val ratio = (1.0 + FOLLOW_GAP_GAIN * (gapGoal - gap)).coerceIn(FOLLOW_RATIO_MIN, FOLLOW_RATIO_MAX) * live * (1.0 + s.foBoost) *
-        (1.0 - 0.10 * s.foAssist) * (1.0 - FOLLOW_BEND * min(1.0, abs(s.foOmega) / turnCap)) *
-        (1.0 - 0.12 * smooth01((10.0 - s.foFree) / 8.0) - 0.15 * smooth01((5.0 - s.foFree) / 4.0))   // a trunk close ahead on its way: it eases off gradually (up to 12 %) and goes round it, no snap
+    // The closer he is (from FOLLOW_SAFE_GAP), the less it brakes for a bend or a trunk ahead (the log: in a dense stretch it ran at 0.85-0.96 x his pace
+    // for 4 s, with no free way, and he came from 15 m to 1.2 m), and below ~10 m it is faster than he is: the closest he comes stays about 10 m.
+    val close = orbCloseness(gap)
+    val brake = 1.0 - close
+    val ratio0 = (1.0 + FOLLOW_GAP_GAIN * (gapGoal - gap)).coerceIn(FOLLOW_RATIO_MIN, FOLLOW_RATIO_MAX) * live * (1.0 + s.foBoost) *
+        (1.0 - 0.10 * s.foAssist) * (1.0 - FOLLOW_BEND * min(1.0, abs(s.foOmega) / turnCap) * brake) *
+        (1.0 - (0.12 * smooth01((10.0 - s.foFree) / 8.0) + 0.15 * smooth01((5.0 - s.foFree) / 4.0)) * brake)   // a trunk close ahead on its way: it eases off gradually (up to 12 %) and goes round it, no snap
+    val ratio = max(ratio0, 1.0 + FOLLOW_CLOSE_PUSH * close)
     val target = runner * ratio.coerceIn(0.7, FOLLOW_RATIO_MAX + 0.08)
     s.fov += ((target - s.fov) * min(1.0, dt / FOLLOW_SPEED_TAU)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
 
@@ -1420,6 +1427,9 @@ private fun orbTrees(s: Simulation, need: Double): List<Tree> = when {
     else -> s.trees
 }
 
+/** 0 while the runner is [FOLLOW_SAFE_GAP] (15 m) or more away, 1 at 10 m or less: how much the orb must hurry and stop braking. */
+private fun orbCloseness(gap: Double): Double = smooth01((FOLLOW_SAFE_GAP - gap) / 5.0)
+
 private val LOOK_ARCS = doubleArrayOf(-1.0, -0.7, -0.45, -0.25, -0.1, 0.0, 0.1, 0.25, 0.45, 0.7, 1.0)
 
 /**
@@ -1660,7 +1670,9 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     s.foOmega += (goal - s.foOmega).coerceIn(-FOLLOW_ESCAPE_ACCEL * dt, FOLLOW_ESCAPE_ACCEL * dt)
     s.foh += s.foOmega * dt
     // Slower in a sharp turn, but only a little: it is the runner who must not catch up with it (the log: at 0.6 x his pace he ran past it and it ended behind him).
-    val vt = runner * (0.92 + 0.08 * max(0.0, cos(err)))
+    // (and when he is near it does not slow in the turn at all, it hurries: the log, a way out followed at 0.93 x his pace with him 7 m behind)
+    val close = orbCloseness(hypot(s.fox - s.x, s.foz - s.z))
+    val vt = runner * ((0.92 + 0.08 * max(0.0, cos(err))) * (1.0 - close) + (1.0 + FOLLOW_CLOSE_PUSH) * close)
     s.fov += ((vt - s.fov) * min(1.0, dt / 0.4)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
     val reached = if (s.foPathN > 2) max(1.5, 0.6 * lookD) else 1.5      // (how near the last waypoint counts as there; the ghost's straight line keeps the exact 1.5 m)
     val toLast = hypot(s.foPathX[last] - s.fox, s.foPathZ[last] - s.foz)

@@ -160,7 +160,7 @@ class FollowBehaviorTest {
     /** What a run may show at most; one set for the forest, one (a little looser on the player's side) for the open field. */
     private class Limits(
         val behind: Double = 8.0, val toward: Double = 8.0, val passes: Int = 2, val abreast: Double = 2.5,
-        val ratio: Double = 1.35, val accel: Double = 8.0, val turn: Double = 1.7, val stall: Double = 3.0, val forest: Boolean = true, val mayBeLost: Boolean = false, val maxGap: Double = 26.0,
+        val ratio: Double = 1.35, val accel: Double = 8.0, val turn: Double = 1.7, val stall: Double = 3.0, val forest: Boolean = true, val mayBeLost: Boolean = false, val maxGap: Double = 26.0, val minGap: Double = 5.0,
     )
 
     private val forestLimits = Limits()
@@ -174,6 +174,7 @@ class FollowBehaviorTest {
         need(st.pct(st.behind) <= lim.behind, "the orb was behind the player too long")
         need(st.pct(st.toward) <= lim.toward, "the orb came back at the player too long")
         need(st.gapMax <= lim.maxGap, "the orb went ${"%.1f".format(st.gapMax)} m away (its furthest is meant to be ~17 m, 22 m at the top pace)")
+        need(st.gapMin >= lim.minGap, "the orb let the player come to ${"%.1f".format(st.gapMin)} m (the closest meant is ~10 m, never under ${lim.minGap} m)")
         need(st.passes <= lim.passes, "the orb went past the player ${st.passes} times")
         need(st.longestBeside <= lim.abreast, "the orb waited abreast of the player for ${st.longestBeside} s")
         need(st.maxRatio <= lim.ratio, "the orb ran away at ${st.maxRatio} x the player's pace")
@@ -270,6 +271,19 @@ class FollowBehaviorTest {
             last = s.fov / runnerPace(s)
         }
         assertTrue("intro pace did not start below the end: $first vs $last", first < last && first < 1.0)
+    }
+
+    /**
+     * The runner is kept at a distance: at the top pace of every level the orb is nearer than 8 m to him for at most 3 % of a run, and never nearer than
+     * the limit of [problemsOf]. (The log of 3 Dec, Hard: 5 hits and the gap down to 1.2 m, the orb at 0.85-0.96 x his pace in a dense stretch.
+     * Now it stops braking from 15 m and is faster than he is below ~10 m, FOLLOW_SAFE_GAP / FOLLOW_CLOSE_PUSH.)
+     */
+    @Test fun followOrbKeepsThePlayerFromComingClose() {
+        val problems = ArrayList<String>()
+        for (d in Difficulty.values()) forEachRun(d, 1..3, 50.0, openField = false) { st, line ->
+            if (st.pct(st.closeSteps) > 3.0) problems += "${d.name}: nearer than 8 m for ${"%.1f".format(st.pct(st.closeSteps))} % of the run: $line"
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
 
     /** The three behaviours are all seen in a run, on every level: the orb winds far off, drifts in the middle, and flees when he comes near. */
