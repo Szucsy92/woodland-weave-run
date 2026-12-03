@@ -43,6 +43,7 @@ data class UiState(
     val leavingPower: PowerUpType? = null,
     val secretCount: Int? = null,
     val catchCount: Int? = null,      // Follow mode: how many times the orb has been caught with the Boost orb this run
+    val totalCatches: Int = 0,        // Follow mode: all catches, over all runs
     val bestSecrets: Int = 0,
     val settings: Settings = Settings(),
     val warp: Float = 0f,
@@ -125,6 +126,7 @@ class GameEngine(
     private var uiBest = 0
     private var uiLast = 0
     private var uiBestSecrets = 0
+    private var uiTotalCatches = 0
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui
@@ -140,6 +142,7 @@ class GameEngine(
         trace.enabled = next.runLog   // the diary is written only while it is switched on (developer settings)
         uiBest = next.best; uiLast = next.last
         uiBestSecrets = max(uiBestSecrets, next.bestSecrets)
+        uiTotalCatches = max(uiTotalCatches, next.totalCatches)
         audio.setMode(next.sound, inRun())
         // Apply the seasonal soundtrack at the moment persisted settings arrive.
         // Do not rely on the simulation event loop to propagate a menu setting change.
@@ -328,7 +331,12 @@ class GameEngine(
         lastDive = s.dive
         if (s.foKick >= 0 && lastFoKick < 0) { buzz(40, 30, 60); audio.cue(Cue.ORB) }   // Follow: the orb comes into view / was nearly caught: the lens kick, with the reverbed pickup sound
         lastFoKick = s.foKick
-        if (s.catches > lastCatches) buzz(50, 30, 70, 30, 90)   // caught it
+        if (s.catches > lastCatches) {   // caught it: counted for good at once
+            buzz(50, 30, 70, 30, 90)
+            val n = s.catches - lastCatches
+            uiTotalCatches += n
+            scope.launch { repo.addCatches(n) }
+        }
         lastCatches = s.catches
     }
 
@@ -550,6 +558,7 @@ class GameEngine(
             leavingPower = leavingPower,
             secretCount = if (s.mode == GameMode.FREEROAM) secretCount else null,
             catchCount = if (s.mode == GameMode.FOLLOW) s.catches else null,
+            totalCatches = uiTotalCatches,
             bestSecrets = uiBestSecrets,
             settings = settings.copy(best = uiBest, last = uiLast),
             warp = warpEnvelope(s).toFloat(),

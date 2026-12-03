@@ -159,7 +159,7 @@ class EffectsModel {
             if (r >= 0 && r < .45) glitch += sin((r / .45) * PI) * 1.1
         }
         // The same smooth purple/green colour split as a tree hit: black hole in and out, passing a gate, finding a secret.
-        glitch += kick(s.warp) + kick(s.warpOut) + kick(s.gateKick) + (if (s.foCaughtT >= 0) 0.0 else kick(s.foKick))   // (a catch glitches the orb only, not the screen: the lens kick stays)
+        glitch += kick(s.warp) + kick(s.warpOut) + kick(s.gateKick) + (if (s.foCaughtT >= 0 || s.foRunT > 0.0) 0.0 else kick(s.foKick))   // (a catch glitches the orb only, not the screen: after it the lens kick alone)
         val lastFound = s.foundAt.values.maxOrNull()
         if (lastFound != null) glitch += kick(s.elapsed - lastFound)
         glitch += warp * .12

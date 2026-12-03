@@ -127,9 +127,11 @@ const val FOLLOW_PLANS = 3      // how many different routes the orb can take (o
 const val FOLLOW_FAIL = 34.0    // farther behind than this and the orb is lost: the run is over (m)
 const val FOLLOW_CATCH = 7.4    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
 const val FOLLOW_BOOST_RATIO = 1.04   // while the runner has the Boost orb the Follow orb does not sprint away from him: its pace is at most this share of his normal pace (he is 25 % faster, so he can catch it)
-const val FOLLOW_CATCH_FX = 1.1       // a catch: the orb slides apart in green and purple glitch for this long (s), then forms again
-const val FOLLOW_CATCH_REARM = 7.0    // after a catch it can be caught again only once the gap has been this large (m)...
-const val FOLLOW_CATCH_RUN = 2.5      // ...and for this long (s) it runs for its life, as fast as it always could (the Boost cap is off)
+const val FOLLOW_CATCH_FX = 0.9       // a catch: the orb slides apart once in green and purple glitch and together again, for this long (s); it keeps pace with him meanwhile
+const val FOLLOW_CATCH_REARM = 12.0   // after a catch it can be caught again only once the gap has been this large (m)...
+const val FOLLOW_CATCH_RUN = 6.0      // ...and once it has formed again (the lens kicks then) it runs for its life for this long (s), the Boost cap off...
+const val FOLLOW_CATCH_FAR = 14.0     // ...aiming this much farther ahead than its cruise gap (m)...
+const val FOLLOW_CATCH_SPRINT = 0.30  // ...up to this much faster than he really goes (share of his pace, the Boost orb's included)
 const val FOLLOW_CATCH_COOLDOWN = 3.5   // seconds before it can be nearly caught again
 const val FOLLOW_TURN_RATE = 1.5     // the fastest it turns while running (rad/s): what the runner can do himself (FREEROAM_TURN at full steering), so its arcs look like his
 const val FOLLOW_TURN_ACCEL = 3.0    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
@@ -923,7 +925,16 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         if (s.gateKick >= GATE_KICK_TIME) s.gateKick = -1.0
     }
     if (s.foKick >= 0) { s.foKick += dt; if (s.foKick >= GATE_KICK_TIME) s.foKick = -1.0 }
-    if (s.foCaughtT >= 0) { s.foCaughtT += dt; if (s.foCaughtT >= FOLLOW_CATCH_FX) s.foCaughtT = -1.0 }
+    if (s.foCaughtT >= 0) {
+        s.foCaughtT += dt
+        // formed again: now the lens kicks (and its sound) and it scurries off, farther than a near catch would send it
+        if (s.foCaughtT >= FOLLOW_CATCH_FX) {
+            s.foCaughtT = -1.0
+            s.foKick = 0.0; s.foCool = FOLLOW_CATCH_RUN + FOLLOW_CATCH_COOLDOWN   // one lens kick: no near-catch kick while it scurries off
+            s.foRunT = FOLLOW_CATCH_RUN
+            s.foBoost = max(s.foBoost, 0.30)
+        }
+    }
     s.foRunT = max(0.0, s.foRunT - dt)
     s.foCool = max(0.0, s.foCool - dt)
     if (s.warpOut >= 0) {
@@ -1028,9 +1039,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // it cannot be caught again before the gap has been FOLLOW_CATCH_REARM.
     if (s.powerUp == PowerUpType.BOOST && s.foCatchArm && s.foCaughtT < 0.0 && gap < FOLLOW_CATCH_REACH) {
         s.catches++
-        s.foCaughtT = 0.0; s.foCatchArm = false; s.foRunT = FOLLOW_CATCH_RUN
-        s.foKick = 0.0; s.foCool = FOLLOW_CATCH_COOLDOWN
-        s.foBoost = max(s.foBoost, 0.30)
+        s.foCaughtT = 0.0; s.foCatchArm = false   // the slide apart and together first; the lens kick and the run come when it has formed again
+        s.foCool = FOLLOW_CATCH_COOLDOWN
     }
     if (!s.foCatchArm && gap > FOLLOW_CATCH_REARM) s.foCatchArm = true
     // The Freezer orb is the runner's: it cuts his pace at once, and the Follow orb's with it (and gives it back at once when it runs out), so
@@ -1067,7 +1077,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.foBeh == FOLLOW_WIND && gap < cruiseGap + FOLLOW_WIND_OUT -> FOLLOW_DRIFT
         else -> s.foBeh
     }
-    val gapGoalNow = when (s.foBeh) { FOLLOW_WIND -> cruiseGap; FOLLOW_FLEE -> cruiseGap + FOLLOW_FLEE_GAP; else -> FOLLOW_DRIFT_GAP * catchD }
+    val gapGoalNow = if (s.foRunT > 0.0) cruiseGap + FOLLOW_CATCH_FAR   // after a catch: off, well ahead
+        else when (s.foBeh) { FOLLOW_WIND -> cruiseGap; FOLLOW_FLEE -> cruiseGap + FOLLOW_FLEE_GAP; else -> FOLLOW_DRIFT_GAP * catchD }
     // The goal glides to the new behaviour's value instead of jumping, so a change of behaviour is never a jerk in the pace.
     s.foGapGoal = if (s.foGapGoal <= 0.0) gapGoalNow else s.foGapGoal + (gapGoalNow - s.foGapGoal) * min(1.0, dt * 2.5)
     val gapGoal = s.foGapGoal
@@ -1089,7 +1100,13 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         (1.0 - 0.10 * s.foAssist) * (1.0 - FOLLOW_BEND * min(1.0, abs(s.foOmega) / turnCap) * brake) *
         (1.0 - (0.12 * smooth01((10.0 - s.foFree) / 8.0) + 0.15 * smooth01((5.0 - s.foFree) / 4.0)) * brake)   // a trunk close ahead on its way: it eases off gradually (up to 12 %) and goes round it, no snap
     val ratio = max(ratio0, 1.0 + FOLLOW_CLOSE_PUSH * close)
-    val target = runner * ratio.coerceIn(0.7, if (catchable) FOLLOW_BOOST_RATIO else FOLLOW_RATIO_MAX + 0.08)
+    val target = when {
+        // while it slides apart and together it keeps his pace (with the Boost orb), so it stays just in front of him
+        s.foCaughtT >= 0.0 -> runner * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
+        // scurrying off: against the pace he really has (with the Boost orb), so the gap really opens
+        s.foRunT > 0.0 -> runner * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0) * ratio.coerceIn(1.0, 1.0 + FOLLOW_CATCH_SPRINT)
+        else -> runner * ratio.coerceIn(0.7, if (catchable) FOLLOW_BOOST_RATIO else FOLLOW_RATIO_MAX + 0.08)
+    }
     s.fov += ((target - s.fov) * min(1.0, dt / FOLLOW_SPEED_TAU)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
 
     // The Ghost orb is the runner's privilege: whatever power-up he has, the Follow orb never goes through a trunk.
@@ -1416,8 +1433,8 @@ fun placeSurviveOrb(s: Simulation, dt: Double) {
 /** 0..1 through a catch (the orb slid apart in glitch, see [FOLLOW_CATCH_FX]), or -1 when it has not just been caught. */
 fun orbCatchK(s: Simulation): Double = if (s.foCaughtT < 0.0) -1.0 else (s.foCaughtT / FOLLOW_CATCH_FX).coerceIn(0.0, 1.0)
 
-/** 0..1: how much of the orb has formed again after a catch (1 when it has not just been caught, 0 while it is slid apart, then it forms over the last 45 % of [FOLLOW_CATCH_FX]). */
-fun orbCatchForm(s: Simulation): Double { val k = orbCatchK(s); return if (k < 0.0) 1.0 else smooth01((k - 0.55) / 0.45) }
+/** 0..1..0 through a catch: how far the orb is slid apart (it slides apart once and back together over [FOLLOW_CATCH_FX]); 0 when not just caught. */
+fun orbCatchSpread(s: Simulation): Double { val k = orbCatchK(s); return if (k < 0.0) 0.0 else sin(PI * k).let { it * it } }
 
 /** 0..1: how far the orb is in its last-resort escape through the trunks ([foGhost]), faded in and out; the renderer may glow the orb with it. */
 fun orbGhostAlpha(s: Simulation): Double =

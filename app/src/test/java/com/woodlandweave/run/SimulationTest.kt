@@ -519,18 +519,21 @@ class SimulationTest {
         val s = followAfterIntro(FOLLOW_CATCH_REACH - 0.5, PowerUpType.BOOST)
         stepSimulation(s, 0.0, 1.0 / 60)
         assertEquals(1, s.catches)
-        assertTrue(s.foCaughtT >= 0.0 && s.foKick >= 0.0)                                   // the orb's glitch and the lens kick
-        assertTrue(orbCatchK(s) in 0.0..1.0 && orbCatchForm(s) < 0.5)                        // slid apart at first
-        assertEquals(FOLLOW_CATCH_RUN, s.foRunT, 0.1)                                       // it runs for its life from now on: the Boost cap is off
-        var maxRatio = 0.0; var glitchEnd = false
-        for (i in 0 until 150) {
+        assertTrue(s.foCaughtT >= 0.0)                                                      // the orb's glitch first...
+        assertTrue(orbCatchK(s) in 0.0..1.0 && orbCatchSpread(s) < 0.1)                      // ...starting whole, it slides apart once and together
+        assertEquals("it ran before it had formed again", 0.0, s.foRunT, 1e-9)
+        var maxRatio = 0.0; var glitchEnd = false; var kicked = false; var peak = 0.0
+        for (i in 0 until 240) {
             stepSimulation(s, 0.0, 1.0 / 60)
-            maxRatio = maxOf(maxRatio, s.fov / runnerPace(s))
-            if (s.foCaughtT < 0.0) glitchEnd = true
+            if (s.foCaughtT >= 0.0) peak = maxOf(peak, orbCatchSpread(s))
+            if (s.foCaughtT < 0.0 && !glitchEnd) { glitchEnd = true; kicked = s.foKick in 0.0..0.05 && s.foRunT > FOLLOW_CATCH_RUN - 0.05 }
+            if (glitchEnd) maxRatio = maxOf(maxRatio, s.fov / runnerPace(s))
         }
         assertEquals("the same catch was counted again", 1, s.catches)
         assertTrue("the glitch never ended", glitchEnd && orbCatchK(s) < 0.0)
-        assertEquals(1.0, orbCatchForm(s), 1e-9)
+        assertTrue("it never slid apart", peak > 0.9)
+        assertEquals(0.0, orbCatchSpread(s), 1e-9)
+        assertTrue("no lens kick and run when it had formed again", kicked)
         assertTrue("the orb does not flee after the catch (its pace peaked at $maxRatio x his)", maxRatio > FOLLOW_BOOST_RATIO + 0.02)
     }
 

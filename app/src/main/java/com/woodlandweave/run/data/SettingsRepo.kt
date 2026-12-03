@@ -60,6 +60,8 @@ data class Settings(
     val last: Int = 0,
     /** The most relics found in a single run (the found relics themselves reset every run). */
     val bestSecrets: Int = 0,
+    /** Follow mode: every catch of the orb (with the Boost orb), over all runs. */
+    val totalCatches: Int = 0,
 )
 
 private val Context.store by preferencesDataStore("forest")
@@ -79,6 +81,7 @@ class SettingsRepo(private val context: Context) {
         val best = intPreferencesKey("best")
         val last = intPreferencesKey("last")
         val bestSecrets = intPreferencesKey("best_secrets")
+        val totalCatches = intPreferencesKey("total_catches")
     }
 
     private fun fxKey(name: String) = floatPreferencesKey("fx_$name")
@@ -113,6 +116,7 @@ class SettingsRepo(private val context: Context) {
             best = p[K.best] ?: 0,
             last = p[K.last] ?: 0,
             bestSecrets = p[K.bestSecrets] ?: 0,
+            totalCatches = p[K.totalCatches] ?: 0,
         )
     }
 
@@ -130,6 +134,7 @@ class SettingsRepo(private val context: Context) {
     suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = min(v, FX_MAX) }   // no fine-tune goes above High (150%)
     suspend fun setDev(name: String, v: Float) = context.store.edit { it[devKey(name)] = v.coerceIn(0f, 2000f) }
     suspend fun setBestSecrets(v: Int) = context.store.edit { it[K.bestSecrets] = max(it[K.bestSecrets] ?: 0, v) }
+    suspend fun addCatches(n: Int) = context.store.edit { it[K.totalCatches] = (it[K.totalCatches] ?: 0) + n }
     suspend fun recordScore(score: Int) = context.store.edit {
         it[K.last] = score
         it[K.best] = max(it[K.best] ?: 0, score)

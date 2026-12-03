@@ -349,8 +349,9 @@ private fun Hud(ui: UiState) {
                 val best = if (ui.bestSecrets > 0) " · best ${ui.bestSecrets}" else ""
                 Text(" · $it ${if (it == 1) "secret" else "secrets"}$best", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp), style = small)
             }
-            ui.catchCount?.takeIf { it > 0 }?.let {
-                Text(" · $it ${if (it == 1) "catch" else "catches"}", color = Color(0xFFFFE81A), fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp), style = small)
+            // Follow mode: the catches of this run and of all runs, always shown
+            ui.catchCount?.let {
+                Text(" · $it ${if (it == 1) "catch" else "catches"} · ${ui.totalCatches} total", color = Color(0xFFFFE81A), fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp), style = small)
             }
         }
     }

@@ -1306,25 +1306,18 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 place(parent, sim.fox, py, sim.foz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                 uploadOne(orbMesh(sim.fox, py, sim.foz), parent)
             } else {
-                // Caught: the orb slides apart sideways into green and purple slices that fly apart and fade, then it forms again (only the orb glitches).
+                // Caught: the orb slides apart sideways into green and purple slices ONCE and back together (one smooth out-and-in, no jitter);
+                // when it has formed again the lens kicks and it runs off (the simulation). Only the orb glitches.
                 val rx = cos(sim.heading); val rz = -sin(sim.heading)
-                val a = 1.0 - ck
+                val spread = orbCatchSpread(sim)                                                  // 0 -> 1 -> 0
                 for (i in 0 until ORB_SLICES) {
                     val k = (i - (ORB_SLICES - 1) / 2.0) / ((ORB_SLICES - 1) / 2.0)           // -1..1 across the slices
-                    val jit = sin(animT * 53.0 + i * 2.3) * .35
-                    val off = k * (.25 + 3.0 * ck) * (1.0 + jit)
+                    val off = k * 1.6 * spread
                     val ox = sim.fox + rx * off; val oz = sim.foz + rz * off
-                    val oy = py + sin(animT * 71.0 + i * 1.7) * .22 * ck
-                    u3(p, "uColor", if (i % 2 == 0) Palette.ghost else Palette.shock)
-                    u1(p, "uFade", (a * a * .9).toFloat())
-                    place(parent, ox, oy, oz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE * (1.0 - .45 * ck))
-                    uploadOne(orbMesh(ox, oy, oz), parent)
-                }
-                val re = orbCatchForm(sim)                                                      // it forms again at the end
-                if (re > 0.0) {
-                    u3(p, "uColor", Palette.ember); u1(p, "uFade", (re * re).toFloat())
-                    place(parent, sim.fox, py, sim.foz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
-                    uploadOne(orbMesh(sim.fox, py, sim.foz), parent)
+                    u3(p, "uColor", if (spread < .08) Palette.ember else if (i % 2 == 0) Palette.ghost else Palette.shock)
+                    u1(p, "uFade", (1.0 - .35 * spread).toFloat())
+                    place(parent, ox, py, oz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE * (1.0 - .4 * spread))
+                    uploadOne(orbMesh(ox, py, oz), parent)
                 }
                 u1(p, "uFade", 1f)
             }
@@ -1978,11 +1971,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val py = followOrbY(fs)
             val ck = orbCatchK(fs)
             val ga = orbGhostAlpha(fs)   // its last-resort slip through the trunks (see startGhostEscape): the halo swells and brightens, so it reads as an effect, not a glitch
-            val hide = if (ck < 0.0) 1.0 else 0.15 + 0.85 * orbCatchForm(fs)   // while it is slid apart its own halo is nearly out
+            val spread = orbCatchSpread(fs)
+            val hide = 1.0 - 0.85 * spread   // while it is slid apart its own halo is nearly out
             bOrbHalo.add(fs.fox, py, fs.foz, v.SIZE * (1.0 + 0.6 * ga), v.SIZE * (1.0 + 0.6 * ga), Palette.ember, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (1.0 + 0.5 * ga) * hide, v.HEIGHT)
-            if (ck >= 0.0) for (i in 0 until 2) {   // and a green and a purple glow, drifting apart
-                val off = (if (i == 0) -1.0 else 1.0) * (.3 + 2.4 * ck)
-                bOrbHalo.add(fs.fox + cos(fs.heading) * off, py, fs.foz - sin(fs.heading) * off, v.SIZE * .8, v.SIZE * .8, if (i == 0) Palette.ghost else Palette.shock, v.ALPHA * (1.0 - ck) * .8, v.HEIGHT)
+            if (ck >= 0.0) for (i in 0 until 2) {   // and a green and a purple glow, sliding apart and back with it
+                val off = (if (i == 0) -1.0 else 1.0) * 1.6 * spread
+                bOrbHalo.add(fs.fox + cos(fs.heading) * off, py, fs.foz - sin(fs.heading) * off, v.SIZE * .8, v.SIZE * .8, if (i == 0) Palette.ghost else Palette.shock, v.ALPHA * spread * .8, v.HEIGHT)
             }
         }
     }
