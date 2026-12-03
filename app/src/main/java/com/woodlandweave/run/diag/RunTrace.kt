@@ -27,6 +27,7 @@ class RunTrace(private val log: RunLog) {
     private var prevPath = 0
     private var prevGhost = 0.0
     private var prevKick = -1.0
+    private var prevCatches = 0
     private var prevIntro = false
     private var closest = 1e9
     private var prevH = 0.0; private var prevHT = 0.0; private var lastLineT = -1.0; private var trunk = "-"; private var nextCheck = 0.0
@@ -61,7 +62,7 @@ class RunTrace(private val log: RunLog) {
     }
 
     private fun begin(s: Simulation) {
-        inRun = true; runT = 0.0; nextSample = 0.0; prevHits = 0; prevBeh = -1; prevPath = 0; prevGhost = 0.0; prevKick = -1.0; prevIntro = false; closest = 1e9; prevH = s.heading; prevHT = 0.0; lastLineT = -1.0; trunk = "-"; nextCheck = 0.0
+        inRun = true; runT = 0.0; nextSample = 0.0; prevHits = 0; prevBeh = -1; prevPath = 0; prevGhost = 0.0; prevKick = -1.0; prevCatches = 0; prevIntro = false; closest = 1e9; prevH = s.heading; prevHT = 0.0; lastLineT = -1.0; trunk = "-"; nextCheck = 0.0
         val lv = levelOf(s.difficulty)
         log.beginRun("mode=${s.mode} level=${s.difficulty} treeGap=${lv.treeGap} accel=${lv.accel} maxSpeed=${lv.maxSpeed}" +
             (if (s.mode == GameMode.FOLLOW) " plan=${s.foPlan} side=${f1(s.foLat0)}" else ""))
@@ -88,6 +89,7 @@ class RunTrace(private val log: RunLog) {
         prevGhost = s.foGhost
         if (s.foKick >= 0.0 && prevKick < 0.0) log.line("  t=${f1(runT)} NEARLY CAUGHT gap=${f1(gap(s))}")
         prevKick = s.foKick
+        if (s.catches != prevCatches) { if (s.catches > prevCatches) log.line("  t=${f1(runT)} CAUGHT #${s.catches} (Boost orb) gap=${f1(gap(s))}"); prevCatches = s.catches }
         if (prevIntro && !s.foIntro) log.line("  t=${f1(runT)} INTRO over, the orb is ahead (gap=${f1(gap(s))})")
         prevIntro = s.foIntro
     }

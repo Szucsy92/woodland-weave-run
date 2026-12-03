@@ -42,6 +42,7 @@ data class UiState(
     val power: PowerUpType? = null,
     val leavingPower: PowerUpType? = null,
     val secretCount: Int? = null,
+    val catchCount: Int? = null,      // Follow mode: how many times the orb has been caught with the Boost orb this run
     val bestSecrets: Int = 0,
     val settings: Settings = Settings(),
     val warp: Float = 0f,
@@ -108,6 +109,7 @@ class GameEngine(
     private var keyCx = Int.MIN_VALUE; private var keyCz = Int.MIN_VALUE; private var keyUniverse = Int.MIN_VALUE
     private var pollenUniverse = Int.MIN_VALUE
     private var lastPowerUp: PowerUpType? = null
+    private var lastCatches = 0
     private var lastRing = -1
     private var lastWarp = -1.0
     private var lastDive = -1.0
@@ -326,6 +328,8 @@ class GameEngine(
         lastDive = s.dive
         if (s.foKick >= 0 && lastFoKick < 0) { buzz(40, 30, 60); audio.cue(Cue.ORB) }   // Follow: the orb comes into view / was nearly caught: the lens kick, with the reverbed pickup sound
         lastFoKick = s.foKick
+        if (s.catches > lastCatches) buzz(50, 30, 70, 30, 90)   // caught it
+        lastCatches = s.catches
     }
 
     private fun updateOrbs(raw: Double) {
@@ -545,6 +549,7 @@ class GameEngine(
             power = activePower,
             leavingPower = leavingPower,
             secretCount = if (s.mode == GameMode.FREEROAM) secretCount else null,
+            catchCount = if (s.mode == GameMode.FOLLOW) s.catches else null,
             bestSecrets = uiBestSecrets,
             settings = settings.copy(best = uiBest, last = uiLast),
             warp = warpEnvelope(s).toFloat(),

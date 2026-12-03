@@ -126,6 +126,10 @@ const val FOLLOW_GAP = 8.5      // the gap it keeps when all goes well: it slows
 const val FOLLOW_PLANS = 3      // how many different routes the orb can take (one is chosen at the start of every run, never the same twice in a row)
 const val FOLLOW_FAIL = 34.0    // farther behind than this and the orb is lost: the run is over (m)
 const val FOLLOW_CATCH = 7.4    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
+const val FOLLOW_BOOST_RATIO = 1.04   // while the runner has the Boost orb the Follow orb does not sprint away from him: its pace is at most this share of his normal pace (he is 25 % faster, so he can catch it)
+const val FOLLOW_CATCH_FX = 1.1       // a catch: the orb slides apart in green and purple glitch for this long (s), then forms again
+const val FOLLOW_CATCH_REARM = 7.0    // after a catch it can be caught again only once the gap has been this large (m)...
+const val FOLLOW_CATCH_RUN = 2.5      // ...and for this long (s) it runs for its life, as fast as it always could (the Boost cap is off)
 const val FOLLOW_CATCH_COOLDOWN = 3.5   // seconds before it can be nearly caught again
 const val FOLLOW_TURN_RATE = 1.5     // the fastest it turns while running (rad/s): what the runner can do himself (FREEROAM_TURN at full steering), so its arcs look like his
 const val FOLLOW_TURN_ACCEL = 3.0    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
@@ -675,6 +679,8 @@ class Simulation {
     var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
     // Survive intro: the red orb that comes at the runner from ahead, rushes past on one side and is gone (it uses fox/foz and the intro nudge above).
     var soOn = false; var soKicked = false; var soSide = 1.0
+    // Follow mode, the Boost orb: how many times the runner has caught the orb this run, the time since the last catch (< 0 idle), whether it may be caught again, and how long it still runs for its life.
+    var catches = 0; var foCaughtT = -1.0; var foCatchArm = true; var foRunT = 0.0
     var foGoal = 0.0; var foPlanT = 0.0; var foFree = 99.0   // the turning rate the look-ahead chose, the time to the next choice, and how far the way it chose is free (m)
     val foRoll = DoubleArray(5 * FOLLOW_ROLL_MAX)   // scratch for the look-ahead: x, z, the berth ellipse (2) and the depth already inside it, for every trunk (no allocation per step)
     var foBias = 1.0   // which way it goes round a trunk that is dead ahead (+ left, - right), and for how long that choice holds (s)
@@ -714,6 +720,7 @@ class Simulation {
         foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0
         soOn = false; soKicked = false
+        catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foGhost = 0.0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
@@ -916,6 +923,8 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         if (s.gateKick >= GATE_KICK_TIME) s.gateKick = -1.0
     }
     if (s.foKick >= 0) { s.foKick += dt; if (s.foKick >= GATE_KICK_TIME) s.foKick = -1.0 }
+    if (s.foCaughtT >= 0) { s.foCaughtT += dt; if (s.foCaughtT >= FOLLOW_CATCH_FX) s.foCaughtT = -1.0 }
+    s.foRunT = max(0.0, s.foRunT - dt)
     s.foCool = max(0.0, s.foCool - dt)
     if (s.warpOut >= 0) {
         s.warpOut += dt
@@ -980,11 +989,10 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
  * waves of speed that never add up to much), and its path is a smooth curve: its turning rate is a sum of slow waves, low-passed, so the
  * heading changes continuously. It steers round the trunks it comes to, and keeps a gap the runner can hold: it slows when he lags.
  */
-/** The runner's pace as the level and the Freezer and Boost orbs set it: the pace the Follow orb keeps, so that it slows when he is slowed. */
+/** The runner's pace as the level and the Freezer orb set it (not the Boost orb's: the Follow orb does not speed up with it, that is how he can catch it): the pace the Follow orb keeps, so that it slows when he is slowed. */
 fun runnerPace(s: Simulation): Double {
     val level = levelOf(s.difficulty)
-    return min(level.maxSpeed, BASE_SPEED + s.distance / level.accel) * (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0) *
-        (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
+    return min(level.maxSpeed, BASE_SPEED + s.distance / level.accel) * (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0)
 }
 
 fun stepFollowOrb(s: Simulation, dt: Double) {
@@ -1015,6 +1023,16 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.fov = runner * (0.92 + 0.14 * smooth01(u) + 0.06 * sin(PI * u))   // slower while it passes, then it picks up
         return
     }
+    // Caught: with the Boost orb in his hands, and near enough, he has it. Never for good: it slides apart in glitch (the renderer, foCaughtT), the lens
+    // kicks, the count goes up, and the near-catch rule applies in full: it flees (a push of pace, FOLLOW_CATCH_RUN seconds without the Boost cap), and
+    // it cannot be caught again before the gap has been FOLLOW_CATCH_REARM.
+    if (s.powerUp == PowerUpType.BOOST && s.foCatchArm && s.foCaughtT < 0.0 && gap < FOLLOW_CATCH_REACH) {
+        s.catches++
+        s.foCaughtT = 0.0; s.foCatchArm = false; s.foRunT = FOLLOW_CATCH_RUN
+        s.foKick = 0.0; s.foCool = FOLLOW_CATCH_COOLDOWN
+        s.foBoost = max(s.foBoost, 0.30)
+    }
+    if (!s.foCatchArm && gap > FOLLOW_CATCH_REARM) s.foCatchArm = true
     // The Freezer orb is the runner's: it cuts his pace at once, and the Follow orb's with it (and gives it back at once when it runs out), so
     // the gap neither grows nor shrinks; it is not eased over half a second.
     val frozen = s.powerUp == PowerUpType.FREEZER
@@ -1064,13 +1082,14 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     s.foBoost *= exp(-1.1 * dt)
     // The closer he is (from FOLLOW_SAFE_GAP), the less it brakes for a bend or a trunk ahead (the log: in a dense stretch it ran at 0.85-0.96 x his pace
     // for 4 s, with no free way, and he came from 15 m to 1.2 m), and below ~10 m it is faster than he is: the closest he comes stays about 10 m.
-    val close = orbCloseness(gap)
+    val catchable = orbCatchable(s)
+    val close = if (catchable) 0.0 else orbCloseness(gap)   // (with the Boost orb in his hands it does not hurry away: he may catch it)
     val brake = 1.0 - close
     val ratio0 = (1.0 + FOLLOW_GAP_GAIN * (gapGoal - gap)).coerceIn(FOLLOW_RATIO_MIN, FOLLOW_RATIO_MAX) * live * (1.0 + s.foBoost) *
         (1.0 - 0.10 * s.foAssist) * (1.0 - FOLLOW_BEND * min(1.0, abs(s.foOmega) / turnCap) * brake) *
         (1.0 - (0.12 * smooth01((10.0 - s.foFree) / 8.0) + 0.15 * smooth01((5.0 - s.foFree) / 4.0)) * brake)   // a trunk close ahead on its way: it eases off gradually (up to 12 %) and goes round it, no snap
     val ratio = max(ratio0, 1.0 + FOLLOW_CLOSE_PUSH * close)
-    val target = runner * ratio.coerceIn(0.7, FOLLOW_RATIO_MAX + 0.08)
+    val target = runner * ratio.coerceIn(0.7, if (catchable) FOLLOW_BOOST_RATIO else FOLLOW_RATIO_MAX + 0.08)
     s.fov += ((target - s.fov) * min(1.0, dt / FOLLOW_SPEED_TAU)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
 
     // The Ghost orb is the runner's privilege: whatever power-up he has, the Follow orb never goes through a trunk.
@@ -1394,6 +1413,12 @@ fun placeSurviveOrb(s: Simulation, dt: Double) {
     if (!s.soKicked && ahead <= SURVIVE_ORB_SHOW) { s.soKicked = true; s.foKick = 0.0 }   // the lens kick and its sound (the engine plays them off foKick) as it comes into view
 }
 
+/** 0..1 through a catch (the orb slid apart in glitch, see [FOLLOW_CATCH_FX]), or -1 when it has not just been caught. */
+fun orbCatchK(s: Simulation): Double = if (s.foCaughtT < 0.0) -1.0 else (s.foCaughtT / FOLLOW_CATCH_FX).coerceIn(0.0, 1.0)
+
+/** 0..1: how much of the orb has formed again after a catch (1 when it has not just been caught, 0 while it is slid apart, then it forms over the last 45 % of [FOLLOW_CATCH_FX]). */
+fun orbCatchForm(s: Simulation): Double { val k = orbCatchK(s); return if (k < 0.0) 1.0 else smooth01((k - 0.55) / 0.45) }
+
 /** 0..1: how far the orb is in its last-resort escape through the trunks ([foGhost]), faded in and out; the renderer may glow the orb with it. */
 fun orbGhostAlpha(s: Simulation): Double =
     if (s.foGhost <= 0.0) 0.0
@@ -1477,6 +1502,9 @@ private fun orbTrees(s: Simulation, need: Double): List<Tree> = when {
 }
 
 /** 0 while the runner is [FOLLOW_SAFE_GAP] (15 m) or more away, 1 at 10 m or less: how much the orb must hurry and stop braking. */
+/** True while the runner has the Boost orb and the orb is not running for its life after a catch: then he is faster than it is and may catch it. */
+private fun orbCatchable(s: Simulation) = s.powerUp == PowerUpType.BOOST && s.foRunT <= 0.0
+
 private fun orbCloseness(gap: Double): Double = smooth01((FOLLOW_SAFE_GAP - gap) / 5.0)
 
 private val LOOK_ARCS = doubleArrayOf(-1.0, -0.7, -0.45, -0.25, -0.1, 0.0, 0.1, 0.25, 0.45, 0.7, 1.0)
@@ -1720,7 +1748,7 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     s.foh += s.foOmega * dt
     // Slower in a sharp turn, but only a little: it is the runner who must not catch up with it (the log: at 0.6 x his pace he ran past it and it ended behind him).
     // (and when he is near it does not slow in the turn at all, it hurries: the log, a way out followed at 0.93 x his pace with him 7 m behind)
-    val close = orbCloseness(hypot(s.fox - s.x, s.foz - s.z))
+    val close = if (orbCatchable(s)) 0.0 else orbCloseness(hypot(s.fox - s.x, s.foz - s.z))
     val vt = runner * ((0.92 + 0.08 * max(0.0, cos(err))) * (1.0 - close) + (1.0 + FOLLOW_CLOSE_PUSH) * close)
     s.fov += ((vt - s.fov) * min(1.0, dt / 0.4)).coerceIn(-FOLLOW_DEC * dt, FOLLOW_ACC * dt)
     val reached = if (s.foPathN > 2) max(1.5, 0.6 * lookD) else 1.5      // (how near the last waypoint counts as there; the ghost's straight line keeps the exact 1.5 m)

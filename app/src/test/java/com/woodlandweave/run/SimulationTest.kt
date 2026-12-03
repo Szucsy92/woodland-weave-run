@@ -463,17 +463,24 @@ class SimulationTest {
         }
     }
 
-    /** The lemon-yellow Boost orb: +25 % on the runner's pace (and so on the Follow orb's), the other kinds do not change it; it is one of four kinds, and the developer rate can switch it off. */
-    @Test fun boostOrbAddsAQuarterToThePaceAndIsOneOfFourKinds() {
-        val s = Simulation()
-        beginRun(s)
-        s.phase = Phase.RUNNING; s.distance = 300.0
+    /** The lemon-yellow Boost orb: +25 % on the runner (the Follow orb does not speed up with it); it is one of four kinds, and the developer rate can switch it off. */
+    @Test fun boostOrbAddsAQuarterToTheRunnerAndIsOneOfFourKinds() {
+        fun metres(p: PowerUpType?): Double {
+            val s = Simulation()
+            beginRun(s)
+            s.phase = Phase.RUNNING; s.distance = 300.0
+            s.trees = emptyList()
+            s.powerUp = p; s.powerUpTime = 0.0
+            val d0 = s.distance
+            for (i in 0 until 30) stepSimulation(s, 0.0, 1.0 / 60)
+            return s.distance - d0
+        }
+        assertEquals(1.25, metres(PowerUpType.BOOST) / metres(null), 0.02)
+        assertEquals(1.0, metres(PowerUpType.GHOST) / metres(null), 0.02)
+        val s = Simulation(); beginRun(s); s.distance = 300.0
         val plain = runnerPace(s)
-        s.powerUp = PowerUpType.BOOST; s.powerUpTime = 0.0
-        assertEquals(plain * BOOST_FAST, runnerPace(s), 1e-9)
-        assertEquals(1.25, BOOST_FAST, 1e-12)
-        s.powerUp = PowerUpType.GHOST
-        assertEquals(plain, runnerPace(s), 1e-9)
+        s.powerUp = PowerUpType.BOOST
+        assertEquals(plain, runnerPace(s), 1e-9)                                           // the orb's idea of his pace does not include the Boost
         val kinds = HashSet<PowerUpType>()
         for (i in 0 until 400) placePowerUp(0.0, 0.0, i, 7, 0.0)?.let { kinds += it.type }
         assertEquals(PowerUpType.values().toSet(), kinds)
@@ -482,6 +489,49 @@ class SimulationTest {
             Tuning.boost = 0.0
             for (i in 0 until 400) assertTrue(placePowerUp(0.0, 0.0, i, 7, 0.0)?.type != PowerUpType.BOOST)
         } finally { Tuning.boost = before }
+    }
+
+    /** A Follow run, after the intro, with the orb [gap] m ahead of the runner and [power] in his hands. */
+    private fun followAfterIntro(gap: Double, power: PowerUpType?): Simulation {
+        val s = Simulation()
+        s.mode = GameMode.FOLLOW
+        beginRun(s)
+        s.trees = emptyList()
+        for (i in 0 until 600) { stepSimulation(s, 0.0, 1.0 / 60); if (s.phase == Phase.RUNNING && !s.foIntro) break }
+        assertTrue(!s.foIntro)
+        s.fox = s.x - kotlin.math.sin(s.heading) * gap; s.foz = s.z - kotlin.math.cos(s.heading) * gap; s.foh = s.heading
+        s.powerUp = power; s.powerUpTime = 0.0
+        return s
+    }
+
+    /**
+     * With the Boost orb the orb can be caught, counted, and only when he is near enough: (1) not caught from farther than FOLLOW_CATCH_REACH; (2) caught
+     * within reach (count 1, the glitch runs, the lens kicks); (3) not twice for the same catch; (4) it flees (its pace is not capped, he is not stuck to it);
+     * (5) without the Boost orb it is never caught.
+     */
+    @Test fun boostOrbCatchesTheFollowOrbOnlyWhenNear() {
+        val far = followAfterIntro(8.0, PowerUpType.BOOST)
+        stepSimulation(far, 0.0, 1.0 / 60)
+        assertEquals(0, far.catches)
+        val none = followAfterIntro(FOLLOW_CATCH_REACH - 0.5, null)
+        stepSimulation(none, 0.0, 1.0 / 60)
+        assertEquals("caught without the Boost orb", 0, none.catches)
+        val s = followAfterIntro(FOLLOW_CATCH_REACH - 0.5, PowerUpType.BOOST)
+        stepSimulation(s, 0.0, 1.0 / 60)
+        assertEquals(1, s.catches)
+        assertTrue(s.foCaughtT >= 0.0 && s.foKick >= 0.0)                                   // the orb's glitch and the lens kick
+        assertTrue(orbCatchK(s) in 0.0..1.0 && orbCatchForm(s) < 0.5)                        // slid apart at first
+        assertEquals(FOLLOW_CATCH_RUN, s.foRunT, 0.1)                                       // it runs for its life from now on: the Boost cap is off
+        var maxRatio = 0.0; var glitchEnd = false
+        for (i in 0 until 150) {
+            stepSimulation(s, 0.0, 1.0 / 60)
+            maxRatio = maxOf(maxRatio, s.fov / runnerPace(s))
+            if (s.foCaughtT < 0.0) glitchEnd = true
+        }
+        assertEquals("the same catch was counted again", 1, s.catches)
+        assertTrue("the glitch never ended", glitchEnd && orbCatchK(s) < 0.0)
+        assertEquals(1.0, orbCatchForm(s), 1e-9)
+        assertTrue("the orb does not flee after the catch (its pace peaked at $maxRatio x his)", maxRatio > FOLLOW_BOOST_RATIO + 0.02)
     }
 
     /** The ghost escape's alpha is 0 outside the escape, fades in and out inside it, and never leaves 0..1. */
