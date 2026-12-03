@@ -23,7 +23,7 @@ The workflow does not run the unit tests (they stay in `app/src/test`; run them 
 
 ## In-app update
 On launch and when the app returns to the foreground (at most every ten minutes) it asks GitHub for the
-latest release. A newer build number in the tag pops up a "New update available!" window over the menu (Update / Later; after Later the row stays in the menu); Settings has a
+latest release. A newer build number in the tag shows "New update available!" in the menu; Settings has a
 Check / Download row. The download only accepts https URLs under
 `github.com/Szucsy92/woodland-weave-run/releases/download/`, checks the byte count, then hands the APK to the
 system installer through a FileProvider (it sends you to the "install unknown apps" screen first if needed).
