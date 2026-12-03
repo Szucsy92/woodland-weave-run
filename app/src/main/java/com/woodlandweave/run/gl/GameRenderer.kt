@@ -31,7 +31,7 @@ import kotlin.math.tan
  */
 class GameRenderer(private val context: Context, private val engine: GameEngine) : GLSurfaceView.Renderer {
     private companion object {
-        const val ORB_SLICES = 5      // the slices a caught Follow orb slides apart into
+        const val ORB_SLICES = 2      // a caught Follow orb slides apart into two: a green one to the left and a purple one to the right
         const val CROWN_NEAR_SUBDIVISIONS = 2     // same canopy detail as the web build, close to the runner
         const val CROWN_FAR_SUBDIVISIONS = 2      // same detail at every distance: avoids a visible LOD silhouette seam
         // The shadow casters come from a wider lattice than the playable forest (see rebuildProps), so the light on the
@@ -1311,12 +1311,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val rx = cos(sim.heading); val rz = -sin(sim.heading)
                 val spread = orbCatchSpread(sim)                                                  // 0 -> 1 -> 0
                 for (i in 0 until ORB_SLICES) {
-                    val k = (i - (ORB_SLICES - 1) / 2.0) / ((ORB_SLICES - 1) / 2.0)           // -1..1 across the slices
-                    val off = k * 1.6 * spread
+                    val off = (if (i == 0) -1.0 else 1.0) * Visuals.OrbSphere.SIZE * spread   // one sphere-radius each way: half of each copy sticks out of the orb
                     val ox = sim.fox + rx * off; val oz = sim.foz + rz * off
-                    u3(p, "uColor", if (spread < .08) Palette.ember else if (i % 2 == 0) Palette.ghost else Palette.shock)
+                    u3(p, "uColor", if (spread < .08) Palette.ember else if (i == 0) Palette.ghost else Palette.shock)
                     u1(p, "uFade", (1.0 - .35 * spread).toFloat())
-                    place(parent, ox, py, oz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE * (1.0 - .4 * spread))
+                    place(parent, ox, py, oz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                     uploadOne(orbMesh(ox, py, oz), parent)
                 }
                 u1(p, "uFade", 1f)
@@ -1975,7 +1974,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val hide = 1.0 - 0.85 * spread   // while it is slid apart its own halo is nearly out
             bOrbHalo.add(fs.fox, py, fs.foz, v.SIZE * (1.0 + 0.6 * ga), v.SIZE * (1.0 + 0.6 * ga), Palette.ember, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (1.0 + 0.5 * ga) * hide, v.HEIGHT)
             if (ck >= 0.0) for (i in 0 until 2) {   // and a green and a purple glow, sliding apart and back with it
-                val off = (if (i == 0) -1.0 else 1.0) * 1.6 * spread
+                val off = (if (i == 0) -1.0 else 1.0) * Visuals.OrbSphere.SIZE * spread
                 bOrbHalo.add(fs.fox + cos(fs.heading) * off, py, fs.foz - sin(fs.heading) * off, v.SIZE * .8, v.SIZE * .8, if (i == 0) Palette.ghost else Palette.shock, v.ALPHA * spread * .8, v.HEIGHT)
             }
         }
