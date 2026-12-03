@@ -19,11 +19,11 @@ Needed repository secrets:
 uses the same permanent key, so every build installs over the previous one as a normal update.
 Change the version name in the `VERSION` file.
 
-The unit-test job reports problems but never blocks the APK, so a red test cannot strand an update.
+The workflow does not run the unit tests (they stay in `app/src/test`; run them locally with `./gradlew testDebugUnitTest`).
 
 ## In-app update
 On launch and when the app returns to the foreground (at most every ten minutes) it asks GitHub for the
-latest release. A newer build number in the tag shows "New update available!" in the menu; Settings has a
+latest release. A newer build number in the tag pops up a "New update available!" window over the menu (Update / Later; after Later the row stays in the menu); Settings has a
 Check / Download row. The download only accepts https URLs under
 `github.com/Szucsy92/woodland-weave-run/releases/download/`, checks the byte count, then hands the APK to the
 system installer through a FileProvider (it sends you to the "install unknown apps" screen first if needed).

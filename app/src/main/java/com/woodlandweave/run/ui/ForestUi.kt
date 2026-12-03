@@ -183,6 +183,8 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                 onResume = engine::resume, onExit = { settingsOpen = false; engine.exitToMenu() },
             )
             FxReadout(fxDrag)
+            // A new release pops up over the menu (never in the middle of a run).
+            if (menu && ui.pause == PauseState.NONE && !settingsOpen) UpdatePopup(updates)
         }
       }
     }
@@ -880,6 +882,43 @@ private fun Pill(label: String, on: Boolean, enabled: Boolean = true, onClick: (
 private fun OnOff(value: Boolean, onChange: (Boolean) -> Unit) = Pill(if (value) "On" else "Off", value) { onChange(!value) }
 
 // ---- updates (the in-app OTA, same flow as the web build) ----------------------------------------
+
+/** "New update available!" popup: download and install inside the app, or put it off ("Later" keeps the menu row). */
+@Composable
+private fun UpdatePopup(updates: UpdateController) {
+    val pending by updates.pending.collectAsState()
+    val event by updates.event.collectAsState()
+    var dismissedBuild by rememberSaveable { mutableStateOf(-1) }
+    val info = pending ?: return
+    if (dismissedBuild == info.build) return
+    val busy = event?.state == UpdateState.PROGRESS
+    Box(
+        Modifier.fillMaxSize().background(Color(0x99000000))
+            .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.padding(24.dp).widthIn(max = 340.dp).clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF101A2C)).border(1.dp, Edge, RoundedCornerShape(14.dp)).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("New update available!", color = TextC, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(event?.let { describeUpdateEvent(it) } ?: info.name, color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            if (busy) {
+                val pct = (event?.percent ?: 0).coerceIn(0, 100)
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Edge)) {
+                    Box(Modifier.fillMaxWidth(pct / 100f).fillMaxHeight().background(TextC))
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Pill(if (event?.state == UpdateState.ERROR) "Retry" else "Update", on = true) { updates.clearEvent(); updates.download(info.apkUrl) }
+                    Pill("Later", on = false) { dismissedBuild = info.build }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun UpdateBanner(updates: UpdateController) {
