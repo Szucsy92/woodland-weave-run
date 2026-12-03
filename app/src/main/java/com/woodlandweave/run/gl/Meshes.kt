@@ -468,6 +468,7 @@ object Geo {
     private val TREE_FLARE_TOP = doubleArrayOf(5.0,  5.0,  6.0)                     // Sűrű gyűrűk magassága
     private val TREE_MIN_SIDES = intArrayOf(12, 12, 12, 12)                            // Legkevesebb oldal
     private val TREE_FLARE_ROWS = intArrayOf(12, 9, 12, 12)                           // Törzstő sorai
+    private const val CANOPY_HIDE_DEPTH = .45f     // only what is deeper than this share of a lobe's surface radius is dropped (the frames differ by the instances' scales)
     private const val TREE_GROUND = 1.1                                    // soil level in body space (the instance sits 1.1 m low)
 
     /** Growable vertex and index lists for a hand-built surface. */
@@ -624,7 +625,7 @@ object Geo {
      * limb) are tapered swept tubes whose first ring sits on the limb's centre line, merged into the same mesh.
      * The shadow variant has no limbs.
      */
-    fun treeBody(lifelike: Boolean, shadow: Boolean = false, variant: Int = 0, shape: Int = 0): MeshData {
+    fun treeBody(lifelike: Boolean, shadow: Boolean = false, variant: Int = 0, shape: Int = 0, pruneWood: Boolean = true): MeshData {
         val sp = variant.coerceIn(0, 2) // oak, pine, ancient
         val ridges = TREE_RIDGES[sp]
         val n = if (shadow) 2 * ridges else if (lifelike) maxOf(TREE_MIN_SIDES[sp], TREE_RADIAL[sp] * ridges) else maxOf(TREE_MIN_SIDES[sp], 2 * ridges)
@@ -905,7 +906,10 @@ object Geo {
             val localU = merged.uv[v * 2].coerceIn(0f, 1f)
             merged.uv[v * 2] = ((sp + 0.001f + localU * 0.998f) / 3f)
         }
-        return merged
+        // The stem's top and the limbs inside the foliage are never seen (the crown is opaque): dropped, only for the visible body (not the shadow).
+        if (shadow || !pruneWood) return merged
+        val dy = (trunkTop(sp, shape) - trunkTopMean(sp)).toFloat()
+        return pruneInsideCanopy(merged, lobeMatrices(sp), dy, CANOPY_HIDE_DEPTH)
     }
 
     /** How far a crown lump bulges in the unit-sphere direction (x, y, z); the lumpiness [crown] applies to every vertex. */
@@ -916,7 +920,7 @@ object Geo {
     }
 
     /** True when the world point lies well inside the lumpy surface of the lobe placed by [m] (a crown transform). */
-    private fun insideLobe(m: FloatArray, x: Float, y: Float, z: Float): Boolean {
+    private fun insideLobe(m: FloatArray, x: Float, y: Float, z: Float, depth: Float = .9f): Boolean {
         val dx = x - m[12]; val dy = y - m[13]; val dz = z - m[14]
         // Columns of m are the lobe's axes scaled by its size: the local coordinate along each is dot(axis, d) / |axis|^2.
         val lx = (m[0] * dx + m[1] * dy + m[2] * dz) / (m[0] * m[0] + m[1] * m[1] + m[2] * m[2])
@@ -926,7 +930,7 @@ object Geo {
         val rho = sqrt(lx * lx + ly * ly + lz * lz)
         if (rho < 1e-6f) return true
         if (rho > 1.7f) return false                    // beyond the largest bulge
-        return rho < crownRadius(lx / rho, ly / rho, lz / rho) * .9f
+        return rho < crownRadius(lx / rho, ly / rho, lz / rho) * depth
     }
 
     /**
@@ -978,11 +982,9 @@ object Geo {
         return MeshData(pos, uv, idx).also { it.nor = nor }
     }
 
-    /** Species-specific foliage silhouettes joined into one low-overdraw canopy mesh, without the faces buried inside the neighbouring lobes. */
-    fun treeCanopy(nearSubdivisions: Int, farSubdivisions: Int? = null, variant: Int = 0): MeshData {
-        val parts = ArrayList<Pair<MeshData, FloatArray>>(7)
-        val crownMesh = if (farSubdivisions == null) crown(nearSubdivisions, false)
-            else crownLod(nearSubdivisions, farSubdivisions)
+    /** The placement (a crown transform each) of the lobes of one species' canopy: the single source of the canopy's shape. */
+    private fun lobeMatrices(variant: Int): List<FloatArray> {
+        val out = ArrayList<FloatArray>(7)
         fun h(salt: Int) = hash(variant, 0, salt)
         val leanDir = .73
         val leanAmt = doubleArrayOf(.018, .045, .012)[variant.coerceIn(0, 2)]
@@ -993,7 +995,7 @@ object Geo {
         fun add(x: Double, y: Double, z: Double, rx: Double, ry: Double, rz: Double, sx: Double, sy: Double, sz: Double) {
             val m = FloatArray(16)
             Mat.compose(m, 0, x, y, z, rx, ry, rz, Mat.YXZ, sx, sy, sz)
-            parts += crownMesh to m
+            out += m
         }
         if (variant == 1) {
             // Pine: five compact overlapping tiers form a readable conical crown.
@@ -1003,7 +1005,7 @@ object Geo {
                 add((h(20 + tier) - .5) * .28, y, (h(30 + tier) - .5) * .28,
                     .025, h(40 + tier) * PI * 2, .025, radius, 1.55 - tier * .10, radius * .94)
             }
-            return pruneBuriedCrowns(mergeTreeParts(parts), parts)
+            return out
         }
         // Oak and ancient: broad broken crowns, with extra spread and irregularity on the old tree.
         val ancient = variant == 2
@@ -1019,9 +1021,91 @@ object Geo {
                 (h(83 + c) - .5) * .75, angle, (h(77 + c) - .5) * .75,
                 r * (.84 + h(85 + c) * .30), r * (.72 + h(87 + c) * .28), r * (.84 + h(79 + c) * .30))
         }
+        return out
+    }
+
+    /** Species-specific foliage silhouettes joined into one low-overdraw canopy mesh, without the faces buried inside the neighbouring lobes. */
+    fun treeCanopy(nearSubdivisions: Int, farSubdivisions: Int? = null, variant: Int = 0): MeshData {
+        val crownMesh = if (farSubdivisions == null) crown(nearSubdivisions, false)
+            else crownLod(nearSubdivisions, farSubdivisions)
+        val parts = lobeMatrices(variant).map { crownMesh to it }
         return pruneBuriedCrowns(mergeTreeParts(parts), parts)
     }
 
+    /** How many trunk shapes each species has (the renderer's SHAPES): the canopy is anchored to the average top of these. */
+    const val TREE_SHAPES = 4
+    private val topCache = DoubleArray(48) { Double.NaN }
+    private val meanCache = DoubleArray(3) { Double.NaN }
+
+    /**
+     * The height (body space) at which the stem of the given species and shape ends: the same row logic as [treeBody] (the last limb level
+     * plus 3 m or the shape's own top, plus the closing rows), without building the mesh. A test keeps the two in step.
+     */
+    fun trunkTop(species: Int, shape: Int): Double {
+        val sp = species.coerceIn(0, 2); val sh = shape.coerceIn(0, 15)
+        val c = topCache[sp * 16 + sh]
+        if (!c.isNaN()) return c
+        val ts = TreeShape(sp, sh, maxOf(TREE_MIN_SIDES[sp], 2 * TREE_RIDGES[sp]))
+        val limbCount = TREE_LIMB_COUNT[sp]; val per = TREE_LIMBS_PER_LEVEL[sp]
+        val limbY = DoubleArray(limbCount) { TREE_LIMB_START[sp] + it * TREE_LIMB_SPACING[sp] + ts.r(60 + it) * TREE_LIMB_JITTER[sp] }
+        var prevTop = maxOf(TREE_FLARE_TOP[sp], TREE_GROUND + TREE_ROOT_H[sp] + TREE_ROOT_H_RAND[sp] + .4)
+        val gap = TREE_LIMB_HOLE[sp]
+        var next = 0; var level = 0
+        while (next < limbCount) {
+            val want = if (ts.r(320 + level) > .25) per else maxOf(1, per - 1)
+            val cnt = minOf(want, limbCount - next)
+            var y = 0.0
+            for (b in next until next + cnt) y += limbY[b]
+            y = y / cnt + (ts.r(330 + level) - .5) * TREE_LEVEL_JITTER[sp]
+            y = maxOf(y, prevTop + 2 * gap + .5 + (if (level == 0) 1.0 else 0.0))
+            prevTop = y + gap
+            next += cnt; level++
+        }
+        val top = maxOf(ts.topY, prevTop + 3.0) + .7   // (the row at max(...), then the closing row .7 above it)
+        topCache[sp * 16 + sh] = top
+        return top
+    }
+
+    /** The average of [trunkTop] over the species' shapes: the height the canopy's lobes were drawn for. */
+    fun trunkTopMean(species: Int): Double {
+        val sp = species.coerceIn(0, 2)
+        if (meanCache[sp].isNaN()) meanCache[sp] = (0 until TREE_SHAPES).sumOf { trunkTop(sp, it) } / TREE_SHAPES
+        return meanCache[sp]
+    }
+
+    /**
+     * Drops the triangles of a trunk body that lie deep inside the canopy: all three corners and the centre must be inside some lobe at
+     * [depth] of its surface (placed [dy] m higher in the body's frame, as the renderer shifts the canopy onto this shape's stem). The crown is
+     * opaque, so what is dropped (the top of the stem, limbs and forks in the foliage) was never seen. Unused vertices are dropped too.
+     */
+    private fun pruneInsideCanopy(body: MeshData, lobes: List<FloatArray>, dy: Float, depth: Float): MeshData {
+        val moved = lobes.map { it.copyOf().also { m -> m[13] += dy } }
+        fun hidden(x: Float, y: Float, z: Float): Boolean { for (m in moved) if (insideLobe(m, x, y, z, depth)) return true; return false }
+        val keep = ShortArray(body.idx.size)
+        var kept = 0
+        var j = 0
+        while (j < body.idx.size) {
+            val a = body.idx[j].toInt() and 0xFFFF; val b = body.idx[j + 1].toInt() and 0xFFFF; val c = body.idx[j + 2].toInt() and 0xFFFF
+            val ax = body.pos[a * 3]; val ay = body.pos[a * 3 + 1]; val az = body.pos[a * 3 + 2]
+            val bx = body.pos[b * 3]; val by = body.pos[b * 3 + 1]; val bz = body.pos[b * 3 + 2]
+            val cx = body.pos[c * 3]; val cy = body.pos[c * 3 + 1]; val cz = body.pos[c * 3 + 2]
+            val gone = hidden(ax, ay, az) && hidden(bx, by, bz) && hidden(cx, cy, cz) && hidden((ax + bx + cx) / 3f, (ay + by + cy) / 3f, (az + bz + cz) / 3f)
+            if (!gone) { keep[kept++] = a.toShort(); keep[kept++] = b.toShort(); keep[kept++] = c.toShort() }
+            j += 3
+        }
+        if (kept == body.idx.size) return body
+        val remap = IntArray(body.vertexCount) { -1 }
+        var used = 0
+        for (k in 0 until kept) { val v = keep[k].toInt() and 0xFFFF; if (remap[v] < 0) remap[v] = used++ }
+        val pos = FloatArray(used * 3); val uv = FloatArray(used * 2); val nor = FloatArray(used * 3)
+        for (v in remap.indices) {
+            val r = remap[v]
+            if (r < 0) continue
+            for (k in 0 until 3) { pos[r * 3 + k] = body.pos[v * 3 + k]; nor[r * 3 + k] = body.nor[v * 3 + k] }
+            uv[r * 2] = body.uv[v * 2]; uv[r * 2 + 1] = body.uv[v * 2 + 1]
+        }
+        return MeshData(pos, uv, ShortArray(kept) { remap[keep[it].toInt() and 0xFFFF].toShort() }).also { it.nor = nor }
+    }
 
     /**
      * The far crown: the triangles of [far] subdivisions, but the positions, normals and texture coordinates of the [near] crown at
