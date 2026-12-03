@@ -13,8 +13,8 @@ import java.io.File
 class RunLogTest {
     private val dt = 1.0 / 60
 
-    private fun followRun(log: RunLog, seconds: Double, endIt: Boolean) {
-        val trace = RunTrace(log)
+    private fun followRun(log: RunLog, seconds: Double, endIt: Boolean, enabled: Boolean = true) {
+        val trace = RunTrace(log).also { it.enabled = enabled }
         val s = Simulation()
         s.reset(Difficulty.NORMAL, GameMode.FOLLOW, Phase.MENU)
         beginRun(s)
@@ -40,6 +40,13 @@ class RunLogTest {
         assertTrue("the Follow samples tell the orb's place and behaviour", text.contains("gap=") && text.contains("brg=") && text.contains("beh="))
         assertTrue("the end of the run is written", text.contains("  END t="))
         assertTrue("the intro's end is an event", text.contains("INTRO over"))
+    }
+
+    @Test fun aSwitchedOffLogRecordsNothing() {
+        val log = RunLog()
+        followRun(log, 6.0, endIt = true, enabled = false)
+        assertEquals("nothing is written while the run log is off", "", log.text())
+        assertEquals(0, log.runs())
     }
 
     @Test fun twoRunsMakeTwoBlocksAndTheOldestGoFirstWhenTheLogIsFull() {

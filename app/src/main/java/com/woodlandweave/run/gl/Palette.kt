@@ -33,7 +33,7 @@ object Palette {
     val fairy = intArrayOf(0x2b6cff, 0x2ee88a, 0xb04dff, 0xff7a3d, 0xf6ff4f, 0xff6bd6).map { lin(it) }
     val spiralTrio = intArrayOf(0xff6bd6, 0x6bffe1, 0xffd36b).map { lin(it) }
     // More saturated daytime atmosphere: emerald foliage haze and a clearer blue sky.
-    val dayFog = lin(0x2f8f6e); val daySky = lin(0x3d8ce6); val dayFogLight = lin(0x58bd8c); val daySkyLight = lin(0x62b0fa); val dayMoon = lin(0xe5edff); val ghostGlow = lin(0xeaf6ff)
+    val dayFog = lin(0x2f8f6e); val daySky = lin(0x3d8ce6); val dayFogLight = lin(0x58bd8c); val daySkyLight = lin(0x62b0fa); val ghostGlow = lin(0xeaf6ff)
     // Distinct, vivid key-light colours: golden sunrise, warm bright noon, orange-red sunset.
     val sunDawn = lin(0xffb43a); val sunDay = lin(0xffeeb0); val sunDusk = lin(0xff3a78)
 

@@ -43,9 +43,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val GROUND_STEP = 200f / 112f
         const val K_TRUNK = 0; const val K_SHADOW = 1; const val K_ROOT = 2; const val K_BRANCH = 3
         const val K_CROWN = 4; const val K_CROWN_FAR = 7   // slots 5 and 6 are unused
-        const val K_TRUNK_1 = 8; const val K_TRUNK_2 = 9; const val K_TRUNK_RESERVED = 10
-        const val K_CROWN_1 = 11; const val K_CROWN_2 = 12; const val K_CROWN_RESERVED = 13
-        const val K_CROWN_FAR_1 = 14; const val K_CROWN_FAR_2 = 15; const val K_CROWN_FAR_RESERVED = 16
+        const val K_TRUNK_1 = 8; const val K_TRUNK_2 = 9   // (10, 13 and 16 are left free: the third body of each kind)
+        const val K_CROWN_1 = 11; const val K_CROWN_2 = 12
+        const val K_CROWN_FAR_1 = 14; const val K_CROWN_FAR_2 = 15
         // Every species has SHAPES different tree bodies (sway, roots, limbs); shape 0 is the original batch of the species,
         // the others have their own batches after the base kinds. A tree picks its shape from its position.
         const val SHAPES = 4

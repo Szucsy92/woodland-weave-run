@@ -1,6 +1,6 @@
 # Run log (diary of every run)
 
-Settings -> **Run log** -> *Save .txt* (the system's "save as" asks where) / *Clear*. The diary is kept in the app's own file (`run-log.txt`, it survives
+Settings -> tap the version number five times -> Developer settings -> **Run log** (off by default; while it is off nothing is recorded) -> *Save .txt* (the system's "save as" asks where) / *Clear*. The diary is kept in the app's own file (`run-log.txt`, it survives
 closing the app) and holds the latest runs (the oldest are dropped past ~400 KB, about 20 Follow runs). Nothing leaves the phone by itself.
 
 Every start of a game opens a block:

@@ -33,8 +33,12 @@ class RunTrace(private val log: RunLog) {
 
     fun flush() = log.flush()
 
+    /** Off: nothing is sampled or written (the run in progress when it is switched off simply stops, without an END line). */
+    @Volatile var enabled = true
+
     fun onStep(s: Simulation, dt: Double) {
         val phase = s.phase
+        if (!enabled) { inRun = false; prevPhase = phase; return }
         if (!inRun && (phase == Phase.AWAKENING) && (prevPhase == Phase.MENU || prevPhase == Phase.FALLEN)) begin(s)
         prevPhase = phase
         if (!inRun) return

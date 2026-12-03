@@ -147,8 +147,8 @@ const val FOLLOW_ESCAPE_TIME = 1.0   // after a wedge / loop escape its route wa
 const val FOLLOW_INTRO_AGE = 0.6     // foAge at the end of the intro (s): the route's ease-in (2.5 s) and the deepening start a little way in, so the first seconds do not feel like searching
 // The turn episode: now and then, in the open, it turns off its course by about 12-45 deg (less near the runner) and then turns back by exactly as much (to the heading it had, not to
 // the middle of anything), so it plays right and left without ever drifting away or coming at the runner.
-const val FOLLOW_BAY_FREE = 5.0       // the way ahead is a bay when its free length is below this (m) for...
-const val FOLLOW_BAY_TIME = 0.35      // ...this long (s)
+const val FOLLOW_BAY_FREE = 8.0       // the way ahead is a bay when its free length is below this (m) for...
+const val FOLLOW_BAY_TIME = 0.3       // ...this long (s)
 const val FOLLOW_OPEN_TURN = 1.1     // the sharpest turn (rad/s) it takes while the way ahead is free (his own 90th percentile is ~1.0)
 const val FOLLOW_EPI_RATE = 0.4       // the turning wish while it turns off and back (rad/s)
 const val FOLLOW_EPI_MIN = 0.28       // the size of a turn off the course (rad, ~16 deg; x0.7 near the runner, x1.3 far from him)...
@@ -156,7 +156,7 @@ const val FOLLOW_EPI_SPAN = 0.2      // ...up to this much more
 const val FOLLOW_EPI_PAUSE = 3.0      // the pause between two episodes (s)...
 const val FOLLOW_EPI_PAUSE_SPAN = 4.5 // ...up to this much more
 const val FOLLOW_EPI_FREE = 20.0      // an episode starts only when the way ahead is free this far (m)
-const val FOLLOW_EPI_BACK_MAX = 8.0   // the way back may take this long at most (s)
+const val FOLLOW_EPI_BACK_MAX = 4.5   // the way back may take this long at most (s)
 const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
 const val FOLLOW_GHOST_TTC = 0.6     // a pocket is not left by a planned way when the runner needs less than this long (s) to reach the orb: it slips straight on (the run log: planned at 8.5 m, he ran past)
 const val FOLLOW_GHOST_SWITCH = 0.5  // ...and a way already being flown turns into the same straight dash when he gets that near
@@ -1137,8 +1137,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         val need = if (gap < catchD * 1.5) 0.6 else 0.32
         if (s.foPathN > 0) {
             if (moved < 0.3 * expected && s.foPathT > 0.5) {          // the way it planned is blocked after all: a roomier plan, or the last resort
-                s.foPathTry = min(2, s.foPathTry + 1)
-                if (s.foPathTry >= 2 || runnerTooNear(s, runner, FOLLOW_GHOST_TTC) || !orbPlanEscape(s)) startGhostEscape(s)   // (a second blocked way: it does not circle in the pocket, it slips out)
+                s.foPathTry = min(3, s.foPathTry + 1)
+                if (s.foPathTry >= 3 || runnerTooNear(s, runner, FOLLOW_GHOST_TTC) || !orbPlanEscape(s)) startGhostEscape(s)   // (the roomiest way blocked as well: it does not circle in the pocket, it slips out; the ghost is the last resort of three)
             }
         } else if (moved < need * expected && (s.foEscapeT <= 0.0 || moved < FOLLOW_PINNED * expected)) {   // (pinned: the muted time must not keep it wedged)
             s.foPathTry = 0
@@ -1149,7 +1149,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // A bay: every way ahead ends within a few metres although it is going at speed (the log: the free way 15 -> 0 m with hardly any turn, and the planned way
     // only started once it was pinned: gap 8 m, then the ghost). It plans its way out of the bay while there is still room to turn, not after the wedge.
     s.foBayT = if (s.foFree < FOLLOW_BAY_FREE && s.fov > 6.0 && s.foPathN == 0 && !s.foIntro) s.foBayT + dt else 0.0
-    if (s.foBayT > FOLLOW_BAY_TIME && s.foEscapeT <= 0.0 && s.foPathN == 0 && s.foAge > 6.0 && t - s.foBayLast > 2.5) {
+    if (s.foBayT > FOLLOW_BAY_TIME && s.foEscapeT <= 0.0 && s.foPathN == 0 && s.foAge > 6.0 && t - s.foBayLast > 2.0) {
         s.foBayLast = t; s.foBayT = 0.0; s.foPathTry = 0
         orbPlanEscape(s)   // (no way found: nothing yet, the wedge check below is still the last resort)
     }
@@ -1204,7 +1204,7 @@ private fun followTurnEpisode(s: Simulation, t: Double, step: Double, awayH: Dou
 private fun followTurnWish(s: Simulation, t: Double, step: Double, awayH: Double, gap: Double): Double {
     if (s.foEpi == 0) {
         val leading = s.foLeadDir != 0.0 && t - s.foLeadT < 3.0
-        if (t < s.foEpiNext - (if (leading) 2.0 else 0.0) || s.foBeh == FOLLOW_FLEE || s.foEscapeT > 0.0 || s.foFree < FOLLOW_EPI_FREE || s.foAge < 12.0) return 0.0
+        if (t < s.foEpiNext - (if (leading) 2.0 else 0.0) || (s.foBeh == FOLLOW_FLEE && gap < 13.0) || s.foEscapeT > 0.0 || s.foFree < FOLLOW_EPI_FREE || s.foAge < 12.0) return 0.0
         // Near the runner the turn is small, far from him it may be bigger.
         val far = smooth01((gap - 10.0) / 12.0)
         val amt = (FOLLOW_EPI_MIN + FOLLOW_EPI_SPAN * hash(s.foEpiN, (s.foPhase * 1000.0).toInt(), 5501)) * (0.7 + 0.9 * far) * (0.85 + 0.3 * min(1.0, s.foEnergy))   // (and a little bigger when he is lively)
@@ -1219,14 +1219,19 @@ private fun followTurnWish(s: Simulation, t: Double, step: Double, awayH: Double
         s.foEpi = 1; s.foEpiT = 0.0; s.foEpiH0 = s.foh; s.foEpiDir = dir; s.foEpiAmt = amt; s.foEpiN++
     }
     s.foEpiT += step
+    // A bay or a close runner ends the episode on the spot (the log: the way back to the old heading led it straight into a dead end, free 19 -> 1 m): it just steers.
+    if (s.foFree < 10.0 || (s.foBeh == FOLLOW_FLEE && gap < 12.0) || s.foEscapeT > 0.0 || s.foPathN > 0) {
+        s.foEpi = 0; s.foEpiNext = t + 1.5
+        return 0.0
+    }
     val off = wrapPi(s.foh - s.foEpiH0)          // how far it has turned off (signed)
     if (s.foEpi == 1) {
         // aborted by an escape, a flee or a short way: go straight to the way back
-        if (s.foBeh == FOLLOW_FLEE || s.foEscapeT > 0.0 || s.foPathN > 0 || s.foFree < 8.0 || abs(off) >= s.foEpiAmt || s.foEpiT > 4.0) { s.foEpi = 2; s.foEpiT = 0.0 }
+        if (abs(off) >= s.foEpiAmt || s.foEpiT > 4.0) { s.foEpi = 2; s.foEpiT = 0.0 }
         else return s.foEpiDir * FOLLOW_EPI_RATE
     }
     // phase 2: a short pause on the new heading, then back to the heading it had (at most as far as it turned), then it is over
-    if (abs(off) < 0.08 || s.foEpiT > FOLLOW_EPI_BACK_MAX || s.foPathN > 0) {
+    if (abs(off) < 0.12 || s.foEpiT > FOLLOW_EPI_BACK_MAX) {
         s.foEpi = 0; s.foEpiNext = t + (FOLLOW_EPI_PAUSE + FOLLOW_EPI_PAUSE_SPAN * hash(s.foEpiN, 91, 3187)) * (1.3 - 0.5 * min(1.0, s.foEnergy))   // (a lively runner: shorter pauses)
         return 0.0
     }

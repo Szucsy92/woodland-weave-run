@@ -103,6 +103,7 @@ class Actions(
     val setFx: (String, Float) -> Unit,
     val setDev: (String, Float) -> Unit,
     val audioStatus: () -> String,
+    val setRunLog: (Boolean) -> Unit,
     val runLogInfo: () -> String,
     val saveRunLog: () -> Unit,
     val clearRunLog: () -> Unit,
@@ -622,11 +623,6 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
                 val audioInfo by produceState("", a) { while (true) { value = a.audioStatus(); delay(500) } }
                 SettingRow("Audio", hint = audioInfo.ifEmpty { null }) { OnOff(s.sound, a.setSound) }
                 SettingRow("Haptics") { OnOff(s.haptics, a.setHaptics) }
-                // The diary of every run (with the Follow orb's track): saved as a .txt to send in when something looks wrong.
-                val logInfo by produceState(a.runLogInfo(), a) { while (true) { value = a.runLogInfo(); delay(1000) } }
-                SettingRow("Run log", hint = logInfo) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pill("Save .txt", false) { a.saveRunLog() }; Pill("Clear", false) { a.clearRunLog() } }
-                }
                 VersionLine(onFiveTaps = { devOpen = true })
                 if (devOpen) DeveloperBlock(s, a)
             }
@@ -659,7 +655,7 @@ private fun VersionLine(onFiveTaps: () -> Unit) {
     }
 }
 
-/** Developer settings (hidden behind the version number): the orientation, how often things occur (100% = as designed), and the Xmas mode. */
+/** Developer settings (hidden behind the version number): the orientation, how often things occur (100% = as designed), the Xmas mode and the run log. */
 @Composable
 private fun DeveloperBlock(s: Settings, a: Actions) {
     Column(Modifier.fillMaxWidth()) {
@@ -684,6 +680,12 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         }
         SettingRow("Xmas mode", hint = "Auto: 24-31 December.") {
             Seg(listOf(ChristmasMode.AUTO to "Auto", ChristmasMode.ON to "On", ChristmasMode.OFF to "Off"), s.christmas, a.setChristmas)
+        }
+        // The diary of every run (with the Follow orb's track and his own way): off by default; switched on, it is saved as a .txt to send in.
+        val logInfo by produceState(a.runLogInfo(), a) { while (true) { value = a.runLogInfo(); delay(1000) } }
+        SettingRow("Run log", hint = if (s.runLog) logInfo else "Off: nothing is recorded.") { OnOff(s.runLog, a.setRunLog) }
+        if (s.runLog) SettingRow("Log file") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pill("Save .txt", false) { a.saveRunLog() }; Pill("Clear", false) { a.clearRunLog() } }
         }
     }
 }

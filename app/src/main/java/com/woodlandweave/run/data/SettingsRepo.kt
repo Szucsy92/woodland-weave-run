@@ -41,6 +41,8 @@ data class DevTuning(
 data class Settings(
     val sound: Boolean = true,
     val haptics: Boolean = true,
+    /** The run log (a diary of every run, for tuning): off unless it is switched on in the developer settings. */
+    val runLog: Boolean = false,
     val touch: Boolean = false,
     val anyOrientation: Boolean = false,
     val difficulty: Difficulty = Difficulty.EASY,
@@ -65,6 +67,7 @@ class SettingsRepo(private val context: Context) {
     private object K {
         val sound = booleanPreferencesKey("sound")
         val haptics = booleanPreferencesKey("haptics")
+        val runLog = booleanPreferencesKey("run_log")
         val touch = booleanPreferencesKey("touch")
         val orient = booleanPreferencesKey("any_orientation")
         val difficulty = stringPreferencesKey("difficulty")
@@ -88,6 +91,7 @@ class SettingsRepo(private val context: Context) {
         Settings(
             sound = p[K.sound] ?: true,
             haptics = p[K.haptics] ?: true,
+            runLog = p[K.runLog] ?: false,
             touch = p[K.touch] ?: false,
             anyOrientation = p[K.orient] ?: false,
             difficulty = p.enumOf(K.difficulty, Difficulty.EASY),
@@ -113,6 +117,7 @@ class SettingsRepo(private val context: Context) {
 
     suspend fun setSound(v: Boolean) = context.store.edit { it[K.sound] = v }
     suspend fun setHaptics(v: Boolean) = context.store.edit { it[K.haptics] = v }
+    suspend fun setRunLog(v: Boolean) = context.store.edit { it[K.runLog] = v }
     suspend fun setTouch(v: Boolean) = context.store.edit { it[K.touch] = v }
     suspend fun setAnyOrientation(v: Boolean) = context.store.edit { it[K.orient] = v }
     suspend fun setDifficulty(v: Difficulty) = context.store.edit { it[K.difficulty] = v.name }

@@ -61,7 +61,7 @@ class GameEngine(
     /** The diary of the runs (see RunTrace); the settings save it as a .txt. */
     val runLog: RunLog = RunLog(),
 ) {
-    private val trace = RunTrace(runLog)
+    private val trace = RunTrace(runLog).also { it.enabled = false }   // off until the settings say otherwise
     val sim = Simulation()
     val camera = CameraPose()
     /** Where the UI's glass panels are, for the effect pass's backdrop blur. */
@@ -135,6 +135,7 @@ class GameEngine(
         val prev = settings
         settings = next
         touchMode = next.touch
+        trace.enabled = next.runLog   // the diary is written only while it is switched on (developer settings)
         uiBest = next.best; uiLast = next.last
         uiBestSecrets = max(uiBestSecrets, next.bestSecrets)
         audio.setMode(next.sound, inRun())
