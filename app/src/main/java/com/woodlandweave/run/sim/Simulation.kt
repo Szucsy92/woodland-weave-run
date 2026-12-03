@@ -23,7 +23,6 @@ import kotlin.math.sqrt
 const val CELL = 6.0
 const val RADIUS = 13
 const val FOG_END = 38.0
-const val MAX_HEADING = 37.5 * PI / 180.0
 const val IMPACT_DURATION = 0.5
 const val MAX_IMPACTS = 5   // the 5th tree hit ends the run: four can be survived
 const val PAUSE_SLOW = 0.7
@@ -34,7 +33,7 @@ enum class PauseState { NONE, SLOWING, PAUSED, RESUMING, EXITING }
 enum class Phase { MENU, AWAKENING, RUNNING, FALLING, FALLEN }
 enum class Difficulty { EASY, NORMAL, HARD }
 enum class GameMode { CLASSIC, SURVIVE, FREEROAM, FOLLOW }
-enum class PowerUpType { FREEZER, GHOST, SHOCKWAVE }
+enum class PowerUpType { FREEZER, GHOST, SHOCKWAVE, BOOST }
 enum class ForestMood { MANUAL, AUTO }
 /** The Christmas theme: AUTO turns it on from 24 December to 31 December by itself; ON / OFF force it (for testing). */
 enum class ChristmasMode { AUTO, ON, OFF }
@@ -94,6 +93,8 @@ class Point(val x: Double, val z: Double)
 
 const val POWERUP_START = 100.0
 const val POWERUP_DURATION = 5.0
+const val BOOST_FAST = 1.25    // the lemon-yellow Boost orb: +25 % on his pace (whatever it is at the moment) for POWERUP_DURATION, and the Follow orb's with him
+const val CLASSIC_TURN = 1.7   // Classic and Survive: how fast the heading turns at full steering (rad/s); there is no limit to the heading any more, he may go any way
 const val FREEZER_SLOW = 0.55   // the Freezer orb slows the runner to this share of his pace (and the Follow orb with him)
 const val POWERUP_GAP = 120.0
 const val SHOCKWAVE_FULL = FOG_END + 6
@@ -112,7 +113,11 @@ const val SHOCKWAVE_COMMIT = 0.35
 const val SURVIVE_DARK_AT = 10.0
 const val LIGHTS_DIE = 1.2
 const val DARK_PAUSE = 1.75
-const val SURVIVE_ORB_LEAD = 0.9   // the orb rushes past (lens kick + its sound) this long before the red glow starts (s), inside the dark pause
+const val SURVIVE_ORB_START = 0.45  // Survive intro: the red orb comes at him from ahead from this survive time on (s), in the dying light...
+const val SURVIVE_ORB_TIME = 2.5    // ...weaves between the trunks, rushes past him on one side and is gone behind him by the end of the dark pause (s); then the red glow starts
+const val SURVIVE_ORB_FAR = 38.0    // it starts this far ahead of him (m, at the edge of the fog), and ends this far behind
+const val SURVIVE_ORB_SHOW = 26.0   // the lens kick and its sound fire when it is this far ahead (m)
+const val SURVIVE_ORB_BEAM = 2.7    // how far abeam of him it passes (m)
 const val FREEROAM_TURN = 1.5
 
 // Follow mode: a red orb leads the way, the runner has to keep up with it wherever it goes.
@@ -257,6 +262,7 @@ object Tuning {
     @Volatile var freezer = 1.0
     @Volatile var ghost = 1.0
     @Volatile var shockwave = 1.0
+    @Volatile var boost = 1.0
     @Volatile var dayGates = 1.0
     @Volatile var surviveGates = 1.0
     @Volatile var blackHoles = 1.0
@@ -338,10 +344,10 @@ fun shockwaveReach(ring: Int, speed: Double): Double {
 
 /** The distance between two power-ups: the built-in gap divided by the developer rate (never, at rate 0). */
 /**
- * How often power-ups come, as a multiple of the built-in rate: with the three kinds at 1 it is 1; each kind adds a third of it, so a kind at 0
+ * How often power-ups come, as a multiple of the built-in rate: with the four kinds at 1 it is 1; each kind adds a quarter of it, so a kind at 0
  * never comes and one at 2 comes twice as often as it did (the kinds are chosen in proportion to their rates, see [placePowerUp]).
  */
-fun powerUpRate(): Double = Tuning.powerUps * (max(0.0, Tuning.freezer) + max(0.0, Tuning.ghost) + max(0.0, Tuning.shockwave)) / 3.0
+fun powerUpRate(): Double = Tuning.powerUps * (max(0.0, Tuning.freezer) + max(0.0, Tuning.ghost) + max(0.0, Tuning.shockwave) + max(0.0, Tuning.boost)) / 4.0
 
 fun powerUpGap(): Double = POWERUP_GAP / max(powerUpRate(), 1e-6)
 
@@ -351,11 +357,11 @@ fun canSpawnPowerUp(s: Simulation, lastSpawn: Double, hasLiveOrb: Boolean) =
 
 fun placePowerUp(x: Double, z: Double, index: Int, generation: Int, heading: Double = 0.0): PowerUp? {
     if (hash(index, generation, 31) > 0.4) return null
-    // The kind, in proportion to the rates of the three (all equal: a third each, as it always was).
-    val w = doubleArrayOf(max(0.0, Tuning.freezer), max(0.0, Tuning.ghost), max(0.0, Tuning.shockwave))
+    // The kind, in proportion to the rates of the four (all equal: a quarter each).
+    val w = doubleArrayOf(max(0.0, Tuning.freezer), max(0.0, Tuning.ghost), max(0.0, Tuning.shockwave), max(0.0, Tuning.boost))
     var r = hash(index, generation, 32) * w.sum()
-    var k = 2
-    for (i in 0..2) { if (r < w[i]) { k = i; break }; r -= w[i] }
+    var k = w.size - 1
+    for (i in w.indices) { if (r < w[i]) { k = i; break }; r -= w[i] }
     val type = PowerUpType.values()[k]
     val side = (hash(index, generation, 33) - .5) * 14
     val ahead = 28 + hash(index, generation, 34) * 22
@@ -667,6 +673,8 @@ class Simulation {
     var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0; var foIntroNudgeX = 0.0; var foIntroNudgeZ = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
     var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // wedge check: time and place of the last sample
     var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
+    // Survive intro: the red orb that comes at the runner from ahead, rushes past on one side and is gone (it uses fox/foz and the intro nudge above).
+    var soOn = false; var soKicked = false; var soSide = 1.0
     var foGoal = 0.0; var foPlanT = 0.0; var foFree = 99.0   // the turning rate the look-ahead chose, the time to the next choice, and how far the way it chose is free (m)
     val foRoll = DoubleArray(5 * FOLLOW_ROLL_MAX)   // scratch for the look-ahead: x, z, the berth ellipse (2) and the depth already inside it, for every trunk (no allocation per step)
     var foBias = 1.0   // which way it goes round a trunk that is dead ahead (+ left, - right), and for how long that choice holds (s)
@@ -705,6 +713,7 @@ class Simulation {
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
         foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0
+        soOn = false; soKicked = false
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foGhost = 0.0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
@@ -923,15 +932,16 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     } else if (s.mode == GameMode.FREEROAM && s.surviveTime >= 0) {
         s.surviveTime += dt
     }
-    // The pursuer announces itself: in the dark, just before the red glow, the orb rushes past (the Follow mode's lens kick and sound; the
-    // engine plays them off foKick), so the threat sting that comes with the red is not the first thing the runner hears.
-    val orbAt = LIGHTS_DIE + DARK_PAUSE - SURVIVE_ORB_LEAD
-    if (surviveBefore >= 0 && surviveBefore < orbAt && s.surviveTime >= orbAt) s.foKick = 0.0
+    // The Survive intro: the pursuer announces itself. As the lights die the red orb comes at the runner from ahead, weaves between the trunks and rushes
+    // past him on one side (the Follow mode's lens kick and sound as it comes into view); it is gone behind him when the red glow starts, which then
+    // always shines from behind him, as if the orb chased him. The side alternates from run to run (see nextSurviveSide). It is placed after he has moved.
+    if (surviveBefore < 0 && s.surviveTime >= 0 && s.mode == GameMode.SURVIVE) { s.soSide = nextSurviveSide(); s.soKicked = false }
     if (s.phase != Phase.RUNNING) return
     if (s.dive >= 0) { stepDive(s, dt); return }   // falling through a day gate: no steering, no collisions
     val level = levelOf(s.difficulty)
+    // The heading is free in every mode: there is no limit to it (Classic and Survive used to hold it within 37.5 degrees of straight on).
+    val turnRate = if (s.mode == GameMode.FREEROAM || s.mode == GameMode.FOLLOW) FREEROAM_TURN else CLASSIC_TURN
     val free = s.mode == GameMode.FREEROAM
-    val roam = free || s.mode == GameMode.FOLLOW   // the heading is free: the runner goes wherever the orb leads
     if (s.mode == GameMode.FOLLOW) stepFollowOrb(s, dt)
     val count = ceil(dt / (1.0 / 120)).toInt()
     if (count <= 0) return
@@ -941,11 +951,10 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         if (s.phase != Phase.RUNNING) break
         val chaos = warpEnvelope(s)
         val speed = min(level.maxSpeed, BASE_SPEED + s.distance / level.accel) *
-            (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0) *
+            (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0) * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0) *
             (1 + chaos * 0.2 * sin(s.warp * 3.1))
         if (chaos > 0) s.heading += chaos * (sin(s.warp * 2.1) * cos(s.warp * 0.73 + 1.3) * 0.7 + sin(s.warp * 5.3) * 0.25) * sub
-        s.heading = if (roam) s.heading - steering * FREEROAM_TURN * sub
-        else max(-MAX_HEADING, min(MAX_HEADING, s.heading - steering * 1.7 * sub))
+        s.heading -= steering * turnRate * sub
         s.pushX *= exp(-7 * sub)
         s.pushZ *= exp(-7 * sub)
         s.x += (-sin(s.heading) * speed + s.pushX) * sub
@@ -957,6 +966,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         for (k in near.indices) collide(s, near[k])
     }
     if (s.mode == GameMode.FOLLOW && s.foIntro) placeIntroOrb(s, dt)   // the intro orb is placed relative to the runner, after he has moved
+    if (s.mode == GameMode.SURVIVE) placeSurviveOrb(s, dt)
     if (s.mode == GameMode.FOLLOW && s.phase == Phase.RUNNING && hypot(s.fox - s.x, s.foz - s.z) > FOLLOW_FAIL) {
         s.phase = Phase.FALLING; s.phaseTime = 0.0      // the orb is lost
     }
@@ -970,10 +980,11 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
  * waves of speed that never add up to much), and its path is a smooth curve: its turning rate is a sum of slow waves, low-passed, so the
  * heading changes continuously. It steers round the trunks it comes to, and keeps a gap the runner can hold: it slows when he lags.
  */
-/** The runner's pace as the level and the Freezer orb set it: the pace the Follow orb keeps, so that it slows when he is slowed. */
+/** The runner's pace as the level and the Freezer and Boost orbs set it: the pace the Follow orb keeps, so that it slows when he is slowed. */
 fun runnerPace(s: Simulation): Double {
     val level = levelOf(s.difficulty)
-    return min(level.maxSpeed, BASE_SPEED + s.distance / level.accel) * (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0)
+    return min(level.maxSpeed, BASE_SPEED + s.distance / level.accel) * (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0) *
+        (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
 }
 
 fun stepFollowOrb(s: Simulation, dt: Double) {
@@ -1346,6 +1357,43 @@ fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
     s.foh = h
 }
 
+private var surviveSideFlip = 1.0
+
+/** The side the Survive intro orb passes on: it alternates, right then left then right, from one run to the next (for as long as the app lives). */
+fun nextSurviveSide(): Double { surviveSideFlip = -surviveSideFlip; return surviveSideFlip }
+
+/**
+ * The Survive intro orb, in the runner's frame like the Follow intro's: from [SURVIVE_ORB_FAR] ahead (in the fog and the dying light) it weaves
+ * from side to side between the trunks (the weave dies down as it nears), passes [SURVIVE_ORB_BEAM] abeam on side [Simulation.soSide] and swings
+ * away behind him, gone when the dark pause is over. His heading is free, so everything is relative to it; the trunks bend its way as for
+ * the Follow intro's orb (nudgeIntroOrb, looking along its way towards him) and it never goes through one.
+ */
+fun placeSurviveOrb(s: Simulation, dt: Double) {
+    val u = ((s.surviveTime - SURVIVE_ORB_START) / SURVIVE_ORB_TIME)
+    val on = s.surviveTime >= 0 && u >= 0.0 && u <= 1.0 && s.phase == Phase.RUNNING
+    if (!on) { s.soOn = false; return }
+    if (!s.soOn) { s.soOn = true; s.foIntroNudgeX = 0.0; s.foIntroNudgeZ = 0.0 }
+    val ahead = SURVIVE_ORB_FAR * (1.0 - 2.0 * u)   // m ahead of him: linear, from +FAR to -FAR (it is the passing that is fast: about 30 m/s against him)
+    val far = smooth01(ahead / 22.0)          // 1 while it is far, 0 when it is near or past
+    val gone = smooth01(-ahead / 16.0)        // 0 until it has passed, then 1: it swings away
+    val weave = far * 3.2 * sin(2.0 * PI * 1.7 * u + 0.6)
+    val lat = s.soSide * (SURVIVE_ORB_BEAM + 4.0 * far + 3.5 * gone) + weave
+    val h = s.heading
+    val baseX = s.x - sin(h) * ahead + cos(h) * lat
+    val baseZ = s.z - cos(h) * ahead - sin(h) * lat
+    s.fox = baseX; s.foz = baseZ
+    nudgeIntroOrb(s, -1.0)
+    val blend = 1.0 - exp(-2.5 * dt.coerceAtLeast(0.0))
+    var stepX = (s.fox - baseX - s.foIntroNudgeX) * blend; var stepZ = (s.foz - baseZ - s.foIntroNudgeZ) * blend
+    val stepLen = hypot(stepX, stepZ); val stepMax = 3.5 * dt.coerceAtLeast(0.0)
+    if (stepLen > stepMax && stepLen > 1e-9) { stepX *= stepMax / stepLen; stepZ *= stepMax / stepLen }
+    s.foIntroNudgeX += stepX; s.foIntroNudgeZ += stepZ
+    s.fox = baseX + s.foIntroNudgeX; s.foz = baseZ + s.foIntroNudgeZ
+    keepOrbOutOfTrunks(s)
+    s.foh = h
+    if (!s.soKicked && ahead <= SURVIVE_ORB_SHOW) { s.soKicked = true; s.foKick = 0.0 }   // the lens kick and its sound (the engine plays them off foKick) as it comes into view
+}
+
 /** 0..1: how far the orb is in its last-resort escape through the trunks ([foGhost]), faded in and out; the renderer may glow the orb with it. */
 fun orbGhostAlpha(s: Simulation): Double =
     if (s.foGhost <= 0.0) 0.0
@@ -1355,7 +1403,7 @@ fun orbGhostAlpha(s: Simulation): Double =
  * Gives the trunks a wide berth to the intro orb, smoothly: inside a ring round each trunk it is pushed out the more the nearer it is, so that
  * its path bends round the trunk (it never jumps), and the hard rule of [keepOrbOutOfTrunks] has next to nothing left to do.
  */
-private fun nudgeIntroOrb(s: Simulation) {
+private fun nudgeIntroOrb(s: Simulation, dir: Double = 1.0) {
     // Evaluate every nearby trunk from the same uncorrected position, then combine the pushes.
     // Sequentially moving away from each tree made adjacent trunks alternate the correction
     // direction, which looked like the intro orb was zig-zagging off the bark.
@@ -1383,7 +1431,7 @@ private fun nudgeIntroOrb(s: Simulation) {
     // generate a large sideways impulse. The retained temporal smoothing happens in placeIntroOrb.
     // It looks ahead as well: a trunk in its way within ~12 m bends its path to the side from afar (the more gently the farther it is), so the pass
     // is a long, even arc and not a late dodge (the run log: a sudden turn at the hand-over, where the way ahead had not been looked at).
-    val fx = -sin(s.heading); val fz = -cos(s.heading); val rx = cos(s.heading); val rz = -sin(s.heading)
+    val fx = -sin(s.heading) * dir; val fz = -cos(s.heading) * dir; val rx = cos(s.heading); val rz = -sin(s.heading)   // (dir -1: the orb comes towards the runner, so "ahead of it" is behind him)
     var lead = 0.0
     for (tree in orbTrees(s, 26.0)) {
         if (!trunkStands(s, tree)) continue
@@ -1405,10 +1453,11 @@ private fun nudgeIntroOrb(s: Simulation) {
 }
 
 /**
- * Whether the Follow orb (its sphere, halo and light) is drawn: not in the menu, and not before it has rushed into view during the intro.
+ * Whether the Follow orb (its sphere, halo and light) is drawn: not in the menu, and not before it has rushed into view during the intro. It is also
+ * the orb of the Survive intro, while it passes.
  */
 fun followOrbShown(s: Simulation): Boolean =
-    s.mode == GameMode.FOLLOW && (s.phase == Phase.RUNNING || s.phase == Phase.FALLING) && (!s.foIntro || s.foKicked)
+    (s.mode == GameMode.FOLLOW && (s.phase == Phase.RUNNING || s.phase == Phase.FALLING) && (!s.foIntro || s.foKicked)) || (s.soOn && s.phase == Phase.RUNNING)
 
 private fun wrapPi(a: Double): Double {
     var d = a

@@ -485,7 +485,7 @@ private fun PauseButton(onClick: () -> Unit) {
  */
 @Composable
 private fun PowerFrame(type: PowerUpType, active: Boolean) {
-    val c = when (type) { PowerUpType.FREEZER -> Color(0xFF2B6CFF); PowerUpType.GHOST -> Color(0xFF2EE88A); PowerUpType.SHOCKWAVE -> Color(0xFFB04DFF) }
+    val c = when (type) { PowerUpType.FREEZER -> Color(0xFF2B6CFF); PowerUpType.GHOST -> Color(0xFF2EE88A); PowerUpType.SHOCKWAVE -> Color(0xFFB04DFF); PowerUpType.BOOST -> Color(0xFFFFE81A) }
     val density = LocalDensity.current.density
     val entry = remember { Animatable(0f) }
     val pulse = remember { Animatable(.55f) }
@@ -665,6 +665,7 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         DevSlider("Freezer", s.dev.freezer) { a.setDev("freezer", it) }
         DevSlider("Ghost", s.dev.ghost) { a.setDev("ghost", it) }
         DevSlider("Shockwave", s.dev.shockwave) { a.setDev("shockwave", it) }
+        DevSlider("Boost", s.dev.boost) { a.setDev("boost", it) }
         DevSlider("Day gates", s.dev.dayGates, max = 1000f) { a.setDev("daygates", it) }
         DevSlider("Survive gates", s.dev.surviveGates) { a.setDev("survivegates", it) }
         DevSlider("Black holes", s.dev.blackHoles) { a.setDev("blackholes", it) }
@@ -673,7 +674,7 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
             Text(
                 "Reset to default", color = Muted, fontSize = 11.sp,
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
-                    for (k in listOf("freezer", "ghost", "shockwave", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
+                    for (k in listOf("freezer", "ghost", "shockwave", "boost", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
                     a.setDev("daygates", DEFAULT_DAY_GATES)
                 }.padding(horizontal = 8.dp, vertical = 6.dp),
             )

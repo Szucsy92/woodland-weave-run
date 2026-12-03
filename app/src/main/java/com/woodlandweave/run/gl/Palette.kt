@@ -28,7 +28,7 @@ object Palette {
     val bulbs = arrayOf(lin(0xff2a3a), lin(0xffc23a), lin(0x2bff6a), lin(0x3aa0ff))
     val portal = lin(0xa58cff)
     val ember = lin(0xff2a1a); val pursuer = lin(0xff1e10); val blood = lin(0x3a0605)
-    val freezer = lin(0x2b6cff); val ghost = lin(0x2ee88a); val shock = lin(0xb04dff); val secret = lin(0x7fe8d8)
+    val freezer = lin(0x2b6cff); val ghost = lin(0x2ee88a); val shock = lin(0xb04dff); val boost = lin(0xffe81a); val secret = lin(0x7fe8d8)
     // Relics: the six sphere colours of the fairy ring, and the three odd spores that drift in a spore spiral.
     val fairy = intArrayOf(0x2b6cff, 0x2ee88a, 0xb04dff, 0xff7a3d, 0xf6ff4f, 0xff6bd6).map { lin(it) }
     val spiralTrio = intArrayOf(0xff6bd6, 0x6bffe1, 0xffd36b).map { lin(it) }

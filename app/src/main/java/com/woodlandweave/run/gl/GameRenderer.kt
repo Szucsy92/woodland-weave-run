@@ -1217,7 +1217,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         bindMaps(barkTex, barkN, barkR)
     }
 
-    private fun orbColor(t: PowerUpType) = when (t) { PowerUpType.FREEZER -> Palette.freezer; PowerUpType.GHOST -> Palette.ghost; PowerUpType.SHOCKWAVE -> Palette.shock }
+    private fun orbColor(t: PowerUpType) = when (t) { PowerUpType.FREEZER -> Palette.freezer; PowerUpType.GHOST -> Palette.ghost; PowerUpType.SHOCKWAVE -> Palette.shock; PowerUpType.BOOST -> Palette.boost }
 
     /**
      * The power-up glass spheres (still, translucent, nothing inside them) and the gate ring. Everything about them is in Visuals.

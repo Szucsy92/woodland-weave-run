@@ -397,21 +397,91 @@ class SimulationTest {
         assertTrue("the orb did not get past the pair (pinned in the gap?)", passedAt >= 0)
     }
 
-    /** Survive: in the dark, before the red glow, the orb rushes past once (lens kick + sound, both driven by foKick). */
-    @Test fun surviveOrbRushesPastBeforeTheRedGlow() {
+    /** One Survive run up to the red glow; [each] sees every step with the signed distance of the orb ahead of the runner and abeam of him (right is +). */
+    private fun surviveIntro(each: (Simulation, Double, Double) -> Unit): Simulation {
         val s = Simulation()
         s.mode = GameMode.SURVIVE
         beginRun(s)
         s.phase = Phase.RUNNING; s.distance = SURVIVE_DARK_AT + 1
-        var kicks = 0; var last = -1.0; var stageAtKick = SurviveStage.LIT
-        for (i in 0 until 600) {
+        s.trees = treesAround(0, 0, 0.57)
+        for (i in 0 until 900) {
             stepSimulation(s, 0.0, 1.0 / 60)
-            if (s.foKick >= 0 && last < 0) { kicks++; stageAtKick = surviveStage(s) }
-            last = s.foKick
+            val dx = s.fox - s.x; val dz = s.foz - s.z
+            each(s, dx * -kotlin.math.sin(s.heading) + dz * -kotlin.math.cos(s.heading), dx * kotlin.math.cos(s.heading) + dz * -kotlin.math.sin(s.heading))
             if (surviveStage(s) == SurviveStage.RED) break
         }
+        return s
+    }
+
+    /**
+     * The Survive intro: the red orb comes at the runner from ahead as the lights die (lens kick + sound once, driven by foKick), passes him on its
+     * side, never goes through a trunk, and is gone before the red glow starts.
+     */
+    @Test fun surviveOrbRushesPastBeforeTheRedGlow() {
+        var kicks = 0; var last = -1.0; var stageAtKick = SurviveStage.LIT
+        var shown = 0; var passLat = Double.NaN; var prevAhead = Double.NaN; var inTrunk = 0; var farthest = 0.0
+        val s = surviveIntro { sim, ahead, lat ->
+            if (sim.foKick >= 0 && last < 0) { kicks++; stageAtKick = surviveStage(sim) }
+            last = sim.foKick
+            if (followOrbShown(sim)) {
+                shown++; farthest = maxOf(farthest, ahead)
+                if (!prevAhead.isNaN() && prevAhead > 0 && ahead <= 0) passLat = lat
+                prevAhead = ahead
+                for (tree in sim.trees) {
+                    val ddx = sim.fox - tree.x; val ddz = sim.foz - tree.z
+                    if (ddx * ddx + ddz * ddz > 12.0) continue
+                    val (cx, cz) = tree.collisionRadii
+                    val e = kotlin.math.sqrt((ddx / (cx + FOLLOW_CLEAR)) * (ddx / (cx + FOLLOW_CLEAR)) + (ddz / (cz + FOLLOW_CLEAR)) * (ddz / (cz + FOLLOW_CLEAR)))
+                    if (e < 0.999) inTrunk++
+                }
+            }
+        }
         assertEquals(1, kicks)
-        assertEquals(SurviveStage.DARK, stageAtKick)
+        assertEquals(SurviveStage.DYING, stageAtKick)                         // it comes into view in the dying light, before the dark
+        assertTrue("the orb was never drawn", shown > 60)
+        assertTrue("it came from ahead (${"%.0f".format(farthest)} m)", farthest > 30.0)
+        assertTrue("the orb passed on side ${s.soSide} at $passLat m", passLat * s.soSide > 1.0 && kotlin.math.abs(passLat) < 10.0)
+        assertEquals("the orb went through a trunk", 0, inTrunk)
+        assertTrue("the orb is still there when the red glow starts", !followOrbShown(s))
+    }
+
+    /** The side the orb passes on alternates from run to run: right, left, right... (whichever it starts with). */
+    @Test fun surviveOrbAlternatesItsSide() {
+        val sides = (0 until 4).map { surviveIntro { _, _, _ -> }.soSide }
+        for (i in 1 until sides.size) assertTrue("the side did not change: $sides", sides[i] != sides[i - 1])
+    }
+
+    /** Classic and Survive have no limit to the heading any more: full steering for a few seconds turns the runner right round (it stopped at 37.5 degrees). */
+    @Test fun classicAndSurviveCanTurnAnyWay() {
+        for (mode in listOf(GameMode.CLASSIC, GameMode.SURVIVE)) {
+            val s = Simulation()
+            s.mode = mode
+            beginRun(s)
+            s.phase = Phase.RUNNING
+            for (i in 0 until 240) stepSimulation(s, 1.0, 1.0 / 60)
+            assertTrue("$mode: heading stopped at ${s.heading} rad", kotlin.math.abs(s.heading) > 3.0)
+        }
+    }
+
+    /** The lemon-yellow Boost orb: +25 % on the runner's pace (and so on the Follow orb's), the other kinds do not change it; it is one of four kinds, and the developer rate can switch it off. */
+    @Test fun boostOrbAddsAQuarterToThePaceAndIsOneOfFourKinds() {
+        val s = Simulation()
+        beginRun(s)
+        s.phase = Phase.RUNNING; s.distance = 300.0
+        val plain = runnerPace(s)
+        s.powerUp = PowerUpType.BOOST; s.powerUpTime = 0.0
+        assertEquals(plain * BOOST_FAST, runnerPace(s), 1e-9)
+        assertEquals(1.25, BOOST_FAST, 1e-12)
+        s.powerUp = PowerUpType.GHOST
+        assertEquals(plain, runnerPace(s), 1e-9)
+        val kinds = HashSet<PowerUpType>()
+        for (i in 0 until 400) placePowerUp(0.0, 0.0, i, 7, 0.0)?.let { kinds += it.type }
+        assertEquals(PowerUpType.values().toSet(), kinds)
+        val before = Tuning.boost
+        try {
+            Tuning.boost = 0.0
+            for (i in 0 until 400) assertTrue(placePowerUp(0.0, 0.0, i, 7, 0.0)?.type != PowerUpType.BOOST)
+        } finally { Tuning.boost = before }
     }
 
     /** The ghost escape's alpha is 0 outside the escape, fades in and out inside it, and never leaves 0..1. */

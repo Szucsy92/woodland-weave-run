@@ -32,6 +32,7 @@ data class DevTuning(
     val freezer: Float = 100f,
     val ghost: Float = 100f,
     val shockwave: Float = 100f,
+    val boost: Float = 100f,
     val dayGates: Float = DEFAULT_DAY_GATES,
     val surviveGates: Float = 100f,
     val blackHoles: Float = 100f,
@@ -106,7 +107,7 @@ class SettingsRepo(private val context: Context) {
             ),
             dev = DevTuning(
                 freezer = p[devKey("freezer")] ?: p[devKey("powerups")] ?: 100f, ghost = p[devKey("ghost")] ?: p[devKey("powerups")] ?: 100f,
-                shockwave = p[devKey("shockwave")] ?: p[devKey("powerups")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
+                shockwave = p[devKey("shockwave")] ?: p[devKey("powerups")] ?: 100f, boost = p[devKey("boost")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
                 blackHoles = p[devKey("blackholes")] ?: 100f, secrets = p[devKey("secrets")] ?: 100f,
             ),
             best = p[K.best] ?: 0,
