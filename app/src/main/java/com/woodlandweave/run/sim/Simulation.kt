@@ -151,6 +151,9 @@ const val FOLLOW_BAY_FREE = 8.0       // the way ahead is a bay when its free le
 const val FOLLOW_GHOST_MAX = 3.0    // the dash never lasts longer than this (s), even while it is still inside a trunk's berth
 const val FOLLOW_GHOST_REST = 3.0   // after a dash another one is not the first resort for this long (s): a planned way out is tried first
 const val FOLLOW_BAY_TIME = 0.3       // ...this long (s)
+const val FOLLOW_SWAY = 0.34        // the always-present sway of its steering wish (rad/s)
+const val FOLLOW_SWAY_W = 1.05       // its angular frequency (rad/s)
+const val FOLLOW_W_GENTLE = 0.9      // a gentle arc is preferred to a sharp one when both are free: dodges start early and stay curved (was none)
 const val FOLLOW_OPEN_TURN = 1.1     // the sharpest turn (rad/s) it takes while the way ahead is free (his own 90th percentile is ~1.0)
 const val FOLLOW_EPI_RATE = 0.4       // the turning wish while it turns off and back (rad/s)
 const val FOLLOW_EPI_MIN = 0.28       // the size of a turn off the course (rad, ~16 deg; x0.7 near the runner, x1.3 far from him)...
@@ -163,6 +166,7 @@ const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed
 const val FOLLOW_GHOST_TTC = 0.4     // a pocket is not left by a planned way when the runner needs less than this long (s) to reach the orb: it slips straight on (the run log: planned at 8.5 m, he ran past)
 const val FOLLOW_GHOST_SWITCH = 0.35  // ...and a way already being flown turns into the same straight dash when he gets that near
 const val FOLLOW_CATCH_REACH = 3.0   // (m) he has caught it when the gap is this small
+const val FOLLOW_GHOST_SWING = 0.7  // the dash heads at most this far (rad, ~40 deg) off the way it faces: before 1.2, which threw it 11 m sideways in the run log
 const val FOLLOW_GHOST_TIME = 1.8    // how long the last-resort escape may slip through trunks (s); its path ends exactly then
 const val FOLLOW_NO_BACK = 1.7       // while the runner is within FOLLOW_NO_BACK_RANGE, an escape never aims more than this far (rad, ~97 deg) off the way straight away from him
 const val FOLLOW_AWAY_PULL = 2.0     // its steering is pulled back towards "straight away from the runner" (rad/s per rad) once its heading is more than ~20 deg off that, so it never turns back to meet him
@@ -216,9 +220,9 @@ const val FOLLOW_PINNED = 0.15       // it is pinned, not merely slow, when it c
 const val FOLLOW_BEHIND = 9.0   // how far behind the runner it starts (m)
 const val FOLLOW_SIDE = 4.0     // and how far to the side (m)
 const val FOLLOW_PASS = 2.4     // how far to the side it is while it passes him, close enough to be in the picture (m)
-const val FOLLOW_INTRO_TIME = 3.3   // the whole overtaking (s): was 2.07, the extra 0.5 s is spent beside the runner (FOLLOW_BESIDE_FROM..TO)
-const val FOLLOW_BESIDE_FROM = 0.5   // it is level with the runner's back (2 m behind him) from here (s)
-const val FOLLOW_BESIDE_TO = 1.35    // and 2 m in front of him at this moment (s): the slow, visible part of the pass (0.85 s, was 0.33 s)
+const val FOLLOW_INTRO_TIME = 3.9   // the whole overtaking (s): was 2.07, the extra 0.5 s is spent beside the runner (FOLLOW_BESIDE_FROM..TO)
+const val FOLLOW_BESIDE_FROM = 0.7   // it is level with the runner's back (2 m behind him) from here (s)
+const val FOLLOW_BESIDE_TO = 1.95    // and 2 m in front of him at this moment (s): the slow, visible part of the pass (0.85 s, was 0.33 s)
 const val FOLLOW_SHOW = 1.0    // it enters the picture when it is this far ahead of the runner: the lens kick and the sound start then (m)
 
 const val SECRET_CELL = 180
@@ -995,7 +999,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         val introAheadNow = introPassOffset(u, side, s.foLat0, s.foLane).first
         if (!s.foKicked && introAheadNow >= FOLLOW_SHOW) { s.foKicked = true; s.foKick = 0.0 }
         s.foh = s.heading   // (foOmega is not reset here: placeIntroOrb keeps it at the runner's own turning rate, for the handover)
-        s.fov = runner * (1.0 + 0.14 * sin(PI * u))
+        s.fov = runner * (0.92 + 0.14 * smooth01(u) + 0.06 * sin(PI * u))   // slower while it passes, then it picks up
         return
     }
     // The Freezer orb is the runner's: it cuts his pace at once, and the Follow orb's with it (and gives it back at once when it runs out), so
@@ -1080,7 +1084,11 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val open = 0.6 + 0.4 * smooth01((s.foFree - 6.0) / 20.0)   // winds more where the way is open, calmer where trunks are near
     val zig = open * when (s.foBeh) { FOLLOW_WIND -> 1.15; FOLLOW_DRIFT -> 0.95; else -> 0.55 }   // the weave: full when it winds far off, a little in the middle, none when it flees
     val wish = (route * mood * FOLLOW_ROUTE_GAIN + 0.05 * sin(2.3 * t + s.foPhase * 2.1) + 0.03 * sin(3.9 * t + s.foPhase)) * ramp * zig
-    s.foPlanF += (wish - s.foPlanF) * min(1.0, dt * FOLLOW_PLAN_EASE)
+    // The sway: a slow, always-present wave on top of the route (period ~6 s and ~3.5 s, ~20 deg), also while it flees, so it is rarely dead straight;
+    // it fades near trunks (the look-ahead has the say there) and is only for balance-straight moments to be absent.
+    val sway = FOLLOW_SWAY * (0.6 * sin(FOLLOW_SWAY_W * t + s.foPhase * 3.1) + 0.4 * sin(1.9 * FOLLOW_SWAY_W * t + s.foPhase * 1.7 + 1.3)) *
+        smooth01((s.foFree - 8.0) / 12.0) * ramp * (if (s.foBeh == FOLLOW_FLEE) 1.0 else 0.8)
+    s.foPlanF += (wish + sway - s.foPlanF) * min(1.0, dt * FOLLOW_PLAN_EASE)
     // It never turns its route back towards the runner: a wish that would swing it round to face him is damped (up to 55 %), whichever
     // side he is on. It is a brake on the way back only; nothing pushes it towards him or the way he turns, so he cannot steer it. A lagging
     // runner (foAssist) also gets a calmer route.
@@ -1463,7 +1471,7 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
         }
         val dev = abs(wrapPi(h - awayH))
         val j = FOLLOW_W_FREE * min(1.0, free / len) - (FOLLOW_W_AWAY + (if (s.foBeh == FOLLOW_FLEE) FOLLOW_FLEE_AWAY else 0.0)) * max(0.0, dev - 0.35) -
-            FOLLOW_W_PLAN * abs(omc - wish) / cap - FOLLOW_W_STEADY * abs(omc - s.foGoal) / cap
+            FOLLOW_W_PLAN * abs(omc - wish) / cap - FOLLOW_W_STEADY * abs(omc - s.foGoal) / cap - FOLLOW_W_GENTLE * (abs(omc) / cap) * (abs(omc) / cap)
         if (j > bestJ) { bestJ = j; bestOm = omc; bestFree = free }
     }
     s.foGoal = bestOm; s.foFree = bestFree
@@ -1595,7 +1603,7 @@ private fun startGhostEscape(s: Simulation) {
     // at its turning rate swings it out wide and it ends up beside and behind him (the run log: 32 m to the side). It dashes on at most 70 deg off
     // the way it is facing, towards the away side.
     val lead = s.foh + 0.4 * s.foOmega   // where it will be heading in a moment: a dash that starts against the turn it is on makes an S
-    val awayBase = lead + wrapPi(lineAway - lead).coerceIn(-1.2, 1.2)
+    val awayBase = lead + wrapPi(lineAway - lead).coerceIn(-FOLLOW_GHOST_SWING, FOLLOW_GHOST_SWING)
     // It slips through as few trunks as it can: of the headings within ~50 deg of that one, the one whose line (16 m) crosses the least trunk wins
     // (a small price for every bit it turns off the way away from the runner, so that it does not turn without need).
     var away = awayBase; var bestCost = 1e9

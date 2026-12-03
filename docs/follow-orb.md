@@ -50,3 +50,11 @@ sampled or written (`RunTrace.enabled`). The format is in `run-log.md`; it recor
 * The bay is found earlier at the top pace (the free way at 15 m/s is 1 s long at 15 m).
 * A planned way whose target stays more than ~57 degrees off the heading for 0.9 s is given up (it had circled at 2.5 rad/s for 3 s); the escape pace drops only to 0.92 x his.
 * The intro's sideways jerk (~7 m/s for half a second as a trunk came into range) is gone: longer look-ahead, rate limit, smooth ends.
+
+## Log of 14:24 (3rd of December), what it changed
+* Normal: a third of the run was straight (|turning rate| < 0.08 rad/s), up to 3.8 s in one go, also while the free way shrank 27 -> 6 m; the late bay led to 3 ghost dashes (one threw it 11 m sideways). Hard: no ghost, same straightness.
+* Sway: a slow wave (`FOLLOW_SWAY`, periods ~6 s and ~3 s, ~20 deg) is added to the steering wish, also in a flee, fading near trunks. Straight is left to balancing.
+* Early, gentle dodge: the look-ahead arcs pay `FOLLOW_W_GENTLE` x (turn/cap)^2, so of the free arcs the gentlest wins: the dodge starts ~30 m ahead as a curve, with no quick zigzag.
+* Ghost: the dash heads at most `FOLLOW_GHOST_SWING` = 0.7 rad off the way it faces (was 1.2).
+* Intro: 3.9 s (was 3.3), the visible pass 1.25 s (was 0.85); its pace is 0.92 x his at the start and picks up (~1.06 x) towards the hand-over.
+* Tests: `followOrbIsRarelyStraightAndNeverForLong` (< 22 % straight, no stretch over 2.5 s), `followIntroStartsSlowAndPicksUp`. The limits are estimates; nothing was compiled or run here, so read the first test run and adjust them.

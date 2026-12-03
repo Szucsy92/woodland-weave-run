@@ -49,6 +49,8 @@ class FollowBehaviorTest {
         var behChanges = 0                // how often it changed behaviour (it must not flicker)
         var besideT = 0.0; var longestBeside = 0.0   // the longest time abreast of the player (within 3 m along his heading, nearer than 14 m): it must not wait for him
         var closeSteps = 0; var farSteps = 0         // steps nearer than 8 m / farther than 17 m
+        var straightSteps = 0    // steps with hardly any turn (|turning rate| < 0.08 rad/s) while it is free, not escaping
+        var straightT = 0.0; var longestStraight = 0.0   // the current and the longest unbroken straight stretch (s)
         var worstFleeDev = 0.0   // while fleeing: its worst heading error against straight away from the player (rad)
         var maxTurn = 0.0       // its sharpest turn outside an escape (rad/s): the runner's own best is FREEROAM_TURN
         fun pct(n: Int) = if (steps == 0) 0.0 else 100.0 * n / steps
@@ -128,6 +130,7 @@ class FollowBehaviorTest {
                 if (hardE(s, tree) < 1.0) { st.inTrunk++; break }
             }
             st.behSteps[s.foBeh]++
+            if (abs(s.foOmega) < 0.08 && s.foPathN == 0 && s.foGhost <= 0.0) { st.straightSteps++; st.straightT += dt; st.longestStraight = max(st.longestStraight, st.straightT) } else st.straightT = 0.0
             if (s.foBeh == FOLLOW_FLEE && s.foGhost <= 0.0 && s.foPathN == 0 && gap > 1e-6) st.worstFleeDev = max(st.worstFleeDev, abs(wrap(s.foh - atan2(-dx, -dz))))
             if (s.foBeh != prevBeh) { st.behChanges++; prevBeh = s.foBeh }
             if (gap < 8.0) st.closeSteps++ else if (gap > 17.0) st.farSteps++
@@ -233,6 +236,40 @@ class FollowBehaviorTest {
         val lim = Limits(behind = 10.0, toward = 10.0, passes = 3, abreast = 3.0, mayBeLost = true, maxGap = 1e9)
         for (d in Difficulty.values()) forEachRun(d, 1..3, 50.0, openField = false, lazy = true) { st, line -> problems += problemsOf(st, line, lim) }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /**
+     * Playful, not linear: the orb is dead straight (turning rate under 0.08 rad/s) only for a minor part of a run and never for long at a time
+     * (the run log of 3 Dec: a third of the time, up to 3.8 s in one go, even while the way ahead shrank from 27 to 6 m). The always-present sway
+     * (FOLLOW_SWAY) and the gentle early dodge keep it curving; straight is for balancing only.
+     */
+    @Test fun followOrbIsRarelyStraightAndNeverForLong() {
+        val problems = ArrayList<String>()
+        for (d in Difficulty.values()) {
+            var straight = 0; var all = 0; var longest = 0.0
+            forEachRun(d, 1..3, 50.0, openField = false) { st, _ -> straight += st.straightSteps; all += st.steps; longest = max(longest, st.longestStraight) }
+            val pct = 100.0 * straight / all.coerceAtLeast(1)
+            if (pct > 22.0) problems += "${d.name}: straight ${"%.0f".format(pct)} % of the time"
+            if (longest > 2.5) problems += "${d.name}: one straight stretch of ${"%.1f".format(longest)} s"
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /** The intro is slower than the run it hands over to: the orb passes at 0.92 x his pace and has picked up to ~1.06 x by the end. */
+    @Test fun followIntroStartsSlowAndPicksUp() {
+        val s = Simulation()
+        s.mode = GameMode.FOLLOW
+        beginRun(s)
+        var first = 0.0; var last = 0.0; var n = 0
+        while (n < 900) {
+            stepSimulation(s, 0.0, 1.0 / 60.0)
+            if (s.phase != Phase.RUNNING) continue
+            if (!s.foIntro) break
+            n++
+            if (n == 20) first = s.fov / runnerPace(s)
+            last = s.fov / runnerPace(s)
+        }
+        assertTrue("intro pace did not start below the end: $first vs $last", first < last && first < 1.0)
     }
 
     /** The three behaviours are all seen in a run, on every level: the orb winds far off, drifts in the middle, and flees when he comes near. */
