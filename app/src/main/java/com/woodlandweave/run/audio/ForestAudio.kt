@@ -171,7 +171,8 @@ class ForestAudio(private val context: Context) {
                     .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build()
                 val minBuf = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
                 val created = AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(format)
-                    .setBufferSizeInBytes(max(minBuf, 16384) * 2).setTransferMode(AudioTrack.MODE_STREAM).build()
+                    .setBufferSizeInBytes(max(minBuf, 16384) * 2).setTransferMode(AudioTrack.MODE_STREAM)
+                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_POWER_SAVING).build()   // (a loop nobody times against a tap: the mixer may wake less often, same sound)
                 if (created.state == AudioTrack.STATE_INITIALIZED) created else { created.release(); null }
             } catch (_: Exception) { null }
         }

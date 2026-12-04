@@ -414,24 +414,27 @@ void main() {
   }
   vec3 tl = uLampPos - vW; float d = length(tl);
   // Medium and High soften the very near field, so a trunk next to the lamp no longer burns out to white.
-  vec3 lampIrr = uLampCol * (uLampI / max(pow(d, 1.6) + uLampSoft, 0.01)) * falloff(d, 27.0) * trunkShadow(4, uLampPos, vW);
-  col += light(n, v, tl / max(d, 1e-3), lampIrr, albedo, alpha);
+  // (falloff() is exactly 0 beyond its cutoff, and the lamp is dark away from the start: the whole lighting model is skipped then, same picture)
+  if (uLampI > 0.0 && d < 27.0) {
+    vec3 lampIrr = uLampCol * (uLampI / max(pow(d, 1.6) + uLampSoft, 0.01)) * falloff(d, 27.0) * trunkShadow(4, uLampPos, vW);
+    col += light(n, v, tl / max(d, 1e-3), lampIrr, albedo, alpha);
+  }
   // A small, quality-tiered set of nearby pickups contributes coloured local illumination.
   // The fixed compile-time loop keeps GLES 3.0 work predictable; inactive slots have zero intensity.
   for (int i = 0; i < LOCAL_LIGHT_COUNT; ++i) {
-    if (uLocalPos[i].w > 0.001) {
-      tl = uLocalPos[i].xyz - vW;
-      d = length(tl);
+    tl = uLocalPos[i].xyz - vW;
+    d = length(tl);
+    if (uLocalPos[i].w > 0.001 && d < uLocalColor[i].w) {   // (beyond its radius the light and its pool are exactly 0)
       float localAtten = (uLocalPos[i].w / max(d * d * 0.22 + 0.8, 0.01)) * falloff(d, uLocalColor[i].w);
       // Light stays low and is blocked by trunks: it no longer glows through a tree or lights the crowns far above.
-      localAtten *= trunkShadow(i, uLocalPos[i].xyz, vW) * (1.0 - smoothstep(3.5, 8.5, vW.y - uLocalPos[i].y));
+      float gate = trunkShadow(i, uLocalPos[i].xyz, vW) * (1.0 - smoothstep(3.5, 8.5, vW.y - uLocalPos[i].y));
+      localAtten *= gate;
       col += light(n, v, tl / max(d, 1e-3), uLocalColor[i].rgb * localAtten, albedo, alpha);
       if (uMode == 3) {
         // Ground pool under the light, like the beams of the sun: a bright core right below it that fades smoothly outwards.
         float hr = length(tl.xz) / max(uLocalColor[i].w * 0.62, 0.1);
         float halo = 1.0 - smoothstep(0.0, 1.0, hr); halo *= halo;
         float core = 1.0 - smoothstep(0.0, 0.42, hr); core *= core;
-        float gate = trunkShadow(i, uLocalPos[i].xyz, vW) * (1.0 - smoothstep(3.5, 8.5, vW.y - uLocalPos[i].y));
         col += albedo * uLocalColor[i].rgb * uLocalPos[i].w * gate * (0.30 * halo + 0.95 * core) * 0.45;
       }
     }
