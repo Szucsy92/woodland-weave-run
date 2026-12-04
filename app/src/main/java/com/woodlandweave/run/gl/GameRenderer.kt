@@ -1470,6 +1470,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val dist = sqrt(dx * dx + dz * dz)
             if (dist > reach) continue
             if (cullBehind && (dx * fwx + dz * fwz) / fl < -12) continue
+            if (thinnedFar(p, dist, reach)) continue   // (low-end level 3: every other tree out in the fog edge is not drawn, its shadow stays below)
             var dissolving = false; var k = 0.0
             val age = s.elapsed - p.clearedAt   // -infinity for a tree the shockwave never touched
             if (age >= SHOCKWAVE_DISSOLVE) continue
@@ -1514,7 +1515,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             for (p in (if (pass == 0) props else shadowRing)) {
                 val dx = p.x - cam.ex; val dz = p.z - cam.ez
                 val dist = sqrt(dx * dx + dz * dz)
-                if (pass == 0 && dist <= reach && (!cullBehind || (dx * fwx + dz * fwz) / fl >= -12)) continue   // already in the visible set
+                if (pass == 1 && pp.lite >= 2 && thinBit(p) == 1) continue   // (low-end level 2: half the trees that only cast shadows from beyond the window; the same half every frame, so no shadow flickers)
+                if (pass == 0 && dist <= reach && !thinnedFar(p, dist, reach) && (!cullBehind || (dx * fwx + dz * fwz) / fl >= -12)) continue   // already in the visible set
                 // A tree the shockwave has taken away casts no shadow from the window or the shadow ring either (a visible dissolving
                 // tree is in the visible set above, moved). One still standing, even if already marked for the wave, keeps its shadow.
                 if (dist > extraReach || s.elapsed >= p.clearedAt) continue
@@ -1530,6 +1532,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         System.arraycopy(counts, 0, shadowCounts, 0, KINDS)
         System.arraycopy(vis, 0, counts, 0, KINDS)
     }
+
+    /** A fixed half of the trees, picked by where they stand (not by their order, which changes as the window moves). */
+    private fun thinBit(p: Prop): Int = (p.x * 7.31 + p.z * 13.17).toInt() and 1
+
+    /** Low-end level 3: the far edge of the fog (beyond 85% of the reach) draws only half of its trees; they still cast their shadow. */
+    private fun thinnedFar(p: Prop, dist: Double, reach: Double): Boolean = pp.lite >= 3 && dist > reach * 0.85 && thinBit(p) == 1
 
     private fun smoothRange(x: Double, a: Double, b: Double): Double {
         if (x <= a) return 0.0

@@ -15,7 +15,7 @@ A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelé
 
 ## A legnagyobb terhelések levétele (gyenge készülék)
 
-A hatás-szintek sorrendje (`pp.lite`, mindig a legalacsonyabb felbontáson, tartós lassulásnál): 1 rövidebb fénysugár-menet, 2 nincs DoF / mozgáselmosás, 3 árnyék minden 3. képkockán, 4 nincs MSAA (`PostFx.setMsaa(1)`, a legnagyobb egyedi tétel). Gyenge készülék (kevés memória / mag) már a 2. szinten indul. Könnyű képkockák után (8 s) szintenként visszajön. Az orb hangja és működése nincs szinthez kötve: a szintek csak a képet érintik.
+A hatás-szintek sorrendje (`pp.lite`, mindig a legalacsonyabb felbontáson, tartós lassulásnál): 1 rövidebb fénysugár-menet és nincs fa-szél, 2 nincs DoF / mozgáselmosás és az ablakon kívüli, csak árnyékot vető fák fele kimarad, 3 árnyék minden 3. képkockán és a köd szélén (az elérés 85%-án túl) minden második fa nem rajzolódik (az árnyékuk marad), 4 nincs MSAA (`PostFx.setMsaa(1)`, a legnagyobb egyedi tétel). Gyenge készülék (kevés memória / mag) már a 2. szinten indul. Könnyű képkockák után (8 s) szintenként visszajön. Az orb hangja és működése nincs szinthez kötve: a szintek csak a képet érintik.
 
 ## Finomhangoló csúszkák
 
