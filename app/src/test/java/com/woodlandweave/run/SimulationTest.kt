@@ -123,7 +123,7 @@ class SimulationTest {
             assertTrue(closest > FOLLOW_PASS - 0.2)                                       // never through the runner
             val dx = s.fox - s.x; val dz = s.foz - s.z
             val ahead = dx * -kotlin.math.sin(s.heading) + dz * -kotlin.math.cos(s.heading)
-            assertEquals(FOLLOW_START, ahead, 0.7)                                        // in front of him, in the direction he now faces
+            assertEquals(FOLLOW_INTRO_END, ahead, 0.7)                                        // in front of him, in the direction he now faces
         }
     }
 

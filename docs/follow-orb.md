@@ -128,3 +128,10 @@ Read: 6 runs (4 Follow, 2 Survive), Hard. What the log showed, and what changed 
 - Not found in the log: the "through a trunk body where it could go round / stuck where it fits" cases (no hits or ghost flags in that run). If it recurs, send the log of such a place.
 
 - The element viewer (developer settings) shows the Follow orb weaving through a grove with its drone: see `docs/element-viewer.md`.
+
+## Intro: kürzer, simább ív a robogás után
+
+- Az intró most `FOLLOW_INTRO_END` = 10 m-nél ér véget (volt 14), 3,3 s alatt (volt 3,9): amint az orb elhaladt mellettünk, a saját irányítása veszi át.
+- A fakerülésnél (`orbLookAhead`) új költség, `FOLLOW_W_REVERSE`: ellenkező irányba fordulni, mint amelyikben épp ível, drága; így egy fa kikerülése után nem lendül vissza a következő fáért (cikázás), hanem megtartja az ívét. A `FOLLOW_W_STEADY` 0,5 → 0,8.
+- Simább fordulatszám-változás: `FOLLOW_TURN_ACCEL` 3,0 → 2,2 rad/s², `FOLLOW_OMEGA_TAU` 0,25 → 0,32 s (a menekülés külön, gyorsabb határral megy: `FOLLOW_ESCAPE_ACCEL`).
+- Teszt: `orbKeepsItsArcAmongTreesAfterTheIntroInsteadOfWeavingBackAndForth` (váltakozó oldalú törzsek, az irányváltások száma korlátos).

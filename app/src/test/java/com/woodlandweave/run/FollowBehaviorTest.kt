@@ -475,4 +475,22 @@ class FollowBehaviorTest {
         assertTrue("the orb came within $closestTree m of a trunk centre", closestTree > 0.9)
         assertTrue("the orb passed $closestRunner m from the runner", closestRunner > 1.2)
     }
+    @Test fun orbKeepsItsArcAmongTreesAfterTheIntroInsteadOfWeavingBackAndForth() {
+        // trunks alternating either side of the line ahead: a weave for each would swing its turn back and forth
+        val trees = (0..9).map { Tree((if (it % 2 == 0) 2.2 else -2.2), -22.0 - it * 7.0, 1.0, "w$it") }
+        val s = Simulation()
+        s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
+        beginRun(s)
+        s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.foh = 0.0
+        s.trees = trees; s.phase = Phase.RUNNING
+        var last = 0.0; var reversals = 0; var t = 0.0
+        while (t < 14.0) {
+            stepSimulation(s, 0.0, dt); t += dt
+            if (s.phase != Phase.RUNNING) break
+            if (s.foIntro) continue
+            val w = s.foOmega
+            if (abs(w) > 0.2) { if (last * w < 0.0) reversals++; last = w }
+        }
+        assertTrue("the orb reversed its turn $reversals times while passing the trunks", reversals <= 6)
+    }
 }

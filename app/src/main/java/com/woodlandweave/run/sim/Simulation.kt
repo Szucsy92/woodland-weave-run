@@ -134,7 +134,7 @@ const val FOLLOW_CATCH_FAR = 14.0     // ...aiming this much farther ahead than 
 const val FOLLOW_CATCH_SPRINT = 0.30  // ...up to this much faster than he really goes (share of his pace, the Boost orb's included)
 const val FOLLOW_CATCH_COOLDOWN = 3.5   // seconds before it can be nearly caught again
 const val FOLLOW_TURN_RATE = 1.5     // the fastest it turns while running (rad/s): what the runner can do himself (FREEROAM_TURN at full steering), so its arcs look like his
-const val FOLLOW_TURN_ACCEL = 3.0    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
+const val FOLLOW_TURN_ACCEL = 2.2    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
 const val FOLLOW_SWING = 3.0         // how quickly a dart swings it round (1/s): a curve of about half a second, not a snap
 const val FOLLOW_SWITCH_MIN = 5.0    // the orb changes its route character every FOLLOW_SWITCH_MIN .. +FOLLOW_SWITCH_SPAN seconds...
 const val FOLLOW_SWITCH_SPAN = 6.5
@@ -219,9 +219,10 @@ const val FOLLOW_MARGIN = 0.80       // the berth (m) it plans with round every 
 const val FOLLOW_W_FREE = 8.0        // what a way is worth: how far it is free (most), ...
 const val FOLLOW_W_AWAY = 1.2        // ...how little it leads back towards the runner, ...
 const val FOLLOW_W_PLAN = 0.6        // ...how well it fits the route's wish, ...
-const val FOLLOW_W_STEADY = 0.5      // ...and how little it changes the turn it is on
+const val FOLLOW_W_REVERSE = 1.6     // turning the other way than the turn it is on costs this much (a dodge round one trunk is not followed by a swing back for the next: it keeps its arc)
+const val FOLLOW_W_STEADY = 0.8      // ...and how little it changes the turn it is on
 const val FOLLOW_REPLAN = 0.2        // it chooses its turn again this often (s)
-const val FOLLOW_OMEGA_TAU = 0.25    // its turning rate follows the chosen turn with this time constant (s)
+const val FOLLOW_OMEGA_TAU = 0.32    // its turning rate follows the chosen turn with this time constant (s)
 const val FOLLOW_ROLL_MAX = 220      // the most trunks the look-ahead takes into account
 const val FOLLOW_ESCAPE_TURN = 0.6   // an escape may turn this much faster than FOLLOW_TURN_RATE (rad/s, more in a fast game): still the arc of a runner, not a snap...
 const val FOLLOW_ESCAPE_GAIN = 1.9   // how hard an escape steers at the way it follows (turning rate per rad of error; was 2.5: it snapped to full turn at a small error, which read as robotic)
@@ -238,7 +239,8 @@ const val FOLLOW_PINNED = 0.15       // it is pinned, not merely slow, when it c
 const val FOLLOW_BEHIND = 9.0   // how far behind the runner it starts (m)
 const val FOLLOW_SIDE = 4.0     // and how far to the side (m)
 const val FOLLOW_PASS = 2.4     // how far to the side it is while it passes him, close enough to be in the picture (m)
-const val FOLLOW_INTRO_TIME = 3.9   // the whole overtaking (s): was 2.07, the extra 0.5 s is spent beside the runner (FOLLOW_BESIDE_FROM..TO)
+const val FOLLOW_INTRO_END = 10.0    // how far ahead of the runner the intro ends (m): it is over soon after the orb has run past him, not 14 m out
+const val FOLLOW_INTRO_TIME = 3.3   // the whole overtaking (s): was 2.07, the extra 0.5 s is spent beside the runner (FOLLOW_BESIDE_FROM..TO)
 const val FOLLOW_BESIDE_FROM = 0.7   // it is level with the runner's back (2 m behind him) from here (s)
 const val FOLLOW_BESIDE_TO = 1.95    // and 2 m in front of him at this moment (s): the slow, visible part of the pass (0.85 s, was 0.33 s)
 const val FOLLOW_SHOW = 1.0    // it enters the picture when it is this far ahead of the runner: the lens kick and the sound start then (m)
@@ -1349,7 +1351,7 @@ private fun introAhead(u: Double): Double {
         t <= FOLLOW_BESIDE_TO -> -2.0 + slow * (t - FOLLOW_BESIDE_FROM)
         else -> {
             val h = FOLLOW_INTRO_TIME - FOLLOW_BESIDE_TO
-            hermite5((t - FOLLOW_BESIDE_TO) / h, 2.0, FOLLOW_START, h, slow, 0.0)
+            hermite5((t - FOLLOW_BESIDE_TO) / h, 2.0, FOLLOW_INTRO_END, h, slow, 0.0)
         }
     }
 }
@@ -1708,7 +1710,7 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
         }
         val dev = abs(wrapPi(h - awayH))
         val j = FOLLOW_W_FREE * min(1.0, free / len) - (FOLLOW_W_AWAY + (if (s.foBeh == FOLLOW_FLEE) FOLLOW_FLEE_AWAY else 0.0)) * max(0.0, dev - 0.35) -
-            FOLLOW_W_PLAN * abs(omc - wish) / cap - FOLLOW_W_STEADY * abs(omc - s.foGoal) / cap - FOLLOW_W_GENTLE * (abs(omc) / cap) * (abs(omc) / cap)
+            FOLLOW_W_PLAN * abs(omc - wish) / cap - FOLLOW_W_STEADY * abs(omc - s.foGoal) / cap - (if (omc * s.foGoal < 0.0) FOLLOW_W_REVERSE * min(1.0, 2.0 * abs(s.foGoal) / cap) * min(1.0, 2.0 * abs(omc) / cap) else 0.0) - FOLLOW_W_GENTLE * (abs(omc) / cap) * (abs(omc) / cap)
         if (j > bestJ) { bestJ = j; bestOm = omc; bestFree = free }
     }
     s.foGoal = bestOm; s.foFree = bestFree
