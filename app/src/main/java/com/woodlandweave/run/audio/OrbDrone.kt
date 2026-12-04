@@ -51,19 +51,27 @@ object OrbDrone {
     /** After a catch, while the orb runs off ([fx] 1 -> 0): the range grows by this much (m) and it is this much louder. */
     private const val RUN_RANGE = 10.0
     private const val RUN_LOUDER = 0.5
-    private const val MAX = 1.8f
+    private const val MAX = 2.2f
+    /** The surge at the moment of a catch and again as it sets off: it lasts [BURST_S], is [BURST_GAIN] louder on top of whatever the level is, and adds [BURST_ADD] so it is heard from a few metres off too. */
+    const val BURST_S = 0.3
+    private const val BURST_GAIN = 0.35
+    private const val BURST_ADD = 0.25
 
     /**
      * How loud the orb is for a gap in metres: a core that is hardly there at the cruise gap and swells clearly as it comes near (0 at [FAR_M], u^2.8), plus a
      * quiet tail that eases out to nothing at [TAIL_M] (the orb is still faintly heard, and the sound never ends in a cut); 1.08 at [NEAR_M] or nearer.
-     * [fx] 0..1 is the catch and the run-off after it: louder by up to 50 %, and heard [RUN_RANGE] m farther.
+     * [burst] 0..1 is the short surge at the catch and at the set-off ([burst] function). [fx] 0..1 is the catch and the run-off after it: louder by up to 50 %, and heard [RUN_RANGE] m farther.
      */
-    fun level(gap: Double, fx: Double = 0.0): Float {
+    fun level(gap: Double, fx: Double = 0.0, burst: Double = 0.0): Float {
         val k = fx.coerceIn(0.0, 1.0)
+        val b = burst.coerceIn(0.0, 1.0)
         val u = ((FAR_M + 4.0 * k - gap) / (FAR_M + 4.0 * k - NEAR_M)).coerceIn(0.0, 1.0)
         val v = ((TAIL_M + RUN_RANGE * k - gap) / (TAIL_M + RUN_RANGE * k - NEAR_M)).coerceIn(0.0, 1.0)
-        return min(MAX, ((u.pow(2.8) + TAIL_GAIN * v * v) * (1.0 + RUN_LOUDER * k)).toFloat())
+        return min(MAX, ((u.pow(2.8) + TAIL_GAIN * v * v) * (1.0 + RUN_LOUDER * k) * (1.0 + BURST_GAIN * b) + BURST_ADD * b).toFloat())
     }
+
+    /** 0..1..0 over [BURST_S] s from the moment [t] = 0: a quick rise (0.04 s) and a curved fall; 0 before and after. */
+    fun burst(t: Double): Double = if (t < 0.0 || t >= BURST_S) 0.0 else if (t < 0.04) t / 0.04 else (1.0 - (t - 0.04) / (BURST_S - 0.04)).pow(1.5)
 
     /** Survive, with the red light on: the orb is behind him, unseen. [CHASE_BASE] of the level while the light is calm (0: silent), up to 1 when a tree hit (threat 1) makes it flare, and back down as the light does. */
     const val CHASE_BASE = 0.0

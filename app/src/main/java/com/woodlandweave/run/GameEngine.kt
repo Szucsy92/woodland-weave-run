@@ -347,7 +347,9 @@ class GameEngine(
             val dx = s.fox - s.x; val dz = s.foz - s.z; val g = hypot(dx, dz)
             // a catch and the run-off after it (6 s, easing out): louder and heard farther
             val fx = if (s.foCaughtT >= 0.0) 1.0 else (s.foRunT / FOLLOW_CATCH_RUN).coerceIn(0.0, 1.0)
-            orbLv = OrbDrone.level(g, fx); orbPan = OrbDrone.pan(dx * cos(s.heading) - dz * sin(s.heading), g)
+            // and a short surge (0.3 s) at the catch itself and again as it sets off, when the lens kicks
+            val burst = max(OrbDrone.burst(s.foCaughtT), if (s.foRunT > 0.0 && s.foCaughtT < 0.0) OrbDrone.burst(FOLLOW_CATCH_RUN - s.foRunT) else 0.0)
+            orbLv = OrbDrone.level(g, fx, burst); orbPan = OrbDrone.pan(dx * cos(s.heading) - dz * sin(s.heading), g)
         }
         if (surviveOn(s)) orbLv = max(orbLv, OrbDrone.chaseLevel(redMix, s.threat))
         audio.setOrb(orbLv, orbPan)

@@ -31,7 +31,7 @@ class OrbDroneTest {
         assertTrue("the tail ends in a cut", OrbDrone.level(OrbDrone.TAIL_M - 1.0) < 0.001f)   // it eases out: zero slope at the end
         assertTrue("no tail: it is not heard at all from afar", OrbDrone.level(20.0) in 0.001f..0.05f)
         // a catch and the run-off: louder, heard farther, never above the cap
-        assertTrue(OrbDrone.level(OrbDrone.NEAR_M, 1.0) in 1.4f * OrbDrone.level(OrbDrone.NEAR_M)..1.8f)
+        assertTrue(OrbDrone.level(OrbDrone.NEAR_M, 1.0) in 1.4f * OrbDrone.level(OrbDrone.NEAR_M)..2.2f)
         assertTrue(OrbDrone.level(10.0, 1.0) > 1.5f * OrbDrone.level(10.0))
         assertTrue(OrbDrone.level(30.0, 1.0) > 0f)
         assertEquals(0f, OrbDrone.level(OrbDrone.FAR_M), 1e-6f)
@@ -48,6 +48,19 @@ class OrbDroneTest {
         assertEquals(0f, OrbDrone.chaseLevel(1.0, 0.0), 1e-6f)                       // calm light: silent (it is not heard all the time)
         assertEquals(1f, OrbDrone.chaseLevel(1.0, 1.0), 1e-6f)                       // a tree hit: full, with the light
         assertEquals(0.5f, OrbDrone.chaseLevel(1.0, 0.5), 1e-6f)
+    }
+
+    @Test fun theCatchSurgeRisesFastAndEndsInPointThreeSeconds() {
+        assertEquals(0.0, OrbDrone.burst(-0.1), 1e-9)
+        assertEquals(0.0, OrbDrone.burst(0.0), 1e-9)
+        assertEquals(1.0, OrbDrone.burst(0.04), 1e-9)
+        assertTrue(OrbDrone.burst(0.1) in 0.5..1.0)
+        assertEquals(0.0, OrbDrone.burst(OrbDrone.BURST_S), 1e-9)
+        assertEquals(0.0, OrbDrone.burst(1.0), 1e-9)
+        val base = OrbDrone.level(3.0, 1.0)
+        assertTrue("the surge is not louder", OrbDrone.level(3.0, 1.0, 1.0) > base * 1.3f)
+        assertTrue("the surge is not heard from a few metres off", OrbDrone.level(9.0, 1.0, 1.0) > OrbDrone.level(9.0, 1.0) + 0.2f)
+        assertEquals(OrbDrone.level(9.0, 1.0), OrbDrone.level(9.0, 1.0, 0.0), 1e-9f)
     }
 
     @Test fun panFollowsTheSide() {
