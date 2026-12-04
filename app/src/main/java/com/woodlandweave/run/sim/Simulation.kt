@@ -173,6 +173,7 @@ const val FOLLOW_EPI_MIN = 0.28       // the size of a turn off the course (rad,
 const val FOLLOW_EPI_SPAN = 0.2      // ...up to this much more
 const val FOLLOW_EPI_PAUSE = 3.0      // the pause between two episodes (s)...
 const val FOLLOW_EPI_PAUSE_SPAN = 4.5 // ...up to this much more
+const val FOLLOW_EPI_GAP = 19.0       // no episode starts (and a running one ends) farther from him than this (m): the orb must not be able to get lost by one
 const val FOLLOW_EPI_FREE = 20.0      // an episode starts only when the way ahead is free this far (m)
 const val FOLLOW_EPI_BACK_MAX = 4.5   // the way back may take this long at most (s)
 const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
@@ -201,6 +202,8 @@ const val FOLLOW_DRIFT_GAP = 1.25   // in DRIFT it aims for this share of the ca
 const val FOLLOW_FLEE_GAP = 2.0    // in FLEE it aims for the cruise gap plus this (m)
 const val FOLLOW_LEAD_FROM = 0.35   // the aim is bent towards the runner's heading once the orb is more than this many rad off it...
 const val FOLLOW_LEAD_GAIN = 1.0    // ...by this much per rad beyond that...
+const val FOLLOW_LEAD_WIDE = 0.8     // the extra bend (rad) allowed far from him...
+const val FOLLOW_LEAD_WIDE_FROM = 17.0 // ...from this gap (m) on
 const val FOLLOW_LEAD_MAX = 0.6     // ...and by 0.6 rad (35 deg) at most
 const val FOLLOW_FLEE_AWAY = 1.0   // in FLEE the look-ahead charges this much more for a heading off "straight away from the runner"
 const val FOLLOW_GAP_GAIN = 0.04     // how much its pace follows the gap: 1 m short of the gap it wants is +4 % (1 m too far, -4 %); quick enough to follow the rhythm above
@@ -679,6 +682,7 @@ class Simulation {
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
     var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
+    val foIntroSides = HashMap<String, Double>()
     var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0; var foIntroNudgeX = 0.0; var foIntroNudgeZ = 0.0; var foIntroVX = 0.0; var foIntroVZ = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
     var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // wedge check: time and place of the last sample
     var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
@@ -723,6 +727,7 @@ class Simulation {
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
         foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
+        foIntroSides.clear()
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0; foIntroVX = 0.0; foIntroVZ = 0.0
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
@@ -1154,7 +1159,10 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // it goes off along the line, ends up abeam of him and then behind): the aim is bent towards the way he is heading once the orb is more than
     // ~20 deg off his heading, by up to 35 deg. It still goes away from him; it just stays ahead of where he is going.
     val bearing = wrapPi(lineH - s.heading)
-    val awayH = lineH - (if (bearing > 0.0) 1.0 else -1.0) * min(FOLLOW_LEAD_GAIN * max(0.0, abs(bearing) - FOLLOW_LEAD_FROM), FOLLOW_LEAD_MAX)
+    // Far from him (the run log: he turned 65 deg in 1.5 s, the orb went on along its line, ended abeam and then behind at 34 m: "lost") the aim may
+    // bend much further towards his heading: from FOLLOW_LEAD_WIDE_FROM m up to FOLLOW_LEAD_MAX + FOLLOW_LEAD_WIDE by FOLLOW_LEAD_WIDE_FROM + 9 m.
+    val leadMax = FOLLOW_LEAD_MAX + FOLLOW_LEAD_WIDE * smooth01((gap - FOLLOW_LEAD_WIDE_FROM) / 9.0)
+    val awayH = lineH - (if (bearing > 0.0) 1.0 else -1.0) * min(FOLLOW_LEAD_GAIN * max(0.0, abs(bearing) - FOLLOW_LEAD_FROM), leadMax)
     val dAway = wrapPi(s.foh - awayH)
     val flexMax = 0.5 + 0.4 * ((22.0 - gap) / 10.0).coerceIn(0.0, 1.0)   // the closer the runner (from 22 m), the harder a wish that turns it back to him is damped (55 % -> 90 %)
     val flex = if (s.foPlanF * dAway > 0.0) 1.0 - flexMax * smooth01((abs(dAway) - 0.5) / 0.7) else 1.0
@@ -1273,7 +1281,7 @@ private fun followTurnEpisode(s: Simulation, t: Double, step: Double, awayH: Dou
 private fun followTurnWish(s: Simulation, t: Double, step: Double, awayH: Double, gap: Double): Double {
     if (s.foEpi == 0) {
         val leading = s.foLeadDir != 0.0 && t - s.foLeadT < 3.0
-        if (t < s.foEpiNext - (if (leading) 2.0 else 0.0) || (s.foBeh == FOLLOW_FLEE && gap < 13.0) || s.foEscapeT > 0.0 || s.foFree < FOLLOW_EPI_FREE || s.foAge < 12.0) return 0.0
+        if (t < s.foEpiNext - (if (leading) 2.0 else 0.0) || (s.foBeh == FOLLOW_FLEE && gap < 13.0) || s.foEscapeT > 0.0 || s.foFree < FOLLOW_EPI_FREE || s.foAge < 12.0 || gap > FOLLOW_EPI_GAP) return 0.0
         // Near the runner the turn is small, far from him it may be bigger.
         val far = smooth01((gap - 10.0) / 12.0)
         val amt = (FOLLOW_EPI_MIN + FOLLOW_EPI_SPAN * hash(s.foEpiN, (s.foPhase * 1000.0).toInt(), 5501)) * (0.7 + 0.9 * far) * (0.85 + 0.3 * min(1.0, s.foEnergy))   // (and a little bigger when he is lively)
@@ -1289,7 +1297,7 @@ private fun followTurnWish(s: Simulation, t: Double, step: Double, awayH: Double
     }
     s.foEpiT += step
     // A bay or a close runner ends the episode on the spot (the log: the way back to the old heading led it straight into a dead end, free 19 -> 1 m): it just steers.
-    if (s.foFree < 10.0 || (s.foBeh == FOLLOW_FLEE && gap < 12.0) || s.foEscapeT > 0.0 || s.foPathN > 0) {
+    if (s.foFree < 10.0 || gap > FOLLOW_EPI_GAP + 3.0 || (s.foBeh == FOLLOW_FLEE && gap < 12.0) || s.foEscapeT > 0.0 || s.foPathN > 0) {
         s.foEpi = 0; s.foEpiNext = t + 1.5
         return 0.0
     }
@@ -1504,7 +1512,13 @@ private fun nudgeIntroOrb(s: Simulation, dir: Double = 1.0) {
         val (cx, cz) = tree.collisionRadii
         val need = max(cx, cz) + FOLLOW_CLEAR + 1.3
         if (abs(lat) >= need) continue
-        lead += (if (lat >= 0.0) -1.0 else 1.0) * (need - abs(lat)) * smooth01((22.0 - ahead) / 16.0)
+        // The side it goes round a trunk is chosen once, when the trunk first comes in sight, and kept (the pass moves the base sideways, so the
+        // sign of lat would flip when a trunk is near the line: the orb zig-zagged round it). On the line itself it goes the way it already leans.
+        val sd = s.foIntroSides.getOrPut(tree.id) {
+            if (abs(lat) > 0.5) (if (lat >= 0.0) -1.0 else 1.0)
+            else { val lean = s.foIntroNudgeX * rx + s.foIntroNudgeZ * rz; if (abs(lean) > 0.05) Math.signum(lean) else if (hash(tree.x.toInt(), tree.z.toInt(), 4421) < 0.5) -1.0 else 1.0 }
+        }
+        lead += sd * (need + sd * lat).coerceIn(0.0, 2.0 * need) * smooth01((22.0 - ahead) / 16.0)   // (how far it must go that way for the trunk to be need m off)
     }
     lead = lead.coerceIn(-2.2, 2.2)
     pushX += rx * lead; pushZ += rz * lead

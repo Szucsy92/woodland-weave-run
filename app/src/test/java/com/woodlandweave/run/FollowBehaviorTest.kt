@@ -376,4 +376,54 @@ class FollowBehaviorTest {
             assertTrue("it was behind the runner for too long: $msg", behind < 4.0)
         }
     }
+
+    /**
+     * The intro orb goes round a trunk on the line on ONE side: the side is chosen when the trunk comes in sight and kept (the run log: it zig-zagged
+     * round trees although a smooth arc would have cleared them). The sideways give (the dodge) must not change its sign once it is noticeable.
+     */
+    @Test fun introOrbKeepsOneSideRoundATrunk() {
+        for (xOff in listOf(-0.6, 0.0, 0.4)) {
+            val s = Simulation()
+            s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
+            beginRun(s)
+            s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.foh = 0.0
+            s.trees = listOf(Tree(xOff, -9.0, 1.0, "t0"), Tree(xOff + 2.5, -14.0, 1.0, "t1"))
+            s.phase = Phase.RUNNING
+            var flips = 0; var last = 0.0
+            for (i in 0 until 60 * 4) {
+                stepSimulation(s, 0.0, dt)
+                if (s.phase != Phase.RUNNING) break
+                val lat = s.foIntroNudgeX
+                if (abs(lat) > 0.25) { if (last != 0.0 && lat * last < 0.0) flips++; last = lat }
+            }
+            assertTrue("the intro orb switched sides $flips times (tree at x=$xOff)", flips == 0)
+        }
+    }
+
+    /**
+     * He turns sharply left (65 deg in 1.5 s) and then runs straight while the orb is far ahead: the orb used to go on along its line, end up abeam and
+     * then behind, and the run was over ("the orb was lost", 34 m). The aim now bends far enough towards his heading: it stays well inside the limit.
+     */
+    @Test fun orbIsNotLostWhenTheRunnerTurnsAway() {
+        for (side in listOf(-1.0, 1.0)) {
+            val s = Simulation()
+            s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
+            beginRun(s)
+            s.trees = emptyList()
+            s.foPlan = 0; s.foPhase = 0.0
+            s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.distance = 400.0
+            s.foIntro = false; s.foAge = 20.0; s.phase = Phase.RUNNING
+            s.fox = 0.0; s.foz = -17.0; s.foh = 0.0; s.fov = runnerPace(s)
+            s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+            var worst = 0.0
+            for (i in 0 until 60 * 25) {
+                val t = i * dt
+                if (t in 3.0..4.5) s.heading += side * 1.13 * dt          // 65 deg in 1.5 s
+                stepSimulation(s, 0.0, dt)
+                if (s.phase != Phase.RUNNING) break
+                worst = max(worst, hypot(s.fox - s.x, s.foz - s.z))
+            }
+            assertTrue("the orb got ${"%.1f".format(worst)} m away (side $side)", worst < 28.0 && s.phase == Phase.RUNNING)
+        }
+    }
 }

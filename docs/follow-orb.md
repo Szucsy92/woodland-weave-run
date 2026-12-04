@@ -85,3 +85,15 @@ Read: 6 runs (4 Follow, 2 Survive), Hard. What the log showed, and what changed 
 * **Sticking.** In the run of 08:52 the orb had the way ahead at 0 m (free = 0) for 0.4, 0.2, 1.6, 0.3 and 2.7 s, with hardly any turn (om ~ 0): it slid along a trunk. Two gates held the bay check (which plans a way out) back: the quiet time after an escape (`foEscapeT`) and the first 6 s of the orb's life (`foAge`). Now they do not apply when the way is blocked outright (`FOLLOW_BLOCKED`, free < 3.5 m: the bay check works in the quiet time and from 1.5 s of age, and may repeat after 1.0 s instead of 2.0 s). Everything else is as it was; the wedge, loop and ghost checks stay as the safety nets.
 * **Robotic escapes.** The escape path steered at 2.5 x the heading error, clamped at ~2.1 rad/s, with the turning rate allowed to change by 5 rad/s^2: a small error was a full-rate turn at once (the log: om = 1.9-2.2 for a second, three times in 15 s). Now the gain is `FOLLOW_ESCAPE_GAIN` 1.9 and the change `FOLLOW_ESCAPE_ACCEL` 4.0: the same top rate, reached over a longer, rounder ramp, so the arcs are more like a runner's. The ghost dash and the other steering are unchanged.
 * **Not found.** The orb itself was never at a standstill in this log (its speed stayed 8-20 m/s, `free` 0 stretches were slides and ghost dashes); the run of 08:09 and the one of 08:52 end without an END line (the log stops: the game was left). The three catches of the run of 09:26 (20.8, 68.5, 100.0 s) were counted and each followed by the near-catch rule as designed.
+
+## Lost orb, intro zig-zag (4 Dec, from the log of 10:44; estimates, nothing compiled or run)
+
+- **Lost at ~17 s with no hit (10:27, 10:28):** he turned 65 deg in 1.5 s, the orb kept going along its line, ended abeam and then behind, and was lost at 34 m.
+  The aim bend towards his heading (`FOLLOW_LEAD_MAX` 0.6 rad) now grows by `FOLLOW_LEAD_WIDE` 0.8 rad between a 17 m and a 26 m gap, so far from him the orb
+  turns back in front of him. A turn episode neither starts farther than `FOLLOW_EPI_GAP` 19 m nor continues beyond 22 m.
+- **Intro zig-zag:** the intro's look-ahead decided the side round a trunk from the sign of its lateral offset, which flips while the pass moves the base
+  sideways. The side is now chosen once per trunk (when it comes in sight; on the line it goes the way it already leans) and kept for the whole intro
+  (`Simulation.foIntroSides`, cleared at every start), so the pass is one arc.
+- Tests: `introOrbKeepsOneSideRoundATrunk`, `orbIsNotLostWhenTheRunnerTurnsAway` (FollowBehaviorTest).
+- Not changed (still to watch): the ghost passes (`GHOST escape` in a pocket right after the intro, 10:37 t=37.9) and the three escapes at t=6.6-10 of that run.
+
