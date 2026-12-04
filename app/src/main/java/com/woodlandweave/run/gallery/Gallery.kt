@@ -36,23 +36,30 @@ class GalleryItem(
 
 object Gallery {
     val items: List<GalleryItem> = listOf(
-        GalleryItem("forest", "Forest", "forest", setOf("trees", "shadows", "orbs", "gates", "relics", "daygates", "holes", "lights", "atmos"), GameMode.FREEROAM, 20.0, 0.18, 2.5),
-        GalleryItem("oak", "Oak", "tree0", setOf("trees", "shadows"), GameMode.FREEROAM, 11.0, 0.12, 4.0),
-        GalleryItem("pine", "Pine", "tree1", setOf("trees", "shadows"), GameMode.FREEROAM, 11.0, 0.12, 4.0),
-        GalleryItem("ancient", "Ancient", "tree2", setOf("trees", "shadows"), GameMode.FREEROAM, 13.0, 0.12, 5.0),
-        GalleryItem("orb-boost", "Boost", "orb-boost", setOf("orbs"), GameMode.FREEROAM, 4.2, 0.12, 1.15, PowerUpType.BOOST),
-        GalleryItem("orb-freezer", "Freezer", "orb-freezer", setOf("orbs"), GameMode.FREEROAM, 4.2, 0.12, 1.15, PowerUpType.FREEZER),
-        GalleryItem("orb-ghost", "Ghost", "orb-ghost", setOf("orbs"), GameMode.FREEROAM, 4.2, 0.12, 1.15, PowerUpType.GHOST),
-        GalleryItem("orb-shock", "Shockwave", "orb-shock", setOf("orbs"), GameMode.FREEROAM, 4.2, 0.12, 1.15, PowerUpType.SHOCKWAVE),
-        GalleryItem("follow", "Follow orb", "follow", setOf("trees", "shadows", "orbs"), GameMode.FOLLOW, 5.0, 0.14, 1.15),
-        GalleryItem("gate", "Gate", "gate", setOf("gates"), GameMode.FREEROAM, 13.0, 0.10, 4.5),
-        GalleryItem("daygate", "Day gate", "daygate", setOf("daygates"), GameMode.FREEROAM, 11.0, 0.55, 0.2),
-        GalleryItem("relic-spiral", "Spore spiral", "relic-spiral", setOf("relics"), GameMode.FREEROAM, 9.0, 0.30, 1.4),
-        GalleryItem("relic-ring", "Fairy ring", "relic-ring", setOf("relics"), GameMode.FREEROAM, 9.0, 0.30, 1.0),
-        GalleryItem("hole", "Black hole", "hole", setOf("holes"), GameMode.FREEROAM, 11.0, 0.12, HOLE_HEIGHT),
+        // (where the camera stands: as the GameStudio game view frames each element)
+        GalleryItem("forest", "Forest", "forest", setOf("trees", "shadows", "orbs", "gates", "relics", "daygates", "holes", "lights", "atmos"), GameMode.FREEROAM, 24.0, 0.32, 4.0),
+        GalleryItem("oak", "Oak", "tree0", setOf("trees", "shadows"), GameMode.FREEROAM, 32.0, 0.06, 10.0),
+        GalleryItem("pine", "Pine", "tree1", setOf("trees", "shadows"), GameMode.FREEROAM, 32.0, 0.06, 10.0),
+        GalleryItem("ancient", "Ancient", "tree2", setOf("trees", "shadows"), GameMode.FREEROAM, 36.8, 0.06, 11.5),
+        GalleryItem("orb-boost", "Boost", "orb-boost", setOf("orbs"), GameMode.FREEROAM, 3.6, 0.12, 1.2, PowerUpType.BOOST),
+        GalleryItem("orb-freezer", "Freezer", "orb-freezer", setOf("orbs"), GameMode.FREEROAM, 3.6, 0.12, 1.2, PowerUpType.FREEZER),
+        GalleryItem("orb-ghost", "Ghost", "orb-ghost", setOf("orbs"), GameMode.FREEROAM, 3.6, 0.12, 1.2, PowerUpType.GHOST),
+        GalleryItem("orb-shock", "Shockwave", "orb-shock", setOf("orbs"), GameMode.FREEROAM, 3.6, 0.12, 1.2, PowerUpType.SHOCKWAVE),
+        GalleryItem("follow", "Follow orb", "follow", setOf("trees", "shadows", "orbs"), GameMode.FOLLOW, 4.2, 0.12, 1.2),
+        GalleryItem("gate", "Gate", "gate", setOf("trees", "shadows", "gates"), GameMode.FREEROAM, 15.0, 0.10, 4.6),
+        GalleryItem("daygate", "Day gate", "daygate", setOf("trees", "shadows", "daygates"), GameMode.FREEROAM, 15.0, 0.62, 0.5),
+        GalleryItem("relic-spiral", "Spore spiral", "relic-spiral", setOf("trees", "shadows", "relics"), GameMode.FREEROAM, 12.0, 0.30, 1.5),
+        GalleryItem("relic-ring", "Fairy ring", "relic-ring", setOf("trees", "shadows", "relics"), GameMode.FREEROAM, 12.0, 0.30, 1.5),
+        GalleryItem("hole", "Black hole", "hole", setOf("trees", "shadows", "holes"), GameMode.FREEROAM, 24.0, 0.12, 1.6),
     )
 
     @Volatile var item: GalleryItem? = null
+
+    /**
+     * How much farther the fog starts and ends (and the trees are drawn) while the viewer is open: the camera's distance from the element, less 8 m,
+     * so the element is as clear at any distance as near (the GameStudio game view does the same). 0 outside the viewer.
+     */
+    @Volatile var fogPush = 0f
     val active: Boolean get() = item != null
 
     /** Does the renderer draw this layer? Always yes outside the viewer; inside it only the layers of the element on show. */
@@ -226,84 +233,73 @@ object Gallery {
     }
 
     /**
-     * The way the orb dashes off from (x0, z0), roughly along (dx, dz) (away from the camera): to the nearest fitting trunk in that direction (5..14 m
-     * away, within 65 degrees, with no other trunk too near its circle), once round it at [FLEE_ROUND] m from the bark, and back. With no such trunk:
-     * out and back on a way that steers round whatever is ahead. [trees] are the trunks that can be seen (hidden ones are not run round).
+     * The way the orb runs off from (x0, z0), roughly along (dx, dz) (away from the camera): ONE loop that ends where it began. Out to a trunk ahead
+     * (5..12 m away, within 70 degrees), round it close to the bark ([FLEE_ROUND] m) and back; with no such trunk, round a point [FLEE_REACH] m ahead
+     * on a circle of [FLEE_LOOP] m. Every point of the loop keeps clear of the other trunks ([trees]: the ones that can be seen).
      */
     fun fleePath(trees: List<Tree>, x0: Double, z0: Double, dx: Double, dz: Double): Flee {
         val dl = hypot(dx, dz).takeIf { it > 1e-6 } ?: 1.0
         val ax = dx / dl; val az = dz / dl
-        var best: Tree? = null; var bestScore = Double.MAX_VALUE
+        // candidates for what it runs round: the trunks ahead (best first), then open points ahead
+        class C(val x: Double, val z: Double, val r: Double, val tree: Tree?, val score: Double)
+        val cands = ArrayList<C>()
         for (t in trees) {
             val rx = t.x - x0; val rz = t.z - z0; val d = hypot(rx, rz)
-            if (d < 5.0 || d > 14.0) continue
+            if (d < 5.0 || d > 12.0) continue
             val cosA = (rx * ax + rz * az) / d
-            if (cosA < cos(65.0 * PI / 180.0)) continue
-            val r = 0.45 * t.scale + FLEE_ROUND
-            // the circle round it must be free of the other trunks
-            if (trees.any { o -> o !== t && hypot(o.x - t.x, o.z - t.z) < r + 0.45 * o.scale + 0.9 }) continue
-            val score = (1.0 - cosA) * 6.0 + d * 0.15
-            if (score < bestScore) { bestScore = score; best = t }
+            if (cosA < cos(70.0 * PI / 180.0)) continue
+            cands += C(t.x, t.z, 0.45 * t.scale + FLEE_ROUND, t, (1.0 - cosA) * 6.0 + d * 0.15)
         }
-        val t = best
-        if (t != null) {
-            val r = 0.45 * t.scale + FLEE_ROUND
-            val a0 = atan2(z0 - t.z, x0 - t.x)                  // where the start is, seen from the trunk
-            val side = if (hash(floor(t.x).toInt(), floor(t.z).toInt(), 77) < 0.5) 1.0 else -1.0
-            val wx = ArrayList<Double>(); val wz = ArrayList<Double>()
-            wx += x0; wz += z0
-            for (k in 1..7) { val a = a0 + side * k * PI / 4.0; wx += t.x + cos(a) * r; wz += t.z + sin(a) * r }
-            val xs = wx.toDoubleArray(); val zs = wz.toDoubleArray()
-            val m = xs.size; val per = 16
-            val ox = DoubleArray(m * per + 1); val oz = DoubleArray(m * per + 1)
-            sample(xs, zs, per, ox, oz)
-            ox[m * per] = x0; oz[m * per] = z0                   // closed: it ends where it began
-            return Flee(ox, oz, FLEE_SPEED)
+        for (deg in intArrayOf(0, 25, -25, 50, -50)) for (reach in doubleArrayOf(FLEE_REACH, FLEE_REACH - 1.5, FLEE_REACH + 1.5)) {
+            val a = deg * PI / 180.0
+            val ux = ax * cos(a) - az * sin(a); val uz = ax * sin(a) + az * cos(a)
+            cands += C(x0 + ux * reach, z0 + uz * reach, FLEE_LOOP, null, 100.0 + abs(deg) * 0.05 + abs(reach - FLEE_REACH))
         }
-        // no trunk to run round: out (steering round what is ahead) and back the same way
-        val n = (FLEE_OUT / FLEE_DT).toInt()
-        val xs = DoubleArray(n + 1); val zs = DoubleArray(n + 1)
-        var x = x0; var z = z0
-        var h = atan2(ax, az)
-        var v = 0.0
-        xs[0] = x; zs[0] = z
-        for (k in 1..n) {
-            v = min(FLEE_SPEED * 0.7, v + FLEE_ACCEL * FLEE_DT)
-            var wx = ax; var wz = az
-            val fx = sin(h); val fz = cos(h)
-            for (o in trees) {
-                val rx = o.x - x; val rz = o.z - z
-                val ahead = rx * fx + rz * fz
-                if (ahead < -0.5 || ahead > FLEE_LOOK) continue
-                val sd = rx * fz - rz * fx
-                if (abs(sd) > 0.45 * o.scale + FLEE_CLEAR + 2.0) continue
-                val k2 = (1.0 - ahead.coerceAtLeast(0.0) / FLEE_LOOK).let { it * it } * 2.2
-                val away = if (sd >= 0.0) -1.0 else 1.0
-                wx += fz * away * k2; wz += -fx * away * k2
-            }
-            var dh = atan2(wx, wz) - h
-            while (dh > PI) dh -= 2 * PI
-            while (dh < -PI) dh += 2 * PI
-            h += dh.coerceIn(-FLEE_TURN * FLEE_DT, FLEE_TURN * FLEE_DT)
-            x += sin(h) * v * FLEE_DT; z += cos(h) * v * FLEE_DT
-            for (o in trees) {
-                val ex = x - o.x; val ez = z - o.z; val d = hypot(ex, ez); val need = 0.45 * o.scale + FLEE_CLEAR * 0.7
-                if (d < need && d > 1e-6) { x = o.x + ex / d * need; z = o.z + ez / d * need }
-            }
-            xs[k] = x; zs[k] = z
+        cands.sortBy { it.score }
+        var bestPath: Pair<DoubleArray, DoubleArray>? = null; var bestClear = -Double.MAX_VALUE
+        for (c in cands.take(24)) {
+            val path = loopRound(trees, x0, z0, c.x, c.z, c.r, c.tree)
+            val clear = clearance(path, trees, c.tree)
+            if (clear >= FLEE_CLEAR - 0.4) { bestPath = path; break }
+            if (clear > bestClear) { bestClear = clear; bestPath = path }
         }
-        val bx = DoubleArray(2 * n + 1); val bz = DoubleArray(2 * n + 1)
-        for (k in 0..n) { bx[k] = xs[k]; bz[k] = zs[k]; bx[2 * n - k] = xs[k]; bz[2 * n - k] = zs[k] }
-        return Flee(bx, bz, FLEE_SPEED)
+        val (ox, oz) = bestPath ?: loopRound(trees, x0, z0, x0 + ax * FLEE_REACH, z0 + az * FLEE_REACH, FLEE_LOOP, null)
+        return Flee(ox, oz, FLEE_SPEED)
     }
 
-    const val FLEE_DT = 0.05
-    const val FLEE_OUT = 1.6       // with no trunk to run round: how long it runs off (s)
+    /** One loop from (x0, z0) round (cx, cz) at [r] and back: the start, a full turn round the centre, the start again (a dense polyline). */
+    private fun loopRound(trees: List<Tree>, x0: Double, z0: Double, cx: Double, cz: Double, r: Double, round: Tree?): Pair<DoubleArray, DoubleArray> {
+        val a0 = atan2(z0 - cz, x0 - cx)
+        val side = if (hash(floor(cx).toInt(), floor(cz).toInt(), 77) < 0.5) 1.0 else -1.0
+        val m = 8
+        val xs = DoubleArray(m); val zs = DoubleArray(m)
+        xs[0] = x0; zs[0] = z0
+        for (k in 1 until m) {
+            val a = a0 + side * (50.0 + (k - 1) * (260.0 / (m - 2))) * PI / 180.0
+            xs[k] = cx + cos(a) * r; zs[k] = cz + sin(a) * r
+        }
+        val per = 16
+        val ox = DoubleArray(m * per + 1); val oz = DoubleArray(m * per + 1)
+        sample(xs, zs, per, ox, oz)
+        ox[m * per] = x0; oz[m * per] = z0
+        return Pair(ox, oz)
+    }
+
+    /** The least room (m) between the way and a bark, the trunk it runs round included (that one at its own radius). */
+    private fun clearance(path: Pair<DoubleArray, DoubleArray>, trees: List<Tree>, round: Tree?): Double {
+        val (xs, zs) = path
+        var worst = Double.MAX_VALUE
+        for (k in xs.indices) for (o in trees) {
+            val d = hypot(xs[k] - o.x, zs[k] - o.z) - 0.45 * o.scale
+            if (d < worst) worst = d
+        }
+        return worst
+    }
+
+    const val FLEE_REACH = 7.0     // with no trunk to run round: the loop's centre is this far ahead (m)...
+    const val FLEE_LOOP = 3.5      // ...and its radius (m)
     const val FLEE_SPEED = 15.0    // its top speed (m/s), in the middle of the run; half of it on average
     const val FLEE_ROUND = 1.3     // how near the bark it runs round the trunk (m)
-    const val FLEE_ACCEL = 14.0    // m/s^2
-    const val FLEE_TURN = 4.5      // rad/s at most
-    const val FLEE_LOOK = 7.0      // how far ahead it sees a trunk (m)
     const val FLEE_CLEAR = 1.2     // the room it keeps from a bark (m)
 
     /** The smallest distance (in trunk radii units used above: centre distance minus the clear margin) from any trunk to the curve; negative = through one. */

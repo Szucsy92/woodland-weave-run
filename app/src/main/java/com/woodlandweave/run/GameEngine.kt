@@ -457,7 +457,7 @@ class GameEngine(
     fun galleryOpen(id: String?) = post {
         val s = sim
         if (id == null) {
-            Gallery.item = null
+            Gallery.item = null; Gallery.fogPush = 0f
             orbs.clear(); gFollow = false; gFlee = null; gSingle = null
             audio.setOrb(0f, 0f)
             activePower = null; leavingPower = null; lastRing = -1
@@ -533,7 +533,9 @@ class GameEngine(
         secrets = secrets.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
         gates = gates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
         dayGates = dayGates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
-        val kept = trees.filter { hypot(it.x - gFx, it.z - gFz) > GALLERY_CLEAR }
+        // the whole circle the camera turns on is clear (as the GameStudio game view hides what stands between the camera and the element)
+        val clear = max(GALLERY_CLEAR, item.dist + 6.0)
+        val kept = trees.filter { hypot(it.x - gFx, it.z - gFz) > clear }
         val one = gSingle
         return if (one != null) kept + one else kept
     }
@@ -571,7 +573,11 @@ class GameEngine(
         c.ey = max(groundHeight(c.ex, c.ez) + 0.6, ty + gDist * sin(gPitch))
         c.rotX = 0.0; c.rotY = 0.0; c.rotZ = 0.0
         s.heading = atan2(-(c.tx - c.ex), -(c.tz - c.ez))
-        lampX = c.ex; lampY = c.ey + .35; lampZ = c.ez; lampIntensity = 65.0
+        // the lamp where a runner would stand looking at it (6 m from the element, towards the camera, at head height), not on the camera: as the
+        // GameStudio game view lights it (a lamp on the camera washed the ground in front of it out to white)
+        val lx = c.ex - gFx; val lz = c.ez - gFz; val ll = hypot(lx, lz).takeIf { it > 1e-6 } ?: 1.0
+        lampX = gFx + lx / ll * 6.0; lampZ = gFz + lz / ll * 6.0; lampY = groundHeight(lampX, lampZ) + 1.7; lampIntensity = 65.0
+        Gallery.fogPush = max(0.0, gDist - 8.0).toFloat()
         lean = 0.0; menuLook = 0.0; redMix = 0.0; dieRef = 0.0; ghostK = 0.0
         audio.setMode(settings.sound, true)
         // the Follow orb has its drone from the start (as in a run): by the distance and the side it is on, with the surge at a tap

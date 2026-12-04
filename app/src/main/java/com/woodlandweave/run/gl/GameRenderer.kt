@@ -508,7 +508,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Ambient fill prevents crushed shadows without flattening the directional sunlight.
         hemi = .48f + k * .19f + tw * .045f + dl * .08f + red * 1.4f
         // Fog starts later by day, so the distant lights stay readable.
-        fogNear = 8f + k * 3.5f
+        fogNear = 8f + k * 3.5f + Gallery.fogPush   // (the element viewer: the fog starts behind the element, see Gallery.fogPush)
     }
 
     /** How long the glass panels have been exactly where they are (they are the one thing the UI animates behind the 3D picture). */
@@ -533,11 +533,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (builtVersion != e.worldVersion) { rebuildProps(); builtVersion = e.worldVersion }
         syncCleared(s)
         animT += dt
-        xmas = christmasOn(e.settings.christmas)
+        xmas = christmasOn(e.settings.christmas) && !Gallery.active   // the element viewer shows the elements as they are, without the snow (as the GameStudio game view)
         val tune = e.settings.fx
         pp.tune = tune
         pp.sharpen = feat.sharpen * tune.sharp
-        fogFar = (FOG_END * feat.fogFarScale).toFloat()
+        fogFar = (FOG_END * feat.fogFarScale).toFloat() + Gallery.fogPush
         shadowActive = shadow != null && feat.shadows && tune.shadows > 0.01f
         if (post.depthFailed && qualityCap.ordinal > Quality.MEDIUM.ordinal) qualityCap = Quality.MEDIUM
         val wantQ = Quality.values()[minOf(e.settings.quality.ordinal, qualityCap.ordinal)]
@@ -679,7 +679,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // Trees are culled beyond FOG_END + 8. They thin out only inside the fully fogged band: from the distance where the fog is
             // full (the dissolve used to start at FOG_END - 6, where the fog is still partial, so its holes showed as dark dots), at
             // least over the last 3 m.
-            val fadeEnd = (FOG_END + 8).toFloat()
+            val fadeEnd = (FOG_END + 8).toFloat() + Gallery.fogPush
             GL.glUniform2f(loc(p, "uTreeFade"), min(fogFar, fadeEnd - 3f), fadeEnd)
             u3(p, "uSky", sky); u3(p, "uGroundC", groundC); u1(p, "uHemi", hemi)
             u3(p, "uMoonDir", moonDirV[0], moonDirV[1], moonDirV[2])
@@ -1461,7 +1461,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         counts.fill(0)
         val fwx = cam.tx - cam.ex; val fwz = cam.tz - cam.ez
         val fl = hypot(fwx, fwz).coerceAtLeast(1e-6)
-        val reach = FOG_END + 8
+        val reach = FOG_END + 8 + Gallery.fogPush
         for (p in props) {
             val dx = p.x - cam.ex; val dz = p.z - cam.ez
             val dist = sqrt(dx * dx + dz * dz)
