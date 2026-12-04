@@ -127,3 +127,4 @@ Read: 6 runs (4 Follow, 2 Survive), Hard. What the log showed, and what changed 
   in good time and speeds up again into the flee.
 - Not found in the log: the "through a trunk body where it could go round / stuck where it fits" cases (no hits or ghost flags in that run). If it recurs, send the log of such a place.
 
+- The element viewer (developer settings) shows the Follow orb weaving through a grove with its drone: see `docs/element-viewer.md`.

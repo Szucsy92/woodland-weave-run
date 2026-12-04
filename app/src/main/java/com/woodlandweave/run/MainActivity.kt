@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
             saveRunLog = { saveLog.launch("woodland-run-log.txt") },
             clearRunLog = { runLog.clear() },
             finish = { finish() },
+            openGallery = { engine.galleryOpen("forest") },
         )
         setContent { ForestApp(engine, gameView, actions, updates) }
     }

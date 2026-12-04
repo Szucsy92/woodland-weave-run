@@ -5,6 +5,7 @@ import com.woodlandweave.run.audio.Cue
 import com.woodlandweave.run.audio.ForestAudio
 import com.woodlandweave.run.audio.Haptics
 import com.woodlandweave.run.audio.OrbDrone
+import com.woodlandweave.run.gallery.Gallery
 import com.woodlandweave.run.audio.Sting
 import com.woodlandweave.run.data.Settings
 import com.woodlandweave.run.data.SettingsRepo
@@ -19,6 +20,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -50,6 +52,8 @@ data class UiState(
     val warp: Float = 0f,
     val warpFlash: Float = 0f,
     val ready: Boolean = false,
+    /** The id of the element on show in the element viewer (developer settings), null when it is closed. */
+    val gallery: String? = null,
 )
 
 /**
@@ -227,6 +231,7 @@ class GameEngine(
     fun frame(raw: Double) {
         var command = commands.poll()
         while (command != null) { command(); command = commands.poll() }
+        if (Gallery.active) { galleryFrame(raw); return }
         val s = sim
         rebuildWorldIfNeeded()
         // In the menu and while paused a drag (or tilt) looks around; while running it steers.
@@ -261,6 +266,7 @@ class GameEngine(
                     holes.all { hypot(x - it.x, z - it.z) > HOLE_CLEARING }
             trees = trees.filter { open(it.x, it.z) }
         } else { secrets = emptyList(); gates = emptyList(); dayGates = emptyList() }
+        if (Gallery.active) trees = galleryScene(trees)
         s.trees = trees
         worldCx = cx; worldCz = cz
         refreshForestPollen(cx, cz, s.universe)
@@ -437,6 +443,134 @@ class GameEngine(
         }
     }
 
+    // ---- the element viewer (developer settings, bottom tab) ------------------------------------
+    // The simulation stands still at the element (it is never stepped), the game's own renderer draws only the element's layers (see Gallery.shows), and the
+    // camera turns round it. Touching it plays its sound; the Follow orb weaves through a grove, with its drone, and comes back.
+
+    private var gYaw = 0.6; private var gPitch = 0.2; private var gDist = 10.0
+    private var gFx = 0.0; private var gFz = 0.0
+    private var gRoute: Gallery.Route? = null; private var gRouteD = 0.0
+    private var gBurstT = -1.0
+    private var gSingle: Tree? = null
+    private val gTmp = DoubleArray(3)
+
+    fun galleryOpen(id: String?) = post {
+        val s = sim
+        if (id == null) {
+            Gallery.item = null
+            orbs.clear(); gRoute = null; gSingle = null
+            audio.setOrb(0f, 0f)
+            s.reset(s.difficulty, settings.mode, Phase.MENU)
+            keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU
+            publish(force = true)
+            return@post
+        }
+        val item = Gallery.byId(id) ?: return@post
+        Gallery.item = item
+        orbs.clear(); gRoute = null; gSingle = null; gBurstT = -1.0; gRouteD = 0.0
+        s.reset(s.difficulty, item.mode, Phase.RUNNING)
+        previousPhase = Phase.RUNNING
+        val spot = Gallery.locate(id) ?: Gallery.Spot(0.0, 0.0)
+        gFx = spot.x; gFz = spot.z
+        if (id == "oak" || id == "pine" || id == "ancient") gSingle = Tree(spot.x, spot.z, 1.0, "gallery-$id")
+        s.x = gFx; s.z = gFz; s.cell = ""; keyCx = Int.MIN_VALUE
+        rebuildWorldIfNeeded()
+        if (id == "follow") {
+            val c = Gallery.groveCentre(s.trees, gFx, gFz)
+            gFx = c.first; gFz = c.second
+            s.x = gFx; s.z = gFz; s.cell = ""; keyCx = Int.MIN_VALUE
+            rebuildWorldIfNeeded()
+            val route = Gallery.buildRoute(s.trees, gFx, gFz)
+            gRoute = route
+            route.pointAt(0.0, gTmp); s.fox = gTmp[0]; s.foz = gTmp[1]; s.foh = gTmp[2]; s.fov = GALLERY_ORB_SPEED
+        }
+        item.power?.let { orbs += Orb(PowerUp(gFx, gFz, it, "gallery-orb")) }
+        gYaw = 0.6; gPitch = item.pitch; gDist = item.dist
+        publish(force = true)
+    }
+
+    /** One finger turns the camera round the element (pixels), two fingers zoom ([zoom] > 1 = closer). */
+    fun galleryOrbit(dx: Float, dy: Float, zoom: Float) = post {
+        val item = Gallery.item ?: return@post
+        gYaw -= dx * 0.0085
+        gPitch = (gPitch + dy * 0.006).coerceIn(0.03, 1.3)
+        if (zoom > 0f && zoom != 1f) gDist = (gDist / zoom).coerceIn(item.dist * 0.45, item.dist * 1.8)
+    }
+
+    /** A tap on the element: what it does in the game (the orbs' pickup sound, the relics' chime), with a short buzz. */
+    fun galleryTap() = post {
+        val item = Gallery.item ?: return@post
+        val s = sim
+        when {
+            item.power != null -> {
+                val o = orbs.firstOrNull()
+                if (o != null && o.taken == null) { o.taken = s.elapsed; audio.cue(Cue.GHOST); buzz(35, 30, 60) }
+            }
+            item.id == "follow" -> { s.foKick = 0.0; gBurstT = 0.0; audio.cue(Cue.ORB); buzz(40, 30, 60) }
+            item.id.startsWith("relic") -> { audio.cue(Cue.SECRET); buzz(30, 50, 30) }
+            item.id == "gate" -> { audio.cue(Cue.RING); buzz(30, 40, 30) }
+            item.id == "daygate" || item.id == "hole" -> { audio.cue(Cue.GHOST); buzz(40, 30, 60) }
+        }
+    }
+
+    /** What is in the world while the viewer shows one element: only that element and, round it, no trunk within [GALLERY_CLEAR] m (the camera turns there). */
+    private fun galleryScene(trees: List<Tree>): List<Tree> {
+        val item = Gallery.item ?: return trees
+        if (item.id == "forest" || item.id == "follow") return trees
+        secrets = secrets.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
+        gates = gates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
+        dayGates = dayGates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
+        val kept = trees.filter { hypot(it.x - gFx, it.z - gFz) > GALLERY_CLEAR }
+        val one = gSingle
+        return if (one != null) kept + one else kept
+    }
+
+    private fun galleryFrame(raw: Double) {
+        val s = sim
+        val item = Gallery.item ?: return
+        s.elapsed += raw; s.phaseTime += raw
+        rebuildWorldIfNeeded()
+        // the Follow orb: along its curve through the grove, at an even pace (the heading follows the curve, so it banks through every arc)
+        val route = gRoute
+        if (route != null) {
+            gRouteD += GALLERY_ORB_SPEED * raw
+            route.pointAt(gRouteD, gTmp)
+            s.fox = gTmp[0]; s.foz = gTmp[1]; s.foh = gTmp[2]; s.fov = GALLERY_ORB_SPEED
+        }
+        if (s.foKick >= 0) { s.foKick += raw; if (s.foKick >= GATE_KICK_TIME) s.foKick = -1.0 }
+        // a power-up orb that was tapped fades, and a new one forms where it was
+        val o = orbs.firstOrNull()
+        if (o != null) {
+            val t = o.taken
+            if (t != null && s.elapsed - t > 0.9) { orbs.clear(); orbs += Orb(o.p) }
+        }
+        // the camera: round the element, never under the ground; the lamp is the camera's own
+        val c = camera
+        val gy = groundHeight(gFx, gFz)
+        val ty = gy + item.lookY
+        val hd = gDist * cos(gPitch)
+        c.tx = gFx; c.tz = gFz; c.ty = ty
+        c.ex = gFx + sin(gYaw) * hd; c.ez = gFz + cos(gYaw) * hd
+        c.ey = max(groundHeight(c.ex, c.ez) + 0.6, ty + gDist * sin(gPitch))
+        c.rotX = 0.0; c.rotY = 0.0; c.rotZ = 0.0
+        s.heading = atan2(-(c.tx - c.ex), -(c.tz - c.ez))
+        lampX = c.ex; lampY = c.ey + .35; lampZ = c.ez; lampIntensity = 65.0
+        lean = 0.0; menuLook = 0.0; redMix = 0.0; dieRef = 0.0; ghostK = 0.0
+        audio.setMode(settings.sound, true)
+        // the Follow orb has its drone from the start (as in a run): by the distance and the side it is on, with the surge at a tap
+        var lv = 0f; var pan = 0f
+        if (route != null) {
+            val dx = s.fox - c.ex; val dz = s.foz - c.ez
+            val g = hypot(dx, dz) * GALLERY_EAR   // the viewer's camera is farther than a runner is: the distance is scaled so the drone is clearly heard
+            if (gBurstT >= 0) { gBurstT += raw; if (gBurstT > 0.4) gBurstT = -1.0 }
+            val burst = if (gBurstT >= 0) OrbDrone.burst(gBurstT) else 0.0
+            lv = OrbDrone.level(g, 0.0, burst)
+            pan = OrbDrone.pan(dx * cos(s.heading) - dz * sin(s.heading), g)
+        }
+        audio.setOrb(lv, pan)
+        publish(force = false)
+    }
+
     // ---- camera and lamp -------------------------------------------------------------------
 
     private fun updateCamera(raw: Double) {
@@ -579,6 +713,7 @@ class GameEngine(
             warp = warpEnvelope(s).toFloat(),
             warpFlash = if (s.warpOut >= 0) (1 - s.warpOut / WARP_EXIT_TIME).toFloat().coerceIn(0f, 1f) else 0f,
             ready = true,
+            gallery = Gallery.item?.id,
         )
         if (next != published || menuPhase) { published = next; _ui.value = next }
     }
@@ -591,3 +726,8 @@ class GameEngine(
         const val EYE_TRUNK_CLEAR = .22    // the least distance of the eye from the bark: more than the near plane (0.1 m) and the stride's sway
     }
 }
+
+private const val GALLERY_ORB_SPEED = 6.0   // the Follow orb in the element viewer (m/s)
+private const val GALLERY_EAR = 0.6         // the viewer's camera is farther from the orb than a runner is: the drone hears it this much nearer
+private const val GALLERY_CLEAR = 18.0      // no trunk this near the element on show (m)
+

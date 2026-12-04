@@ -1,5 +1,6 @@
 package com.woodlandweave.run.gl
 
+import com.woodlandweave.run.gallery.Gallery
 import android.content.Context
 import android.opengl.GLES30 as GL
 import android.opengl.GLSurfaceView
@@ -717,6 +718,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glBindVertexArray(0)
         }
         fun forest() {
+            if (!Gallery.shows("trees")) return   // (the element viewer: only the layers of the element on show)
             scene(litProg)
             val g = e.ghostK.toFloat()
             bindMaps(barkTex, barkN, barkR)
@@ -805,7 +807,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 drawLandmarks(s, e)
                 drawBlackHoles(s)
                 drawWarpSpores(s)
-                if (!feat.shadows) {
+                if (!feat.shadows && Gallery.shows("shadows")) {
                     GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
                     bindMaps(glowTex, glowTex, glowTex)
                     material(litProg, BLACK, alpha = .6f, mode = 1)
@@ -849,7 +851,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         drawWarpSpores(s)
 
         // Contact shadows: soft dark decals just above the ground (High has real shadows instead).
-        if (!feat.shadows) {
+        if (!feat.shadows && Gallery.shows("shadows")) {
             GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
             bindMaps(glowTex, glowTex, glowTex)
             material(litProg, BLACK, alpha = .6f, mode = 1)
@@ -1226,7 +1228,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      */
     private fun drawLandmarks(s: Simulation, e: GameEngine) {
         val flow = Visuals.OrbSphere.ON && Visuals.OrbSphere.FLOW && orbProg != 0
-        if (flow) drawFlowOrbs(e)
+        if (flow && Gallery.shows("orbs")) drawFlowOrbs(e)
         if (Visuals.OrbSphere.ON && !flow) for (o in e.orbs) {
             if (o.taken != null) continue
             val col = orbColor(o.p.type)
@@ -1239,7 +1241,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             uploadOne(orbMesh(o.p.x, py, o.p.z), parent)
             GL.glDisable(GL.GL_CULL_FACE); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
         }
-        drawRelics(s, e)
+        if (Gallery.shows("relics")) drawRelics(s, e)
         // The gates exist (and work) in Freeroam; each one is shown as a plain ring.
         if (!Visuals.GateRing.ON || s.mode != GameMode.FREEROAM) return
         material(litProg, Palette.ember, mode = 2, fogOn = 0f)   // no fog on the ring itself: it must stay visible in the mist
@@ -1256,8 +1258,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             n++
         }
         gateBuf.position(0)
-        torusA.draw(gateBuf, n)   // one draw for every gate (draw() ignores n == 0)
-        drawDayGates(e)
+        if (Gallery.shows("gates")) torusA.draw(gateBuf, n)   // one draw for every gate (draw() ignores n == 0)
+        if (Gallery.shows("daygates")) drawDayGates(e)
     }
 
     /** How far a picked-up power-up is into its fade-out: 0 while it is still there, 1 once it is gone (the engine keeps it .25 s). */
@@ -1327,7 +1329,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** The black holes: a plain black body and a tilted accretion veil (three faint glows turning slowly), exactly as before. */
     private fun drawBlackHoles(s: Simulation) {
-        if (s.mode != GameMode.FREEROAM || s.warp >= 0) return
+        if (s.mode != GameMode.FREEROAM || s.warp >= 0 || !Gallery.shows("holes")) return
         val t = s.elapsed
         var i = 0
         for (h in holesAround(s.x, s.z, s.universe)) {
@@ -1537,14 +1539,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun buildSprites(s: Simulation, e: GameEngine) {
         bForestLights.clear(); bPollenGlow.clear(); bPollenCore.clear(); bMist.clear(); bOrbHalo.clear(); bHoleGlow.clear(); bSnowGlow.clear()
         val t = s.elapsed
-        if (Visuals.ForestLights.ON) buildForestLights(s, e, t)
-        if (xmas) { buildSnow(s, t); buildXmasLights(s, t) } else if (Visuals.Pollen.ON) buildPollen(s, e, t)
-        if (Visuals.OrbHalo.ON) buildOrbHalos(e)
-        if (Visuals.Mist.ON) buildMist(s, t)
-        if (Visuals.BlackHole.GLOW) buildBlackHoleGlow(s, t)
-        if (Visuals.GateRing.ON && Visuals.GateRing.GLOW) buildGateGlow(s, e, t)
-        if (Visuals.DayGate.ON) buildDayGateGlow(s, e, t)
-        if (Visuals.Relic.ON) buildRelicSprites(s, e, t)
+        // (the element viewer builds only the sprites of the layers on show; outside it every layer is on)
+        if (Visuals.ForestLights.ON && Gallery.shows("lights")) buildForestLights(s, e, t)
+        if (Gallery.shows("atmos")) { if (xmas) { buildSnow(s, t); buildXmasLights(s, t) } else if (Visuals.Pollen.ON) buildPollen(s, e, t) }
+        if (Visuals.OrbHalo.ON && Gallery.shows("orbs")) buildOrbHalos(e)
+        if (Visuals.Mist.ON && Gallery.shows("atmos")) buildMist(s, t)
+        if (Visuals.BlackHole.GLOW && Gallery.shows("holes")) buildBlackHoleGlow(s, t)
+        if (Visuals.GateRing.ON && Visuals.GateRing.GLOW && Gallery.shows("gates")) buildGateGlow(s, e, t)
+        if (Visuals.DayGate.ON && Gallery.shows("daygates")) buildDayGateGlow(s, e, t)
+        if (Visuals.Relic.ON && Gallery.shows("relics")) buildRelicSprites(s, e, t)
     }
 
     // ---- relics (spore spiral, fairy ring) ----

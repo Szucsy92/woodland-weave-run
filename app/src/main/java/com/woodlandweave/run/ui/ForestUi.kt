@@ -108,6 +108,8 @@ class Actions(
     val saveRunLog: () -> Unit,
     val clearRunLog: () -> Unit,
     val finish: () -> Unit,
+    /** Opens the element viewer (developer settings, bottom tab). */
+    val openGallery: () -> Unit,
 )
 
 @Composable
@@ -122,9 +124,11 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
     val running = ui.phase == Phase.AWAKENING || ui.phase == Phase.RUNNING
     val menu = ui.phase == Phase.MENU || ui.phase == Phase.FALLEN
     val paused = ui.pause == PauseState.PAUSED
+    val inGallery = ui.gallery != null   // the element viewer: just the picture and its buttons
 
     BackHandler {
         when {
+            ui.gallery != null -> engine.galleryOpen(null)
             settingsOpen -> settingsOpen = false
             running && ui.pause == PauseState.NONE -> engine.pause()
             paused -> engine.resume()
@@ -144,6 +148,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Final)
+                        if (uiNow.gallery != null) return@awaitEachGesture
                         val look = uiNow.phase == Phase.MENU || uiNow.phase == Phase.FALLEN || uiNow.pause == PauseState.PAUSED
                         val startX = down.position.x
                         var moved = false
@@ -173,16 +178,17 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             val power = ui.power ?: ui.leavingPower
             if (power != null) PowerFrame(power, active = ui.power != null)
 
-            if (running || ui.phase == Phase.FALLING) Hud(ui)
-            if (running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW) OrbCompass(engine)
-            if (running && ui.pause == PauseState.NONE) PauseButton(onClick = engine::pause)
-            val panel = when { settingsOpen -> PanelKind.SETTINGS; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
+            if (!inGallery && (running || ui.phase == Phase.FALLING)) Hud(ui)
+            if (!inGallery && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW) OrbCompass(engine)
+            if (!inGallery && running && ui.pause == PauseState.NONE) PauseButton(onClick = engine::pause)
+            val panel = when { inGallery -> null; settingsOpen -> PanelKind.SETTINGS; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
             PanelHost(
                 panel, ui, actions, updates, fxDrag, { fxDrag = it },
                 onSettings = { settingsOpen = true }, onCloseSettings = { settingsOpen = false },
                 onResume = engine::resume, onExit = { settingsOpen = false; engine.exitToMenu() },
             )
             FxReadout(fxDrag)
+            ui.gallery?.let { GalleryOverlay(engine, it) { engine.galleryOpen(null) } }
         }
       }
     }
@@ -693,6 +699,8 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         if (s.runLog) SettingRow("Log file") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pill("Save .txt", false) { a.saveRunLog() }; Pill("Clear", false) { a.clearRunLog() } }
         }
+        // The last tab: every element of the game on its own, drawn by the game's own shaders (no settings there, only the picture).
+        SettingRow("Elements", hint = "The game's elements one by one, turn them round.") { Pill("Open", false) { a.openGallery() } }
     }
 }
 
