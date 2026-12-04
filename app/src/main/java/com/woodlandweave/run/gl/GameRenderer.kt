@@ -602,6 +602,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         // At the held 30 fps every frame looks "slow" to the scaler (it measures against 60): it must not take that for load and cut the resolution.
         if (!idleCap && scaler.tick(dt)) post.setScale(scaler.density / surfaceDensity)
+        PerfStatus.eased = pp.lite > 0 || scaler.density < scaler.topDensity - 0.01f
         post.setMsaa(if (pp.lite >= 4) 1 else 2)   // (lite 4: the multisampled target goes too, the biggest single cost on a weak GPU)
         encode = if (post.linear) 0f else 1f
         camFwdX = -view[2]; camFwdY = -view[6]; camFwdZ = -view[10]
@@ -2077,7 +2078,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         private val prefs = context.getSharedPreferences("perf", Context.MODE_PRIVATE)
         private val savedDensity = prefs.getFloat("density", 0f)
         private val savedLite = prefs.getInt("lite", -1)
-        private val topDensity = minOf(if (weak) 1.0f else START_DENSITY, surfaceDensity)
+        val topDensity = minOf(if (weak) 1.0f else START_DENSITY, surfaceDensity)
         var density = if (savedDensity > 0f) savedDensity.coerceIn(minOf(MIN_DENSITY, surfaceDensity), topDensity) else topDensity
         private var started = false   // (pp is built after the scaler: the first tick applies the start level)
         private var saveIn = -1.0

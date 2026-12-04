@@ -114,3 +114,8 @@ class Features(val quality: Quality, val depthOk: Boolean = true) {
         if (shafts) append(if (shadows) "#define Q_SHAFTS\n" else "#define Q_SHAFTS_LITE\n")
     }
 }
+
+/** What the automatic performance scaler is doing right now, for the settings screen to show (written by the renderer, read by the UI). */
+object PerfStatus {
+    @Volatile var eased = false
+}

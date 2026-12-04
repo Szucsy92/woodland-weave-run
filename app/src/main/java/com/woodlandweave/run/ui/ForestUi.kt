@@ -68,6 +68,7 @@ import com.woodlandweave.run.data.Settings
 import com.woodlandweave.run.gl.FX_MAX
 import com.woodlandweave.run.gl.FX_MIN
 import com.woodlandweave.run.gl.FX_NEUTRAL
+import com.woodlandweave.run.gl.PerfStatus
 import com.woodlandweave.run.gl.GlassState
 import com.woodlandweave.run.gl.GameView
 import com.woodlandweave.run.sim.*
@@ -571,6 +572,17 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
         Spacer(Modifier.height(12.dp))
         // The four game modes live here, right where a run starts.
         Seg(listOf(GameMode.CLASSIC to "Classic", GameMode.SURVIVE to "Survive", GameMode.FOLLOW to "Follow", GameMode.FREEROAM to "Freeroam"), s.mode, a.setMode, fill = true)
+        // One line about the mode picked: a new player cannot tell from the name alone what it is.
+        Text(
+            when (s.mode) {
+                GameMode.CLASSIC -> "Run, dodge the trunks, go as far as you can."
+                GameMode.SURVIVE -> "The lights die. Something comes for you in the dark."
+                GameMode.FOLLOW -> "A living light runs ahead. Keep it in sight."
+                GameMode.FREEROAM -> "No rules. Wander and find what the forest hides."
+            },
+            color = Muted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+        )
         // The difficulty sits right under the modes: three buttons as wide as the four above (3/4 of the row), centred beneath them.
         Spacer(Modifier.height(8.dp))
         Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 0.75f)
@@ -634,7 +646,6 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
                 val audioInfo by produceState("", a) { while (true) { value = a.audioStatus(); delay(500) } }
                 SettingRow("Audio", hint = audioInfo.ifEmpty { null }) { OnOff(s.sound, a.setSound) }
                 SettingRow("Haptics") { OnOff(s.haptics, a.setHaptics) }
-                SettingRow("Tree sway", hint = "Wind in the treetops; off is a little lighter") { OnOff(s.treeSway, a.setTreeSway) }
                 VersionLine(onFiveTaps = { devOpen = true })
                 if (devOpen) DeveloperBlock(s, a)
             }
@@ -755,9 +766,16 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
                         val strength = fxStrength(value)
                         a.setFx("dof", strength); a.setFx("motion", strength)
                     }
+                    SettingRow("Tree sway", hint = "Wind in the treetops; off is a little lighter") { OnOff(s.treeSway, a.setTreeSway) }
+                    // What the automatic scaler is doing: so an eased picture on a modest phone reads as intended, not as a fault.
+                    val eased by produceState(false) { while (true) { value = PerfStatus.eased; delay(500) } }
+                    Text(
+                        if (eased) "Auto: eased a little to keep it smooth" else "Auto: full quality",
+                        color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp),
+                    )
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                         Text(
-                            "Reset to 0", color = Muted, fontSize = 11.sp,
+                            "Reset", color = Muted, fontSize = 11.sp,
                             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
                                 for (k in listOf("bloom", "tone", "shadows", "shafts", "dof", "motion")) a.setFx(k, FX_NEUTRAL)
                             }.padding(horizontal = 8.dp, vertical = 6.dp),
