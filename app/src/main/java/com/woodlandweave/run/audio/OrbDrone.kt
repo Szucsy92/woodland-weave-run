@@ -109,6 +109,21 @@ object OrbDrone {
     const val CHASE_BASE = 0.0
     fun chaseLevel(red: Double, threat: Double): Float = (red.coerceIn(0.0, 1.0) * (CHASE_BASE + (1 - CHASE_BASE) * threat.coerceIn(0.0, 1.0))).toFloat()
 
+    /**
+     * Placing it in space. The pan [-1 (left) .. 1 (right)] is turned into an equal-power pair of gains (the total power is the same everywhere, centre = 1 and 1,
+     * the side it is on up to ~1.4 and the other ear down to ~0.2 at the extreme), and the ear on the far side hears it up to [MAX_LAG] samples (~0.45 ms,
+     * about what a head does) later. A low drone is placed mostly by the level difference; the delay is what makes it sit outside the head on headphones.
+     */
+    const val MAX_LAG = 20
+    private const val PAN_REACH = 0.8
+    private fun angle(pan: Float) = (pan.coerceIn(-1f, 1f) * PAN_REACH + 1.0) * PI / 4.0
+    fun leftGain(pan: Float): Float = (sqrt2 * cos(angle(pan))).toFloat()
+    fun rightGain(pan: Float): Float = (sqrt2 * sin(angle(pan))).toFloat()
+    /** Samples the left ear is late by: the orb is on the right (pan > 0), so the left ear is the far one. */
+    fun lagLeft(pan: Float): Int = if (pan > 0f) Math.round(pan.coerceIn(0f, 1f) * MAX_LAG) else 0
+    fun lagRight(pan: Float): Int = if (pan < 0f) Math.round((-pan).coerceIn(0f, 1f) * MAX_LAG) else 0
+    private val sqrt2 = kotlin.math.sqrt(2.0)
+
     /** -1 (left) .. 1 (right): which side the orb is on, from the runner's right-hand component of the vector to it. */
     fun pan(rightComponent: Double, gap: Double): Float = if (gap < 1e-6) 0f else (rightComponent / gap).coerceIn(-1.0, 1.0).toFloat()
 }

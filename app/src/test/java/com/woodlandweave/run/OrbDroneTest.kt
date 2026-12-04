@@ -92,6 +92,20 @@ class OrbDroneTest {
         assertEquals(-OrbDrone.fastTanh(1.3f), OrbDrone.fastTanh(-1.3f), 1e-6f)
     }
 
+    @Test fun theDroneSitsWhereTheOrbIsInStereo() {
+        assertEquals(1f, OrbDrone.leftGain(0f), 1e-6f); assertEquals(1f, OrbDrone.rightGain(0f), 1e-6f)   // straight ahead: the same in both ears
+        assertEquals(0, OrbDrone.lagLeft(0f)); assertEquals(0, OrbDrone.lagRight(0f))
+        for (p in listOf(-1f, -0.6f, -0.2f, 0.2f, 0.6f, 1f)) {
+            val l = OrbDrone.leftGain(p); val r = OrbDrone.rightGain(p)
+            assertEquals("not equal power at $p", 2f, l * l + r * r, 1e-5f)
+            assertEquals(l, OrbDrone.rightGain(-p), 1e-5f)                                   // mirror image
+            assertTrue(if (p > 0) r > l else l > r)                                            // louder on the side it is on
+        }
+        assertTrue(OrbDrone.rightGain(1f) > 1.3f && OrbDrone.leftGain(1f) < 0.3f && OrbDrone.leftGain(1f) > 0f)   // never fully one-sided
+        assertEquals(OrbDrone.MAX_LAG, OrbDrone.lagLeft(1f)); assertEquals(0, OrbDrone.lagRight(1f))             // right: the left ear is late
+        assertEquals(OrbDrone.MAX_LAG, OrbDrone.lagRight(-1f)); assertEquals(0, OrbDrone.lagLeft(-1f))
+    }
+
     @Test fun panFollowsTheSide() {
         assertEquals(1f, OrbDrone.pan(8.0, 8.0), 1e-6f)
         assertEquals(-1f, OrbDrone.pan(-8.0, 8.0), 1e-6f)
