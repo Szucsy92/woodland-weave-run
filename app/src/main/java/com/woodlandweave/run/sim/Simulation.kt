@@ -682,7 +682,7 @@ class Simulation {
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
     var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
-    val foIntroSides = HashMap<String, Double>()
+    val foIntroSides = HashMap<String, Double>(); var foIntroDelta = 0.0
     var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0; var foIntroNudgeX = 0.0; var foIntroNudgeZ = 0.0; var foIntroVX = 0.0; var foIntroVZ = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
     var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // wedge check: time and place of the last sample
     var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
@@ -727,7 +727,7 @@ class Simulation {
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
         foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
-        foIntroSides.clear()
+        foIntroSides.clear(); foIntroDelta = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0; foIntroVX = 0.0; foIntroVZ = 0.0
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
@@ -1401,6 +1401,7 @@ fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
     s.foh = h
 }
 
+private const val INTRO_LEAD_MAX = 2.8      // the most the intro orb's path is shifted sideways for the trunks ahead (m)
 private const val INTRO_NUDGE_W = 3.0      // the Follow intro's dodge spring: natural frequency (rad/s, settles in ~1.5 s), top speed (m/s), top acceleration (m/s^2)
 private const val INTRO_NUDGE_V = 1.8
 private const val INTRO_NUDGE_A = 5.0
@@ -1470,6 +1471,64 @@ fun orbGhostAlpha(s: Simulation): Double =
     else min(smooth01((FOLLOW_GHOST_TIME - s.foGhost) / 0.25), smooth01(s.foGhost / 0.35))
 
 /**
+ * The sideways shift (m, along the runner's right) the Follow intro orb's whole coming path should get, so that it clears the trunks ahead. It is a
+ * FORECAST, not a look at where the orb is: the orb's path over the next seconds is known (the pass in the runner's frame plus the runner's own pace),
+ * so each trunk is checked at the moment the orb will pass it, at the sideways place it will then be (the run log: it dodged trunks it would never
+ * have touched, because it judged them from where it was, far out on the pass). Candidate shifts are scored over ALL the trunks together (one choice for
+ * the lot, not a push per trunk: two trunks on one side no longer pulled it across to the other one and in front of him), a shift must be one the
+ * dodge spring can really reach in time (the intro has to end ahead of him: a fast sidestep it cannot make is not counted as a way out), and a small shift
+ * and the one it already has are preferred, so with nothing in the way it stays on its pass.
+ */
+private fun introForecastLead(s: Simulation): Double {
+    val u0 = (s.foIntroT / FOLLOW_INTRO_TIME).coerceIn(0.0, 1.0)
+    val side = if (s.foLat0 >= 0.0) 1.0 else -1.0
+    val v = runnerPace(s)
+    val k = INTRO_FC_STEPS
+    val pf = DoubleArray(k + 1); val lf = DoubleArray(k + 1)
+    for (i in 0..k) {
+        val tau = i * INTRO_FC_DT
+        val (a, l) = introPassOffset(u0 + tau / FOLLOW_INTRO_TIME, side, s.foLat0, s.foLane)
+        pf[i] = v * tau + a; lf[i] = l
+    }
+    val fx = -sin(s.heading); val fz = -cos(s.heading); val rx = cos(s.heading); val rz = -sin(s.heading)
+    val nl = s.foIntroNudgeX * rx + s.foIntroNudgeZ * rz
+    // trunks on the way: forward place, sideways place and the time the orb reaches them
+    val tf = ArrayList<DoubleArray>()
+    for (tree in orbTrees(s, 42.0)) {
+        if (!trunkStands(s, tree)) continue
+        val dx = tree.x - s.x; val dz = tree.z - s.z
+        val f = dx * fx + dz * fz; val l = dx * rx + dz * rz
+        if (f < pf[0] - 0.5 || f > pf[k] || abs(l) > 14.0) continue
+        var i = 0
+        while (i < k && pf[i + 1] < f) i++
+        val span = pf[i + 1] - pf[i]
+        val tau = (i + (if (span > 1e-6) ((f - pf[i]) / span).coerceIn(0.0, 1.0) else 0.0)) * INTRO_FC_DT
+        val (cx, cz) = tree.collisionRadii
+        val need = max(cx, cz) + FOLLOW_CLEAR + 1.0
+        val latAt = lf[i] + (lf[min(k, i + 1)] - lf[i]) * (if (span > 1e-6) ((f - pf[i]) / span).coerceIn(0.0, 1.0) else 0.0)
+        tf += doubleArrayOf(l, tau, need, latAt)
+    }
+    if (tf.isEmpty()) { s.foIntroDelta = 0.0; return 0.0 }
+    var best = 0.0; var bestCost = Double.MAX_VALUE
+    var d = -INTRO_LEAD_MAX
+    while (d <= INTRO_LEAD_MAX + 1e-9) {
+        var cost = 0.05 * d * d + 0.3 * abs(d - s.foIntroDelta)
+        for (t in tf) {
+            val reach = INTRO_NUDGE_V * max(0.0, t[1] - 0.3)           // what the spring can have moved by then
+            val off = nl + (d - nl).coerceIn(-reach, reach)
+            val pen = max(0.0, t[2] - abs(t[0] - (t[3] + off)))
+            cost += 12.0 * pen * pen * (1.0 - 0.5 * smooth01((t[1] - 2.0) / 2.0))   // (the far ones count less: the hand-over steering looks again)
+        }
+        if (cost < bestCost - 1e-9) { bestCost = cost; best = d }
+        d += 0.4
+    }
+    s.foIntroDelta = best
+    return best
+}
+private const val INTRO_FC_DT = 0.1
+private const val INTRO_FC_STEPS = 40
+
+/**
  * Gives the trunks a wide berth to the intro orb, smoothly: inside a ring round each trunk it is pushed out the more the nearer it is, so that
  * its path bends round the trunk (it never jumps), and the hard rule of [keepOrbOutOfTrunks] has next to nothing left to do.
  */
@@ -1503,7 +1562,8 @@ private fun nudgeIntroOrb(s: Simulation, dir: Double = 1.0) {
     // is a long, even arc and not a late dodge (the run log: a sudden turn at the hand-over, where the way ahead had not been looked at).
     val fx = -sin(s.heading) * dir; val fz = -cos(s.heading) * dir; val rx = cos(s.heading); val rz = -sin(s.heading)   // (dir -1: the orb comes towards the runner, so "ahead of it" is behind him)
     var lead = 0.0
-    for (tree in orbTrees(s, 26.0)) {
+    if (dir > 0.0) lead = introForecastLead(s)
+    else for (tree in orbTrees(s, 26.0)) {
         if (!trunkStands(s, tree)) continue
         val dx = tree.x - baseX; val dz = tree.z - baseZ
         val ahead = dx * fx + dz * fz
@@ -1520,10 +1580,10 @@ private fun nudgeIntroOrb(s: Simulation, dir: Double = 1.0) {
         }
         lead += sd * (need + sd * lat).coerceIn(0.0, 2.0 * need) * smooth01((22.0 - ahead) / 16.0)   // (how far it must go that way for the trunk to be need m off)
     }
-    lead = lead.coerceIn(-2.2, 2.2)
+    lead = lead.coerceIn(-INTRO_LEAD_MAX, INTRO_LEAD_MAX)
     pushX += rx * lead; pushZ += rz * lead
     val push = hypot(pushX, pushZ)
-    if (push > 2.6) { pushX *= 2.6 / push; pushZ *= 2.6 / push }
+    if (push > INTRO_LEAD_MAX + 0.4) { pushX *= (INTRO_LEAD_MAX + 0.4) / push; pushZ *= (INTRO_LEAD_MAX + 0.4) / push }
     s.fox = baseX + pushX
     s.foz = baseZ + pushZ
 }

@@ -97,3 +97,14 @@ Read: 6 runs (4 Follow, 2 Survive), Hard. What the log showed, and what changed 
 - Tests: `introOrbKeepsOneSideRoundATrunk`, `orbIsNotLostWhenTheRunnerTurnsAway` (FollowBehaviorTest).
 - Not changed (still to watch): the ghost passes (`GHOST escape` in a pocket right after the intro, 10:37 t=37.9) and the three escapes at t=6.6-10 of that run.
 
+## Intro: dodge from a forecast (4 Dec, from the intro log of 11:21; estimates, nothing compiled or run)
+
+- Reported: about half of the dodges were right; sometimes it pressed to the left although a trunk stood there too and pulled in front of him; sometimes it
+  dodged for no reason. Cause: each trunk pushed on its own, judged from where the orb IS (out on the pass, 4-6 m to the side), not from where it will be.
+- Now `introForecastLead` (Follow intro only; the Survive intro keeps the old per-trunk lead): the orb's path of the next 4 s is known (the pass in his frame
+  plus his pace). Every trunk is checked at the moment the orb reaches it, at the sideways place it will be then. Candidate shifts (-2.8..2.8 m, 0.4 m
+  steps) are scored over all the trunks at once; a shift counts only as far as the dodge spring can reach by then (1.8 m/s after 0.3 s): the intro must end
+  ahead of him, and a sidestep it cannot make is no way out. Small shifts and the shift it already has are preferred (with no trunk on its path the shift is 0).
+- The ring push close round a trunk and the hard `keepOrbOutOfTrunks` rule are unchanged. Max shift 2.2 -> 2.8 m (`INTRO_LEAD_MAX`).
+- Test: `introOrbDodgesOnlyTrunksOnItsPath`. The per-trunk side memory (`foIntroSides`) now only serves the Survive intro.
+

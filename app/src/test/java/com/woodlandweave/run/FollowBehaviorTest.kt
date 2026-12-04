@@ -426,4 +426,32 @@ class FollowBehaviorTest {
             assertTrue("the orb got ${"%.1f".format(worst)} m away (side $side)", worst < 28.0 && s.phase == Phase.RUNNING)
         }
     }
+
+    /**
+     * The intro dodge is judged from where the orb WILL be when it reaches a trunk (its pass is known), not from where it is: a trunk well off its
+     * path is no reason to move (the run log: "it dodges trees for no reason"), a trunk on its path is, and the orb never ends up inside one.
+     */
+    @Test fun introOrbDodgesOnlyTrunksOnItsPath() {
+        fun run(trees: List<Tree>): Pair<Double, Double> {
+            val s = Simulation()
+            s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
+            beginRun(s)
+            s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.foh = 0.0
+            s.foLat0 = 4.3; s.foLane = -1.0
+            s.fox = s.x + s.foLat0; s.foz = s.z + FOLLOW_BEHIND
+            s.trees = trees; s.phase = Phase.RUNNING
+            var maxNudge = 0.0; var closest = 99.0
+            for (i in 0 until 60 * 4) {
+                stepSimulation(s, 0.0, dt)
+                if (s.phase != Phase.RUNNING) break
+                maxNudge = max(maxNudge, abs(s.foIntroNudgeX))
+                for (t in trees) closest = minOf(closest, hypot(s.fox - t.x, s.foz - t.z))
+            }
+            return maxNudge to closest
+        }
+        val (offNudge, _) = run(listOf(Tree(-13.0, -12.0, 1.0, "far")))              // 13 m to the side: never near its pass
+        assertTrue("it dodged a trunk that is not in its way: $offNudge m", offNudge < 0.2)
+        val (_, closest) = run(listOf(Tree(0.5, -16.0, 1.0, "on"), Tree(-2.5, -19.0, 1.0, "on2")))
+        assertTrue("the orb came within $closest m of a trunk centre", closest > 0.9)
+    }
 }
