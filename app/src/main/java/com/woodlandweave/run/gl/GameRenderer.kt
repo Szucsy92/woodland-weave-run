@@ -723,7 +723,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             scene(litProg)
             val g = e.ghostK.toFloat()
             bindMaps(barkTex, barkN, barkR)
-            if (feat.wind) setSway(litProg, TREE_SWAY, 0f, 0f)
+            // (the sway is also dropped by the first low-end level: it is not seen while running)
+            val sway = feat.wind && e.settings.treeSway && pp.lite < 1
+            if (sway) setSway(litProg, TREE_SWAY, 0f, 0f)
             // The merged trunk/roots/limbs are closed outward-facing tubes. Cull their back faces in
             // both normal and ghost rendering so translucent power-ups cannot reveal hidden limb backs.
             GL.glEnable(GL.GL_CULL_FACE)
@@ -757,7 +759,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             material(litProg, Palette.crown, mode = 5, rough = .9f)
             CROWN_KINDS.forEach { kind -> meshes[kind].draw(bufs[kind], counts[kind]) }
             CROWN_FAR_KINDS.forEach { kind -> meshes[kind].draw(bufs[kind], counts[kind]) }
-            if (feat.wind) setSway(litProg, 0f, 0f, 0f)    // everything drawn after the trees stays put
+            if (sway) setSway(litProg, 0f, 0f, 0f)    // everything drawn after the trees stays put
             GL.glDisable(GL.GL_CULL_FACE)
         }
 

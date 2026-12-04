@@ -29,3 +29,7 @@ A skálázó (felbontás + `pp.lite` szintek) már futás közben az eszközhöz
 - Az indulás utáni 2,5 s (világépítés, shader-bemelegedés) nem számít bele a lassulásba.
 - A mentett szint csak kiindulópont: a mentett felbontás fölé 120 s után újra felkapaszkodik, ha az eszköz bírja (pl. lehűlt), és 8 s könnyű képkocka után az effektek is visszajönnek szintenként. Ha romlik a helyzet (hő), újra lejjebb lép.
 - A felhasználó csúszkái ettől függetlenül a kívánt erősséget adják; az automatika csak ezen felül vesz el, ha az eszköz nem bírja.
+
+## Fák szele (Tree sway)
+
+A szél a lombok mozgatása a csúcspont-shaderben (3 `sin` csúcspontonként, csak a fő passzban; az árnyék nem követi). CPU-t nem terhel, GPU-n kicsi, de gyenge (csúcspont-kötött) készüléken számít. Beállítás: Settings → "Tree sway" (alapból be). Az első low-end szint (`pp.lite` >= 1) magától is kikapcsolja, mert futás közben nem látszik.

@@ -93,6 +93,7 @@ private val LocalGlass = staticCompositionLocalOf<GlassState?> { null }
 class Actions(
     val setSound: (Boolean) -> Unit,
     val setHaptics: (Boolean) -> Unit,
+    val setTreeSway: (Boolean) -> Unit,
     val setTouch: (Boolean) -> Unit,
     val setAnyOrientation: (Boolean) -> Unit,
     val setDifficulty: (Difficulty) -> Unit,
@@ -633,6 +634,7 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
                 val audioInfo by produceState("", a) { while (true) { value = a.audioStatus(); delay(500) } }
                 SettingRow("Audio", hint = audioInfo.ifEmpty { null }) { OnOff(s.sound, a.setSound) }
                 SettingRow("Haptics") { OnOff(s.haptics, a.setHaptics) }
+                SettingRow("Tree sway", hint = "Wind in the treetops; off is a little lighter") { OnOff(s.treeSway, a.setTreeSway) }
                 VersionLine(onFiveTaps = { devOpen = true })
                 if (devOpen) DeveloperBlock(s, a)
             }

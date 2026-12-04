@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
         val actions = Actions(
             setSound = { v -> lifecycleScope.launch { repo.setSound(v) } },
             setHaptics = { v -> lifecycleScope.launch { repo.setHaptics(v) } },
+            setTreeSway = { v -> lifecycleScope.launch { repo.setTreeSway(v) } },
             setRunLog = { v -> lifecycleScope.launch { repo.setRunLog(v) } },
             setTouch = { v -> lifecycleScope.launch { repo.setTouch(v) } },
             setAnyOrientation = { v -> lifecycleScope.launch { repo.setAnyOrientation(v) } },
