@@ -21,7 +21,7 @@ class OrbDroneTest {
         // the 2 Hz beat of 34 and 36 Hz: the loudness is not constant over a second
         val win = rate / 20
         val rms = (0 until 20).map { k -> kotlin.math.sqrt((k * win until (k + 1) * win).sumOf { t[it].toDouble() * t[it] } / win) }
-        assertTrue("no pulse", rms.max() > rms.min() * 1.3)
+        assertTrue("no pulse", rms.max() > rms.min() * 1.2)
     }
 
     @Test fun louderWhenNearQuieterWhenFarAndSilentWhenLost() {

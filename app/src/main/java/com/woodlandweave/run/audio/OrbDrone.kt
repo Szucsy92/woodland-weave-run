@@ -1,7 +1,9 @@
 package com.woodlandweave.run.audio
 
 import kotlin.math.PI
+import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.tanh
 
 /**
  * The Follow orb's voice: a low sub-bass drone, heard louder when the orb is near and quieter as it draws away.
@@ -13,36 +15,39 @@ import kotlin.math.sin
  */
 object OrbDrone {
     const val SECONDS = 2
+    private const val DRIVE = 3.0   // how hard the soft clip is driven
     /** Highest level the drone reaches relative to the table's full scale (it sits under the forest, not on top of it). */
-    const val MAX_LEVEL = 0.55f
+    const val MAX_LEVEL = 0.9f
     /** Gap (m) at which it is loudest, and the gap at which it has faded out (the Follow orb is lost at 34 m). */
     const val NEAR_M = 3.0
     const val FAR_M = 34.0
 
     private val partials = arrayOf(      // Hz, amplitude
-        34.0 to 1.0, 36.0 to 0.95, 52.0 to 0.6, 70.0 to 0.32, 86.0 to 0.22, 104.0 to 0.2,
+        34.0 to 0.8, 36.0 to 0.76, 52.0 to 0.5, 70.0 to 0.7, 104.0 to 0.8, 140.0 to 0.6, 208.0 to 0.5, 280.0 to 0.3,
     )
 
     /** Mono 16-bit PCM at [rate] Hz, [SECONDS] long, peak under 90 % of full scale, and periodic: the sample after the last one is the first one again. */
     fun table(rate: Int): ShortArray {
         val n = rate * SECONDS
-        val norm = 0.9 / partials.sumOf { it.second }
+        val sum = partials.sumOf { it.second }
+        // a soft clip (tanh) adds the harmonics of the sub tones: what a phone speaker, which cannot play 34 Hz, still reproduces
+        val peak = tanh(DRIVE)
         val out = ShortArray(n)
         for (i in 0 until n) {
             val t = i.toDouble() / rate
             var v = 0.0
-            for ((f, a) in partials) v += a * sin(2 * PI * f * t)
+            for ((f, a) in partials) v += a * sin(2 * PI * f * t) / sum
             // a slow swell, one cycle per table, so it breathes instead of sitting still
             val swell = 0.85 + 0.15 * sin(2 * PI * t / SECONDS)
-            out[i] = (v * norm * swell * 32767).toInt().toShort()
+            out[i] = (tanh(DRIVE * v * swell) / peak * 0.9 * 32767).toInt().toShort()
         }
         return out
     }
 
-    /** 0..1: how loud the orb is for a gap in metres: 1 at [NEAR_M], 0 at [FAR_M], and a smooth curve between (it is heard from afar and swells near). */
+    /** 0..1: how loud the orb is for a gap in metres: 1 at [NEAR_M], 0 at [FAR_M], and a curve between (u^1.3: audible from afar, swelling near). */
     fun level(gap: Double): Float {
         val u = ((FAR_M - gap) / (FAR_M - NEAR_M)).coerceIn(0.0, 1.0)
-        return (u * u).toFloat()
+        return u.pow(1.3).toFloat()
     }
 
     /** -1 (left) .. 1 (right): which side the orb is on, from the runner's right-hand component of the vector to it. */
