@@ -63,6 +63,35 @@ class OrbDroneTest {
         assertEquals(OrbDrone.level(9.0, 1.0), OrbDrone.level(9.0, 1.0, 0.0), 1e-9f)
     }
 
+    /** The cheaper table is the same sound: against a plain sin()-per-sample reference, within a bit or two of the 16-bit sample. */
+    @Test fun rotatedTableMatchesTheDirectSines() {
+        val rate = 44100
+        val t = OrbDrone.table(rate)
+        val partials = doubleArrayOf(34.0, 36.0, 52.0, 70.0, 104.0, 140.0, 208.0, 280.0)
+        val amps = doubleArrayOf(.8, .76, .5, .7, .8, .6, .5, .3)
+        val sum = amps.sum(); val peak = kotlin.math.tanh(3.0)
+        var worst = 0
+        for (i in 0 until t.size step 37) {
+            val x = i.toDouble() / rate
+            var v = 0.0
+            for (j in partials.indices) v += amps[j] * kotlin.math.sin(2 * Math.PI * partials[j] * x) / sum
+            val ref = (kotlin.math.tanh(3.0 * v * (0.85 + 0.15 * kotlin.math.sin(2 * Math.PI * x / 2))) / peak * 0.9 * 32767).toInt()
+            worst = maxOf(worst, abs(ref - t[i].toInt()))
+        }
+        assertTrue("differs by $worst", worst <= 2)
+        assertTrue(OrbDrone.sharedTable(rate) === OrbDrone.sharedTable(rate))   // built once
+    }
+
+    @Test fun lookupTanhIsTheRealTanh() {
+        var worst = 0.0
+        var x = -3.99
+        while (x <= 3.99) { worst = maxOf(worst, abs(OrbDrone.fastTanh(x.toFloat()) - kotlin.math.tanh(x))); x += 0.0137 }
+        assertTrue("error $worst", worst < 1e-4)
+        assertEquals(1f, OrbDrone.fastTanh(9f), 1e-6f)                                      // beyond 4: clamped (the real tanh is within 0.0007)
+        assertEquals(0f, OrbDrone.fastTanh(0f), 1e-7f)
+        assertEquals(-OrbDrone.fastTanh(1.3f), OrbDrone.fastTanh(-1.3f), 1e-6f)
+    }
+
     @Test fun panFollowsTheSide() {
         assertEquals(1f, OrbDrone.pan(8.0, 8.0), 1e-6f)
         assertEquals(-1f, OrbDrone.pan(-8.0, 8.0), 1e-6f)

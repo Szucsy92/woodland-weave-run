@@ -1,6 +1,7 @@
 package com.woodlandweave.run.audio
 
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
@@ -12,7 +13,7 @@ import kotlin.math.tanh
  * It is not a sample: it is built once from a few sines (the excerpt it imitates has its energy at ~34, 36 and 52 Hz, with weaker partials at 70-104 Hz that a phone
  * speaker can actually play; 34 and 36 Hz beat against each other twice a second, which is the slow pulse). Every frequency is a whole number of cycles in the
  * [SECONDS]-long table, so the table loops with no seam and no click, and the game just reads it round and round (see ForestAudio's loop thread).
- * The cost: one table of ~176 KB, built in a few ms, and one add and multiply per sample while the orb is on screen. No extra thread, no extra AudioTrack.
+ * The cost: one table of ~176 KB, built once (a few ms, by rotating phasors, not by calling sin per sample), and one add, multiply and a table-lookup limiter per sample while the orb is on screen. No extra thread, no extra AudioTrack.
  */
 object OrbDrone {
     const val SECONDS = 2
@@ -34,15 +35,46 @@ object OrbDrone {
         // a soft clip (tanh) adds the harmonics of the sub tones: what a phone speaker, which cannot play 34 Hz, still reproduces
         val peak = tanh(DRIVE)
         val out = ShortArray(n)
+        // The sines come from a rotation (a complex number turned by a fixed angle each sample) instead of a sin() call per partial per sample:
+        // the same values to ~1e-12, about ten times cheaper. Index [partials.size] is the slow swell.
+        val m = partials.size
+        val cs = DoubleArray(m + 1) { 1.0 }; val sn = DoubleArray(m + 1)
+        val cd = DoubleArray(m + 1) { cos(2 * PI * (if (it < m) partials[it].first else 1.0 / SECONDS) / rate) }
+        val sd = DoubleArray(m + 1) { sin(2 * PI * (if (it < m) partials[it].first else 1.0 / SECONDS) / rate) }
+        val amp = DoubleArray(m) { partials[it].second / sum }
         for (i in 0 until n) {
-            val t = i.toDouble() / rate
             var v = 0.0
-            for ((f, a) in partials) v += a * sin(2 * PI * f * t) / sum
+            for (j in 0 until m) v += amp[j] * sn[j]
             // a slow swell, one cycle per table, so it breathes instead of sitting still
-            val swell = 0.85 + 0.15 * sin(2 * PI * t / SECONDS)
+            val swell = 0.85 + 0.15 * sn[m]
             out[i] = (tanh(DRIVE * v * swell) / peak * 0.9 * 32767).toInt().toShort()
+            for (j in 0..m) { val c = cs[j] * cd[j] - sn[j] * sd[j]; sn[j] = sn[j] * cd[j] + cs[j] * sd[j]; cs[j] = c }
         }
         return out
+    }
+
+    private var cached: ShortArray? = null
+    private var cachedRate = 0
+
+    /** [table], built once and kept: a restarted audio thread does not build it again. */
+    @Synchronized fun sharedTable(rate: Int): ShortArray {
+        val c = cached
+        if (c != null && cachedRate == rate) return c
+        return table(rate).also { cached = it; cachedRate = rate }
+    }
+
+    // tanh from a lookup table with linear interpolation (error under 2e-6): the limiter runs per sample, twice, while the drone sounds.
+    private const val LUT_RANGE = 4.0
+    private const val LUT_N = 2048
+    private val tanhLut = FloatArray(LUT_N + 2) { tanh((it.toDouble() / LUT_N * 2 - 1) * LUT_RANGE).toFloat() }
+
+    /** tanh(x), to within 2e-6 for |x| up to 4 and clamped to +-1 beyond (the real tanh is within 0.0007 of that there). */
+    fun fastTanh(x: Float): Float {
+        if (x >= LUT_RANGE) return 1f
+        if (x <= -LUT_RANGE) return -1f
+        val p = (x / LUT_RANGE.toFloat() + 1f) * (LUT_N / 2f)
+        val i = p.toInt(); val f = p - i
+        return tanhLut[i] + (tanhLut[i + 1] - tanhLut[i]) * f
     }
 
     /** The very quiet tail: how far it still reaches (m), and its share of the level; it eases out to nothing there (zero slope), so there is no cut. */
