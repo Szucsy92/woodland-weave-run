@@ -1075,8 +1075,8 @@ void main() {
   // glitch's colour split and a trace of blur come in from there to the screen's edge. Nothing is computed while the effect is off.
   float gl = glitch, bl = blur;
   if (uBoostFx > 0.001) {
-    float edgeK = uBoostFx * smoothstep(0.30, 0.62, length(vec2((vUv.x - 0.5) * asp, vUv.y - 0.5)));
-    gl += edgeK * 1.0; bl += edgeK * 0.10;   // the very glitch of a tree hit (the purple/green colour split below, no wave), at the edge, at a little over half a hit's peak (1.8)
+    float edgeK = uBoostFx * smoothstep(0.20, 0.50, length(vec2((vUv.x - 0.5) * asp, vUv.y - 0.5)));
+    gl += edgeK * 1.6; bl += edgeK * 0.14;   // the very glitch of a tree hit (the purple/green colour split below, no wave), at the edge, at ~90 % of a hit's peak (1.8)
   }
   vec3 c;
   if (bl < 0.001 && gl < 0.001) {

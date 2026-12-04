@@ -30,7 +30,7 @@ class BoostFxTest {
     @Test fun theShaderHasTheEffectAndSkipsItWhenOff() {
         val fs = Shaders.postFs(4, 0.5, 20.0)
         assertTrue(fs.contains("uniform float uBoostFx"))
-        assertTrue("the edge circle is missing", fs.contains("smoothstep(0.30, 0.62, length(vec2((vUv.x - 0.5) * asp, vUv.y - 0.5)))"))
+        assertTrue("the edge circle is missing", fs.contains("smoothstep(0.20, 0.50, length(vec2((vUv.x - 0.5) * asp, vUv.y - 0.5)))"))
         assertTrue("it is computed while off", fs.contains("if (uBoostFx > 0.001)"))
         assertTrue(fs.contains("sampleBlur(uv, bl)"))
     }
