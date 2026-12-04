@@ -164,6 +164,14 @@ class PostFx {
     }
 
     /** 1 = render at the surface's resolution, below 1 = render smaller and scale up in the final pass. */
+    /** Samples of the scene target (2 = the look; 1 = off, the last thing a very slow device gives up). Rebuilds the targets once when it changes. */
+    var msaa = 2; private set
+    fun setMsaa(n: Int) {
+        if (n == msaa) return
+        msaa = n
+        rebuild()
+    }
+
     fun setScale(s: Float) {
         val c = s.coerceIn(0.4f, 1f)
         if (kotlin.math.abs(c - scale) < 0.01f) return
@@ -224,7 +232,7 @@ class PostFx {
         GL.glGetIntegerv(GL.GL_MAX_SAMPLES, maxSamples, 0)
         // 2x MSAA retains clean silhouettes while halving the multisample colour/depth
         // traffic versus 4x. Resolution scaling handles the remaining low-end pressure.
-        val samples = min(2, maxSamples[0]).coerceAtLeast(1)
+        val samples = min(msaa, maxSamples[0]).coerceAtLeast(1)
         val fmt = if (hdr) GL.GL_RGBA16F else GL.GL_RGBA8
         val ids = IntArray(2)
         GL.glGenRenderbuffers(2, ids, 0)

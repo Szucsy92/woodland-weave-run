@@ -602,6 +602,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         // At the held 30 fps every frame looks "slow" to the scaler (it measures against 60): it must not take that for load and cut the resolution.
         if (!idleCap && scaler.tick(dt)) post.setScale(scaler.density / surfaceDensity)
+        post.setMsaa(if (pp.lite >= 4) 1 else 2)   // (lite 4: the multisampled target goes too, the biggest single cost on a weak GPU)
         encode = if (post.linear) 0f else 1f
         camFwdX = -view[2]; camFwdY = -view[6]; camFwdZ = -view[10]
         System.arraycopy(vp, 0, pp.vp, 0, 16); System.arraycopy(proj, 0, pp.proj, 0, 16)
@@ -2062,6 +2063,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             it.isLowRamDevice || (Runtime.getRuntime().availableProcessors() <= 4 && it.memoryClass <= 192)
         } ?: false
         var density = minOf(if (weak) 1.0f else START_DENSITY, surfaceDensity)
+        private var started = false   // (pp is built after the scaler: the first tick applies the weak start)
+        // no depth of field / motion blur from the first frame on a weak device (it gets them back after 8 s of easy frames)
         private val minDensity = minOf(MIN_DENSITY, surfaceDensity)
         private var avg = 1.0 / 60
         private var slowFor = 0.0
@@ -2073,6 +2076,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         /** @return true when [density] changed. */
         fun tick(dt: Double): Boolean {
+            if (!started) { started = true; if (weak) pp.lite = 2 }
             val d = dt.coerceIn(0.002, 0.25)
             avg += (d - avg) * 0.1
             cooldown = max(0.0, cooldown - d)
@@ -2090,7 +2094,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             }
             // Already at the lowest resolution and still too slow: take the mildest effects away, one level at a time
             // (shorter beam march, then no depth of field / motion blur). A device that holds 60 fps never gets here.
-            if (slowFor > 1.5 && density <= minDensity + 0.01f && pp.lite < 3) {
+            if (slowFor > 1.5 && density <= minDensity + 0.01f && pp.lite < 4) {
                 pp.lite++
                 slowFor = 0.0; avg = budget
                 return false

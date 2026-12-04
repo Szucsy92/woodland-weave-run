@@ -12,3 +12,7 @@ A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelé
 - **Lit shader:** a lámpa és a helyi fények teljes megvilágítási modellje kimarad, ha a fragment a fény hatósugarán kívül van (a `falloff()` ott pontosan 0, a pocsolya-fény sugara kisebb a hatósugárnál), így a kép bitre ugyanaz. A helyi fény fák általi takarása (`trunkShadow`, 6 henger-teszt) a fényenként korábban kétszer futott a talajon, most egyszer.
 - **Hang:** a hurok `AudioTrack`-je energiatakarékos módban fut (ritkább ébresztés, ugyanaz a hang); a hurok és a drón mintánkénti munkája már csak egy aluláteresztő és egy táblázatos limiter.
 - Átnézve, már rendben volt: példányok kibocsátása (nincs allokáció, kihagyott árnyék-gyűjtés), módosítatlan sprite-építés, árnyék 2 képkockánként, fénysugár negyedfelbontáson + időbeli újrahasználat, SSAO fél felbontáson, bloom lépcsők, 30 fps menüben.
+
+## A legnagyobb terhelések levétele (gyenge készülék)
+
+A hatás-szintek sorrendje (`pp.lite`, mindig a legalacsonyabb felbontáson, tartós lassulásnál): 1 rövidebb fénysugár-menet, 2 nincs DoF / mozgáselmosás, 3 árnyék minden 3. képkockán, 4 nincs MSAA (`PostFx.setMsaa(1)`, a legnagyobb egyedi tétel). Gyenge készülék (kevés memória / mag) már a 2. szinten indul. Könnyű képkockák után (8 s) szintenként visszajön. Az orb hangja és működése nincs szinthez kötve: a szintek csak a képet érintik.
