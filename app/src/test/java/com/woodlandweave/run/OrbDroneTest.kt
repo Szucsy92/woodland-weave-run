@@ -25,12 +25,13 @@ class OrbDroneTest {
     }
 
     @Test fun louderWhenNearQuieterWhenFarAndSilentWhenLost() {
-        assertEquals(1f, OrbDrone.level(OrbDrone.NEAR_M), 1e-6f)
-        assertEquals(1f, OrbDrone.level(0.5), 1e-6f)
+        assertEquals(1.08f, OrbDrone.level(OrbDrone.NEAR_M), 1e-6f)   // a catch / near catch: a little louder than the rest
+        assertEquals(1.08f, OrbDrone.level(0.5), 1e-6f)
+        assertTrue("the tail is cut, not curved", OrbDrone.level(OrbDrone.FAR_M - 1.0) < 0.02f)
         assertEquals(0f, OrbDrone.level(OrbDrone.FAR_M), 1e-6f)
         assertEquals(0f, OrbDrone.level(50.0), 1e-6f)
         var prev = 2f
-        for (g in 0..20) { val l = OrbDrone.level(g.toDouble()); assertTrue("not monotone at $g m", l <= prev + 1e-6f); prev = l }
+        for (g in 0..24) { val l = OrbDrone.level(g.toDouble()); assertTrue("not monotone at $g m", l <= prev + 1e-6f); prev = l }
         assertTrue("too loud at its cruise gap", OrbDrone.level(10.0) < 0.15f)
         assertTrue("not loud enough near", OrbDrone.level(5.0) > 0.5f)
         assertTrue(OrbDrone.level(5.0) > OrbDrone.level(8.0) * 2)
