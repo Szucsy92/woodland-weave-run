@@ -1,4 +1,29 @@
-# Woodland Weave Run: native Android
+# Woodland Weave Run
+
+You come to in a mystic forest, already running. Faster with every step. You don't know who you are, or what is waiting
+ahead, only that stopping is not an option and the trunks are coming at you out of the fog.
+
+At first it is only beautiful: light falling through the crowns, drifting motes, the soft hum of the woods. Then the
+forest starts to get strange. Something small and bright slips past you between the trees, close enough to touch, and is gone.
+It is back a moment later, always a little ahead. You follow it. Or does it lead you? Further in the light dies, and
+in the dark something red is breathing behind you. And after that, everything gets stranger still.
+
+**What it is:** a first-person forest runner you steer by tilting your phone (or touching the screen), where the forest is
+the main character. Trees, fog, shadows, shafts of light and a score of sounds are all built for one atmosphere, and the
+bright orb you chase has a mind of its own: it weaves round the trunks, flees when you get near, and has a voice.
+
+**Ways to play:**
+- **Classic:** run, dodge the trunks, see how far you get.
+- **Follow:** a living light runs ahead of you through the trees. Keep it in sight, and see what it does when you get close.
+- **Survive:** the lights die, and something comes for you in the dark. Keep running.
+- **Free roam:** no rules; wander, and find the secrets, gates and black holes the forest keeps.
+
+It runs fully native and offline, and adapts its effects to your phone, so it stays smooth on a modest one.
+
+---
+
+## Technical notes
+Native Android, written in Kotlin.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The only network use is the in-app
 update check and download from this game's own GitHub releases.
