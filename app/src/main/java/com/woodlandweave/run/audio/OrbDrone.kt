@@ -18,9 +18,9 @@ object OrbDrone {
     private const val DRIVE = 3.0   // how hard the soft clip is driven
     /** Highest level the drone reaches relative to the table's full scale (it sits under the forest, not on top of it). */
     const val MAX_LEVEL = 0.9f
-    /** Gap (m) at which it is loudest, and the gap at which it has faded out (the Follow orb is lost at 34 m). */
+    /** Gap (m) at which it is loudest, and the gap at which it has faded out: beyond it nothing is heard, so at its usual cruise gap (8.5-13 m) it is hardly there, and it swells as it comes near. */
     const val NEAR_M = 3.0
-    const val FAR_M = 34.0
+    const val FAR_M = 12.0
 
     private val partials = arrayOf(      // Hz, amplitude
         34.0 to 0.8, 36.0 to 0.76, 52.0 to 0.5, 70.0 to 0.7, 104.0 to 0.8, 140.0 to 0.6, 208.0 to 0.5, 280.0 to 0.3,
@@ -44,14 +44,14 @@ object OrbDrone {
         return out
     }
 
-    /** 0..1: how loud the orb is for a gap in metres: 1 at [NEAR_M], 0 at [FAR_M], and a curve between (u^1.3: audible from afar, swelling near). */
+    /** 0..1: how loud the orb is for a gap in metres: 1 at [NEAR_M], 0 at [FAR_M], and a curve between (u^1.6: hardly there at the cruise gap, clearly louder with every metre nearer). */
     fun level(gap: Double): Float {
         val u = ((FAR_M - gap) / (FAR_M - NEAR_M)).coerceIn(0.0, 1.0)
-        return u.pow(1.3).toFloat()
+        return u.pow(1.6).toFloat()
     }
 
-    /** Survive, with the red light on: the orb is behind him, unseen. [CHASE_BASE] of the level while the light is calm, up to 1 when a tree hit (threat 1) makes it flare, and back down as the light does. */
-    const val CHASE_BASE = 0.3
+    /** Survive, with the red light on: the orb is behind him, unseen. [CHASE_BASE] of the level while the light is calm (0: silent), up to 1 when a tree hit (threat 1) makes it flare, and back down as the light does. */
+    const val CHASE_BASE = 0.0
     fun chaseLevel(red: Double, threat: Double): Float = (red.coerceIn(0.0, 1.0) * (CHASE_BASE + (1 - CHASE_BASE) * threat.coerceIn(0.0, 1.0))).toFloat()
 
     /** -1 (left) .. 1 (right): which side the orb is on, from the runner's right-hand component of the vector to it. */

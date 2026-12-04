@@ -30,15 +30,17 @@ class OrbDroneTest {
         assertEquals(0f, OrbDrone.level(OrbDrone.FAR_M), 1e-6f)
         assertEquals(0f, OrbDrone.level(50.0), 1e-6f)
         var prev = 2f
-        for (g in 0..40) { val l = OrbDrone.level(g.toDouble()); assertTrue("not monotone at $g m", l <= prev + 1e-6f); prev = l }
-        assertTrue(OrbDrone.level(10.0) > OrbDrone.level(25.0) * 2)
+        for (g in 0..20) { val l = OrbDrone.level(g.toDouble()); assertTrue("not monotone at $g m", l <= prev + 1e-6f); prev = l }
+        assertTrue("too loud at its cruise gap", OrbDrone.level(10.0) < 0.15f)
+        assertTrue("not loud enough near", OrbDrone.level(5.0) > 0.5f)
+        assertTrue(OrbDrone.level(5.0) > OrbDrone.level(8.0) * 2)
     }
 
     @Test fun chaseDroneSwellsWithTheRedLightAndFallsBack() {
         assertEquals(0f, OrbDrone.chaseLevel(0.0, 1.0), 1e-6f)                       // no red light: silent
-        assertEquals(OrbDrone.CHASE_BASE.toFloat(), OrbDrone.chaseLevel(1.0, 0.0), 1e-6f)   // calm light: quiet
+        assertEquals(0f, OrbDrone.chaseLevel(1.0, 0.0), 1e-6f)                       // calm light: silent (it is not heard all the time)
         assertEquals(1f, OrbDrone.chaseLevel(1.0, 1.0), 1e-6f)                       // a tree hit: full, with the light
-        assertTrue(OrbDrone.chaseLevel(1.0, 0.5) in OrbDrone.chaseLevel(1.0, 0.0)..OrbDrone.chaseLevel(1.0, 1.0))
+        assertEquals(0.5f, OrbDrone.chaseLevel(1.0, 0.5), 1e-6f)
     }
 
     @Test fun panFollowsTheSide() {
