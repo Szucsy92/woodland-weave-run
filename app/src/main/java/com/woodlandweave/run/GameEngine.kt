@@ -340,10 +340,15 @@ class GameEngine(
         }
         lastCatches = s.catches
         // The Follow orb's drone: louder the nearer it is, from the side it is on; silent when it is not on screen.
-        if (s.mode == GameMode.FOLLOW && followOrbShown(s)) {
+        // Follow, and the Survive intro (the red orb rushing past): by the gap and the side. Survive, once the red light is on: the orb is behind him, unseen,
+        // so a quiet drone from the middle that swells with the light when he hits a tree (s.threat) and falls back as the light does.
+        var orbLv = 0f; var orbPan = 0f
+        if (followOrbShown(s)) {
             val dx = s.fox - s.x; val dz = s.foz - s.z; val g = hypot(dx, dz)
-            audio.setOrb(OrbDrone.level(g), OrbDrone.pan(dx * cos(s.heading) - dz * sin(s.heading), g))
-        } else audio.setOrb(0f, 0f)
+            orbLv = OrbDrone.level(g); orbPan = OrbDrone.pan(dx * cos(s.heading) - dz * sin(s.heading), g)
+        }
+        if (surviveOn(s)) orbLv = max(orbLv, OrbDrone.chaseLevel(redMix, s.threat))
+        audio.setOrb(orbLv, orbPan)
     }
 
     private fun updateOrbs(raw: Double) {

@@ -50,6 +50,10 @@ object OrbDrone {
         return u.pow(1.3).toFloat()
     }
 
+    /** Survive, with the red light on: the orb is behind him, unseen. [CHASE_BASE] of the level while the light is calm, up to 1 when a tree hit (threat 1) makes it flare, and back down as the light does. */
+    const val CHASE_BASE = 0.3
+    fun chaseLevel(red: Double, threat: Double): Float = (red.coerceIn(0.0, 1.0) * (CHASE_BASE + (1 - CHASE_BASE) * threat.coerceIn(0.0, 1.0))).toFloat()
+
     /** -1 (left) .. 1 (right): which side the orb is on, from the runner's right-hand component of the vector to it. */
     fun pan(rightComponent: Double, gap: Double): Float = if (gap < 1e-6) 0f else (rightComponent / gap).coerceIn(-1.0, 1.0).toFloat()
 }

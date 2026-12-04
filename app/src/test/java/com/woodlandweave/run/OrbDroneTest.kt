@@ -34,6 +34,13 @@ class OrbDroneTest {
         assertTrue(OrbDrone.level(10.0) > OrbDrone.level(25.0) * 2)
     }
 
+    @Test fun chaseDroneSwellsWithTheRedLightAndFallsBack() {
+        assertEquals(0f, OrbDrone.chaseLevel(0.0, 1.0), 1e-6f)                       // no red light: silent
+        assertEquals(OrbDrone.CHASE_BASE.toFloat(), OrbDrone.chaseLevel(1.0, 0.0), 1e-6f)   // calm light: quiet
+        assertEquals(1f, OrbDrone.chaseLevel(1.0, 1.0), 1e-6f)                       // a tree hit: full, with the light
+        assertTrue(OrbDrone.chaseLevel(1.0, 0.5) in OrbDrone.chaseLevel(1.0, 0.0)..OrbDrone.chaseLevel(1.0, 1.0))
+    }
+
     @Test fun panFollowsTheSide() {
         assertEquals(1f, OrbDrone.pan(8.0, 8.0), 1e-6f)
         assertEquals(-1f, OrbDrone.pan(-8.0, 8.0), 1e-6f)
