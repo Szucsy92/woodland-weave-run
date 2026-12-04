@@ -46,17 +46,17 @@ object OrbDrone {
     }
 
     /** The very quiet tail: how far it still reaches (m), and its share of the level; it eases out to nothing there (zero slope), so there is no cut. */
-    const val TAIL_M = 26.0
+    const val TAIL_M = 36.0
     private const val TAIL_GAIN = 0.08
     /** After a catch, while the orb runs off ([fx] 1 -> 0): the range grows by this much (m) and it is this much louder. */
-    private const val RUN_RANGE = 8.0
-    private const val RUN_LOUDER = 0.2
-    private const val MAX = 1.3f
+    private const val RUN_RANGE = 10.0
+    private const val RUN_LOUDER = 0.5
+    private const val MAX = 1.8f
 
     /**
      * How loud the orb is for a gap in metres: a core that is hardly there at the cruise gap and swells clearly as it comes near (0 at [FAR_M], u^2.8), plus a
      * quiet tail that eases out to nothing at [TAIL_M] (the orb is still faintly heard, and the sound never ends in a cut); 1.08 at [NEAR_M] or nearer.
-     * [fx] 0..1 is the catch and the run-off after it: louder by up to 20 %, and heard [RUN_RANGE] m farther.
+     * [fx] 0..1 is the catch and the run-off after it: louder by up to 50 %, and heard [RUN_RANGE] m farther.
      */
     fun level(gap: Double, fx: Double = 0.0): Float {
         val k = fx.coerceIn(0.0, 1.0)

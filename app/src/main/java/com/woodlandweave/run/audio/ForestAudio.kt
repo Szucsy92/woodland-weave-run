@@ -269,8 +269,8 @@ class ForestAudio(private val context: Context) {
                         lpL += a * (l - lpL); lpR += a * (r - lpR)
                         val dv = if (droneLv > 0.0005f) drone[dronePos].toFloat() else 0f
                         if (++dronePos >= drone.size) dronePos = 0
-                        out[i * 2] = (lpL * gain + dv * dl).toInt().coerceIn(-32768, 32767).toShort()
-                        out[i * 2 + 1] = (lpR * gain + dv * dr).toInt().coerceIn(-32768, 32767).toShort()
+                        out[i * 2] = (lpL * gain + soft(dv * dl)).toInt().coerceIn(-32768, 32767).toShort()
+                        out[i * 2 + 1] = (lpR * gain + soft(dv * dr)).toInt().coerceIn(-32768, 32767).toShort()
                         if (++pos >= frames) pos = 0
                     }
                     if (fadeSrc != null && fadeDone >= fadeTotal) oldPcm = null
@@ -403,6 +403,9 @@ class ForestAudio(private val context: Context) {
             stings[sting] = d
         } catch (_: Exception) { }
     }
+
+    /** The drone's own soft limiter: a catch makes it louder than full scale; this rounds the peaks off (tanh) instead of letting them clip. Silent samples stay silent. */
+    private fun soft(x: Float): Float = if (x == 0f) 0f else 32767f * kotlin.math.tanh(x / 32767f)
 
     private class Blip(val from: Float, val to: Float, val seconds: Float, val peak: Float, val type: Int = 0, val delay: Float = 0f)
 
