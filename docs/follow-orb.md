@@ -135,3 +135,7 @@ Read: 6 runs (4 Follow, 2 Survive), Hard. What the log showed, and what changed 
 - A fakerülésnél (`orbLookAhead`) új költség, `FOLLOW_W_REVERSE`: ellenkező irányba fordulni, mint amelyikben épp ível, drága; így egy fa kikerülése után nem lendül vissza a következő fáért (cikázás), hanem megtartja az ívét. A `FOLLOW_W_STEADY` 0,5 → 0,8.
 - Simább fordulatszám-változás: `FOLLOW_TURN_ACCEL` 3,0 → 2,2 rad/s², `FOLLOW_OMEGA_TAU` 0,25 → 0,32 s (a menekülés külön, gyorsabb határral megy: `FOLLOW_ESCAPE_ACCEL`).
 - Teszt: `orbKeepsItsArcAmongTreesAfterTheIntroInsteadOfWeavingBackAndForth` (váltakozó oldalú törzsek, az irányváltások száma korlátos).
+
+## Zsákutca-sorozat: a harmadik terv már átlép
+
+Futásnapló (Survive, HARD): 7,5 s alatt négy kitérő-útvonal ugyanazon fa-csoport körül (76,8 / 79,2 / 82,0 / 83,8 s), és csak az ötödik lépés volt a fákon átmenő roham. Minden új terv nullázta a próbálkozás-számlálót, így a "harmadik próba → átmegy" szabály sosem teljesült. Most `pocketAgain` számolja az egymás utáni zsákutca-terveket (öböl- és körözés-észlelés): ha `FOLLOW_POCKET_WINDOW` = 3,5 s-on belül a `FOLLOW_POCKET_N` = 3. terv jönne, akkor tervezés helyett a fákon átmenő roham indul (a meglévő pihenő, `FOLLOW_GHOST_REST`, ezt továbbra is védi a két roham egymás után ellen). Ebben a naplóban a roham ~2 s-sal korábban, 82,0 s-nál indult volna.

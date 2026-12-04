@@ -162,6 +162,8 @@ const val FOLLOW_INTRO_AGE = 0.6     // foAge at the end of the intro (s): the r
 // the middle of anything), so it plays right and left without ever drifting away or coming at the runner.
 const val FOLLOW_BAY_FREE = 8.0       // the way ahead is a bay when its free length is below this (m) for...
 const val FOLLOW_GHOST_MAX = 3.0    // the dash never lasts longer than this (s), even while it is still inside a trunk's berth
+const val FOLLOW_POCKET_N = 3        // the third planned way out of a pocket within FOLLOW_POCKET_WINDOW seconds of the last one is a dash through the trunks instead
+const val FOLLOW_POCKET_WINDOW = 3.5
 const val FOLLOW_GHOST_REST = 3.0   // after a dash another one is not the first resort for this long (s): a planned way out is tried first
 const val FOLLOW_BAY_TIME = 0.3       // ...this long (s)
 const val FOLLOW_SWAY = 0.46        // the always-present sway of its steering wish (rad/s)
@@ -697,6 +699,7 @@ class Simulation {
     var foGoal = 0.0; var foPlanT = 0.0; var foFree = 99.0   // the turning rate the look-ahead chose, the time to the next choice, and how far the way it chose is free (m)
     val foRoll = DoubleArray(5 * FOLLOW_ROLL_MAX)   // scratch for the look-ahead: x, z, the berth ellipse (2) and the depth already inside it, for every trunk (no allocation per step)
     var foBias = 1.0   // which way it goes round a trunk that is dead ahead (+ left, - right), and for how long that choice holds (s)
+    var foPocketN = 0; var foPocketLast = -99.0   // how many times in a row it has planned its way out of a pocket (and when last): the third time in a short while it slips through instead
     var foEscapeT = 0.0   // time left of the muted route after a wedge / loop escape (s)
     var foSlid = false    // the heading has already been turned by a trunk contact in this step (see keepOrbOutOfTrunksOnce): one swing per step, not one per pass
     var foLoopT = 0.0; var foLoopX = 0.0; var foLoopZ = 0.0; var foLoopPath = 0.0   // loop check: time, place at the start of the window, path covered in it
@@ -730,7 +733,7 @@ class Simulation {
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
-        foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
+        foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foPocketN = 0; foPocketLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
         foIntroSides.clear(); foIntroDelta = 0.0; foIntroDeltaF = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0; foIntroVX = 0.0; foIntroVZ = 0.0
         soOn = false; soKicked = false
@@ -1235,7 +1238,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val blocked = s.foFree < FOLLOW_BLOCKED
     if (s.foBayT > FOLLOW_BAY_TIME && (s.foEscapeT <= 0.0 || blocked) && s.foPathN == 0 && (s.foAge > 6.0 || (blocked && s.foAge > 1.5)) && t - s.foBayLast > (if (blocked) 1.0 else 2.0)) {
         s.foBayLast = t; s.foBayT = 0.0; s.foPathTry = 0
-        orbPlanEscape(s)   // (no way found: nothing yet, the wedge check below is still the last resort)
+        if (pocketAgain(s, t)) startGhostEscape(s)   // (the third pocket in a few seconds: it does not go round the same trunks again, it slips through)
+        else orbPlanEscape(s)   // (no way found: nothing yet, the wedge check below is still the last resort)
     }
     // Going round in circles: lots of path, hardly any progress over a longer window (the wedge check above cannot see that, the orb keeps moving).
     s.foLoopT += dt
@@ -1245,7 +1249,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         restartLoopWindow(s)
         if (looping && s.foEscapeT <= 0.0 && s.foPathN == 0) {
             s.foPathTry = 0
-            if (!orbPlanEscape(s)) startGhostEscape(s)
+            if (pocketAgain(s, t) || !orbPlanEscape(s)) startGhostEscape(s)
         }
     }
 
@@ -1833,6 +1837,18 @@ private fun runnerTooNear(s: Simulation, runner: Double, seconds: Double): Boole
     val dx = s.fox - s.x; val dz = s.foz - s.z
     val ahead = dx * (-sin(s.heading)) + dz * (-cos(s.heading))
     return ahead > 1.0 && hypot(dx, dz) - FOLLOW_CATCH_REACH < seconds * runner
+}
+
+/**
+ * Another pocket: true on the [FOLLOW_POCKET_N]th plan out of a pocket within [FOLLOW_POCKET_WINDOW] seconds of the one before (the run log: four planned
+ * ways in 8 s round the same cluster, each one reset the count of tries, and only then the dash). Each plan restarts the window; a true answer starts afresh.
+ */
+private fun pocketAgain(s: Simulation, t: Double): Boolean {
+    s.foPocketN = if (t - s.foPocketLast > FOLLOW_POCKET_WINDOW) 1 else s.foPocketN + 1
+    s.foPocketLast = t
+    if (s.foPocketN < FOLLOW_POCKET_N) return false
+    s.foPocketN = 0
+    return true
 }
 
 /** The last resort, which the rules ask for ("it always gets out"): for a moment the orb slips through trunks, straight away from the runner. */
