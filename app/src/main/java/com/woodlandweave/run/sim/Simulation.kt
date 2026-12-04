@@ -682,7 +682,7 @@ class Simulation {
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
     var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
-    val foIntroSides = HashMap<String, Double>(); var foIntroDelta = 0.0
+    val foIntroSides = HashMap<String, Double>(); var foIntroDelta = 0.0; var foIntroDeltaF = 0.0
     var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0; var foIntroNudgeX = 0.0; var foIntroNudgeZ = 0.0; var foIntroVX = 0.0; var foIntroVZ = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
     var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // wedge check: time and place of the last sample
     var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
@@ -727,7 +727,7 @@ class Simulation {
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
         foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
-        foIntroSides.clear(); foIntroDelta = 0.0
+        foIntroSides.clear(); foIntroDelta = 0.0; foIntroDeltaF = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0; foIntroVX = 0.0; foIntroVZ = 0.0
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
@@ -1401,10 +1401,12 @@ fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
     s.foh = h
 }
 
-private const val INTRO_LEAD_MAX = 2.8      // the most the intro orb's path is shifted sideways for the trunks ahead (m)
+private const val INTRO_LEAD_FWD_MIN = -6.0   // the pass may end this much shorter (m): the orb need not end up 14 m ahead of him, it may just rush by
+private const val INTRO_LEAD_FWD_MAX = 3.0
+private const val INTRO_LEAD_MAX = 4.5      // the most the intro orb's path is shifted sideways for the trunks ahead (m)
 private const val INTRO_NUDGE_W = 3.0      // the Follow intro's dodge spring: natural frequency (rad/s, settles in ~1.5 s), top speed (m/s), top acceleration (m/s^2)
-private const val INTRO_NUDGE_V = 1.8
-private const val INTRO_NUDGE_A = 5.0
+private const val INTRO_NUDGE_V = 2.4
+private const val INTRO_NUDGE_A = 7.0
 private const val SURVIVE_NUDGE_W = 3.6
 private const val SURVIVE_NUDGE_V = 2.4
 private const val SURVIVE_NUDGE_A = 8.0
@@ -1484,11 +1486,11 @@ private fun introForecastLead(s: Simulation): Double {
     val side = if (s.foLat0 >= 0.0) 1.0 else -1.0
     val v = runnerPace(s)
     val k = INTRO_FC_STEPS
-    val pf = DoubleArray(k + 1); val lf = DoubleArray(k + 1)
+    val pf = DoubleArray(k + 1); val lf = DoubleArray(k + 1); val af = DoubleArray(k + 1)
     for (i in 0..k) {
         val tau = i * INTRO_FC_DT
         val (a, l) = introPassOffset(u0 + tau / FOLLOW_INTRO_TIME, side, s.foLat0, s.foLane)
-        pf[i] = v * tau + a; lf[i] = l
+        pf[i] = v * tau + a; lf[i] = l; af[i] = a
     }
     val fx = -sin(s.heading); val fz = -cos(s.heading); val rx = cos(s.heading); val rz = -sin(s.heading)
     val nl = s.foIntroNudgeX * rx + s.foIntroNudgeZ * rz
@@ -1508,21 +1510,36 @@ private fun introForecastLead(s: Simulation): Double {
         val latAt = lf[i] + (lf[min(k, i + 1)] - lf[i]) * (if (span > 1e-6) ((f - pf[i]) / span).coerceIn(0.0, 1.0) else 0.0)
         tf += doubleArrayOf(l, tau, need, latAt)
     }
-    if (tf.isEmpty()) { s.foIntroDelta = 0.0; return 0.0 }
-    var best = 0.0; var bestCost = Double.MAX_VALUE
-    var d = -INTRO_LEAD_MAX
-    while (d <= INTRO_LEAD_MAX + 1e-9) {
-        var cost = 0.05 * d * d + 0.3 * abs(d - s.foIntroDelta)
-        for (t in tf) {
-            val reach = INTRO_NUDGE_V * max(0.0, t[1] - 0.3)           // what the spring can have moved by then
-            val off = nl + (d - nl).coerceIn(-reach, reach)
-            val pen = max(0.0, t[2] - abs(t[0] - (t[3] + off)))
-            cost += 12.0 * pen * pen * (1.0 - 0.5 * smooth01((t[1] - 2.0) / 2.0))   // (the far ones count less: the hand-over steering looks again)
+    if (tf.isEmpty()) { s.foIntroDelta = 0.0; s.foIntroDeltaF = 0.0; return 0.0 }
+    val nf = s.foIntroNudgeX * fx + s.foIntroNudgeZ * fz
+    var best = 0.0; var bestF = 0.0; var bestCost = Double.MAX_VALUE
+    var df = INTRO_LEAD_FWD_MIN
+    while (df <= INTRO_LEAD_FWD_MAX + 1e-9) {
+        var d = -INTRO_LEAD_MAX
+        while (d <= INTRO_LEAD_MAX + 1e-9) {
+            var cost = 0.05 * d * d + 0.3 * abs(d - s.foIntroDelta) + 0.12 * abs(df) + 0.2 * abs(df - s.foIntroDeltaF)
+            for (t in tf) {
+                val reach = INTRO_NUDGE_V * max(0.0, t[1] - 0.3) * 0.75    // what the spring can have moved by then (a side step needs no more than ~3/4 of its top speed)
+                val off = nl + (d - nl).coerceIn(-reach, reach)
+                val pen = max(0.0, t[2] - abs(t[0] - (t[3] + off)))
+                cost += 12.0 * pen * pen * (1.0 - 0.5 * smooth01((t[1] - 2.0) / 2.0))   // (the far ones count less: the hand-over steering looks again)
+            }
+            // never through the runner: while it is level with him (within 2.5 m along) it keeps 1.5 m away sideways
+            for (i in 0..k step 2) {
+                val reachT = INTRO_NUDGE_V * max(0.0, i * INTRO_FC_DT - 0.3) * 0.75
+                val a = af[i] + nf + (df - nf).coerceIn(-reachT, reachT)
+                if (abs(a) < 2.5) {
+                    val l = lf[i] + nl + (d - nl).coerceIn(-reachT, reachT)
+                    val pen = max(0.0, 1.5 - abs(l))
+                    cost += 12.0 * pen * pen
+                }
+            }
+            if (cost < bestCost - 1e-9) { bestCost = cost; best = d; bestF = df }
+            d += 0.5
         }
-        if (cost < bestCost - 1e-9) { bestCost = cost; best = d }
-        d += 0.4
+        df += 3.0
     }
-    s.foIntroDelta = best
+    s.foIntroDelta = best; s.foIntroDeltaF = bestF
     return best
 }
 private const val INTRO_FC_DT = 0.1
@@ -1580,10 +1597,13 @@ private fun nudgeIntroOrb(s: Simulation, dir: Double = 1.0) {
         }
         lead += sd * (need + sd * lat).coerceIn(0.0, 2.0 * need) * smooth01((22.0 - ahead) / 16.0)   // (how far it must go that way for the trunk to be need m off)
     }
-    lead = lead.coerceIn(-INTRO_LEAD_MAX, INTRO_LEAD_MAX)
+    val leadCap = if (dir > 0.0) INTRO_LEAD_MAX else 2.2   // (the Survive intro keeps its old reach)
+    lead = lead.coerceIn(-leadCap, leadCap)
     pushX += rx * lead; pushZ += rz * lead
+    if (dir > 0.0) { pushX += fx * s.foIntroDeltaF; pushZ += fz * s.foIntroDeltaF }   // (the pass may also end shorter or longer: see introForecastLead)
     val push = hypot(pushX, pushZ)
-    if (push > INTRO_LEAD_MAX + 0.4) { pushX *= (INTRO_LEAD_MAX + 0.4) / push; pushZ *= (INTRO_LEAD_MAX + 0.4) / push }
+    val pushCap = if (dir > 0.0) 7.0 else 2.6
+    if (push > pushCap) { pushX *= pushCap / push; pushZ *= pushCap / push }
     s.fox = baseX + pushX
     s.foz = baseZ + pushZ
 }

@@ -454,4 +454,25 @@ class FollowBehaviorTest {
         val (_, closest) = run(listOf(Tree(0.5, -16.0, 1.0, "on"), Tree(-2.5, -19.0, 1.0, "on2")))
         assertTrue("the orb came within $closest m of a trunk centre", closest > 0.9)
     }
+
+    /** A row of trunks across its whole pass on its own side: it may switch to his other side (and end the pass shorter) but not enter a trunk or go through him. */
+    @Test fun introOrbMaySwitchSidesAndStaysClearOfTrunksAndRunner() {
+        val trees = (0..3).map { Tree(3.0 + it * 2.6, -11.0 - it * 0.5, 1.0, "r$it") }
+        val s = Simulation()
+        s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
+        beginRun(s)
+        s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.foh = 0.0
+        s.foLat0 = 4.3; s.foLane = -1.0
+        s.fox = s.x + s.foLat0; s.foz = s.z + FOLLOW_BEHIND
+        s.trees = trees; s.phase = Phase.RUNNING
+        var closestTree = 99.0; var closestRunner = 99.0
+        for (i in 0 until 60 * 4) {
+            stepSimulation(s, 0.0, dt)
+            if (s.phase != Phase.RUNNING) break
+            for (t in trees) closestTree = minOf(closestTree, hypot(s.fox - t.x, s.foz - t.z))
+            if (s.foIntro) closestRunner = minOf(closestRunner, hypot(s.fox - s.x, s.foz - s.z))
+        }
+        assertTrue("the orb came within $closestTree m of a trunk centre", closestTree > 0.9)
+        assertTrue("the orb passed $closestRunner m from the runner", closestRunner > 1.2)
+    }
 }

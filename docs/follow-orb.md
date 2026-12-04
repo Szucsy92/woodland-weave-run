@@ -108,3 +108,12 @@ Read: 6 runs (4 Follow, 2 Survive), Hard. What the log showed, and what changed 
 - The ring push close round a trunk and the hard `keepOrbOutOfTrunks` rule are unchanged. Max shift 2.2 -> 2.8 m (`INTRO_LEAD_MAX`).
 - Test: `introOrbDodgesOnlyTrunksOnItsPath`. The per-trunk side memory (`foIntroSides`) now only serves the Survive intro.
 
+### Intro dodge: side changes and a shorter pass (4 Dec, 11:27)
+
+- Reported: it need not end ahead of him at any price (that forced a too-fast sidestep); it may be shorter; it should just rush past him: from the left it may go off
+  to the right, from the right to the left.
+- `introForecastLead` now also picks a forward shift (-6..+3 m, 3 m steps) beside the sideways one (now up to +-4.5 m, 0.5 m steps, so the pass can switch
+  to his other side): the intro may end up to 6 m nearer to him than the usual 14 m; the normal steering then opens the gap. A shorter pass costs a little
+  (so with nothing in the way it is the usual pass); while it is level with him it keeps 1.5 m sideways (never through the runner).
+- The dodge spring is a bit stronger (top speed 1.8 -> 2.4 m/s, acceleration 5 -> 7 m/s^2; still critically damped, no overshoot). The Survive intro keeps its old values.
+
