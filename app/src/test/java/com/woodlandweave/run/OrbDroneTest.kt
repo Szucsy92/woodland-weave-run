@@ -1,0 +1,43 @@
+package com.woodlandweave.run
+
+import com.woodlandweave.run.audio.OrbDrone
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+/** The Follow orb's drone: a table that loops without a seam, and a loudness that follows the distance. Written without compiling or running anything. */
+class OrbDroneTest {
+    @Test fun tableLoopsWithoutASeamAndStaysUnderFullScale() {
+        val rate = 44100
+        val t = OrbDrone.table(rate)
+        assertEquals(rate * OrbDrone.SECONDS, t.size)
+        val peak = t.maxOf { abs(it.toInt()) }
+        assertTrue("clips: $peak", peak < 32767 * 0.95)
+        assertTrue("silent: $peak", peak > 32767 * 0.3)
+        // seamless: the step from the last sample to the first is as small as any step inside the table
+        val maxStep = (1 until t.size).maxOf { abs(t[it] - t[it - 1]) }
+        assertTrue("a click at the loop point", abs(t[0] - t[t.size - 1]) <= maxStep)
+        // the 2 Hz beat of 34 and 36 Hz: the loudness is not constant over a second
+        val win = rate / 20
+        val rms = (0 until 20).map { k -> kotlin.math.sqrt((k * win until (k + 1) * win).sumOf { t[it].toDouble() * t[it] } / win) }
+        assertTrue("no pulse", rms.max() > rms.min() * 1.3)
+    }
+
+    @Test fun louderWhenNearQuieterWhenFarAndSilentWhenLost() {
+        assertEquals(1f, OrbDrone.level(OrbDrone.NEAR_M), 1e-6f)
+        assertEquals(1f, OrbDrone.level(0.5), 1e-6f)
+        assertEquals(0f, OrbDrone.level(OrbDrone.FAR_M), 1e-6f)
+        assertEquals(0f, OrbDrone.level(50.0), 1e-6f)
+        var prev = 2f
+        for (g in 0..40) { val l = OrbDrone.level(g.toDouble()); assertTrue("not monotone at $g m", l <= prev + 1e-6f); prev = l }
+        assertTrue(OrbDrone.level(10.0) > OrbDrone.level(25.0) * 2)
+    }
+
+    @Test fun panFollowsTheSide() {
+        assertEquals(1f, OrbDrone.pan(8.0, 8.0), 1e-6f)
+        assertEquals(-1f, OrbDrone.pan(-8.0, 8.0), 1e-6f)
+        assertEquals(0f, OrbDrone.pan(0.0, 8.0), 1e-6f)
+        assertEquals(0f, OrbDrone.pan(0.0, 0.0), 1e-6f)
+    }
+}

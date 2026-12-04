@@ -59,6 +59,8 @@ class ForestAudio(private val context: Context) {
     @Volatile private var dipEndedNs = 0L
     @Volatile private var released = false
     @Volatile private var trackOpen = false
+    @Volatile private var orbLevel = 0f   // the Follow orb's drone (OrbDrone): 0 = silent, 1 = as near as can be
+    @Volatile private var orbPan = 0f     // -1 left .. 1 right
 
     private val handler = Handler(Looper.getMainLooper())
     private val attrs = AudioAttributes.Builder()
@@ -114,6 +116,8 @@ class ForestAudio(private val context: Context) {
         }
     }
     fun setMuffled(value: Boolean) { muffled = value }
+    /** The Follow orb's drone: [level] 0..1 by how near it is, [pan] -1..1 by which side it is on. 0 level = silent. */
+    fun setOrb(level: Float, pan: Float) { orbLevel = level; orbPan = pan }
     fun onForeground() { foreground = true }
     fun onBackground() { foreground = false }
 
@@ -199,6 +203,10 @@ class ForestAudio(private val context: Context) {
             var lpL = 0f
             var lpR = 0f
             val dt = chunkFrames.toFloat() / RATE
+            val drone = OrbDrone.table(RATE)
+            var dronePos = 0
+            var droneLv = 0f
+            var dronePan = 0f
             try {
                 while (!released && !isInterrupted) {
                     // The setting can change while the app is running; reload the source at the next audio chunk.
@@ -222,7 +230,7 @@ class ForestAudio(private val context: Context) {
                     if (!canPlay()) {
                         // Off or in the background: no AudioTrack exists at all.
                         track?.let { close(it) }; track = null
-                        gain = 0f; lpL = 0f; lpR = 0f
+                        gain = 0f; lpL = 0f; lpR = 0f; droneLv = 0f
                         sleep(200)
                         continue
                     }
@@ -242,6 +250,10 @@ class ForestAudio(private val context: Context) {
                     cutoff += (targetHz - cutoff) * (1 - exp(-dt / hzTc))
                     val a = 1f - exp(-2f * PI.toFloat() * cutoff / RATE)
                     val fadeSrc = oldPcm
+                    // The orb's drone follows its target smoothly (no zipper noise as the gap changes): ~0.3 s.
+                    droneLv += ((if (running) orbLevel else 0f) * OrbDrone.MAX_LEVEL - droneLv) * (1 - exp(-dt / 0.3f))
+                    dronePan += (orbPan - dronePan) * (1 - exp(-dt / 0.3f))
+                    val dl = droneLv * (1f - 0.4f * dronePan); val dr = droneLv * (1f + 0.4f * dronePan)
                     for (i in 0 until chunkFrames) {
                         var l = pcm[pos * 2].toFloat()
                         var r = pcm[pos * 2 + 1].toFloat()
@@ -255,8 +267,10 @@ class ForestAudio(private val context: Context) {
                             fadeDone++
                         }
                         lpL += a * (l - lpL); lpR += a * (r - lpR)
-                        out[i * 2] = (lpL * gain).toInt().coerceIn(-32768, 32767).toShort()
-                        out[i * 2 + 1] = (lpR * gain).toInt().coerceIn(-32768, 32767).toShort()
+                        val dv = if (droneLv > 0.0005f) drone[dronePos].toFloat() else 0f
+                        if (++dronePos >= drone.size) dronePos = 0
+                        out[i * 2] = (lpL * gain + dv * dl).toInt().coerceIn(-32768, 32767).toShort()
+                        out[i * 2 + 1] = (lpR * gain + dv * dr).toInt().coerceIn(-32768, 32767).toShort()
                         if (++pos >= frames) pos = 0
                     }
                     if (fadeSrc != null && fadeDone >= fadeTotal) oldPcm = null

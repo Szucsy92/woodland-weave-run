@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.woodlandweave.run.audio.Cue
 import com.woodlandweave.run.audio.ForestAudio
 import com.woodlandweave.run.audio.Haptics
+import com.woodlandweave.run.audio.OrbDrone
 import com.woodlandweave.run.audio.Sting
 import com.woodlandweave.run.data.Settings
 import com.woodlandweave.run.data.SettingsRepo
@@ -338,6 +339,11 @@ class GameEngine(
             scope.launch { repo.addCatches(n) }
         }
         lastCatches = s.catches
+        // The Follow orb's drone: louder the nearer it is, from the side it is on; silent when it is not on screen.
+        if (s.mode == GameMode.FOLLOW && followOrbShown(s)) {
+            val dx = s.fox - s.x; val dz = s.foz - s.z; val g = hypot(dx, dz)
+            audio.setOrb(OrbDrone.level(g), OrbDrone.pan(dx * cos(s.heading) - dz * sin(s.heading), g))
+        } else audio.setOrb(0f, 0f)
     }
 
     private fun updateOrbs(raw: Double) {
