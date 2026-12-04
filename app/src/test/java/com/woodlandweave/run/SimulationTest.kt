@@ -595,4 +595,29 @@ class SimulationTest {
             assertEquals(v[0], levelOf(d).treeGap, eps); assertEquals(v[1], levelOf(d).accel, eps); assertEquals(v[2], levelOf(d).maxSpeed, eps)
         }
     }
+
+    /**
+     * The intro orb's sideways dodge is a critically damped spring with a cap on its speed and acceleration: a trunk that suddenly comes into range (a jump of the
+     * target) is followed without a kink in the speed, without overshoot, and settles.
+     */
+    @Test fun introDodgeIsASmoothSpringWithoutOvershoot() {
+        for ((w, vMax, aMax) in listOf(Triple(3.0, 1.8, 5.0), Triple(3.6, 2.4, 8.0))) {
+            val s = Simulation()
+            val dt = 1.0 / 60
+            var lastV = 0.0; var worstJerk = 0.0; var maxV = 0.0; var maxN = 0.0
+            for (i in 0 until 600) {
+                introNudgeSpring(s, 2.6, 0.0, dt, w, vMax, aMax)
+                val v = kotlin.math.hypot(s.foIntroVX, s.foIntroVZ)
+                maxV = maxOf(maxV, v); maxN = maxOf(maxN, s.foIntroNudgeX)
+                worstJerk = maxOf(worstJerk, kotlin.math.abs(v - lastV) / dt); lastV = v
+            }
+            assertTrue("too fast: $maxV", maxV <= vMax + 1e-9)
+            assertTrue("the speed jumps: $worstJerk m/s^2", worstJerk <= aMax * 1.001)
+            assertTrue("overshoot: $maxN", maxN <= 2.6 + 1e-6)
+            assertEquals(2.6, s.foIntroNudgeX, 0.05)
+            assertEquals(0.0, s.foIntroNudgeZ, 1e-9)
+        }
+        val s = Simulation(); introNudgeSpring(s, 5.0, 5.0, 0.0, 3.0, 1.8, 5.0)
+        assertEquals(0.0, s.foIntroNudgeX, 0.0)                                              // a zero step does nothing
+    }
 }

@@ -221,7 +221,9 @@ const val FOLLOW_REPLAN = 0.2        // it chooses its turn again this often (s)
 const val FOLLOW_OMEGA_TAU = 0.25    // its turning rate follows the chosen turn with this time constant (s)
 const val FOLLOW_ROLL_MAX = 220      // the most trunks the look-ahead takes into account
 const val FOLLOW_ESCAPE_TURN = 0.6   // an escape may turn this much faster than FOLLOW_TURN_RATE (rad/s, more in a fast game): still the arc of a runner, not a snap...
-const val FOLLOW_ESCAPE_ACCEL = 5.0  // ...and its turning rate changes this fast at most (rad/s^2)
+const val FOLLOW_ESCAPE_GAIN = 1.9   // how hard an escape steers at the way it follows (turning rate per rad of error; was 2.5: it snapped to full turn at a small error, which read as robotic)
+const val FOLLOW_BLOCKED = 3.5       // the free way ahead is this short or shorter (m): it is blocked, and an escape is planned at once, not after the quiet time
+const val FOLLOW_ESCAPE_ACCEL = 4.0  // ...and its turning rate changes this fast at most (rad/s^2)
 const val FOLLOW_NO_BACK_TIGHT = 0.8   // the escape first looks for a way within this (rad, ~46 deg) of straight away; only if there is none does it widen to FOLLOW_NO_BACK
 const val FOLLOW_ESCAPE_BACK_COST = 1.2    // an escape path pays this much extra (x the step) for a step towards the runner: going back out the way it came in costs 2.2 x, the way on 1 x
 const val FOLLOW_ESCAPE_RUNNER_CLEAR = 5.0  // (m) an escape path never goes closer than this to the runner, and never behind the line across him (see orbPlanEscape): it cannot slip past him
@@ -676,7 +678,7 @@ class Simulation {
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
     var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
-    var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0; var foIntroNudgeX = 0.0; var foIntroNudgeZ = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
+    var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0; var foIntroNudgeX = 0.0; var foIntroNudgeZ = 0.0; var foIntroVX = 0.0; var foIntroVZ = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
     var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // wedge check: time and place of the last sample
     var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
     // Survive intro: the red orb that comes at the runner from ahead, rushes past on one side and is gone (it uses fox/foz and the intro nudge above).
@@ -720,7 +722,7 @@ class Simulation {
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
         foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
-        foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0
+        foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0; foIntroVX = 0.0; foIntroVZ = 0.0
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foGhost = 0.0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
@@ -1213,7 +1215,9 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // A bay: every way ahead ends within a few metres although it is going at speed (the log: the free way 15 -> 0 m with hardly any turn, and the planned way
     // only started once it was pinned: gap 8 m, then the ghost). It plans its way out of the bay while there is still room to turn, not after the wedge.
     s.foBayT = if (s.foFree < max(FOLLOW_BAY_FREE, 0.75 * s.fov) && s.fov > 6.0 && s.foPathN == 0 && !s.foIntro) s.foBayT + dt else 0.0
-    if (s.foBayT > FOLLOW_BAY_TIME && s.foEscapeT <= 0.0 && s.foPathN == 0 && s.foAge > 6.0 && t - s.foBayLast > 2.0) {
+    // (blocked outright, the quiet time after an escape and the first seconds do not hold it back: the run log had it sliding along a trunk with the way ahead at 0 m for up to 3 s)
+    val blocked = s.foFree < FOLLOW_BLOCKED
+    if (s.foBayT > FOLLOW_BAY_TIME && (s.foEscapeT <= 0.0 || blocked) && s.foPathN == 0 && (s.foAge > 6.0 || (blocked && s.foAge > 1.5)) && t - s.foBayLast > (if (blocked) 1.0 else 2.0)) {
         s.foBayLast = t; s.foBayT = 0.0; s.foPathTry = 0
         orbPlanEscape(s)   // (no way found: nothing yet, the wedge check below is still the last resort)
     }
@@ -1373,14 +1377,9 @@ fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
     nudgeIntroOrb(s)
     val targetNudgeX = s.fox - baseX
     val targetNudgeZ = s.foz - baseZ
-    val blend = 1.0 - exp(-2.0 * dt.coerceAtLeast(0.0))
-    // The sideways give is smoothed and also limited in speed (about 2.4 m/s): the run log had ~7 m/s for half a second as a trunk came into range.
-    var stepX = (targetNudgeX - s.foIntroNudgeX) * blend
-    var stepZ = (targetNudgeZ - s.foIntroNudgeZ) * blend
-    val stepLen = hypot(stepX, stepZ); val stepMax = 2.4 * dt.coerceAtLeast(0.0)
-    if (stepLen > stepMax && stepLen > 1e-9) { stepX *= stepMax / stepLen; stepZ *= stepMax / stepLen }
-    s.foIntroNudgeX += stepX
-    s.foIntroNudgeZ += stepZ
+    // The sideways give follows its target as a critically damped spring with a cap on its speed and on its acceleration: it eases into a dodge and out of it
+    // (the speed is continuous: no kink where a rate limit used to bite, which read as a quick, robotic sidestep), and never overshoots.
+    introNudgeSpring(s, targetNudgeX, targetNudgeZ, dt, INTRO_NUDGE_W, INTRO_NUDGE_V, INTRO_NUDGE_A)
     s.fox = baseX + s.foIntroNudgeX
     s.foz = baseZ + s.foIntroNudgeZ
     keepOrbOutOfTrunks(s)
@@ -1391,6 +1390,30 @@ fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
         s.foOmega += (runnerRate - s.foOmega) * (1.0 - exp(-6.0 * dt))
     }
     s.foh = h
+}
+
+private const val INTRO_NUDGE_W = 3.0      // the Follow intro's dodge spring: natural frequency (rad/s, settles in ~1.5 s), top speed (m/s), top acceleration (m/s^2)
+private const val INTRO_NUDGE_V = 1.8
+private const val INTRO_NUDGE_A = 5.0
+private const val SURVIVE_NUDGE_W = 3.6
+private const val SURVIVE_NUDGE_V = 2.4
+private const val SURVIVE_NUDGE_A = 8.0
+
+/**
+ * Moves the intro orb's sideways give (foIntroNudgeX/Z) towards [targetX]/[targetZ] as a critically damped spring (natural frequency [w], so no overshoot),
+ * its speed capped at [vMax] and its acceleration at [aMax]: the give starts and stops smoothly however suddenly a trunk comes into range.
+ */
+fun introNudgeSpring(s: Simulation, targetX: Double, targetZ: Double, dt: Double, w: Double, vMax: Double, aMax: Double) {
+    val h = dt.coerceIn(0.0, 0.1)
+    if (h <= 0.0) return
+    var ax = w * w * (targetX - s.foIntroNudgeX) - 2.0 * w * s.foIntroVX
+    var az = w * w * (targetZ - s.foIntroNudgeZ) - 2.0 * w * s.foIntroVZ
+    val al = hypot(ax, az)
+    if (al > aMax) { ax *= aMax / al; az *= aMax / al }
+    s.foIntroVX += ax * h; s.foIntroVZ += az * h
+    val vl = hypot(s.foIntroVX, s.foIntroVZ)
+    if (vl > vMax) { s.foIntroVX *= vMax / vl; s.foIntroVZ *= vMax / vl }
+    s.foIntroNudgeX += s.foIntroVX * h; s.foIntroNudgeZ += s.foIntroVZ * h
 }
 
 private var surviveSideFlip = 1.0
@@ -1408,7 +1431,7 @@ fun placeSurviveOrb(s: Simulation, dt: Double) {
     val u = ((s.surviveTime - SURVIVE_ORB_START) / SURVIVE_ORB_TIME)
     val on = s.surviveTime >= 0 && u >= 0.0 && u <= 1.0 && s.phase == Phase.RUNNING
     if (!on) { s.soOn = false; return }
-    if (!s.soOn) { s.soOn = true; s.foIntroNudgeX = 0.0; s.foIntroNudgeZ = 0.0 }
+    if (!s.soOn) { s.soOn = true; s.foIntroNudgeX = 0.0; s.foIntroNudgeZ = 0.0; s.foIntroVX = 0.0; s.foIntroVZ = 0.0 }
     val ahead = SURVIVE_ORB_FAR * (1.0 - 2.0 * u)   // m ahead of him: linear, from +FAR to -FAR (it is the passing that is fast: about 30 m/s against him)
     val far = smooth01(ahead / 22.0)          // 1 while it is far, 0 when it is near or past
     val gone = smooth01(-ahead / 16.0)        // 0 until it has passed, then 1: it swings away
@@ -1419,11 +1442,7 @@ fun placeSurviveOrb(s: Simulation, dt: Double) {
     val baseZ = s.z - cos(h) * ahead - sin(h) * lat
     s.fox = baseX; s.foz = baseZ
     nudgeIntroOrb(s, -1.0)
-    val blend = 1.0 - exp(-2.5 * dt.coerceAtLeast(0.0))
-    var stepX = (s.fox - baseX - s.foIntroNudgeX) * blend; var stepZ = (s.foz - baseZ - s.foIntroNudgeZ) * blend
-    val stepLen = hypot(stepX, stepZ); val stepMax = 3.5 * dt.coerceAtLeast(0.0)
-    if (stepLen > stepMax && stepLen > 1e-9) { stepX *= stepMax / stepLen; stepZ *= stepMax / stepLen }
-    s.foIntroNudgeX += stepX; s.foIntroNudgeZ += stepZ
+    introNudgeSpring(s, s.fox - baseX, s.foz - baseZ, dt, SURVIVE_NUDGE_W, SURVIVE_NUDGE_V, SURVIVE_NUDGE_A)   // (it passes fast, so its dodges are a little quicker than the Follow intro's)
     s.fox = baseX + s.foIntroNudgeX; s.foz = baseZ + s.foIntroNudgeZ
     keepOrbOutOfTrunks(s)
     s.foh = h
@@ -1758,7 +1777,7 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     while (j < last && hypot(s.foPathX[j] - s.fox, s.foPathZ[j] - s.foz) < lookD) j++
     val tx = s.foPathX[j]; val tz = s.foPathZ[j]
     val err = if (s.foGhost > 0.0) wrapPi(s.foGhostH - s.foh) else wrapPi(atan2(-(tx - s.fox), -(tz - s.foz)) - s.foh)
-    val goal = (err * 2.5).coerceIn(-rate, rate) * (if (s.foGhost > 0.0) 0.7 else 1.0)
+    val goal = (err * FOLLOW_ESCAPE_GAIN).coerceIn(-rate, rate) * (if (s.foGhost > 0.0) 0.7 else 1.0)
     // A way it cannot turn into (the target stays far off its heading: it would only circle at full turn, as the run log showed for 3 s) is given up.
     s.foPathErrT = if (s.foGhost <= 0.0 && s.foPathN > 2 && abs(err) > 1.0) s.foPathErrT + dt else 0.0
     s.foOmega += (goal - s.foOmega).coerceIn(-FOLLOW_ESCAPE_ACCEL * dt, FOLLOW_ESCAPE_ACCEL * dt)
