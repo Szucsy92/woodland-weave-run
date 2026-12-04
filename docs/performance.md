@@ -20,3 +20,12 @@ A hatás-szintek sorrendje (`pp.lite`, mindig a legalacsonyabb felbontáson, tar
 ## Finomhangoló csúszkák
 
 A csúszkák közepe (0) a tervezett erősség (1×), +100 a 1,5×. Lefelé az erősség a végtől mért távolság négyzetével esik (-50 → 0,25×), és -100-on pontosan 0: az effekt kikapcsol ("Off"), a hozzá tartozó passzok (bloom, árnyéktérkép, fénysugár, DoF, mozgáselmosás) le sem futnak (küszöb: 0,01). Régi mentett értékek (0,5×) a csúszkán kb. -29%-ra esnek.
+
+## Automatikus beállítás az eszközhöz
+
+A skálázó (felbontás + `pp.lite` szintek) már futás közben az eszközhöz állítja a terhelést; most a tanult szintet meg is jegyzi:
+
+- Egy szint (felbontás, lite) 12 s stabil futás után a `perf` beállításokba kerül; a következő indulás onnan kezd, nem kell minden indításkor akadással újra megtanulnia. Mentés nélkül a gyenge-eszköz becslés (kevés memória / mag) dönt.
+- Az indulás utáni 2,5 s (világépítés, shader-bemelegedés) nem számít bele a lassulásba.
+- A mentett szint csak kiindulópont: a mentett felbontás fölé 120 s után újra felkapaszkodik, ha az eszköz bírja (pl. lehűlt), és 8 s könnyű képkocka után az effektek is visszajönnek szintenként. Ha romlik a helyzet (hő), újra lejjebb lép.
+- A felhasználó csúszkái ettől függetlenül a kívánt erősséget adják; az automatika csak ezen felül vesz el, ha az eszköz nem bírja.
