@@ -37,3 +37,8 @@ A szél a lombok mozgatása a csúcspont-shaderben (3 `sin` csúcspontonként, c
 ## Menü
 
 A főmenüben a kiválasztott módról egy sor leírás látszik. A Graphics blokk tartalmazza a "Tree sway" kapcsolót és egy állapotsort (`PerfStatus.eased`): "Auto: full quality" vagy "Auto: eased a little to keep it smooth", hogy a gyengébb telefonon lekapcsolt effektek ne hibának tűnjenek. A "Reset to 0" felirata "Reset".
+
+## Indítás és panelek
+
+- Futást csak valódi koppintás indít: a panel melletti oldalsó sávokban (`startTapZone`), nem a panel feletti/alatti részen, nem a képernyő szélén (24 dp: vissza-gesztus) és nem a felső/alsó 15%-ban (értesítési és navigációs sáv). 12 dp-nél többet mozgó ujj (húzás), több ujj vagy 450 ms-nál hosszabb nyomás nem indít. A körbenézés húzása a menüben változatlan.
+- Ha a beállítások panel nyitva van, a HUD (táv, iránytű, szünet gomb) nem látszik, így a panel teteje nem lóg bele.

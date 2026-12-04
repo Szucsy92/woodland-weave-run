@@ -78,6 +78,7 @@ import com.woodlandweave.run.update.describeUpdateEvent
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.hypot
 
 // The forest palette and glass look from styles.css.
 // oklch(0.94 .004 290), oklch(0.77 .015 290), oklch(0.36 .009 290 / .3), oklch(0.87 .01 290 / .2)
@@ -154,6 +155,13 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                         val look = uiNow.phase == Phase.MENU || uiNow.phase == Phase.FALLEN || uiNow.pause == PauseState.PAUSED
                         val startX = down.position.x
                         var moved = false
+                        // A run starts only from a real tap beside the panel: not from the strip above or below it, nor the screen edges (the status bar,
+                        // the navigation bar and the back gesture live there), and not from a swipe or a long press.
+                        val dp = density
+                        val inStartZone = startTapZone(down.position.x, down.position.y, size.width.toFloat(), size.height.toFloat(), dp)
+                        val downAt = down.uptimeMillis
+                        var slop = false
+                        var upAt = downAt
                         fun apply(x: Float) {
                             if (look) {
                                 val dx = x - startX
@@ -167,11 +175,14 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                         while (true) {
                             val ev = awaitPointerEvent(PointerEventPass.Final)
                             val c = ev.changes.firstOrNull() ?: break
+                            if (ev.changes.size > 1) slop = true
+                            if (hypot(c.position.x - down.position.x, c.position.y - down.position.y) > 12f * dp) slop = true
+                            upAt = c.uptimeMillis
                             if (!c.pressed) break
                             apply(c.position.x)
                         }
                         engine.touch = 0.0
-                        if (look && !moved && uiNow.phase.let { it == Phase.MENU || it == Phase.FALLEN } && uiNow.pause == PauseState.NONE && !settingsNow) engine.start()
+                        if (look && inStartZone && !slop && upAt - downAt <= 450L && !moved && uiNow.phase.let { it == Phase.MENU || it == Phase.FALLEN } && uiNow.pause == PauseState.NONE && !settingsNow) engine.start()
                     }
                 },
         ) {
@@ -180,9 +191,10 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             val power = ui.power ?: ui.leavingPower
             if (power != null) PowerFrame(power, active = ui.power != null)
 
-            if (!inGallery && (running || ui.phase == Phase.FALLING)) Hud(ui)
-            if (!inGallery && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW) OrbCompass(engine)
-            if (!inGallery && running && ui.pause == PauseState.NONE) PauseButton(onClick = engine::pause)
+            // (the settings panel reaches up to where the HUD is: with it open the HUD is not shown, so the two never overlap)
+            if (!inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING)) Hud(ui)
+            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW) OrbCompass(engine)
+            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE) PauseButton(onClick = engine::pause)
             val panel = when { inGallery -> null; settingsOpen -> PanelKind.SETTINGS; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
             PanelHost(
                 panel, ui, actions, updates, fxDrag, { fxDrag = it },
@@ -194,6 +206,15 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
         }
       }
     }
+}
+
+/**
+ * Where a tap may start a run: beside the centred panel (so not the strip above and below it), clear of the screen edges (back gesture) and of the top and
+ * bottom 15% (status bar, navigation bar, their swipes). [density] converts the dp margins.
+ */
+internal fun startTapZone(x: Float, y: Float, w: Float, h: Float, density: Float): Boolean {
+    val centre = w / 2f; val halfPanel = (176f + 14f) * density; val edge = 24f * density
+    return (x < centre - halfPanel || x > centre + halfPanel) && x > edge && x < w - edge && y > h * 0.15f && y < h * 0.85f
 }
 
 // ---- glass pieces ------------------------------------------------------------------------------
