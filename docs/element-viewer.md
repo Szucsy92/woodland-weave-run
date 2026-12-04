@@ -11,7 +11,9 @@ Estimates: nothing was compiled or run on the device.
 - **Elements:** Forest (everything), Oak / Pine / Ancient, the four power-up orbs, the Follow orb, Gate, Day gate, Spore spiral, Fairy ring, Black hole. The buttons use the settings' own
   chip look with a small picture drawn from the game's colours and shapes (the orb's glass sphere, the gate's ring, ...).
 - **Tap:** a tap on the screen touches the element as in the game: a power-up orb stays where it hovers and its pickup runs as in a run (its sound, the frame,
-  its screen effects, the Shockwave's rings with their sound, for `POWERUP_DURATION`, then its fading and sound); the relics chime, the gates ring.
+  its screen effects, the Shockwave's rings with their sound, for `POWERUP_DURATION`, then its fading and sound), and on the trees round it as in a run: the
+  Shockwave shoves the trunks ahead of it (away from the camera) into the depth (`sweepShockwave`; they come back once it is over), the Ghost turns the
+  forest see-through (`ghostK`); the relics chime, the gates ring.
 - **Looks as the GameStudio game view:** no depth of field and no motion blur; the fog (and the reach of the trees) is pushed back by the camera's distance
   less 8 m (`Gallery.fogPush`); no Christmas snow; the lamp stands where a runner would look at the element from (6 m off, head height), not on the
   camera; the forest stays round every element, the power-up orbs included: only a small clearing round it (an orb 4 m, the Follow orb 6.5 m, a relic
@@ -21,9 +23,9 @@ Estimates: nothing was compiled or run on the device.
   game view frames it (gate 15 m, day gate 15 m from above, black hole 24 m, relics 12 m, the trees whole from 32 m, a power-up orb 3.6 m).
 - **Follow orb:** it hovers in place, in the open spot of the densest grove near the origin (the trunks round it stay; none within 6.5 m, the camera turns round it at
   4.2 m, as near as for the other orbs), as the GameStudio game view shows it. A tap: it slides apart and together as on a catch (`FOLLOW_CATCH_FX`), then the lens kick, its sound and the drone's
-  surge, and it runs ONE loop that ends where it hovered: out to a trunk ahead (away from the camera, 5..12 m off), once round it close to the bark
-  (1.3 m) and back, fast (up to 15 m/s in the middle, from and back to rest); with no fitting trunk, round an open point ~7 m ahead (`Gallery.fleePath`
-  tries the trunks ahead and open points and takes the first loop that keeps clear of every bark; `Gallery.Flee` runs it). The camera is as near as for
+  surge, and it runs ONE loop that ends where it hovered: out to a trunk (4..14 m off; ahead, away from the camera, first, then to the side), once round it close
+  to the bark (0.85..2 m) and back, fast (up to 15 m/s in the middle, from and back to rest). It always rounds a trunk: only with no trunk within reach that
+  it could pass does it round an open point ~7 m ahead (`Gallery.fleePath`; `Gallery.Flee` runs it, `Flee.round` is the trunk, kept on show while it runs). The camera is as near as for
   the other orbs (4.2 m). Its drone is on all the while (by the
   distance and the side, the camera being the ear; the distance is scaled by 0.6 because the viewer's camera is farther than a runner).
 - Tests: `GalleryTest` (layers, a place for every element, the tree species, the route's clearance, closure and smoothness, the run-off's clearance and its way back).

@@ -211,7 +211,8 @@ object Gallery {
      * and comes back to where it hovered. [at] gives the place at a time since the tap; false once it is back.
      * The way is a dense polyline that ends where it began; it is run with a speed that rises from 0 and falls back to 0 (no jolt at either end).
      */
-    class Flee(private val xs: DoubleArray, private val zs: DoubleArray, top: Double) {
+    class Flee(private val xs: DoubleArray, private val zs: DoubleArray, top: Double, val round: Tree? = null) {
+        // [round]: the trunk it runs round (null: round open ground); the viewers keep it on show while the orb runs
         private val cum = DoubleArray(xs.size).also { c -> for (k in 1 until xs.size) c[k] = c[k - 1] + hypot(xs[k] - xs[k - 1], zs[k] - zs[k - 1]) }
         val length: Double get() = cum[cum.size - 1]
         /** The time of the run: its top speed [top] in the middle, half of it on average. */
@@ -233,38 +234,46 @@ object Gallery {
     }
 
     /**
-     * The way the orb runs off from (x0, z0), roughly along (dx, dz) (away from the camera): ONE loop that ends where it began. Out to a trunk ahead
-     * (5..12 m away, within 70 degrees), round it close to the bark ([FLEE_ROUND] m) and back; with no such trunk, round a point [FLEE_REACH] m ahead
-     * on a circle of [FLEE_LOOP] m. Every point of the loop keeps clear of the other trunks ([trees]: the ones that can be seen).
+     * The way the orb runs off from (x0, z0), roughly along (dx, dz) (away from the camera): ONE loop that ends where it began, ALWAYS round a trunk.
+     * Out to a trunk (4..14 m away; the ones ahead first, then the ones to the side, then any), round it close to the bark and back. Every point of
+     * the way keeps clear of the other trunks ([trees]: the ones that can be seen); the loop round the trunk tries a few radii for that. Only with no
+     * trunk at all within reach does it run round a point [FLEE_REACH] m ahead on a circle of [FLEE_LOOP] m.
      */
     fun fleePath(trees: List<Tree>, x0: Double, z0: Double, dx: Double, dz: Double): Flee {
         val dl = hypot(dx, dz).takeIf { it > 1e-6 } ?: 1.0
         val ax = dx / dl; val az = dz / dl
-        // candidates for what it runs round: the trunks ahead (best first), then open points ahead
-        class C(val x: Double, val z: Double, val r: Double, val tree: Tree?, val score: Double)
+        class C(val t: Tree, val score: Double)
         val cands = ArrayList<C>()
         for (t in trees) {
             val rx = t.x - x0; val rz = t.z - z0; val d = hypot(rx, rz)
-            if (d < 5.0 || d > 12.0) continue
+            if (d < 4.0 || d > 14.0) continue
             val cosA = (rx * ax + rz * az) / d
-            if (cosA < cos(70.0 * PI / 180.0)) continue
-            cands += C(t.x, t.z, 0.45 * t.scale + FLEE_ROUND, t, (1.0 - cosA) * 6.0 + d * 0.15)
-        }
-        for (deg in intArrayOf(0, 25, -25, 50, -50)) for (reach in doubleArrayOf(FLEE_REACH, FLEE_REACH - 1.5, FLEE_REACH + 1.5)) {
-            val a = deg * PI / 180.0
-            val ux = ax * cos(a) - az * sin(a); val uz = ax * sin(a) + az * cos(a)
-            cands += C(x0 + ux * reach, z0 + uz * reach, FLEE_LOOP, null, 100.0 + abs(deg) * 0.05 + abs(reach - FLEE_REACH))
+            // ahead and about 8 m off is best; to the side is fine; behind (towards the camera) only if nothing else will do
+            cands += C(t, (1.0 - cosA) * 4.0 + abs(d - 8.0) * 0.3 + (if (cosA < -0.2) 20.0 else 0.0))
         }
         cands.sortBy { it.score }
-        var bestPath: Pair<DoubleArray, DoubleArray>? = null; var bestClear = -Double.MAX_VALUE
-        for (c in cands.take(24)) {
-            val path = loopRound(trees, x0, z0, c.x, c.z, c.r, c.tree)
-            val clear = clearance(path, trees, c.tree)
-            if (clear >= FLEE_CLEAR - 0.4) { bestPath = path; break }
-            if (clear > bestClear) { bestClear = clear; bestPath = path }
+        var best: Pair<DoubleArray, DoubleArray>? = null; var bestClear = -Double.MAX_VALUE; var bestTree: Tree? = null
+        search@ for (c in cands.take(40)) for (r in doubleArrayOf(FLEE_ROUND, FLEE_ROUND - 0.45, FLEE_ROUND + 0.7)) {
+            val path = loopRound(trees, x0, z0, c.t.x, c.t.z, 0.45 * c.t.scale + r, c.t)
+            if (barkGap(path, c.t) < 0.5) continue   // the way out or back would cut through the very trunk it runs round
+            val clear = clearance(path, trees, c.t)
+            if (clear >= FLEE_CLEAR - 0.6) { best = path; bestTree = c.t; bestClear = clear; break@search }
+            if (clear > bestClear) { bestClear = clear; best = path; bestTree = c.t }
         }
-        val (ox, oz) = bestPath ?: loopRound(trees, x0, z0, x0 + ax * FLEE_REACH, z0 + az * FLEE_REACH, FLEE_LOOP, null)
-        return Flee(ox, oz, FLEE_SPEED)
+        // a trunk it only scrapes past is still better than an empty circle; one it would run through is not: then open ground ahead, as before
+        if (bestClear < 0.35) {
+            best = null; bestTree = null
+            var openClear = -Double.MAX_VALUE
+            for (deg in intArrayOf(0, 25, -25, 50, -50)) for (reach in doubleArrayOf(FLEE_REACH, FLEE_REACH - 1.5, FLEE_REACH + 1.5)) {
+                val an = deg * PI / 180.0
+                val ux = ax * cos(an) - az * sin(an); val uz = ax * sin(an) + az * cos(an)
+                val path = loopRound(trees, x0, z0, x0 + ux * reach, z0 + uz * reach, FLEE_LOOP, null)
+                val clear = clearance(path, trees, null)
+                if (clear > openClear) { openClear = clear; best = path }
+            }
+        }
+        val (ox, oz) = best!!
+        return Flee(ox, oz, FLEE_SPEED, bestTree)
     }
 
     /** One loop from (x0, z0) round (cx, cz) at [r] and back: the start, a full turn round the centre, the start again (a dense polyline). */
@@ -285,11 +294,20 @@ object Gallery {
         return Pair(ox, oz)
     }
 
-    /** The least room (m) between the way and a bark, the trunk it runs round included (that one at its own radius). */
+    /** The least room (m) between the way and the bark of the trunk it runs round. */
+    private fun barkGap(path: Pair<DoubleArray, DoubleArray>, round: Tree): Double {
+        val (xs, zs) = path
+        var worst = Double.MAX_VALUE
+        for (k in xs.indices) worst = min(worst, hypot(xs[k] - round.x, zs[k] - round.z) - 0.45 * round.scale)
+        return worst
+    }
+
+    /** The least room (m) between the way and a bark of the other trunks (the one it runs round is at its own radius, see [barkGap]). */
     private fun clearance(path: Pair<DoubleArray, DoubleArray>, trees: List<Tree>, round: Tree?): Double {
         val (xs, zs) = path
         var worst = Double.MAX_VALUE
         for (k in xs.indices) for (o in trees) {
+            if (o === round) continue
             val d = hypot(xs[k] - o.x, zs[k] - o.z) - 0.45 * o.scale
             if (d < worst) worst = d
         }

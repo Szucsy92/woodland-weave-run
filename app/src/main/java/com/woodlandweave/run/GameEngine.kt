@@ -460,7 +460,7 @@ class GameEngine(
         val s = sim
         if (id == null) {
             Gallery.item = null; Gallery.fogPush = 0f
-            orbs.clear(); gFollow = false; gFlee = null; gSingle = null
+            orbs.clear(); gFollow = false; gFlee = null; gSingle = null; ghostK = 0.0
             audio.setOrb(0f, 0f)
             activePower = null; leavingPower = null; lastRing = -1
             s.reset(s.difficulty, settings.mode, Phase.MENU)
@@ -470,7 +470,7 @@ class GameEngine(
         }
         val item = Gallery.byId(id) ?: return@post
         Gallery.item = item
-        orbs.clear(); gFollow = false; gFlee = null; gSingle = null; gBurstT = -1.0
+        orbs.clear(); gFollow = false; gFlee = null; gSingle = null; gBurstT = -1.0; ghostK = 0.0
         activePower = null; leavingPower = null; lastRing = -1   // a power-up tapped on the element before goes with it
         s.reset(s.difficulty, item.mode, Phase.RUNNING)
         previousPhase = Phase.RUNNING
@@ -570,7 +570,7 @@ class GameEngine(
         val highEye = c.ey - groundHeight(c.ex, c.ez) > 6.0
         val keep = ArrayList<Tree>(gBase.size)
         for (t in gBase) {
-            if (t === gSingle) { keep += t; continue }
+            if (t === gSingle || t === gFlee?.round) { keep += t; continue }   // (the trunk the Follow orb is running round stays on show)
             val species = min(2, floor(hash(floor(t.x).toInt(), floor(t.z).toInt(), 200) * 3).toInt())
             // what of it can be in the way: a camera down by the ground (an orb, a gate) sees under the broad crowns, so there it is the trunk (and a
             // pine's low branches); a camera up among the crowns (a whole tree, the forest from above) has every crown in its way
@@ -613,6 +613,13 @@ class GameEngine(
             lastRing = ring
             if (s.powerUpTime >= POWERUP_DURATION) { s.powerUp = null; s.powerUpTime = 0.0; lastRing = -1; onPowerUpEnd() }
         }
+        // ...and on the trees round it, as in a run: the Shockwave's rings shove the trunks ahead of it (away from the camera) into the depth, the Ghost
+        // turns the forest see-through. The trees the wave took come back once it is over (a tap shows it again).
+        if (s.powerUp == PowerUpType.SHOCKWAVE) sweepShockwave(s)
+        else if (s.cleared.isNotEmpty() && s.clearedAt.values.all { s.elapsed - it > SHOCKWAVE_DISSOLVE }) { s.cleared.clear(); s.clearedAt.clear() }
+        val ghostTarget = if (s.powerUp == PowerUpType.GHOST) smootherstep(POWERUP_DURATION - s.powerUpTime, 0.0, 1.6) else 0.0
+        ghostK += (ghostTarget - ghostK) * min(1.0, raw * (if (ghostTarget > ghostK) 7.0 else 5.0))
+        if (ghostK < .01) ghostK = 0.0
         // the camera: round the element, never under the ground; the lamp is the camera's own
         val c = camera
         val gy = groundHeight(gFx, gFz)
@@ -629,7 +636,7 @@ class GameEngine(
         val lx = c.ex - gFx; val lz = c.ez - gFz; val ll = hypot(lx, lz).takeIf { it > 1e-6 } ?: 1.0
         lampX = gFx + lx / ll * 6.0; lampZ = gFz + lz / ll * 6.0; lampY = groundHeight(lampX, lampZ) + 1.7; lampIntensity = 65.0
         Gallery.fogPush = max(0.0, gDist - 8.0).toFloat()
-        lean = 0.0; menuLook = 0.0; redMix = 0.0; dieRef = 0.0; ghostK = 0.0
+        lean = 0.0; menuLook = 0.0; redMix = 0.0; dieRef = 0.0
         audio.setMode(settings.sound, true)
         // the Follow orb has its drone from the start (as in a run): by the distance and the side it is on, with the surge at a tap
         var lv = 0f; var pan = 0f

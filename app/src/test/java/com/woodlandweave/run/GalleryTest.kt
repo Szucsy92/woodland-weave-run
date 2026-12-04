@@ -80,6 +80,12 @@ class GalleryTest {
             }
             assertTrue("through a trunk ($dx, $dz): $worst", worst > 0.3)
             assertTrue("it did not run off ($dx, $dz): $far", far > 5.0)
+            // round a trunk, not an empty circle: a full turn about the trunk it picked
+            val tr = f.round
+            assertTrue("it ran round no trunk ($dx, $dz)", tr != null)
+            var turn = 0.0; var t2 = 0.0; val q = DoubleArray(3); f.at(0.0, q); var a0 = kotlin.math.atan2(q[1] - tr!!.z, q[0] - tr.x)
+            while (f.at(t2, q)) { val a1 = kotlin.math.atan2(q[1] - tr.z, q[0] - tr.x); turn += wrap(a1 - a0); a0 = a1; t2 += 0.02 }
+            assertTrue("it did not go round the trunk ($dx, $dz): ${"%.2f".format(turn)} rad", kotlin.math.abs(turn) > 5.5)
             assertEquals(c.first, o[0], 1e-9); assertEquals(c.second, o[1], 1e-9)
         }
     }
