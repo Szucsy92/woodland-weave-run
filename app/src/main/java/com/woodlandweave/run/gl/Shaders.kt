@@ -1076,9 +1076,7 @@ void main() {
   float gl = glitch, bl = blur;
   if (uBoostFx > 0.001) {
     float edgeK = uBoostFx * smoothstep(0.30, 0.62, length(vec2((vUv.x - 0.5) * asp, vUv.y - 0.5)));
-    gl += edgeK * 0.85; bl += edgeK * 0.10;
-    // and the picture slides: a slow, soft sideways wave of the edge (the colour split alone is nearly invisible on the dark forest, there is little to split)
-    uv.x += edgeK * 0.007 * sin(uv.y * 13.0 + time * 3.2) + edgeK * 0.003 * sin(uv.y * 31.0 - time * 5.1);
+    gl += edgeK * 1.0; bl += edgeK * 0.10;   // the very glitch of a tree hit (the purple/green colour split below, no wave), at the edge, at a little over half a hit's peak (1.8)
   }
   vec3 c;
   if (bl < 0.001 && gl < 0.001) {
