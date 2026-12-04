@@ -256,6 +256,10 @@ class ForestAudio(private val context: Context) {
                     // Placed in space: equal-power pan, and the far ear hears it a hair later (OrbDrone.lag): both read the same table, the far one a few samples behind.
                     val dl = droneLv * OrbDrone.leftGain(dronePan); val dr = droneLv * OrbDrone.rightGain(dronePan)
                     val lagL = OrbDrone.lagLeft(dronePan); val lagR = OrbDrone.lagRight(dronePan)
+                    // Decided once per chunk, not per sample (the level is constant within a chunk): is the drone sounding, and where do the two ears read from.
+                    val droning = droneLv > 0.0005f
+                    var pl = dronePos - lagL; if (pl < 0) pl += drone.size
+                    var pr = dronePos - lagR; if (pr < 0) pr += drone.size
                     for (i in 0 until chunkFrames) {
                         var l = pcm[pos * 2].toFloat()
                         var r = pcm[pos * 2 + 1].toFloat()
@@ -270,14 +274,15 @@ class ForestAudio(private val context: Context) {
                         }
                         lpL += a * (l - lpL); lpR += a * (r - lpR)
                         var dvL = 0f; var dvR = 0f
-                        if (droneLv > 0.0005f) {
-                            var pl = dronePos - lagL; if (pl < 0) pl += drone.size
-                            var pr = dronePos - lagR; if (pr < 0) pr += drone.size
-                            dvL = drone[pl].toFloat() * dl; dvR = drone[pr].toFloat() * dr
+                        if (droning) {
+                            dvL = drone[pl].toFloat() * dl; dvR = if (pr == pl && dr == dl) dvL else drone[pr].toFloat() * dr   // (straight ahead: one read, one limiter)
+                            if (++pl >= drone.size) pl = 0
+                            if (++pr >= drone.size) pr = 0
+                            if (++dronePos >= drone.size) dronePos = 0
                         }
-                        if (++dronePos >= drone.size) dronePos = 0
-                        out[i * 2] = (lpL * gain + soft(dvL)).toInt().coerceIn(-32768, 32767).toShort()
-                        out[i * 2 + 1] = (lpR * gain + soft(dvR)).toInt().coerceIn(-32768, 32767).toShort()
+                        val sL = soft(dvL); val sR = if (dvR == dvL) sL else soft(dvR)
+                        out[i * 2] = (lpL * gain + sL).toInt().coerceIn(-32768, 32767).toShort()
+                        out[i * 2 + 1] = (lpR * gain + sR).toInt().coerceIn(-32768, 32767).toShort()
                         if (++pos >= frames) pos = 0
                     }
                     if (fadeSrc != null && fadeDone >= fadeTotal) oldPcm = null
