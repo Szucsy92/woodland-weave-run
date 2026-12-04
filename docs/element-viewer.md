@@ -10,8 +10,9 @@ Estimates: nothing was compiled or run on the device.
   the camera can turn all round it. The camera orbits the element: one finger turns, two fingers zoom (limits per element).
 - **Elements:** Forest (everything), Oak / Pine / Ancient, the four power-up orbs, the Follow orb, Gate, Day gate, Spore spiral, Fairy ring, Black hole. The buttons use the settings' own
   chip look with a small picture drawn from the game's colours and shapes (the orb's glass sphere, the gate's ring, ...).
-- **Tap:** a tap on the screen touches the element as in the game: the orbs fade and form again with the pickup sound, the relics chime, the gates ring, the Follow orb gets its lens kick and
-  the drone's surge.
+- **Tap:** a tap on the screen touches the element as in the game: a power-up orb stays where it hovers and its pickup runs as in a run (its sound, the frame,
+  its screen effects, the Shockwave's rings with their sound, for `POWERUP_DURATION`, then its fading and sound); the relics chime, the gates ring.
+- **Sharp:** the viewer has no depth of field and no motion blur (the element is never the focus a runner's depth of field is set for), as the GameStudio game view.
 - **Follow orb:** it hovers in place, in the open spot of the densest grove near the origin (the trunks round it stay; none within 6.5 m, the camera turns round it at
   ~5 m), as the GameStudio game view shows it. A tap: it slides apart and together as on a catch (`FOLLOW_CATCH_FX`), then the lens kick, its sound and the drone's
   surge, and it dashes off to a trunk ahead (away from the camera, 5..14 m off, with room round it), runs once round it close to the bark (1.3 m) and

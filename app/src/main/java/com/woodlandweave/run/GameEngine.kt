@@ -460,6 +460,7 @@ class GameEngine(
             Gallery.item = null
             orbs.clear(); gFollow = false; gFlee = null; gSingle = null
             audio.setOrb(0f, 0f)
+            activePower = null; leavingPower = null; lastRing = -1
             s.reset(s.difficulty, settings.mode, Phase.MENU)
             keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU
             publish(force = true)
@@ -468,6 +469,7 @@ class GameEngine(
         val item = Gallery.byId(id) ?: return@post
         Gallery.item = item
         orbs.clear(); gFollow = false; gFlee = null; gSingle = null; gBurstT = -1.0
+        activePower = null; leavingPower = null; lastRing = -1   // a power-up tapped on the element before goes with it
         s.reset(s.difficulty, item.mode, Phase.RUNNING)
         previousPhase = Phase.RUNNING
         val spot = Gallery.locate(id) ?: Gallery.Spot(0.0, 0.0)
@@ -503,8 +505,10 @@ class GameEngine(
         val s = sim
         when {
             item.power != null -> {
-                val o = orbs.firstOrNull()
-                if (o != null && o.taken == null) { o.taken = s.elapsed; audio.cue(Cue.GHOST); buzz(35, 30, 60) }
+                // as on a pickup, but the orb stays where it hovers: its sound, its frame and its screen effects for the 5 s, then its fading (galleryFrame)
+                val type = item.power
+                s.powerUp = type; s.powerUpTime = 0.0
+                onPowerUp(type)
             }
             item.id == "follow" -> if (gFlee == null) {
                 // as on a catch: it slides apart and together, then the lens kicks and it scurries off away from the camera, round the trunks, and comes back
@@ -549,11 +553,13 @@ class GameEngine(
             s.fox = gTmp[0]; s.foz = gTmp[1]
         }
         if (s.foKick >= 0) { s.foKick += raw; if (s.foKick >= GATE_KICK_TIME) s.foKick = -1.0 }
-        // a power-up orb that was tapped fades, and a new one forms where it was
-        val o = orbs.firstOrNull()
-        if (o != null) {
-            val t = o.taken
-            if (t != null && s.elapsed - t > 0.9) { orbs.clear(); orbs += Orb(o.p) }
+        // a tapped power-up runs its time (its screen effects, the Shockwave's rings with their sound) and then fades, as in a run
+        if (s.powerUp != null) {
+            s.powerUpTime += raw
+            val ring = if (s.powerUp == PowerUpType.SHOCKWAVE) min(SHOCKWAVE_RINGS - 1, floor(s.powerUpTime / SHOCKWAVE_GAP).toInt()) else -1
+            if (ring > lastRing && ring > 0) audio.cue(Cue.RING)
+            lastRing = ring
+            if (s.powerUpTime >= POWERUP_DURATION) { s.powerUp = null; s.powerUpTime = 0.0; lastRing = -1; onPowerUpEnd() }
         }
         // the camera: round the element, never under the ground; the lamp is the camera's own
         val c = camera
