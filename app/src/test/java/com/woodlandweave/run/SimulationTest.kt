@@ -620,4 +620,15 @@ class SimulationTest {
         val s = Simulation(); introNudgeSpring(s, 5.0, 5.0, 0.0, 3.0, 1.8, 5.0)
         assertEquals(0.0, s.foIntroNudgeX, 0.0)                                              // a zero step does nothing
     }
+
+    @Test fun redLightAndThreatStartHalfASecondAfterTheSurviveOrbIsGone() {
+        val rushEnd = SURVIVE_ORB_START + SURVIVE_ORB_TIME
+        assertEquals(rushEnd + SURVIVE_RED_DELAY, LIGHTS_DIE + DARK_PAUSE, 1e-9)
+        val s = Simulation()
+        s.reset(Difficulty.values()[0], GameMode.SURVIVE, Phase.MENU)
+        s.phase = Phase.RUNNING; s.surviveTime = rushEnd + 0.4
+        assertEquals(SurviveStage.DARK, surviveStage(s))
+        s.surviveTime = rushEnd + 0.55
+        assertEquals(SurviveStage.RED, surviveStage(s))
+    }
 }
