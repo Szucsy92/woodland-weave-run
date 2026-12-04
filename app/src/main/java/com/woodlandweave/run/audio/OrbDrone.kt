@@ -1,6 +1,7 @@
 package com.woodlandweave.run.audio
 
 import kotlin.math.PI
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.tanh
@@ -44,12 +45,24 @@ object OrbDrone {
         return out
     }
 
-    /** How loud the orb is for a gap in metres: 1.08 at [NEAR_M] or nearer, 0 at [FAR_M] and beyond, and a curve between (u^2.8: it fades out in a long arc, hardly there at the cruise gap, clearly louder with every metre nearer). */
-    fun level(gap: Double): Float {
-        val u = ((FAR_M - gap) / (FAR_M - NEAR_M)).coerceIn(0.0, 1.0)
-        // a long, curved tail (it eases out to nothing at FAR_M, no cut), and right at a catch / near catch (3 m or less) a little louder: up to 1.08
-        val bonus = 0.08 * ((NEAR_M + 2.0 - gap) / 2.0).coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
-        return (u.pow(2.8) + bonus).toFloat()
+    /** The very quiet tail: how far it still reaches (m), and its share of the level; it eases out to nothing there (zero slope), so there is no cut. */
+    const val TAIL_M = 26.0
+    private const val TAIL_GAIN = 0.08
+    /** After a catch, while the orb runs off ([fx] 1 -> 0): the range grows by this much (m) and it is this much louder. */
+    private const val RUN_RANGE = 8.0
+    private const val RUN_LOUDER = 0.2
+    private const val MAX = 1.3f
+
+    /**
+     * How loud the orb is for a gap in metres: a core that is hardly there at the cruise gap and swells clearly as it comes near (0 at [FAR_M], u^2.8), plus a
+     * quiet tail that eases out to nothing at [TAIL_M] (the orb is still faintly heard, and the sound never ends in a cut); 1.08 at [NEAR_M] or nearer.
+     * [fx] 0..1 is the catch and the run-off after it: louder by up to 20 %, and heard [RUN_RANGE] m farther.
+     */
+    fun level(gap: Double, fx: Double = 0.0): Float {
+        val k = fx.coerceIn(0.0, 1.0)
+        val u = ((FAR_M + 4.0 * k - gap) / (FAR_M + 4.0 * k - NEAR_M)).coerceIn(0.0, 1.0)
+        val v = ((TAIL_M + RUN_RANGE * k - gap) / (TAIL_M + RUN_RANGE * k - NEAR_M)).coerceIn(0.0, 1.0)
+        return min(MAX, ((u.pow(2.8) + TAIL_GAIN * v * v) * (1.0 + RUN_LOUDER * k)).toFloat())
     }
 
     /** Survive, with the red light on: the orb is behind him, unseen. [CHASE_BASE] of the level while the light is calm (0: silent), up to 1 when a tree hit (threat 1) makes it flare, and back down as the light does. */

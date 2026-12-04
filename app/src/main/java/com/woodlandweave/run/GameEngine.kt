@@ -345,7 +345,9 @@ class GameEngine(
         var orbLv = 0f; var orbPan = 0f
         if (followOrbShown(s)) {
             val dx = s.fox - s.x; val dz = s.foz - s.z; val g = hypot(dx, dz)
-            orbLv = OrbDrone.level(g); orbPan = OrbDrone.pan(dx * cos(s.heading) - dz * sin(s.heading), g)
+            // a catch and the run-off after it (6 s, easing out): louder and heard farther
+            val fx = if (s.foCaughtT >= 0.0) 1.0 else (s.foRunT / FOLLOW_CATCH_RUN).coerceIn(0.0, 1.0)
+            orbLv = OrbDrone.level(g, fx); orbPan = OrbDrone.pan(dx * cos(s.heading) - dz * sin(s.heading), g)
         }
         if (surviveOn(s)) orbLv = max(orbLv, OrbDrone.chaseLevel(redMix, s.threat))
         audio.setOrb(orbLv, orbPan)
