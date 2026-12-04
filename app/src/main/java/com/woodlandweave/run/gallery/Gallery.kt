@@ -44,7 +44,7 @@ object Gallery {
         GalleryItem("orb-freezer", "Freezer", "orb-freezer", setOf("orbs"), GameMode.FREEROAM, 4.2, 0.12, 1.15, PowerUpType.FREEZER),
         GalleryItem("orb-ghost", "Ghost", "orb-ghost", setOf("orbs"), GameMode.FREEROAM, 4.2, 0.12, 1.15, PowerUpType.GHOST),
         GalleryItem("orb-shock", "Shockwave", "orb-shock", setOf("orbs"), GameMode.FREEROAM, 4.2, 0.12, 1.15, PowerUpType.SHOCKWAVE),
-        GalleryItem("follow", "Follow orb", "follow", setOf("trees", "shadows", "orbs"), GameMode.FOLLOW, 13.0, 0.30, 1.3),
+        GalleryItem("follow", "Follow orb", "follow", setOf("trees", "shadows", "orbs"), GameMode.FOLLOW, 5.0, 0.14, 1.15),
         GalleryItem("gate", "Gate", "gate", setOf("gates"), GameMode.FREEROAM, 13.0, 0.10, 4.5),
         GalleryItem("daygate", "Day gate", "daygate", setOf("daygates"), GameMode.FREEROAM, 11.0, 0.55, 0.2),
         GalleryItem("relic-spiral", "Spore spiral", "relic-spiral", setOf("relics"), GameMode.FREEROAM, 9.0, 0.30, 1.4),
@@ -197,6 +197,86 @@ object Gallery {
             }
         }
     }
+
+    /**
+     * The Follow orb's run-off in the viewer (and in the GameStudio game view): it hovers in place; a tap makes it slide apart and together as on a
+     * catch ([FOLLOW_CATCH_FX]), then the lens kicks and it scurries off away from the camera, weaving round the trunks in its way, stops, and comes
+     * back the same way to where it hovered. [at] gives the place at a time since the tap; false once it is back.
+     */
+    class Flee(private val xs: DoubleArray, private val zs: DoubleArray) {
+        private val outT = (xs.size - 1) * FLEE_DT
+        private val endT = FOLLOW_CATCH_FX + outT + FLEE_STAY + FLEE_BACK
+        /** Has the lens kick (the orb formed again and set off) happened by [t]? */
+        fun kicked(t: Double) = t >= FOLLOW_CATCH_FX
+        fun at(t: Double, out: DoubleArray): Boolean {
+            val u = t - FOLLOW_CATCH_FX
+            val f = when {
+                u <= 0.0 -> 0.0
+                u < outT -> u / FLEE_DT
+                u < outT + FLEE_STAY -> (xs.size - 1).toDouble()
+                t < endT -> { val k = ((u - outT - FLEE_STAY) / FLEE_BACK).coerceIn(0.0, 1.0); (xs.size - 1) * (1.0 - k * k * (3 - 2 * k)) }
+                else -> { out[0] = xs[0]; out[1] = zs[0]; return false }
+            }
+            val i = floor(f).toInt().coerceIn(0, xs.size - 1); val j = min(i + 1, xs.size - 1); val w = f - i
+            out[0] = xs[i] + (xs[j] - xs[i]) * w; out[1] = zs[i] + (zs[j] - zs[i]) * w
+            return true
+        }
+    }
+
+    /**
+     * The way the orb scurries off from (x0, z0), starting along (dx, dz): it speeds up to [FLEE_SPEED], steers round every trunk ahead of it (the nearer,
+     * the harder, to the side it is already on) and never comes nearer to a bark than [FLEE_CLEAR], with a turning rate it can really have.
+     */
+    fun fleePath(trees: List<Tree>, x0: Double, z0: Double, dx: Double, dz: Double): Flee {
+        val n = (FLEE_OUT / FLEE_DT).toInt()
+        val xs = DoubleArray(n + 1); val zs = DoubleArray(n + 1)
+        var x = x0; var z = z0
+        val dl = hypot(dx, dz).takeIf { it > 1e-6 } ?: 1.0
+        val ax = dx / dl; val az = dz / dl
+        var h = atan2(ax, az)
+        var v = 0.0
+        xs[0] = x; zs[0] = z
+        for (k in 1..n) {
+            v = min(FLEE_SPEED, v + FLEE_ACCEL * FLEE_DT)
+            // the wanted way: away from the camera, bent round the trunks ahead
+            var wx = ax; var wz = az
+            val fx = sin(h); val fz = cos(h)
+            for (t in trees) {
+                val rx = t.x - x; val rz = t.z - z
+                val ahead = rx * fx + rz * fz
+                if (ahead < -0.5 || ahead > FLEE_LOOK) continue
+                val side = rx * fz - rz * fx            // > 0: the trunk is on the right
+                val need = 0.45 * t.scale + FLEE_CLEAR
+                if (abs(side) > need + 2.0) continue
+                val k2 = (1.0 - ahead.coerceAtLeast(0.0) / FLEE_LOOK).let { it * it } * 2.2
+                val away = if (side >= 0.0) -1.0 else 1.0   // steer to the other side of it
+                wx += fz * away * k2; wz += -fx * away * k2
+            }
+            val want = atan2(wx, wz)
+            var dh = want - h
+            while (dh > PI) dh -= 2 * PI
+            while (dh < -PI) dh += 2 * PI
+            h += dh.coerceIn(-FLEE_TURN * FLEE_DT, FLEE_TURN * FLEE_DT)
+            x += sin(h) * v * FLEE_DT; z += cos(h) * v * FLEE_DT
+            // never through a bark
+            for (t in trees) {
+                val ex = x - t.x; val ez = z - t.z; val d = hypot(ex, ez); val need = 0.45 * t.scale + FLEE_CLEAR * 0.7
+                if (d < need && d > 1e-6) { x = t.x + ex / d * need; z = t.z + ez / d * need }
+            }
+            xs[k] = x; zs[k] = z
+        }
+        return Flee(xs, zs)
+    }
+
+    const val FLEE_DT = 0.05
+    const val FLEE_OUT = 1.8       // how long it runs off (s)
+    const val FLEE_SPEED = 9.0     // m/s
+    const val FLEE_ACCEL = 14.0    // m/s^2
+    const val FLEE_TURN = 4.5      // rad/s at most
+    const val FLEE_LOOK = 7.0      // how far ahead it sees a trunk (m)
+    const val FLEE_CLEAR = 1.2     // the room it keeps from a bark (m)
+    const val FLEE_STAY = 1.0      // it waits there (s)...
+    const val FLEE_BACK = 2.2      // ...and comes back in this long (s)
 
     /** The smallest distance (in trunk radii units used above: centre distance minus the clear margin) from any trunk to the curve; negative = through one. */
     fun routeClearance(route: Route, trees: List<Tree>): Double {

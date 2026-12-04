@@ -66,4 +66,21 @@ class GalleryTest {
         }
         assertTrue("a sharp turn: $worst rad per 0.5 m", worst < 1.0)
     }
+
+    @Test fun followRunOffKeepsClearOfTheTrunksAndComesBack() {
+        val trees = treesAround(0, 0)
+        val c = Gallery.groveCentre(trees, 0.0, 0.0)
+        val round = trees.filter { kotlin.math.hypot(it.x - c.first, it.z - c.second) > 6.5 }
+        for ((dx, dz) in listOf(1.0 to 0.0, 0.0 to 1.0, -0.7 to 0.7, 0.3 to -1.0)) {
+            val f = Gallery.fleePath(round, c.first, c.second, dx, dz)
+            val o = DoubleArray(3); var t = 0.0; var worst = Double.MAX_VALUE; var far = 0.0
+            while (f.at(t, o)) {
+                for (tr in round) worst = minOf(worst, kotlin.math.hypot(o[0] - tr.x, o[1] - tr.z) - 0.45 * tr.scale)
+                far = maxOf(far, kotlin.math.hypot(o[0] - c.first, o[1] - c.second)); t += 0.05
+            }
+            assertTrue("through a trunk ($dx, $dz): $worst", worst > 0.3)
+            assertTrue("it did not run off ($dx, $dz): $far", far > 8.0)
+            assertEquals(c.first, o[0], 1e-9); assertEquals(c.second, o[1], 1e-9)
+        }
+    }
 }

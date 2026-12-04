@@ -12,8 +12,9 @@ Estimates: nothing was compiled or run on the device.
   chip look with a small picture drawn from the game's colours and shapes (the orb's glass sphere, the gate's ring, ...).
 - **Tap:** a tap on the screen touches the element as in the game: the orbs fade and form again with the pickup sound, the relics chime, the gates ring, the Follow orb gets its lens kick and
   the drone's surge.
-- **Follow orb:** it does not run off in a straight line. It follows a closed curve (`Gallery.buildRoute`) that weaves between the trunks of the densest grove near the origin: the
-  curve passes the trunks alternately on the inside and the outside (a Catmull-Rom curve through waypoints beside the trunks), is relaxed so that every point keeps clear of every
-  trunk, and the orb goes round it at 6 m/s, so it keeps coming back. Its drone is on from the start (by the distance and the side, the camera being the ear; the distance is
-  scaled by 0.6 because the viewer's camera is farther than a runner), and a tap gives the surge.
-- Tests: `GalleryTest` (layers, a place for every element, the tree species, the route's clearance, closure and smoothness).
+- **Follow orb:** it hovers in place, in the open spot of the densest grove near the origin (the trunks round it stay; none within 6.5 m, the camera turns round it at
+  ~5 m), as the GameStudio game view shows it. A tap: it slides apart and together as on a catch (`FOLLOW_CATCH_FX`), then the lens kick, its sound and the drone's
+  surge, and it scurries off away from the camera, weaving round the trunks in its way (`Gallery.fleePath`: up to 9 m/s, it steers round every trunk ahead
+  and keeps 1.2 m from the bark), stops for a second and comes back the same way to where it hovered (`Gallery.Flee`). Its drone is on all the while (by the
+  distance and the side, the camera being the ear; the distance is scaled by 0.6 because the viewer's camera is farther than a runner).
+- Tests: `GalleryTest` (layers, a place for every element, the tree species, the route's clearance, closure and smoothness, the run-off's clearance and its way back).

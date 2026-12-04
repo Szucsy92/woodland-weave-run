@@ -449,7 +449,7 @@ class GameEngine(
 
     private var gYaw = 0.6; private var gPitch = 0.2; private var gDist = 10.0
     private var gFx = 0.0; private var gFz = 0.0
-    private var gRoute: Gallery.Route? = null; private var gRouteD = 0.0
+    private var gFollow = false; private var gFlee: Gallery.Flee? = null; private var gFleeT = 0.0; private var gFleeKicked = false
     private var gBurstT = -1.0
     private var gSingle: Tree? = null
     private val gTmp = DoubleArray(3)
@@ -458,7 +458,7 @@ class GameEngine(
         val s = sim
         if (id == null) {
             Gallery.item = null
-            orbs.clear(); gRoute = null; gSingle = null
+            orbs.clear(); gFollow = false; gFlee = null; gSingle = null
             audio.setOrb(0f, 0f)
             s.reset(s.difficulty, settings.mode, Phase.MENU)
             keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU
@@ -467,7 +467,7 @@ class GameEngine(
         }
         val item = Gallery.byId(id) ?: return@post
         Gallery.item = item
-        orbs.clear(); gRoute = null; gSingle = null; gBurstT = -1.0; gRouteD = 0.0
+        orbs.clear(); gFollow = false; gFlee = null; gSingle = null; gBurstT = -1.0
         s.reset(s.difficulty, item.mode, Phase.RUNNING)
         previousPhase = Phase.RUNNING
         val spot = Gallery.locate(id) ?: Gallery.Spot(0.0, 0.0)
@@ -480,9 +480,9 @@ class GameEngine(
             gFx = c.first; gFz = c.second
             s.x = gFx; s.z = gFz; s.cell = ""; keyCx = Int.MIN_VALUE
             rebuildWorldIfNeeded()
-            val route = Gallery.buildRoute(s.trees, gFx, gFz)
-            gRoute = route
-            route.pointAt(0.0, gTmp); s.fox = gTmp[0]; s.foz = gTmp[1]; s.foh = gTmp[2]; s.fov = GALLERY_ORB_SPEED
+            // it hovers in the open spot of the grove; a tap makes it run off round the trunks and come back (see galleryTap)
+            gFollow = true
+            s.fox = gFx; s.foz = gFz; s.foh = 0.0; s.fov = 0.0; s.foCaughtT = -1.0
         }
         item.power?.let { orbs += Orb(PowerUp(gFx, gFz, it, "gallery-orb")) }
         gYaw = 0.6; gPitch = item.pitch; gDist = item.dist
@@ -506,7 +506,14 @@ class GameEngine(
                 val o = orbs.firstOrNull()
                 if (o != null && o.taken == null) { o.taken = s.elapsed; audio.cue(Cue.GHOST); buzz(35, 30, 60) }
             }
-            item.id == "follow" -> { s.foKick = 0.0; gBurstT = 0.0; audio.cue(Cue.ORB); buzz(40, 30, 60) }
+            item.id == "follow" -> if (gFlee == null) {
+                // as on a catch: it slides apart and together, then the lens kicks and it scurries off away from the camera, round the trunks, and comes back
+                val c = camera
+                gFlee = Gallery.fleePath(sim.trees, gFx, gFz, gFx - c.ex, gFz - c.ez)
+                gFleeT = 0.0; gFleeKicked = false
+                s.foCaughtT = 0.0; gBurstT = 0.0
+                buzz(40, 30, 60)
+            }
             item.id.startsWith("relic") -> { audio.cue(Cue.SECRET); buzz(30, 50, 30) }
             item.id == "gate" -> { audio.cue(Cue.RING); buzz(30, 40, 30) }
             item.id == "daygate" || item.id == "hole" -> { audio.cue(Cue.GHOST); buzz(40, 30, 60) }
@@ -516,7 +523,9 @@ class GameEngine(
     /** What is in the world while the viewer shows one element: only that element and, round it, no trunk within [GALLERY_CLEAR] m (the camera turns there). */
     private fun galleryScene(trees: List<Tree>): List<Tree> {
         val item = Gallery.item ?: return trees
-        if (item.id == "forest" || item.id == "follow") return trees
+        if (item.id == "forest") return trees
+        // the Follow orb hovers in the open spot of a grove: the trunks round it stay (it runs off round them), only those by the camera go
+        if (item.id == "follow") return trees.filter { hypot(it.x - gFx, it.z - gFz) > GALLERY_FOLLOW_CLEAR }
         secrets = secrets.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
         gates = gates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
         dayGates = dayGates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
@@ -530,12 +539,14 @@ class GameEngine(
         val item = Gallery.item ?: return
         s.elapsed += raw; s.phaseTime += raw
         rebuildWorldIfNeeded()
-        // the Follow orb: along its curve through the grove, at an even pace (the heading follows the curve, so it banks through every arc)
-        val route = gRoute
-        if (route != null) {
-            gRouteD += GALLERY_ORB_SPEED * raw
-            route.pointAt(gRouteD, gTmp)
-            s.fox = gTmp[0]; s.foz = gTmp[1]; s.foh = gTmp[2]; s.fov = GALLERY_ORB_SPEED
+        // the Follow orb: it hovers in place; after a tap the catch glitch, the lens kick, the run-off round the trunks and the way back
+        val flee = gFlee
+        if (flee != null) {
+            gFleeT += raw
+            if (s.foCaughtT >= 0.0) { s.foCaughtT += raw; if (s.foCaughtT >= FOLLOW_CATCH_FX) s.foCaughtT = -1.0 }
+            if (!gFleeKicked && flee.kicked(gFleeT)) { gFleeKicked = true; s.foKick = 0.0; gBurstT = 0.0; audio.cue(Cue.ORB) }
+            if (!flee.at(gFleeT, gTmp)) { gFlee = null; s.foCaughtT = -1.0 }
+            s.fox = gTmp[0]; s.foz = gTmp[1]
         }
         if (s.foKick >= 0) { s.foKick += raw; if (s.foKick >= GATE_KICK_TIME) s.foKick = -1.0 }
         // a power-up orb that was tapped fades, and a new one forms where it was
@@ -559,7 +570,7 @@ class GameEngine(
         audio.setMode(settings.sound, true)
         // the Follow orb has its drone from the start (as in a run): by the distance and the side it is on, with the surge at a tap
         var lv = 0f; var pan = 0f
-        if (route != null) {
+        if (gFollow) {
             val dx = s.fox - c.ex; val dz = s.foz - c.ez
             val g = hypot(dx, dz) * GALLERY_EAR   // the viewer's camera is farther than a runner is: the distance is scaled so the drone is clearly heard
             if (gBurstT >= 0) { gBurstT += raw; if (gBurstT > 0.4) gBurstT = -1.0 }
@@ -727,7 +738,7 @@ class GameEngine(
     }
 }
 
-private const val GALLERY_ORB_SPEED = 6.0   // the Follow orb in the element viewer (m/s)
+private const val GALLERY_FOLLOW_CLEAR = 6.5   // no trunk this near the hovering Follow orb (the camera turns round it at ~5 m)
 private const val GALLERY_EAR = 0.6         // the viewer's camera is farther from the orb than a runner is: the drone hears it this much nearer
 private const val GALLERY_CLEAR = 18.0      // no trunk this near the element on show (m)
 
