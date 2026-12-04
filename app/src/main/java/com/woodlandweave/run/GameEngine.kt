@@ -6,6 +6,7 @@ import com.woodlandweave.run.audio.ForestAudio
 import com.woodlandweave.run.audio.Haptics
 import com.woodlandweave.run.audio.OrbDrone
 import com.woodlandweave.run.gallery.Gallery
+import com.woodlandweave.run.gallery.GalleryItem
 import com.woodlandweave.run.audio.Sting
 import com.woodlandweave.run.data.Settings
 import com.woodlandweave.run.data.SettingsRepo
@@ -27,6 +28,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 class Orb(val p: PowerUp, var taken: Double? = null)
@@ -527,17 +529,65 @@ class GameEngine(
     /** What is in the world while the viewer shows one element: only that element and, round it, no trunk within [GALLERY_CLEAR] m (the camera turns there). */
     private fun galleryScene(trees: List<Tree>): List<Tree> {
         val item = Gallery.item ?: return trees
-        if (item.id == "forest") return trees
-        // the Follow orb hovers in the open spot of a grove: the trunks round it stay (it runs off round them), only those by the camera go
-        if (item.id == "follow") return trees.filter { hypot(it.x - gFx, it.z - gFz) > GALLERY_FOLLOW_CLEAR }
-        secrets = secrets.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
-        gates = gates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
-        dayGates = dayGates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
-        // the whole circle the camera turns on is clear (as the GameStudio game view hides what stands between the camera and the element)
-        val clear = max(GALLERY_CLEAR, item.dist + 6.0)
-        val kept = trees.filter { hypot(it.x - gFx, it.z - gFz) > clear }
+        if (item.id != "forest" && item.id != "follow") {
+            secrets = secrets.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
+            gates = gates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
+            dayGates = dayGates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
+        }
+        // the forest stays round every element; only a small clearing round it (see galleryClearing) and, as the camera turns, what would stand in
+        // the picture (galleryView) are taken away, as the GameStudio game view does
+        val r = galleryClearing(item)
+        val kept = if (r > 0.0) trees.filter { hypot(it.x - gFx, it.z - gFz) > r } else trees
         val one = gSingle
-        return if (one != null) kept + one else kept
+        gBase = if (one != null) kept + one else kept
+        gViewIds = null
+        return gBase
+    }
+
+    /** The clearing round the element (m): the trees nearer stand in its way (as in the GameStudio game view: a small one round an orb). */
+    private fun galleryClearing(item: GalleryItem): Double = when {
+        item.id == "forest" -> 0.0
+        item.id == "follow" -> GALLERY_FOLLOW_CLEAR
+        item.power != null -> 4.0
+        item.id == "oak" || item.id == "pine" || item.id == "ancient" -> GALLERY_CLEAR
+        item.id == "hole" -> 12.0
+        item.id == "gate" || item.id == "daygate" -> 8.0
+        else -> 7.0   // the relics
+    }
+
+    private var gBase: List<Tree> = emptyList()
+    private var gViewIds: Set<String>? = null
+    private var gViewTick = 0
+
+    /**
+     * Nothing hangs into the picture: every few frames the trees whose trunk or crown would stand by the camera or between it and the element are
+     * left out (the crown's real reach, by the species), the rest of the forest stays. The renderer picks the new list up by worldVersion.
+     */
+    private fun galleryView(item: GalleryItem) {
+        if (++gViewTick % 6 != 0 && gViewIds != null) return
+        val c = camera
+        val vx = gFx - c.ex; val vz = gFz - c.ez; val len2 = vx * vx + vz * vz
+        val highEye = c.ey - groundHeight(c.ex, c.ez) > 6.0
+        val keep = ArrayList<Tree>(gBase.size)
+        for (t in gBase) {
+            if (t === gSingle) { keep += t; continue }
+            val species = min(2, floor(hash(floor(t.x).toInt(), floor(t.z).toInt(), 200) * 3).toInt())
+            // what of it can be in the way: a camera down by the ground (an orb, a gate) sees under the broad crowns, so there it is the trunk (and a
+            // pine's low branches); a camera up among the crowns (a whole tree, the forest from above) has every crown in its way
+            val reach = if (highEye || species == 1) 1.0 + t.scale * when (species) { 1 -> 5.5; 2 -> 11.5; else -> 10.0 } else 1.2 + 0.45 * t.scale
+            if (hypot(t.x - c.ex, t.z - c.ez) < reach + 2.0) continue                  // by the camera (a crown over it would hang into the picture)
+            if (len2 > 1e-6) {
+                val u = ((t.x - c.ex) * vx + (t.z - c.ez) * vz) / len2
+                if (u in 0.0..1.15) {
+                    val uc = min(u, 1.0)
+                    val d = hypot(c.ex + vx * uc - t.x, c.ez + vz * uc - t.z)
+                    if (d < reach + uc * sqrt(len2) * 0.38) continue                     // between the camera and the element, to the edges of the picture
+                }
+            }
+            keep += t
+        }
+        val ids = keep.mapTo(HashSet()) { it.id }
+        if (ids != gViewIds) { gViewIds = ids; sim.trees = keep; worldVersion++ }
     }
 
     private fun galleryFrame(raw: Double) {
@@ -573,6 +623,7 @@ class GameEngine(
         c.ey = max(groundHeight(c.ex, c.ez) + 0.6, ty + gDist * sin(gPitch))
         c.rotX = 0.0; c.rotY = 0.0; c.rotZ = 0.0
         s.heading = atan2(-(c.tx - c.ex), -(c.tz - c.ez))
+        galleryView(item)
         // the lamp where a runner would stand looking at it (6 m from the element, towards the camera, at head height), not on the camera: as the
         // GameStudio game view lights it (a lamp on the camera washed the ground in front of it out to white)
         val lx = c.ex - gFx; val lz = c.ez - gFz; val ll = hypot(lx, lz).takeIf { it > 1e-6 } ?: 1.0

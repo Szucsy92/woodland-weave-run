@@ -14,7 +14,10 @@ Estimates: nothing was compiled or run on the device.
   its screen effects, the Shockwave's rings with their sound, for `POWERUP_DURATION`, then its fading and sound); the relics chime, the gates ring.
 - **Looks as the GameStudio game view:** no depth of field and no motion blur; the fog (and the reach of the trees) is pushed back by the camera's distance
   less 8 m (`Gallery.fogPush`); no Christmas snow; the lamp stands where a runner would look at the element from (6 m off, head height), not on the
-  camera; the forest round an element stays, only the circle the camera turns on is clear (its distance + 6 m); and each element is framed as the
+  camera; the forest stays round every element, the power-up orbs included: only a small clearing round it (an orb 4 m, the Follow orb 6.5 m, a relic
+  7 m, a gate 8 m, a black hole 12 m, a tree 18 m), and, as the camera turns, whatever would hang into the picture is left out every few frames
+  (`galleryView`: a trunk by the camera or between it and the element, to the edges of the picture; with the camera up among the crowns, every
+  crown in the way), so no view, the Forest included, starts from behind a tree; and each element is framed as the
   game view frames it (gate 15 m, day gate 15 m from above, black hole 24 m, relics 12 m, the trees whole from 32 m, a power-up orb 3.6 m).
 - **Follow orb:** it hovers in place, in the open spot of the densest grove near the origin (the trunks round it stay; none within 6.5 m, the camera turns round it at
   4.2 m, as near as for the other orbs), as the GameStudio game view shows it. A tap: it slides apart and together as on a catch (`FOLLOW_CATCH_FX`), then the lens kick, its sound and the drone's
