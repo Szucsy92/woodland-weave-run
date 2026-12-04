@@ -113,9 +113,10 @@ const val SHOCKWAVE_COMMIT = 0.35
 const val SURVIVE_DARK_AT = 10.0
 const val LIGHTS_DIE = 1.2
 const val SURVIVE_RED_DELAY = 0.5   // the red light and the threat sound start this long (s) after the orb has rushed by and is gone
-const val DARK_PAUSE = 1.75 + SURVIVE_RED_DELAY   // (the orb's rush ends at SURVIVE_ORB_START + SURVIVE_ORB_TIME = LIGHTS_DIE + 1.75)
 const val SURVIVE_ORB_START = 0.45  // Survive intro: the red orb comes at him from ahead from this survive time on (s), in the dying light...
-const val SURVIVE_ORB_TIME = 2.5    // ...weaves between the trunks, rushes past him on one side and is gone behind him half a second before the dark pause ends (s); then the red glow and the threat sound start
+const val SURVIVE_ORB_SPEED = 0.75   // the pace of the Survive orb against the old one (it came in too fast): the same path, 1/0.75 of the time
+const val SURVIVE_ORB_TIME = 2.5 / SURVIVE_ORB_SPEED    // ...weaves between the trunks, rushes past him on one side and is gone behind him half a second before the dark pause ends (s); then the red glow and the threat sound start
+const val DARK_PAUSE = SURVIVE_ORB_START + SURVIVE_ORB_TIME + SURVIVE_RED_DELAY - LIGHTS_DIE   // (the dark lasts until the orb is gone, plus the calm)
 const val SURVIVE_ORB_FAR = 38.0    // it starts this far ahead of him (m, at the edge of the fog), and ends this far behind
 const val SURVIVE_ORB_SHOW = 26.0   // the lens kick and its sound fire when it is this far ahead (m)
 const val SURVIVE_ORB_BEAM = 2.7    // how far abeam of him it passes (m)

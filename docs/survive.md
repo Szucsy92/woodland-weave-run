@@ -2,3 +2,7 @@
 ## Szünet a rush után
 
 Az orb átrohanása (`SURVIVE_ORB_START` + `SURVIVE_ORB_TIME`) után fél másodperc (`SURVIVE_RED_DELAY` = 0,5 s) csend és sötét jön, csak utána indul a vörös fény és a fenyegetés-hang (`DARK_PAUSE` 1,75 → 2,25 s). A sötét szakasz így összesen 2,25 s a fények kialvása után; a vörös fény halványodása is ennyivel később kezdődik (`Effects`).
+
+## Az orb tempója
+
+A szembejövő orb útja ugyanaz, de `SURVIVE_ORB_SPEED` = 0,75× tempóval megy (`SURVIVE_ORB_TIME` 2,5 → 3,33 s; a kanyargás is arányosan lassabb). A sötét szakasz (`DARK_PAUSE`) az orb idejéből és a fél másodperces szünetből számolódik, így a vörös fény és a hang továbbra is az orb eltűnése után fél másodperccel indul (kb. 3,1 s a fények kialvása után).
