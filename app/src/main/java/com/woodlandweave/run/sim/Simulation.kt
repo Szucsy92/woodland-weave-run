@@ -1513,7 +1513,15 @@ private fun introForecastLead(s: Simulation): Double {
     for (tree in orbTrees(s, 44.0)) {
         if (!trunkStands(s, tree)) continue
         val (cx, cz) = tree.collisionRadii
-        trx += doubleArrayOf(tree.x, tree.z, max(cx, cz) + FOLLOW_CLEAR + 1.0)
+        val r = max(cx, cz) + FOLLOW_CLEAR + 1.0
+        // Only trunks the orb can reach: every candidate offset is within INTRO_LEAD_MAX / INTRO_LEAD_FWD_* (+ the nudge) of the runner's own path.
+        var near = false
+        var i = 0
+        while (i <= k && !near) {
+            if (hypot(rpx[i] - tree.x, rpz[i] - tree.z) < INTRO_FC_REACH + r) near = true
+            i += 4
+        }
+        if (near) trx += doubleArrayOf(tree.x, tree.z, r)
     }
     if (trx.isEmpty()) { s.foIntroDelta = 0.0; s.foIntroDeltaF = 0.0; return 0.0 }
     val maxPen = DoubleArray(trx.size)
@@ -1524,7 +1532,8 @@ private fun introForecastLead(s: Simulation): Double {
         while (d <= INTRO_LEAD_MAX + 1e-9) {
             var cost = 0.05 * d * d + 0.3 * abs(d - s.foIntroDelta) + 0.12 * abs(df) + 0.2 * abs(df - s.foIntroDeltaF)
             java.util.Arrays.fill(maxPen, 0.0)
-            for (i in 0..k) {
+            var i = 0
+            while (i <= k) {
                 val tau = i * INTRO_FC_DT
                 val reach = INTRO_NUDGE_V * max(0.0, tau - 0.3) * 0.75     // what the spring can have moved by then (a side step needs no more than ~3/4 of its top speed)
                 val offL = nl + (d - nl).coerceIn(-reach, reach)
@@ -1540,6 +1549,7 @@ private fun introForecastLead(s: Simulation): Double {
                 }
                 // never through the runner: while it is level with him (within 2.5 m along) it keeps 1.5 m away sideways
                 if (abs(a) < 2.5 && i % 2 == 0) { val pr = max(0.0, 1.5 - abs(l)); cost += 12.0 * pr * pr }
+                i += 2   // every other forecast step: the orb moves well under a trunk's width between two of them
             }
             for (pj in maxPen) cost += 12.0 * pj * pj
             if (cost < bestCost - 1e-9) { bestCost = cost; best = d; bestF = df }
@@ -1552,6 +1562,7 @@ private fun introForecastLead(s: Simulation): Double {
 }
 private const val INTRO_FC_DT = 0.1
 private const val INTRO_FC_STEPS = 40
+private const val INTRO_FC_REACH = 16.0   // trunks farther than this from the runner's forecast path cannot touch any candidate pass (m)
 
 /**
  * Gives the trunks a wide berth to the intro orb, smoothly: inside a ring round each trunk it is pushed out the more the nearer it is, so that

@@ -70,7 +70,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val WORM_COUNTS = intArrayOf(260, 3, 5)
         const val FOV = 72f
         // Dynamic resolution: start close to the device's own pixel density and only give ground when 60 fps is lost.
-        const val MIN_DENSITY = 1.0f
+        const val MIN_DENSITY = 0.8f
         const val START_DENSITY = 1.5f
         const val TREE_SWAY = .15f
         /**
@@ -627,7 +627,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         cullBehind = pgate == null
         // Forest.
         if (!shadowActive) shadowValid = false
-        val shadowDue = shadowActive && (!shadowValid || (++shadowTick % SHADOW_EVERY) == 0)
+        val shadowDue = shadowActive && (!shadowValid || (++shadowTick % (if (pp.lite >= 3) SHADOW_EVERY + 1 else SHADOW_EVERY)) == 0)
         fillInstances(s, cam, shadowDue)
         val smap = shadow
         if (smap != null && shadowActive) {
@@ -2056,27 +2056,32 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * on sustained frame-time pressure, then takes the mildest effects away. Only the effect target is resized.
      */
     private inner class Scaler {
-        var density = minOf(START_DENSITY, surfaceDensity)
+        // A device that reports itself as low-memory or has few cores starts lower and with the mildest effects trimmed, so it does not
+        // spend its first seconds (the visible stutter) finding that out.
+        private val weak = (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.let {
+            it.isLowRamDevice || (Runtime.getRuntime().availableProcessors() <= 4 && it.memoryClass <= 192)
+        } ?: false
+        var density = minOf(if (weak) 1.0f else START_DENSITY, surfaceDensity)
         private val minDensity = minOf(MIN_DENSITY, surfaceDensity)
         private var avg = 1.0 / 60
         private var slowFor = 0.0
         private var fastFor = 0.0
-        private var cooldown = 6.0
-        private val maxDensity = minOf(START_DENSITY, surfaceDensity)
+        private var cooldown = 3.0
+        private val maxDensity = density
         private var ceiling = maxDensity
         private var ceilingHold = 0.0
 
         /** @return true when [density] changed. */
         fun tick(dt: Double): Boolean {
             val d = dt.coerceIn(0.002, 0.25)
-            avg += (d - avg) * 0.05
+            avg += (d - avg) * 0.1
             cooldown = max(0.0, cooldown - d)
             if (ceilingHold > 0) { ceilingHold -= d; if (ceilingHold <= 0) ceiling = maxDensity }
             val budget = 1.0 / 60
             if (avg > budget * 1.38) { slowFor += d; fastFor = 0.0 }
             else if (avg < budget * 1.12) { fastFor += d; slowFor = 0.0 }
             else { slowFor = 0.0; fastFor = 0.0 }
-            if (slowFor > 1.5 && density > minDensity + 0.01f) {
+            if (slowFor > 0.7 && density > minDensity + 0.01f) {
                 ceiling = max(minDensity, density - 0.01f); ceilingHold = 90.0
                 // Far from 60 fps: a bigger step, so fewer of the (hitching) render-target rebuilds are needed.
                 density = max(minDensity, density - (if (avg > budget * 1.9) 0.25f else 0.125f))
@@ -2085,12 +2090,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             }
             // Already at the lowest resolution and still too slow: take the mildest effects away, one level at a time
             // (shorter beam march, then no depth of field / motion blur). A device that holds 60 fps never gets here.
-            if (slowFor > 3.0 && density <= minDensity + 0.01f && pp.lite < 2) {
+            if (slowFor > 1.5 && density <= minDensity + 0.01f && pp.lite < 3) {
                 pp.lite++
                 slowFor = 0.0; avg = budget
                 return false
             }
             val cap = minOf(maxDensity, ceiling)
+            // A stretch of easy frames gives the trimmed effects back, one level at a time, once the resolution is back up too.
+            if (fastFor > 8.0 && pp.lite > 0 && density >= minOf(maxDensity, ceiling) - 0.01f) { pp.lite--; fastFor = 0.0; return false }
             if (fastFor > 5.0 && cooldown <= 0.0 && density < cap - 0.01f) {
                 density = minOf(cap, density + 0.125f)
                 fastFor = 0.0; cooldown = 3.0
