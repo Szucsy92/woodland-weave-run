@@ -1184,7 +1184,10 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         // A swing that is still being played out (a trunk it slid round) has first call on the turning budget; the steering gets what is left (at least a quarter).
         val budget = max(0.25 * turnCap, turnCap - abs(s.foSnapV))
         val calm = if (s.foFree > 20.0) min(budget, FOLLOW_OPEN_TURN) else budget   // in the open it never turns sharper than he does at his liveliest
-        val goal = s.foGoal.coerceIn(-calm, calm)
+        // Just after the intro rush it settles: for ~3 s it turns gently (trunks are rounded slowly and in good time), and the full turning rate comes back as a ramp
+        // (the run log: the orb was still busy right after the rush). A flee gets the full rate at once.
+        val settle = if (s.foBeh == FOLLOW_FLEE) 1.0 else 0.55 + 0.45 * smooth01((s.foAge - FOLLOW_INTRO_AGE - 0.5) / 2.5)
+        val goal = s.foGoal.coerceIn(-calm * settle, calm * settle)
         val maxStep = FOLLOW_TURN_ACCEL * dt
         s.foOmega += ((goal - s.foOmega) * min(1.0, dt / FOLLOW_OMEGA_TAU)).coerceIn(-maxStep, maxStep)
         s.foOmega = s.foOmega.coerceIn(-turnCap, turnCap)
@@ -1486,54 +1489,59 @@ private fun introForecastLead(s: Simulation): Double {
     val side = if (s.foLat0 >= 0.0) 1.0 else -1.0
     val v = runnerPace(s)
     val k = INTRO_FC_STEPS
-    val pf = DoubleArray(k + 1); val lf = DoubleArray(k + 1); val af = DoubleArray(k + 1)
+    val af = DoubleArray(k + 1); val lf = DoubleArray(k + 1)
+    val rpx = DoubleArray(k + 1); val rpz = DoubleArray(k + 1)           // where the runner will be
+    val fxs = DoubleArray(k + 1); val fzs = DoubleArray(k + 1)           // his forward and right axes then
+    // He is not running straight (the run log: 40 deg of turning during the intro, the orb sat in his frame and swept through trunks the straight forecast
+    // had cleared): his turn goes on for about a second (his low-passed rate, foOmega), and the forecast follows it.
+    val om = s.foOmega.coerceIn(-1.2, 1.2)
+    var px = s.x; var pz = s.z
     for (i in 0..k) {
         val tau = i * INTRO_FC_DT
         val (a, l) = introPassOffset(u0 + tau / FOLLOW_INTRO_TIME, side, s.foLat0, s.foLane)
-        pf[i] = v * tau + a; lf[i] = l; af[i] = a
+        af[i] = a; lf[i] = l
+        val hh = s.heading + om * (1.0 - exp(-tau / 1.0))
+        fxs[i] = -sin(hh); fzs[i] = -cos(hh)
+        rpx[i] = px; rpz[i] = pz
+        px += fxs[i] * v * INTRO_FC_DT; pz += fzs[i] * v * INTRO_FC_DT
     }
-    val fx = -sin(s.heading); val fz = -cos(s.heading); val rx = cos(s.heading); val rz = -sin(s.heading)
-    val nl = s.foIntroNudgeX * rx + s.foIntroNudgeZ * rz
-    // trunks on the way: forward place, sideways place and the time the orb reaches them
-    val tf = ArrayList<DoubleArray>()
-    for (tree in orbTrees(s, 42.0)) {
+    val rx0 = cos(s.heading); val rz0 = -sin(s.heading); val fx0 = -sin(s.heading); val fz0 = -cos(s.heading)
+    val nl = s.foIntroNudgeX * rx0 + s.foIntroNudgeZ * rz0
+    val nf = s.foIntroNudgeX * fx0 + s.foIntroNudgeZ * fz0
+    // trunks that the orb could come near over the forecast
+    val trx = ArrayList<DoubleArray>()
+    for (tree in orbTrees(s, 44.0)) {
         if (!trunkStands(s, tree)) continue
-        val dx = tree.x - s.x; val dz = tree.z - s.z
-        val f = dx * fx + dz * fz; val l = dx * rx + dz * rz
-        if (f < pf[0] - 0.5 || f > pf[k] || abs(l) > 14.0) continue
-        var i = 0
-        while (i < k && pf[i + 1] < f) i++
-        val span = pf[i + 1] - pf[i]
-        val tau = (i + (if (span > 1e-6) ((f - pf[i]) / span).coerceIn(0.0, 1.0) else 0.0)) * INTRO_FC_DT
         val (cx, cz) = tree.collisionRadii
-        val need = max(cx, cz) + FOLLOW_CLEAR + 1.0
-        val latAt = lf[i] + (lf[min(k, i + 1)] - lf[i]) * (if (span > 1e-6) ((f - pf[i]) / span).coerceIn(0.0, 1.0) else 0.0)
-        tf += doubleArrayOf(l, tau, need, latAt)
+        trx += doubleArrayOf(tree.x, tree.z, max(cx, cz) + FOLLOW_CLEAR + 1.0)
     }
-    if (tf.isEmpty()) { s.foIntroDelta = 0.0; s.foIntroDeltaF = 0.0; return 0.0 }
-    val nf = s.foIntroNudgeX * fx + s.foIntroNudgeZ * fz
+    if (trx.isEmpty()) { s.foIntroDelta = 0.0; s.foIntroDeltaF = 0.0; return 0.0 }
+    val maxPen = DoubleArray(trx.size)
     var best = 0.0; var bestF = 0.0; var bestCost = Double.MAX_VALUE
     var df = INTRO_LEAD_FWD_MIN
     while (df <= INTRO_LEAD_FWD_MAX + 1e-9) {
         var d = -INTRO_LEAD_MAX
         while (d <= INTRO_LEAD_MAX + 1e-9) {
             var cost = 0.05 * d * d + 0.3 * abs(d - s.foIntroDelta) + 0.12 * abs(df) + 0.2 * abs(df - s.foIntroDeltaF)
-            for (t in tf) {
-                val reach = INTRO_NUDGE_V * max(0.0, t[1] - 0.3) * 0.75    // what the spring can have moved by then (a side step needs no more than ~3/4 of its top speed)
-                val off = nl + (d - nl).coerceIn(-reach, reach)
-                val pen = max(0.0, t[2] - abs(t[0] - (t[3] + off)))
-                cost += 12.0 * pen * pen * (1.0 - 0.5 * smooth01((t[1] - 2.0) / 2.0))   // (the far ones count less: the hand-over steering looks again)
-            }
-            // never through the runner: while it is level with him (within 2.5 m along) it keeps 1.5 m away sideways
-            for (i in 0..k step 2) {
-                val reachT = INTRO_NUDGE_V * max(0.0, i * INTRO_FC_DT - 0.3) * 0.75
-                val a = af[i] + nf + (df - nf).coerceIn(-reachT, reachT)
-                if (abs(a) < 2.5) {
-                    val l = lf[i] + nl + (d - nl).coerceIn(-reachT, reachT)
-                    val pen = max(0.0, 1.5 - abs(l))
-                    cost += 12.0 * pen * pen
+            java.util.Arrays.fill(maxPen, 0.0)
+            for (i in 0..k) {
+                val tau = i * INTRO_FC_DT
+                val reach = INTRO_NUDGE_V * max(0.0, tau - 0.3) * 0.75     // what the spring can have moved by then (a side step needs no more than ~3/4 of its top speed)
+                val offL = nl + (d - nl).coerceIn(-reach, reach)
+                val offF = nf + (df - nf).coerceIn(-reach, reach)
+                val a = af[i] + offF; val l = lf[i] + offL
+                val ox = rpx[i] + fxs[i] * a - fzs[i] * l              // (his right axis is (-fz, fx) of his forward axis (fx, fz))
+                val oz = rpz[i] + fzs[i] * a + fxs[i] * l
+                val wgt = 1.0 - 0.5 * smooth01((tau - 2.0) / 2.0)       // the far ones count less: the hand-over steering looks again
+                for (j in trx.indices) {
+                    val t = trx[j]
+                    val pen = max(0.0, t[2] - hypot(ox - t[0], oz - t[1])) * wgt
+                    if (pen > maxPen[j]) maxPen[j] = pen
                 }
+                // never through the runner: while it is level with him (within 2.5 m along) it keeps 1.5 m away sideways
+                if (abs(a) < 2.5 && i % 2 == 0) { val pr = max(0.0, 1.5 - abs(l)); cost += 12.0 * pr * pr }
             }
+            for (pj in maxPen) cost += 12.0 * pj * pj
             if (cost < bestCost - 1e-9) { bestCost = cost; best = d; bestF = df }
             d += 0.5
         }

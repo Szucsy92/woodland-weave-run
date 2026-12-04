@@ -117,3 +117,13 @@ Read: 6 runs (4 Follow, 2 Survive), Hard. What the log showed, and what changed 
   (so with nothing in the way it is the usual pass); while it is level with him it keeps 1.5 m sideways (never through the runner).
 - The dodge spring is a bit stronger (top speed 1.8 -> 2.4 m/s, acceleration 5 -> 7 m/s^2; still critically damped, no overshoot). The Survive intro keeps its old values.
 
+### Intro forecast follows his turning; calmer settling after the rush (4 Dec, log of 11:54; estimates, nothing compiled or run)
+
+- The log (v829) showed the intro itself much better, but the orb passed within 0.4 m of trunk centres twice: he turned ~50 deg during the intro, and the orb sits in
+  HIS frame, so it swept sideways with him through trunks the straight forecast had cleared. `introForecastLead` now forecasts in world coordinates: his heading
+  keeps turning at his low-passed rate (`foOmega`, ~1 s time constant), the orb's pass (+ the chosen shift) is laid out along that curve, and every trunk is scored by
+  the closest the orb comes to it over the next 4 s (not only at one crossing time).
+- Settling: for ~3 s after the hand-over its turning rate is limited to 55 % and comes back as a ramp (a flee has the full rate at once), so it rounds trunks slowly and
+  in good time and speeds up again into the flee.
+- Not found in the log: the "through a trunk body where it could go round / stuck where it fits" cases (no hits or ghost flags in that run). If it recurs, send the log of such a place.
+
