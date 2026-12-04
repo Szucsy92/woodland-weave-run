@@ -674,11 +674,12 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         DevSlider("Survive gates", s.dev.surviveGates) { a.setDev("survivegates", it) }
         DevSlider("Black holes", s.dev.blackHoles) { a.setDev("blackholes", it) }
         DevSlider("Secrets", s.dev.secrets) { a.setDev("secrets", it) }
+        DevSlider("Boost screen effect", s.dev.boostFx, max = 200f) { a.setDev("boostfx", it) }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text(
                 "Reset to default", color = Muted, fontSize = 11.sp,
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
-                    for (k in listOf("freezer", "ghost", "shockwave", "boost", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
+                    for (k in listOf("freezer", "ghost", "shockwave", "boost", "boostfx", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
                     a.setDev("daygates", DEFAULT_DAY_GATES)
                 }.padding(horizontal = 8.dp, vertical = 6.dp),
             )

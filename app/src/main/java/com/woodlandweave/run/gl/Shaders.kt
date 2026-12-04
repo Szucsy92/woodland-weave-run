@@ -684,6 +684,7 @@ in vec2 vUv;
 uniform sampler2D tDiffuse;
 uniform sampler2D uBackdrop;
 uniform float blur, glitch, frost, lens, wave, waveT, warp, flash, hue, time;
+uniform float uBoostFx;   // the Boost orb's effect, 0..1: a sharp circle in the middle, a gently glitching edge (see below)
 uniform float uSrcSrgb;
 uniform float uSharpen;
 uniform vec4 hole;
@@ -750,8 +751,8 @@ vec3 tap(vec2 uv) {
   vec3 c = textureLod(tDiffuse, uv, 0.0).rgb;
   return uSrcSrgb > 0.5 ? srgbToLinear(c) : c;
 }
-vec3 sampleBlur(vec2 uv) {
-  vec2 d = vec2(blur * 8.0) / resolution;
+vec3 sampleBlur(vec2 uv, float bl) {
+  vec2 d = vec2(bl * 8.0) / resolution;
   return (tap(uv) * 4.0 + tap(uv + d) + tap(uv - d) + tap(uv + vec2(d.x, -d.y)) + tap(uv + vec2(-d.x, d.y))) / 8.0;
 }
 // Interleaved gradient noise: cheap, blue-ish, no visible pattern.
@@ -1070,16 +1071,22 @@ void main() {
   w = min(1.0, w) * wave;
   base += q / max(r, 0.001) * w * 0.008 * vec2(1.0 / asp, 1.0);
   vec2 uv = base;
-  vec2 split = vec2(glitch * 0.012, glitch * 0.002);
+  // The Boost orb: the middle of the screen (a regular circle, BOOST_R0 screen heights across at its sharpest) stays sharp and clear, and the
+  // glitch's colour split and a trace of blur come in from there to the screen's edge. Nothing is computed while the effect is off.
+  float gl = glitch, bl = blur;
+  if (uBoostFx > 0.001) {
+    float edgeK = uBoostFx * smoothstep(0.30, 0.62, length(vec2((vUv.x - 0.5) * asp, vUv.y - 0.5)));
+    gl += edgeK * 0.32; bl += edgeK * 0.05;
+  }
   vec3 c;
-  if (blur < 0.001 && glitch < 0.001) {
+  if (bl < 0.001 && gl < 0.001) {
     c = tap(uv);
   } else {
-    c = sampleBlur(uv);
-    if (glitch >= 0.001) {
+    c = sampleBlur(uv, bl);
+    if (gl >= 0.001) {
       // Colour split: a purple copy to one side, a green copy to the other, taken from the sharp picture (not the blur, which
       // used to smear the split away). Smooth offset only - no row tearing / pixel glitch.
-      float gk = min(glitch, 1.8);
+      float gk = min(gl, 1.8);
       vec2 sp = vec2(gk * 0.022, gk * 0.004);
       vec3 pu = tap(uv + sp), gr = tap(uv - sp);
       vec3 sharp = vec3(pu.r, gr.g, pu.b);

@@ -14,6 +14,8 @@ import kotlin.math.sin
 class EffectState {
     var blur = 0.0; var glitch = 0.0; var frost = 0.0; var lens = 0.0; var wave = 0.0; var waveT = -1.0
     var warp = 0.0; var flash = 0.0; var hue = 0.0; var time = 0.0
+    /** 0..1: the Boost orb's screen effect (a sharp centre, a glitching edge), see [boostFxEnvelope]. */
+    var boostFx = 0.0
     val reach = FloatArray(SHOCKWAVE_RINGS)
     val hole = floatArrayOf(.5f, .5f, .1f, 0f)
     /** The nearest gate on screen: x, y (0..1), radius (screen heights), strength; [gateSx] squashes the circle into the ellipse the upright ring makes. */
@@ -164,7 +166,23 @@ class EffectsModel {
         if (lastFound != null) glitch += kick(s.elapsed - lastFound)
         glitch += warp * .12
         clock += min(delta, .1)
+        out.boostFx = boostFxEnvelope(s) * Tuning.boostFx.coerceIn(0.0, 2.0)
         out.blur = blur; out.glitch = glitch; out.lens = lens + gateLens; out.warp = warp; out.flash = flash
         out.hue = hueNow; out.time = clock
     }
+}
+
+/** Seconds the Boost screen effect takes to come in and to go out. */
+const val BOOST_FX_RAMP = 0.4
+
+/**
+ * 0..1 envelope of the Boost orb's screen effect: it comes in over [BOOST_FX_RAMP] s as the orb is picked up, holds while the +25 % lasts, and goes out over
+ * the last [BOOST_FX_RAMP] s of it. 0 without the Boost orb.
+ */
+fun boostFxEnvelope(s: Simulation): Double {
+    if (s.powerUp != PowerUpType.BOOST) return 0.0
+    val t = s.powerUpTime
+    val k = min(t, POWERUP_DURATION - t) / BOOST_FX_RAMP
+    val u = k.coerceIn(0.0, 1.0)
+    return u * u * (3 - 2 * u)
 }
