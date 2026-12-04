@@ -29,11 +29,11 @@ data class FxTuning(
 )
 
 /**
- * The fine-tune sliders: the centre is Medium = FX_NEUTRAL (the designed strength, 1 x), the left end is Low = FX_MIN (0.5 x) and the
+ * The fine-tune sliders: the centre is Medium = FX_NEUTRAL (the designed strength, 1 x), the left end is FX_MIN (0 x: the effect is switched off entirely, and it falls off steeply on the way there, see ForestUi.fxStrength) and the
  * right end is High = FX_MAX (1.5 x, the most any effect gets).
  */
 const val FX_NEUTRAL = 1.0f
-const val FX_MIN = 0.5f
+const val FX_MIN = 0f
 const val FX_MAX = 1.5f
 
 /** Everything a tier switches on. All tunables live here. */

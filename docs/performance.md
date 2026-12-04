@@ -16,3 +16,7 @@ A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelé
 ## A legnagyobb terhelések levétele (gyenge készülék)
 
 A hatás-szintek sorrendje (`pp.lite`, mindig a legalacsonyabb felbontáson, tartós lassulásnál): 1 rövidebb fénysugár-menet, 2 nincs DoF / mozgáselmosás, 3 árnyék minden 3. képkockán, 4 nincs MSAA (`PostFx.setMsaa(1)`, a legnagyobb egyedi tétel). Gyenge készülék (kevés memória / mag) már a 2. szinten indul. Könnyű képkockák után (8 s) szintenként visszajön. Az orb hangja és működése nincs szinthez kötve: a szintek csak a képet érintik.
+
+## Finomhangoló csúszkák
+
+A csúszkák közepe (0) a tervezett erősség (1×), +100 a 1,5×. Lefelé az erősség a végtől mért távolság négyzetével esik (-50 → 0,25×), és -100-on pontosan 0: az effekt kikapcsol ("Off"), a hozzá tartozó passzok (bloom, árnyéktérkép, fénysugár, DoF, mozgáselmosás) le sem futnak (küszöb: 0,01). Régi mentett értékek (0,5×) a csúszkán kb. -29%-ra esnek.

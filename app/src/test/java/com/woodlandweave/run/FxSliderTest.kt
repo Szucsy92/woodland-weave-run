@@ -1,0 +1,26 @@
+package com.woodlandweave.run
+
+import com.woodlandweave.run.ui.fxOffset
+import com.woodlandweave.run.ui.fxStrength
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FxSliderTest {
+    @Test fun leftEndSwitchesTheEffectOffAndCentreIsTheDesign() {
+        assertEquals(0f, fxStrength(-100f), 0f)
+        assertEquals(1f, fxStrength(0f), 1e-6f)
+        assertEquals(1.5f, fxStrength(100f), 1e-6f)
+    }
+
+    @Test fun belowTheCentreItFallsOffSteeply() {
+        assertEquals(0.25f, fxStrength(-50f), 1e-6f)
+        assertTrue(fxStrength(-50f) < 0.5f)
+        var last = 2f
+        for (o in 100 downTo -100 step 5) { val v = fxStrength(o.toFloat()); assertTrue(v <= last); last = v }
+    }
+
+    @Test fun offsetIsTheInverseOfStrength() {
+        for (o in -100..100 step 10) assertEquals(o.toFloat(), fxOffset(fxStrength(o.toFloat()), fxStrength(o.toFloat())), 0.01f)
+    }
+}

@@ -767,14 +767,19 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
     }
 }
 
-/** The centre (0) is Medium = FX_NEUTRAL (1 x); -100 is Low (FX_MIN, 0.5 x) and +100 is High (FX_MAX, 1.5 x). */
-private fun fxStrength(offset: Float): Float {
+/**
+ * The centre (0) is Medium = FX_NEUTRAL (1 x); +100 is High (FX_MAX, 1.5 x). Downwards the strength falls with the square of the distance to
+ * the end (-50 is a quarter), and -100 is exactly 0: the effect is off, and its passes are not run at all.
+ */
+internal fun fxStrength(offset: Float): Float {
     val o = offset.coerceIn(-100f, 100f) / 100f
-    return FX_NEUTRAL + o * (if (o < 0f) FX_NEUTRAL - FX_MIN else FX_MAX - FX_NEUTRAL)
+    if (o < 0f) return FX_MIN + (FX_NEUTRAL - FX_MIN) * (1f + o) * (1f + o)
+    return FX_NEUTRAL + o * (FX_MAX - FX_NEUTRAL)
 }
-private fun fxOffset(first: Float, second: Float): Float {
-    val d = (first + second) * .5f - FX_NEUTRAL
-    return (d / (if (d < 0f) FX_NEUTRAL - FX_MIN else FX_MAX - FX_NEUTRAL) * 100f).coerceIn(-100f, 100f)
+internal fun fxOffset(first: Float, second: Float): Float {
+    val m = (first + second) * .5f
+    if (m < FX_NEUTRAL) return ((kotlin.math.sqrt(((m - FX_MIN) / (FX_NEUTRAL - FX_MIN)).coerceAtLeast(0f)) - 1f) * 100f).coerceIn(-100f, 0f)
+    return ((m - FX_NEUTRAL) / (FX_MAX - FX_NEUTRAL) * 100f).coerceIn(0f, 100f)
 }
 /** The ends and the centre pull the thumb in, so Low, Medium and High are easy to hit. */
 private fun fxSnap(raw: Float): Float = when {
@@ -784,7 +789,7 @@ private fun fxSnap(raw: Float): Float = when {
     else -> raw
 }
 private fun fxWord(v: Float): String = when {
-    v <= -99f -> "Low"
+    v <= -99f -> "Off"
     v >= 99f -> "High"
     v.toInt() == 0 -> "Medium"
     v > 0f -> "+${v.toInt()}%"
