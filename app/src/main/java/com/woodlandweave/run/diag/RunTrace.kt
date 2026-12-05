@@ -108,7 +108,7 @@ class RunTrace(private val log: RunLog) {
         // Heading at him: the orb's own heading against the line from it to the runner (|angle| < 60 deg: it is coming at him).
         val toward = if (g > 1e-6) -((-sin(s.foh)) * dx + (-cos(s.foh)) * dz) / g else 0.0
         val tag = (if (s.foIntro) " intro" else "") + (if (toward > 0.5 && g < 30.0 && s.foGhost <= 0.0) " TOWARD" else "") +
-            (if (ahead < -3.0) " BEHIND" else "") + (if (s.foPathN > 0) " esc" else "") + (if (s.foGhost > 0.0) " ghost" else "") + (if (s.foEpi == 1) " turn-off" else if (s.foEpi == 2) " turn-back" else "")
+            (if (ahead < -3.0) " BEHIND" else "") + (if (s.foPathN > 0) " esc" else "") + (if (s.foGhost > 0.0) (if (s.foGhostThrough) " ghost-through" else " ghost") else "") + (if (s.foLostT > 0.0) " far-wait" else "") + (if (s.foEpi == 1) " turn-off" else if (s.foEpi == 2) " turn-back" else "")
         return "t=${f1(runT)} d=${s.distance.roundToInt()} v=${f1(rv)} h=${deg(s.heading)} | gap=${f1(g)} ahead=${f1(ahead)} side=${f1(side)} brg=${deg(bearing)} " +
             "ov=${f1(s.fov)}(x${"%.2f".format(if (rv > 0.0) s.fov / rv else 0.0)}) beh=${name(s.foBeh)} om=${"%+.2f".format(s.foOmega)} free=${f1(s.foFree)} hits=${s.hits}$tag"
     }

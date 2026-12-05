@@ -401,11 +401,11 @@ class FollowBehaviorTest {
     }
 
     /**
-     * He turns sharply left (65 deg in 1.5 s) and then runs straight while the orb is far ahead: the orb used to go on along its line, end up abeam and
-     * then behind, and the run was over ("the orb was lost", 34 m). The aim now bends far enough towards his heading: it stays well inside the limit.
+     * He turns sharply away (65 deg in 1.5 s) while the orb is far ahead. Then either he steers back after it, as a player does: the orb must not be
+     * lost; or he never looks for it again (he runs straight on): that is his doing, and the run may end, but only once it is past FOLLOW_FAIL.
      */
-    @Test fun orbIsNotLostWhenTheRunnerTurnsAway() {
-        for (side in listOf(-1.0, 1.0)) {
+    @Test fun orbIsNotLostWhenTheRunnerTurnsAwayAndBack() {
+        for (side in listOf(-1.0, 1.0)) for (comesBack in listOf(true, false)) {
             val s = Simulation()
             s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
             beginRun(s)
@@ -415,16 +415,101 @@ class FollowBehaviorTest {
             s.foIntro = false; s.foAge = 20.0; s.phase = Phase.RUNNING
             s.fox = 0.0; s.foz = -17.0; s.foh = 0.0; s.fov = runnerPace(s)
             s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
-            var worst = 0.0
+            var steer = 0.0; var worst = 0.0
             for (i in 0 until 60 * 25) {
                 val t = i * dt
                 if (t in 3.0..4.5) s.heading += side * 1.13 * dt          // 65 deg in 1.5 s
-                stepSimulation(s, 0.0, dt)
+                if (comesBack && t > 4.5) steer = steerFor(s, steer)
+                stepSimulation(s, steer, dt)
                 if (s.phase != Phase.RUNNING) break
                 worst = max(worst, hypot(s.fox - s.x, s.foz - s.z))
             }
-            assertTrue("the orb got ${"%.1f".format(worst)} m away (side $side)", worst < 28.0 && s.phase == Phase.RUNNING)
+            if (comesBack) assertTrue("the orb was lost although he came back after it (worst gap ${"%.1f".format(worst)} m, side $side)", s.phase == Phase.RUNNING)
+            else assertTrue("the run ended before the orb was past the limit (side $side)", s.phase == Phase.RUNNING || worst > FOLLOW_FAIL)
         }
+    }
+
+    /**
+     * The run log (2x lost while following): after a catch the orb ran off to 23-25 m and then kept exactly his top pace, so the gap never closed and
+     * one small turn at 25 m ended the run. Far ahead it now eases off: a runner at the top pace who runs straight after it closes in.
+     */
+    @Test fun farOrbLetsTheRunnerCloseIn() {
+        for (d in Difficulty.values()) {
+            val s = Simulation()
+            s.reset(d, GameMode.FOLLOW, Phase.MENU)
+            beginRun(s)
+            s.trees = emptyList()
+            val lv = levelOf(d)
+            s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.distance = (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0
+            s.foIntro = false; s.foAge = 30.0; s.phase = Phase.RUNNING
+            s.fox = 0.0; s.foz = -25.0; s.foh = 0.0; s.fov = runnerPace(s)
+            s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+            var steer = 0.0
+            for (i in 0 until 60 * 12) {
+                steer = steerFor(s, steer)
+                stepSimulation(s, steer, dt)
+                assertTrue("${d.name}: the run ended", s.phase == Phase.RUNNING)
+            }
+            val gap = hypot(s.fox - s.x, s.foz - s.z)
+            assertTrue("${d.name}: still ${"%.1f".format(gap)} m ahead after 12 s at the top pace", gap < 19.0)
+        }
+    }
+
+    /** Past FOLLOW_FAIL with him heading straight at it the run goes on for FOLLOW_LOST_GRACE; heading the other way it is over within FOLLOW_LOST_TURN. */
+    @Test fun lostOnlyWhenNotFollowing() {
+        fun secondsUntilLost(heading: Double): Double {
+            val s = Simulation()
+            s.reset(Difficulty.values()[1], GameMode.FOLLOW, Phase.MENU)
+            s.phase = Phase.RUNNING; s.x = 0.0; s.z = 0.0; s.heading = heading
+            s.fox = 0.0; s.foz = -(FOLLOW_FAIL + 1.0)
+            var t = 0.0
+            while (t < 10.0) { if (followOrbLost(s, dt)) return t; t += dt }
+            return 99.0
+        }
+        assertTrue(secondsUntilLost(0.0) >= FOLLOW_LOST_GRACE - 2 * dt)
+        assertTrue(secondsUntilLost(PI) <= FOLLOW_LOST_TURN + 2 * dt)
+        val s = Simulation(); s.reset(Difficulty.values()[1], GameMode.FOLLOW, Phase.MENU)
+        s.fox = 0.0; s.foz = -(FOLLOW_FAIL_HARD + 1.0)
+        assertTrue("past the hard limit it is lost at once", followOrbLost(s, dt))
+    }
+
+    /**
+     * The ghost dash slips between trunks, not through one (the playtest: after a wedge it went through the middle of a trunk). Over whole runs on
+     * the dense levels the orb's centre is never inside the bark during a dash, except when it was pinned between touching trunks (foGhostThrough).
+     */
+    @Test fun ghostDashGoesBetweenTrunksNotThroughThem() {
+        var ghostSteps = 0; var inBark = 0
+        for (d in listOf(Difficulty.values()[1], Difficulty.values()[2])) for (seed in 1..8) for (top in listOf(false, true)) {
+            val s = Simulation()
+            s.reset(d, GameMode.FOLLOW, Phase.MENU)
+            beginRun(s)
+            val lv = levelOf(d)
+            s.x = seed * 1731.0 + d.ordinal * 400.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.0
+            s.distance = if (top) (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0 else 0.0
+            s.foPlan = seed % FOLLOW_PLANS
+            s.fox = s.x + FOLLOW_SIDE; s.foz = s.z + FOLLOW_BEHIND; s.foh = s.heading; s.foLat0 = FOLLOW_SIDE
+            s.foPx = s.fox; s.foPz = s.foz
+            var kx = Int.MIN_VALUE; var kz = Int.MIN_VALUE; var steer = 0.0
+            for (i in 0 until 60 * 60) {
+                val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
+                if (cx != kx || cz != kz) { kx = cx; kz = cz; s.trees = treesAround(cx, cz, lv.treeGap) }
+                s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0
+                steer = steerFor(s, steer)
+                stepSimulation(s, steer, dt)
+                if (s.phase == Phase.FALLING || s.phase == Phase.FALLEN) break
+                if (s.phase != Phase.RUNNING || s.foGhost <= 0.0) continue
+                ghostSteps++
+                if (s.foGhostThrough) continue
+                for (t in s.trees) {
+                    if (abs(t.x - s.fox) > 4.0 || abs(t.z - s.foz) > 4.0) continue
+                    val (cx2, cz2) = t.collisionRadii
+                    val ex = (s.fox - t.x) / (cx2 - 0.16); val ez = (s.foz - t.z) / (cz2 - 0.16)   // the bark (the collision edge less PLAYER_COLLISION_RADIUS)
+                    if (sqrt(ex * ex + ez * ez) < 1.0) { inBark++; break }
+                }
+            }
+        }
+        println("FOLLOW GHOST dash steps=$ghostSteps in the bark (not pinned)=$inBark")
+        assertTrue("the dash went into the bark $inBark steps of $ghostSteps", inBark == 0)
     }
 
     /**

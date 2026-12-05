@@ -28,7 +28,9 @@ and does not go through a trunk unless it is the last resort. Its speed is never
    not after it is pinned.
 9. **Wedge and escape**: pinned between trunks -> a planned escape path (three tries, each roomier), followed by pure pursuit with the turn eased.
    Only when the third is blocked as well, or the runner is about to catch it in the pocket: the **ghost dash** (1.8 s, up to 3 s while still inside a trunk; not again within 3 s of one - a planned way out is tried first; the runner counts as "about to catch it" at 0.4 s of his pace, not 0.6).
-   The ghost keeps one heading (never a point it can circle), at most ~70 degrees off the way it faces and through as few trunks as possible (13 headings are tried).
+   The ghost keeps one heading (never a point it can circle), at most ~70 degrees off the way it faces; of 25 headings the one that goes least deep into bark wins.
+   During the dash it slips **between** trunks, not through one: its berth shrinks to `FOLLOW_GHOST_CLEAR` (6 cm outside the bark), it slides along the bark without swinging,
+   and only when it is pinned between touching trunks (`foGhostThrough`, log tag `ghost-through`) does it go through the wood. Afterwards the berth grows back (`FOLLOW_CLEAR_RETURN`), no shove.
 10. **Nearly caught**: `FOLLOW_CATCH` = 7.4 m (grows with the pace). The warning is a lens kick plus `foAlert`: the orb's light and halo grow from 1.6 x the catch
     distance to the catch reach (fast up, slow down), so the danger is seen before it is felt.
 
@@ -139,3 +141,28 @@ Read: 6 runs (4 Follow, 2 Survive), Hard. What the log showed, and what changed 
 ## Zsákutca-sorozat: a harmadik terv már átlép
 
 Futásnapló (Survive, HARD): 7,5 s alatt négy kitérő-útvonal ugyanazon fa-csoport körül (76,8 / 79,2 / 82,0 / 83,8 s), és csak az ötödik lépés volt a fákon átmenő roham. Minden új terv nullázta a próbálkozás-számlálót, így a "harmadik próba → átmegy" szabály sosem teljesült. Most `pocketAgain` számolja az egymás utáni zsákutca-terveket (öböl- és körözés-észlelés): ha `FOLLOW_POCKET_WINDOW` = 3,5 s-on belül a `FOLLOW_POCKET_N` = 3. terv jönne, akkor tervezés helyett a fákon átmenő roham indul (a meglévő pihenő, `FOLLOW_GHOST_REST`, ezt továbbra is védi a két roham egymás után ellen). Ebben a naplóban a roham ~2 s-sal korábban, 82,0 s-nál indult volna.
+
+## Lost while following; ghost through the trunk (5 Dec, log "2x is lehagyott")
+
+Log: 4 Follow runs on HARD (v2.0.0 build 857). Two ended "the orb was lost (34 m)" while he was right behind it.
+
+- **Cause of the loss.** The pace floor was `max(ratio, 1 + FOLLOW_CLOSE_PUSH x closeness)`: with closeness 0 (gap > 15 m) that is still 1.0 x his pace, so `FOLLOW_RATIO_MIN`
+  and the "quiet help" (`foAssist`) never acted. After the catch at 32 s (Boost orb) the orb ran off to 23 m, then went at exactly his top pace (15.0 / 15.0, `x1,00`) for 80 s:
+  the gap never closed. Run 15:57: a 25 m gap and one turn of his at t=118 s -> 34 m at t=121. Run 16:36: after a ghost dash 21 m, after a dodge 33.8 m, then 20 s at 33-34 m dead
+  ahead of him (bearing within 10 deg) and the end at 34.0.
+- **Fix 1, pace.** Far ahead the floor drops: `ease` = `FOLLOW_FAR_EASE` (0.10) over `FOLLOW_SAFE_GAP`..+`FOLLOW_FAR_SPAN` (15-24 m), plus `FOLLOW_RETURN_EASE` (0.08) over
+  26-32 m. At 24 m it goes 0.90 x his pace (he gains 1.5 m/s at the top speed), near 34 m 0.82 x. Below 15 m nothing changed (the floor is his pace, plus the push near him).
+  It still runs off far after a catch (`FOLLOW_CATCH_FAR`), it just comes back now.
+- **Fix 2, the end of the run.** `followOrbLost`: past `FOLLOW_FAIL` (34 m) the run ends only if he is not after it: while it is within `FOLLOW_LOST_CONE` (60 deg) of his heading
+  he gets `FOLLOW_LOST_GRACE` (3 s, it slows hard meanwhile); turned away from it, `FOLLOW_LOST_TURN` (0.5 s); past `FOLLOW_FAIL_HARD` (44 m) at once. If he turns away and does
+  not look for it, it is still lost (his doing). Log tag `far-wait` while past 34 m.
+- **Fix 3, an escape through the runner.** In the whole-run tests a planned way out was replanned three times in 0.5 s (the ghost rest, `FOLLOW_GHOST_REST`) while he closed
+  from 10 m to 0.4 m; it went past him and was lost behind him. The rest no longer applies when he is about to reach it (`runnerTooNear` at `FOLLOW_GHOST_SWITCH`): it dashes.
+- **Ghost through a trunk.** The dash ignored the trunks altogether (no push) and picked its heading by counting samples near trunks: it could go straight through the middle
+  of one. Now see point 9 above. Measured over 56 whole HARD/NORMAL runs (90 s, a player who steers after it): steps with the orb's centre inside the bark during a dash
+  600 -> 0 outside the pinned case (98 steps pinned, between touching trunks); ghost time 7709 -> 6307 steps; lost 1 -> 0; widest gap 34 -> 18 m.
+- **Tests.** New: `farOrbLetsTheRunnerCloseIn` (every level, 25 m ahead at the top pace: under 19 m after 12 s), `lostOnlyWhenNotFollowing`, `ghostDashGoesBetweenTrunksNotThroughThem`
+  (16 runs, no step in the bark unless pinned). `orbIsNotLostWhenTheRunnerTurnsAway` became `...AndBack`: he turns 65 deg away and then steers after it -> not lost; he never
+  looks for it -> may be lost, but only past 34 m. The whole-run suite (`FollowBehaviorTest`): widest gap 27.7 -> 21.4 m, time behind him 15.2 % -> 0 % (sum over the runs),
+  no run lost. The remaining failures of the suite are the same ones as before this change (too close at times, straight stretches on Easy, the intro sideways speed, the
+  special worlds test); none is new.
