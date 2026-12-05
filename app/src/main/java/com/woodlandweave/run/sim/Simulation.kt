@@ -261,13 +261,11 @@ const val FOLLOW_REGAIN_BRG = 1.3    // ...or more than this off his heading (ra
 const val FOLLOW_REGAIN_LEAD = 10.0  // it aims at a point this far (m, plus the gap; 14-30 m) ahead of him on his way...
 const val FOLLOW_REGAIN_SIDE = 2.5   // ...this far (m) to the side it is on, so it overtakes him beside him, never across his face
 const val FOLLOW_REGAIN_SPRINT = 1.2 // ...at this x his pace at least
-const val FOLLOW_RUNOFF_WISH = 0.15  // the share of the route's turns while it runs off after a catch (it goes straight ahead of him)
 const val FOLLOW_GUARD_GAP = 6.0    // in front of him and nearer than this (m), unless it is his to catch, it cannot be run past:...
 const val FOLLOW_GUARD_RATIO = 1.12 // ...it goes this much faster than he really goes (his Boost included)...
 const val FOLLOW_GUARD_ACC = 8.0    // ...speeding up this hard at most (m/s^2, the most a runner can; at the catch itself it takes his pace at once, hidden by the glitch), with no braking for anything
 const val FOLLOW_PATH_BACK = 1.5     // a way out never leads farther back along his way than this (m) from where the orb is...
 const val FOLLOW_PATH_MAX_OFF = 1.3  // ...and it is given up once it has turned the orb more than this (rad, 75 deg) off his heading
-const val FOLLOW_AWAY_MAX_OFF = 0.7  // its "away" heading is never more than this (rad, 40 deg) off his heading
 const val FOLLOW_PATH_GIVE_UP = 0.4   // a way out it cannot turn into (its target stays > 1 rad off its heading this long, s) is given up: before 0.9 s, which was a lap round the trunk
 const val FOLLOW_ESCAPE_TURN = 0.45   // (was 0.6: the run log of 17:45 had it circling a trunk at 2.15 rad/s for 1.5 s) an escape may turn this much faster than FOLLOW_TURN_RATE (rad/s, more in a fast game): still the arc of a runner, not a snap...
 const val FOLLOW_ESCAPE_GAIN = 1.9   // how hard an escape steers at the way it follows (turning rate per rad of error; was 2.5: it snapped to full turn at a small error, which read as robotic)
@@ -1280,22 +1278,15 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val bearing = wrapPi(lineH - s.heading)
     // Far from him (the run log: he turned 65 deg in 1.5 s, the orb went on along its line, ended abeam and then behind at 34 m: "lost") the aim may
     // bend much further towards his heading: from FOLLOW_LEAD_WIDE_FROM m up to FOLLOW_LEAD_MAX + FOLLOW_LEAD_WIDE by FOLLOW_LEAD_WIDE_FROM + 9 m.
-    // (and while it runs off after a catch it keeps to the way he is heading, at any gap: no turn off right after a catch, see runOff below)
-    val runOff = s.foRunT > 0.0 || s.foCaughtT >= 0.0
-    val leadMax = if (runOff) FOLLOW_LEAD_MAX + FOLLOW_LEAD_WIDE else FOLLOW_LEAD_MAX + FOLLOW_LEAD_WIDE * smooth01((gap - FOLLOW_LEAD_WIDE_FROM) / 9.0)
+    val leadMax = FOLLOW_LEAD_MAX + FOLLOW_LEAD_WIDE * smooth01((gap - FOLLOW_LEAD_WIDE_FROM) / 9.0)
     // Beside or behind him its aim is a point ahead of him on his way (orbAwayHeading), never "away along the line from him", which pointed back or
     // aside and carried it off out of his sight (the run log of 20:04: run past after the catch, it went off 30 m to his side).
-    val awayH0 = if (regaining) orbAwayHeading(s)
-        else lineH - (if (bearing > 0.0) 1.0 else -1.0) * min((if (runOff) 1.0 else FOLLOW_LEAD_GAIN) * max(0.0, abs(bearing) - (if (runOff) 0.0 else FOLLOW_LEAD_FROM)), leadMax)
-    // And never far off his way: its "away" is at most FOLLOW_AWAY_MAX_OFF off his heading. Beside him, "straight away along the line from him" pointed
-    // out sideways (74 deg in the tests): it went off out of his sight at its full pace and was lost. Now it winds within his view and stays in front.
-    val awayH = s.heading + wrapPi(awayH0 - s.heading).coerceIn(-FOLLOW_AWAY_MAX_OFF, FOLLOW_AWAY_MAX_OFF)
+    val awayH = if (regaining) orbAwayHeading(s)
+        else lineH - (if (bearing > 0.0) 1.0 else -1.0) * min(FOLLOW_LEAD_GAIN * max(0.0, abs(bearing) - FOLLOW_LEAD_FROM), leadMax)
     val dAway = wrapPi(s.foh - awayH)
     val flexMax = 0.5 + 0.4 * ((22.0 - gap) / 10.0).coerceIn(0.0, 1.0)   // the closer the runner (from 22 m), the harder a wish that turns it back to him is damped (55 % -> 90 %)
     val flex = if (s.foPlanF * dAway > 0.0) 1.0 - flexMax * smooth01((abs(dAway) - 0.5) / 0.7) else 1.0
-    // Right after a catch it does not change its direction: it runs off straight ahead of him (the route's turns and the turn episodes wait until the
-    // run off is over), so he sees where it went (the run log of 20:04, and the playtest: "never turn right after a catch and an overtake").
-    val plan = s.foPlanF * flex * (1.0 - 0.28 * s.foAssist) * (if (runOff) FOLLOW_RUNOFF_WISH else 1.0)
+    val plan = s.foPlanF * flex * (1.0 - 0.28 * s.foAssist)
     // Its aim is to go away from the runner, never back towards him: once its heading is more than ~20 deg off the way straight away from him, a
     // turn back to that way grows with the error (a smooth pull, no switch), so a dodge or a wish cannot leave it coming at him.
     val pull = -FOLLOW_AWAY_PULL * dAway * smooth01((abs(dAway) - 0.35) / 0.6)
@@ -1309,7 +1300,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         // takes the one that is free the longest, leads least back towards the runner and fits the route's wish and its present turn: so it
         // avoids a trunk in good time and never runs into a bay it could not get out of (every way out of it would be short).
         s.foPlanT -= dt
-        if (s.foPlanT <= 0.0) { s.foPlanT = FOLLOW_REPLAN; orbLookAhead(s, awayH, plan * planGain + pull + (if (runOff) 0.0 else followTurnEpisode(s, t, FOLLOW_REPLAN, awayH, gap)), turnCap) }
+        if (s.foPlanT <= 0.0) { s.foPlanT = FOLLOW_REPLAN; orbLookAhead(s, awayH, plan * planGain + pull + followTurnEpisode(s, t, FOLLOW_REPLAN, awayH, gap), turnCap) }
         // A swing that is still being played out (a trunk it slid round) has first call on the turning budget; the steering gets what is left (at least a quarter).
         val budget = max(0.25 * turnCap, turnCap - abs(s.foSnapV))
         val calm = if (s.foFree > 20.0 && !regaining) min(budget, FOLLOW_OPEN_TURN) else budget   // (out of his sight it turns back in front of him with its full rate)   // in the open it never turns sharper than he does at his liveliest
@@ -1828,9 +1819,7 @@ fun orbRegaining(s: Simulation): Boolean {
  */
 fun orbAwayHeading(s: Simulation): Double {
     val dx = s.fox - s.x; val dz = s.foz - s.z
-    // (never more than FOLLOW_AWAY_MAX_OFF off his heading: a planned way out "straight away along the line" from beside him went off sideways, 60-75 deg
-    // off his way, right after a catch in the tests, and he lost sight of it)
-    if (!orbRegaining(s)) return s.heading + wrapPi(atan2(-dx, -dz) - s.heading).coerceIn(-FOLLOW_AWAY_MAX_OFF, FOLLOW_AWAY_MAX_OFF)
+    if (!orbRegaining(s)) return atan2(-dx, -dz)
     val fx = -sin(s.heading); val fz = -cos(s.heading); val rx = cos(s.heading); val rz = -sin(s.heading)
     val side = dx * rx + dz * rz
     val sideSign = if (side >= 0.0) 1.0 else -1.0
@@ -1900,7 +1889,7 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
             FOLLOW_W_DEEP * (1.0 - minE)   // (the run log of 17:45: with a trunk dead ahead every arc ended at about the same metre, and the straight one won)
         if (j > bestJ) { bestJ = j; bestOm = omc; bestFree = free }
         if (abs(LOOK_ARCS[ci]) >= 0.7) {
-            val jh = free + 6.0 * minE + 0.3 * (if (omc * s.foBias > 0.0) 1.0 else 0.0) - 6.0 * max(0.0, dev - 0.6)   // (never one that swings it off his way: its "away" is near his heading)
+            val jh = free + 6.0 * minE + 0.3 * (if (omc * s.foBias > 0.0) 1.0 else 0.0) - 4.0 * max(0.0, dev - 1.2)   // (never one that swings it back at him)
             if (jh > hardJ) { hardJ = jh; hardOm = omc; hardFree = free }
         }
     }

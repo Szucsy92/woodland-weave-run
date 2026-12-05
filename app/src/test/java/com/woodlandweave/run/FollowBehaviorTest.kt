@@ -614,15 +614,14 @@ class FollowBehaviorTest {
 
     /**
      * The run log of 20:04: he caught the orb (Boost), it braked for a trunk ahead, he ran through it and past it, and two planned ways "away from him"
-     * sent it off to his side, 30 m out of sight: lost. After a catch it runs off straight ahead of him (with a runner who steers after it, never more
-     * than 70 deg off his heading while it runs off, trunks dodged included); it is in front of him (4 m+) again within 5 s (with a runner who steers
-     * after it), and it is never lost.
+     * sent it off to his side, 30 m out of sight: lost. After a catch (it runs off and winds as it always did) and whenever it is beside or behind him,
+     * it is in front of him (4 m+) again within 5 s (with a runner who steers after it), and it is never lost.
      * Just caught: a runner who runs straight on and one who steers after it. Beside or behind him (it cannot get there by being run past any more,
      * see followOrbCannotBeRunPast, but a trunk can put it there): a runner who steers after it. In the Hard forest, at the top pace.
      */
     @Test fun afterACatchOrOvertakeItComesBackInFront() {
         val d = Difficulty.HARD; val lv = levelOf(d)
-        var worstBack = 0.0; var worstRunOff = 0.0
+        var worstBack = 0.0
         for (seed in 1..10) for (follow in listOf(false, true)) for (start in listOf("caught", "behind", "abeam")) {
             if (!follow && start != "caught") continue
             val s = Simulation()
@@ -651,13 +650,11 @@ class FollowBehaviorTest {
                 val ahead = (s.fox - s.x) * -sin(s.heading) + (s.foz - s.z) * -cos(s.heading)
                 if (ahead < 4.0) outT += dt else outT = 0.0
                 backT = max(backT, outT)
-                if (follow && s.foRunT > 0.0 && s.foPathN == 0 && s.foGhost <= 0.0) worstRunOff = max(worstRunOff, abs(wrap(s.foh - s.heading)))
             }
             if (follow) worstBack = max(worstBack, backT)   // (a runner who never steers, going through the trunks with the Ghost orb, can leave it beside him in a thicket for longer: there only "not lost" counts)
         }
-        println("FOLLOW regain: longest not in front of him ${"%.2f".format(worstBack)} s, widest heading off his while running off ${"%.0f".format(Math.toDegrees(worstRunOff))} deg")
+        println("FOLLOW regain: longest not in front of him ${"%.2f".format(worstBack)} s")
         assertTrue("it was not in front of him for ${"%.2f".format(worstBack)} s", worstBack < 5.0)
-        assertTrue("running off after the catch it turned ${"%.0f".format(Math.toDegrees(worstRunOff))} deg off his heading", worstRunOff < Math.toRadians(70.0))
     }
 
     /**
