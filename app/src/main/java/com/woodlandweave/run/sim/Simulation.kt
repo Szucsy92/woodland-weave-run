@@ -280,7 +280,6 @@ object Tuning {
     @Volatile var ghost = 1.0
     @Volatile var shockwave = 1.0
     @Volatile var boost = 1.0
-    @Volatile var boostFx = 1.0   // the strength of the Boost orb's screen effect (focused centre, glitching edge): 1 = as designed, 0 = off
     @Volatile var dayGates = 1.0
     @Volatile var surviveGates = 1.0
     @Volatile var blackHoles = 1.0

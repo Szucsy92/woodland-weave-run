@@ -24,8 +24,8 @@ import kotlin.math.min
 /** A stored fine-tune value: unset means Medium, and nothing (also an older, higher saved value) goes above High (1.5x). */
 private fun fxIn(v: Float?): Float = min(v ?: FX_NEUTRAL, FX_MAX)
 
-/** The built-in occurrence of the day gates, in percent (the other things default to 100). */
-const val DEFAULT_DAY_GATES = 350f
+/** The built-in occurrence of the day gates, in percent (like every other rate: 100 = as designed). */
+const val DEFAULT_DAY_GATES = 100f
 
 /** Developer tab: how often each thing occurs, in percent of the built-in rate (100 = as designed, 0 = never). */
 data class DevTuning(
@@ -33,7 +33,6 @@ data class DevTuning(
     val ghost: Float = 100f,
     val shockwave: Float = 100f,
     val boost: Float = 100f,
-    val boostFx: Float = 100f,   // strength of the Boost orb's screen effect, % (0 = off)
     val dayGates: Float = DEFAULT_DAY_GATES,
     val surviveGates: Float = 100f,
     val blackHoles: Float = 100f,
@@ -89,7 +88,8 @@ class SettingsRepo(private val context: Context) {
     }
 
     private fun fxKey(name: String) = floatPreferencesKey("fx_$name")
-    private fun devKey(name: String) = floatPreferencesKey("dev_$name")
+    /** "dev2_": every rate stored before (under "dev_") is dropped, so each one starts again from its default (100 %). */
+    private fun devKey(name: String) = floatPreferencesKey("dev2_$name")
 
     private inline fun <reified E : Enum<E>> Preferences.enumOf(
         key: Preferences.Key<String>, default: E,
@@ -114,8 +114,8 @@ class SettingsRepo(private val context: Context) {
                 ao = 0f, sharp = 0f, shafts = fxIn(p[fxKey("shafts")]), dof = fxIn(p[fxKey("dof")]), motion = fxIn(p[fxKey("motion")]),
             ),
             dev = DevTuning(
-                freezer = p[devKey("freezer")] ?: p[devKey("powerups")] ?: 100f, ghost = p[devKey("ghost")] ?: p[devKey("powerups")] ?: 100f,
-                shockwave = p[devKey("shockwave")] ?: p[devKey("powerups")] ?: 100f, boost = p[devKey("boost")] ?: 100f, boostFx = p[devKey("boostfx")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
+                freezer = p[devKey("freezer")] ?: 100f, ghost = p[devKey("ghost")] ?: 100f,
+                shockwave = p[devKey("shockwave")] ?: 100f, boost = p[devKey("boost")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
                 blackHoles = p[devKey("blackholes")] ?: 100f, secrets = p[devKey("secrets")] ?: 100f,
             ),
             best = p[K.best] ?: 0,

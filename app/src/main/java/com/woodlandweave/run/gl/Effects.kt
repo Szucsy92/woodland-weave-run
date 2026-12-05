@@ -166,11 +166,14 @@ class EffectsModel {
         if (lastFound != null) glitch += kick(s.elapsed - lastFound)
         glitch += warp * .12
         clock += min(delta, .1)
-        out.boostFx = boostFxEnvelope(s) * Tuning.boostFx.coerceIn(0.0, 2.0)
+        out.boostFx = boostFxEnvelope(s) * BOOST_FX_STRENGTH
         out.blur = blur; out.glitch = glitch; out.lens = lens + gateLens; out.warp = warp; out.flash = flash
         out.hue = hueNow; out.time = clock
     }
 }
+
+/** The strength of the Boost orb's screen effect (focused centre, glitching edge): 10 % above the original design (1.0). */
+const val BOOST_FX_STRENGTH = 1.1
 
 /** Seconds the Boost screen effect takes to come in and to go out. */
 const val BOOST_FX_RAMP = 0.4
