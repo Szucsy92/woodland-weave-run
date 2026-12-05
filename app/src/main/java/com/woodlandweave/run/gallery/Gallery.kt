@@ -100,29 +100,6 @@ object Gallery {
         }
     }
 
-    /**
-     * The route of the Follow orb in the viewer: a closed, smooth curve that weaves in between the trunks of a grove, round one tree on its left,
-     * the next on its right, and back to where it began (a loop, so it keeps coming back). Built from the trees near the focus; every point of the
-     * curve keeps a clear margin from every trunk. [pointAt] gives the position and heading at a distance along the curve.
-     */
-    class Route(val xs: DoubleArray, val zs: DoubleArray) {
-        private val n = xs.size
-        private val cum = DoubleArray(n + 1)
-        init { for (i in 0 until n) cum[i + 1] = cum[i] + hypot(xs[(i + 1) % n] - xs[i], zs[(i + 1) % n] - zs[i]) }
-        val length: Double get() = cum[n]
-        /** Writes x, z, heading (the game's convention: forward = (-sin h, -cos h)) into [out]. */
-        fun pointAt(d: Double, out: DoubleArray) {
-            var dd = d % length; if (dd < 0) dd += length
-            var i = 0
-            while (i < n - 1 && cum[i + 1] < dd) i++
-            val seg = cum[i + 1] - cum[i]
-            val u = if (seg > 1e-9) (dd - cum[i]) / seg else 0.0
-            val j = (i + 1) % n
-            out[0] = xs[i] + (xs[j] - xs[i]) * u; out[1] = zs[i] + (zs[j] - zs[i]) * u
-            val dx = xs[j] - xs[i]; val dz = zs[j] - zs[i]
-            out[2] = atan2(-dx, -dz)
-        }
-    }
 
     /** The densest open spot near (cx, cz): most trunks within 14 m, none within 4 m of it. */
     fun groveCentre(trees: List<Tree>, cx: Double, cz: Double): Pair<Double, Double> {
@@ -146,51 +123,6 @@ object Gallery {
         return best
     }
 
-    fun buildRoute(trees: List<Tree>, fx: Double, fz: Double): Route {
-        // trunks round the focus, by the angle they are at
-        val near = trees.filter { val d = hypot(it.x - fx, it.z - fz); d in 3.5..14.0 }.sortedBy { atan2(it.z - fz, it.x - fx) }
-        val wx = ArrayList<Double>(); val wz = ArrayList<Double>()
-        if (near.size >= 4) {
-            // thin the trunks to about eight, spread over the angle
-            val step = max(1, near.size / 8)
-            val pick = near.filterIndexed { i, _ -> i % step == 0 }
-            for ((i, t) in pick.withIndex()) {
-                val a = atan2(t.z - fz, t.x - fx); val r = hypot(t.x - fx, t.z - fz)
-                // alternately on the inner and on the outer side of the trunk: the curve weaves between them
-                val side = if (i % 2 == 0) -1.0 else 1.0
-                val rr = max(2.5, r + side * (0.45 * t.scale + 1.9))
-                wx += fx + cos(a) * rr; wz += fz + sin(a) * rr
-            }
-        } else {
-            for (i in 0 until 6) { val a = i * PI / 3; val rr = 6.0 + (if (i % 2 == 0) 1.5 else -1.5); wx += fx + cos(a) * rr; wz += fz + sin(a) * rr }
-        }
-        val m = wx.size
-        val xs = wx.toDoubleArray(); val zs = wz.toDoubleArray()
-        val ts = trees
-        // relax: wherever the curve passes too close to a trunk, push the waypoints beside that stretch away from it
-        repeat(10) {
-            val sx = DoubleArray(m * 12); val sz = DoubleArray(m * 12)
-            sample(xs, zs, 12, sx, sz)
-            var moved = false
-            for (k in sx.indices) {
-                for (t in ts) {
-                    val dx = sx[k] - t.x; val dz = sz[k] - t.z
-                    val d = hypot(dx, dz)
-                    val need = 0.45 * t.scale + 1.35
-                    if (d >= need || d < 1e-6) continue
-                    val seg = k / 12
-                    val push = (need - d) * 0.9
-                    for (w in intArrayOf(seg % m, (seg + 1) % m)) { xs[w] += dx / d * push; zs[w] += dz / d * push }
-                    moved = true
-                }
-            }
-            if (!moved) return@repeat
-        }
-        // the final curve, dense
-        val ox = DoubleArray(m * 24); val oz = DoubleArray(m * 24)
-        sample(xs, zs, 24, ox, oz)
-        return Route(ox, oz)
-    }
 
     /** A closed centripetal-free Catmull-Rom curve through the waypoints: [per] samples between every two. */
     private fun sample(xs: DoubleArray, zs: DoubleArray, per: Int, ox: DoubleArray, oz: DoubleArray) {
@@ -320,17 +252,5 @@ object Gallery {
     const val FLEE_ROUND = 1.3     // how near the bark it runs round the trunk (m)
     const val FLEE_CLEAR = 1.2     // the room it keeps from a bark (m)
 
-    /** The smallest distance (in trunk radii units used above: centre distance minus the clear margin) from any trunk to the curve; negative = through one. */
-    fun routeClearance(route: Route, trees: List<Tree>): Double {
-        var worst = Double.MAX_VALUE
-        val o = DoubleArray(3)
-        var d = 0.0
-        while (d < route.length) {
-            route.pointAt(d, o)
-            for (t in trees) worst = min(worst, hypot(o[0] - t.x, o[1] - t.z) - 0.45 * t.scale)
-            d += 0.25
-        }
-        return worst
-    }
 
 }

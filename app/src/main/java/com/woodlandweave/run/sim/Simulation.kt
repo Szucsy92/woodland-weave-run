@@ -1456,7 +1456,7 @@ fun placeSurviveOrb(s: Simulation, dt: Double) {
     val on = s.surviveTime >= 0 && u >= 0.0 && u <= 1.0 && s.phase == Phase.RUNNING
     if (!on) { s.soOn = false; return }
     if (!s.soOn) { s.soOn = true; s.foIntroNudgeX = 0.0; s.foIntroNudgeZ = 0.0; s.foIntroVX = 0.0; s.foIntroVZ = 0.0 }
-    val ahead = SURVIVE_ORB_FAR * (1.0 - 2.0 * u)   // m ahead of him: linear, from +FAR to -FAR (it is the passing that is fast: about 30 m/s against him)
+    val ahead = SURVIVE_ORB_FAR * (1.0 - 2.0 * u)   // m ahead of him: linear, from +FAR to -FAR (it is the passing that is fast: about 22 m/s against him)
     val far = smooth01(ahead / 22.0)          // 1 while it is far, 0 when it is near or past
     val gone = smooth01(-ahead / 16.0)        // 0 until it has passed, then 1: it swings away
     val weave = far * 3.2 * sin(2.0 * PI * 1.7 * u + 0.6)

@@ -238,9 +238,10 @@ class PostFx {
         GL.glGenRenderbuffers(2, ids, 0)
         colorRb = ids[0]; depthRb = ids[1]
         GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, colorRb)
-        GL.glRenderbufferStorageMultisample(GL.GL_RENDERBUFFER, samples, fmt, w, h)
+        // (one sample is a plain renderbuffer: a multisample storage of 1 is legal but some drivers refuse it)
+        if (samples > 1) GL.glRenderbufferStorageMultisample(GL.GL_RENDERBUFFER, samples, fmt, w, h) else GL.glRenderbufferStorage(GL.GL_RENDERBUFFER, fmt, w, h)
         GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, depthRb)
-        GL.glRenderbufferStorageMultisample(GL.GL_RENDERBUFFER, samples, GL.GL_DEPTH_COMPONENT24, w, h)
+        if (samples > 1) GL.glRenderbufferStorageMultisample(GL.GL_RENDERBUFFER, samples, GL.GL_DEPTH_COMPONENT24, w, h) else GL.glRenderbufferStorage(GL.GL_RENDERBUFFER, GL.GL_DEPTH_COMPONENT24, w, h)
         val fb = IntArray(2)
         GL.glGenFramebuffers(2, fb, 0)
         msaaFbo = fb[0]; resolveFbo = fb[1]

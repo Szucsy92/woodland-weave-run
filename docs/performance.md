@@ -42,3 +42,9 @@ A főmenüben a kiválasztott módról egy sor leírás látszik. A Graphics blo
 
 - Futást csak valódi koppintás indít: a panel melletti oldalsó sávokban (`startTapZone`), nem a panel feletti/alatti részen, nem a képernyő szélén (24 dp: vissza-gesztus) és nem a felső/alsó 15%-ban (értesítési és navigációs sáv). 12 dp-nél többet mozgó ujj (húzás), több ujj vagy 450 ms-nál hosszabb nyomás nem indít. A körbenézés húzása a menüben változatlan.
 - Ha a beállítások panel nyitva van, a HUD (táv, iránytű, szünet gomb) nem látszik, így a panel teteje nem lóg bele.
+
+## Takarítás (átnézés)
+
+- Törölve a megtekintő (Gallery) régi, hurok-útvonalas orb-útja (`Route`, `buildRoute`, `routeClearance`) és a tesztje: a megtekintő a menekülő-útvonalat (`fleePath`/`Flee`) használja, a régi kódot már semmi nem hívta.
+- Törölve két fölösleges import (`animateColorAsState`, `RunTrace` `abs`).
+- `PostFx`: 1 mintánál (MSAA ki) sima renderbuffer, nem 1 mintás multisample (egyes drivereken elutasítja).

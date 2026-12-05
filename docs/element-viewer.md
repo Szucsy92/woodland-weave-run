@@ -28,4 +28,4 @@ Estimates: nothing was compiled or run on the device.
   it could pass does it round an open point ~7 m ahead (`Gallery.fleePath`; `Gallery.Flee` runs it, `Flee.round` is the trunk, kept on show while it runs). The camera is as near as for
   the other orbs (4.2 m). Its drone is on all the while (by the
   distance and the side, the camera being the ear; the distance is scaled by 0.6 because the viewer's camera is farther than a runner).
-- Tests: `GalleryTest` (layers, a place for every element, the tree species, the route's clearance, closure and smoothness, the run-off's clearance and its way back).
+- Tests: `GalleryTest` (layers, a place for every element, the tree species, the run-off's clearance and its way back).

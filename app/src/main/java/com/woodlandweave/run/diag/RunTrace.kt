@@ -2,7 +2,6 @@ package com.woodlandweave.run.diag
 
 import com.woodlandweave.run.sim.*
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
