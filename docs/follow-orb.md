@@ -223,20 +223,23 @@ Log: 4 Follow runs on HARD (v2.0.0 build 857). Two ended "the orb was lost (34 m
   - The guard: in front of him and nearer than `FOLLOW_GUARD_GAP` (6 m), unless it is his to catch, it goes `FOLLOW_GUARD_RATIO` (1.12) x his real pace,
     speeding up at `FOLLOW_GUARD_ACC` (8 m/s^2, the test limit for a runner-like change of pace), with no braking for anything; on a planned way as well.
   - The braking for a trunk (`walled`) only when it is cornered, never with him near, never in or right after a catch.
-- **Kept as before: its run off after a catch** winds and turns as it always did (route turns, turn episodes, "away along the line from him"). A version
-  that kept it straight ahead of him after a catch (and its "away" within 40 deg of his heading everywhere) was tried and taken back at the player's
-  request: the turning was not the problem, being run past was.
+- **After a catch: straight first, then winding.** While it slides apart and for `FOLLOW_RUNOFF_STRAIGHT` (1.8 s) of its run off its "away" is his heading,
+  the route's turns are cut to `FOLLOW_RUNOFF_WISH` and the turn episodes wait: he sees where it went. Over `FOLLOW_RUNOFF_EASE` (0.8 s) its winding comes
+  back for the rest of the run off (`runOff` 1 -> 0, no step). Its "away" heading is never more than `FOLLOW_AWAY_MAX_OFF` (60 deg) off his heading, in the
+  steering, the planned ways out and the dash alike (`orbAwayHeading`): beside him "straight away along the line" pointed out sideways. (Tried and compared
+  in the playtest: straight for the whole run off with 40 deg was clear but tame; the old winding right after the catch could lose him.)
 - **Fixes: never turned back, never left beside or behind him.**
   - Beside or behind him (`orbRegaining`: less than 2 m ahead, or more than 75 deg off his heading) it aims at a point 14-30 m ahead of him on his way, on
     its own side, at 1.2 x his pace at least: it overtakes him on its side, never across his face.
   - A planned way out never leads farther back along his way than `FOLLOW_PATH_BACK` (1.5 m) and is given up once it has turned the orb more than
     `FOLLOW_PATH_MAX_OFF` (75 deg) off his heading (unless it already faced aside when it was planned). In the tests a way round a trunk turned it 170 deg in
     0.6 s, from 14 m in front of him to behind him.
+  - The cornered sharp arc of the look-ahead pays for turning off his way.
   - Pinned outright (`FOLLOW_PIN_WINDOWS` wedge checks in a row, ~1 s, with no planned way younger than 1 s) it dashes at once, turned to its way first;
     and it counts as crawling when it really gets on at less than half his pace, whatever its pace says (`foSlowWin`): in the tests it was held fast
     against a trunk at "17.8 m/s" for 3 s while one planned way after another was given up.
 - **Tests.** `followOrbCannotBeRunPast` (Hard, top pace, 12 seeds: just caught with the Boost orb, or 4 m in front of him with nothing in his hands, he
   steers straight at it for 4 s): it is never behind him (least ahead 0.7 m). `afterACatchOrOvertakeItComesBackInFront` (Hard, top pace, 10 seeds): never
-  lost; beside or behind him it is in front again within
-  5 s with a runner who steers after it (4.2 s at most). Whole runs: time behind him 0 %, no run lost, ghost time 52 -> 16 s, closest approaches under 5 m
+  lost; running off straight after the catch never more than 70 deg off his heading (18 deg at most); beside or behind him it is in front again within
+  5 s with a runner who steers after it (4.2 s at most). Whole runs: time behind him 0 %, no run lost, ghost time 52 -> 23 s, closest approaches under 5 m
   in 5 -> 4 runs. The suite's other failures are the old ones (too close at times, straight stretches, the intro sideways speed, the special worlds).
