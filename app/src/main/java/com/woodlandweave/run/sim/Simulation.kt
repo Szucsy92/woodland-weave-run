@@ -970,7 +970,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     // The Survive intro: the pursuer announces itself. As the lights die the red orb comes at the runner from ahead, weaves between the trunks and rushes
     // past him on one side (the Follow mode's lens kick and sound as it comes into view); it is gone behind him when the red glow starts, which then
     // always shines from behind him, as if the orb chased him. The side alternates from run to run (see nextSurviveSide). It is placed after he has moved.
-    if (surviveBefore < 0 && s.surviveTime >= 0 && s.mode == GameMode.SURVIVE) { s.soSide = nextSurviveSide(); s.soKicked = false }
+    if (surviveBefore < 0 && s.surviveTime >= 0) { s.soSide = nextSurviveSide(); s.soKicked = false }
     if (s.phase != Phase.RUNNING) return
     if (s.dive >= 0) { stepDive(s, dt); return }   // falling through a day gate: no steering, no collisions
     val level = levelOf(s.difficulty)
@@ -1001,7 +1001,8 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         for (k in near.indices) collide(s, near[k])
     }
     if (s.mode == GameMode.FOLLOW && s.foIntro) placeIntroOrb(s, dt)   // the intro orb is placed relative to the runner, after he has moved
-    if (s.mode == GameMode.SURVIVE) placeSurviveOrb(s, dt)
+    // (Freeroam: the same intro whenever a gate takes the runner into Survive; outside it the call only keeps the orb off)
+    if (s.mode == GameMode.SURVIVE || s.mode == GameMode.FREEROAM) placeSurviveOrb(s, dt)
     if (s.mode == GameMode.FOLLOW && s.phase == Phase.RUNNING && hypot(s.fox - s.x, s.foz - s.z) > FOLLOW_FAIL) {
         s.phase = Phase.FALLING; s.phaseTime = 0.0      // the orb is lost
     }

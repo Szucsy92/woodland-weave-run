@@ -631,4 +631,19 @@ class SimulationTest {
         s.surviveTime = rushEnd + 0.55
         assertEquals(SurviveStage.RED, surviveStage(s))
     }
+
+    @Test fun aFreeroamGateIntoSurviveBringsTheSameOrbIntro() {
+        val s = Simulation()
+        s.reset(Difficulty.values()[0], GameMode.FREEROAM, Phase.MENU)
+        beginRun(s)
+        s.phase = Phase.RUNNING; s.phaseTime = 0.0
+        s.surviveTime = 0.0   // what passing a gate sets
+        var seen = false; var t = 0.0
+        while (t < SURVIVE_ORB_START + SURVIVE_ORB_TIME * 0.5) {
+            stepSimulation(s, 0.0, 1.0 / 60); t += 1.0 / 60
+            if (s.soOn) seen = true
+        }
+        assertTrue("the intro orb is on its way", seen)
+        assertTrue("its lens kick came", s.soKicked)
+    }
 }
