@@ -38,6 +38,7 @@ class FollowBehaviorTest {
         var inTrunk = 0         // steps with the orb inside a trunk although it was not in the ghost escape
         var gapSum = 0.0; var gapMin = 1e9; var gapMax = 0.0
         var longestStall = 0.0  // the longest time it hardly moved (s)
+        var crawlT = 0.0; var longestCrawl = 0.0   // the longest time it went at less than half his pace outside a catch (s): it must not dawdle in front of a trunk
         var escapes = 0         // escape paths planned
         var ghosts = 0          // ghost escapes started
         var passes = 0          // times it went from ahead of the player to behind him
@@ -56,7 +57,7 @@ class FollowBehaviorTest {
         fun pct(n: Int) = if (steps == 0) 0.0 else 100.0 * n / steps
         fun line(tag: String) = "FOLLOW $tag | lost=$lost sec=${"%.0f".format(steps / 60.0)} gap avg/min/max=${"%.1f".format(if (steps == 0) 0.0 else gapSum / steps)}/" +
             "${"%.1f".format(gapMin)}/${"%.1f".format(gapMax)} behind=${"%.1f".format(pct(behind))}% toward=${"%.1f".format(pct(toward))}% " +
-            "stall=${"%.1f".format(longestStall)}s ghost=${"%.1f".format(ghost / 60.0)}s escapes=$escapes ghosts=$ghosts passes=$passes " +
+            "stall=${"%.1f".format(longestStall)}s crawl=${"%.2f".format(longestCrawl)}s ghost=${"%.1f".format(ghost / 60.0)}s escapes=$escapes ghosts=$ghosts passes=$passes " +
             "wind/drift/flee=${"%.0f".format(pct(behSteps[0]))}/${"%.0f".format(pct(behSteps[1]))}/${"%.0f".format(pct(behSteps[2]))}% changes=$behChanges close=${"%.1f".format(pct(closeSteps))}% far=${"%.1f".format(pct(farSteps))}% abreast=${"%.1f".format(longestBeside)}s " +
             "maxTurn=${"%.2f".format(maxTurn)}rad/s ratio=${"%.2f".format(maxRatio)} accel=${"%.1f".format(maxAccel)}m/s2 turn near/far=${"%.2f".format(if (nNear > 0) turnNear / nNear else 0.0)}/${"%.2f".format(if (nFar > 0) turnFar / nFar else 0.0)} inTrunk=$inTrunk winding=${"%.0f".format(if (travelled > 0) 100.0 * turned / travelled else 0.0)}rad/100m"
     }
@@ -125,6 +126,7 @@ class FollowBehaviorTest {
                 if (gap < 30.0 && toward > 0.5 && s.foGhost <= 0.0) st.toward++
             }
             if (s.foGhost > 0.0) st.ghost++
+            if (s.foCaughtT < 0.0 && s.fov < 0.5 * runnerPace(s)) { st.crawlT += dt; st.longestCrawl = max(st.longestCrawl, st.crawlT) } else st.crawlT = 0.0
             if (s.foGhost <= 0.0) for (tree in s.trees) {
                 if (abs(tree.x - s.fox) > 4.0 || abs(tree.z - s.foz) > 4.0) continue
                 if (hardE(s, tree) < 1.0) { st.inTrunk++; break }
@@ -183,6 +185,7 @@ class FollowBehaviorTest {
         if (lim.forest) {
             need(st.inTrunk == 0, "the orb was inside a trunk")
             need(st.longestStall <= lim.stall, "the orb stuck for ${st.longestStall} s")
+            need(st.longestCrawl <= 1.0, "the orb crawled at under half his pace for ${"%.2f".format(st.longestCrawl)} s")
         }
         return out
     }

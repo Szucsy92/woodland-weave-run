@@ -195,3 +195,18 @@ Log: 4 Follow runs on HARD (v2.0.0 build 857). Two ended "the orb was lost (34 m
 - **Tests.** New: `handoverInFrontOfATrunkGoesRoundIt` (a trunk 2 m in front of the orb at the handover, three offsets: no dash, under 3 m/s for less than
   0.25 s, well ahead of him after 3 s), `GhostPowerUpTest` (straight through a trunk with no push and no hit; it lasts until he is out). The suite's other
   failures are the same ones as before (too close at times, straight stretches, the intro sideways speed, the special worlds).
+
+## It stopped in front of a trunk and he ran past it (5 Dec, log "here", build 859)
+
+- **Log 18:40:53 (Hard).** Right after the intro (t=4.5) the orb was inside a trunk's berth: every arc of the look-ahead was free for 0 m (`free=0,0`). The new
+  braking for a trunk ahead (previous change) took it to 1.5 m/s and held it there for ~4 s (`ov=1,5(x0,17)`, `om` ~0). None of the checks saw it: the bay
+  check needed it to go faster than 6 m/s, the wedge check compared it with its own (low) pace, so it moved "as meant". He ran past it at 1 m, it was
+  behind him (`BEHIND`) and lost at 38.9 m.
+- **Fixes.**
+  - It brakes for a trunk only while its best arc has some room (`FOLLOW_WALL_ROOM` 0.5 m) and for `FOLLOW_WALL_TIME` (0.8 s) at most in a row.
+  - The bay check counts it as "going at speed" by his pace as well as its own (`max(fov, runner) > 6`), so a braked orb in a bay plans its way out.
+  - A safety net for any cause: slower than half his pace (`FOLLOW_CRAWL_RATIO`) for `FOLLOW_CRAWL_TIME` (0.6 s), outside a catch, and it plans a way out
+    (or dashes when he is about to reach it).
+- **Tests.** `FollowBehaviorTest` whole runs now also fail on a crawl: under half his pace for more than 1 s (`crawl=` in the printed line). Measured: no
+  run crawls longer than 0 s now (56 whole Hard/Normal runs, with and without the runner's Ghost orb; also a replay of this run's steering from the log,
+  41 intro variants). Suite: closest approaches under 5 m in 9 -> 5 runs, widest gap 19.7 m, none lost; the remaining failures are the old ones.

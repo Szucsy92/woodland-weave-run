@@ -252,6 +252,10 @@ const val FOLLOW_ROLL_MAX = 220      // the most trunks the look-ahead takes int
 const val FOLLOW_WALL_DEC = 7.5      // with no free arc round a trunk close ahead it brakes this hard at most (m/s^2)...
 const val FOLLOW_WALL_PLAN = 6.0     // ...to the pace at which, braking this hard (m/s^2), it would stop just short of the bark...
 const val FOLLOW_WALL_MIN_V = 1.5    // ...plus this (m/s): slow enough for a tight arc round it, never a dead stop
+const val FOLLOW_WALL_ROOM = 0.5     // it brakes for a trunk only while its best arc is free at least this far (m)...
+const val FOLLOW_WALL_TIME = 0.8     // ...and for this long (s) at most in a row
+const val FOLLOW_CRAWL_RATIO = 0.5   // slower than this share of his pace...
+const val FOLLOW_CRAWL_TIME = 0.6    // ...for this long (s): it is crawling, and plans a way out (or dashes)
 const val FOLLOW_PATH_GIVE_UP = 0.4   // a way out it cannot turn into (its target stays > 1 rad off its heading this long, s) is given up: before 0.9 s, which was a lap round the trunk
 const val FOLLOW_ESCAPE_TURN = 0.45   // (was 0.6: the run log of 17:45 had it circling a trunk at 2.15 rad/s for 1.5 s) an escape may turn this much faster than FOLLOW_TURN_RATE (rad/s, more in a fast game): still the arc of a runner, not a snap...
 const val FOLLOW_ESCAPE_GAIN = 1.9   // how hard an escape steers at the way it follows (turning rate per rad of error; was 2.5: it snapped to full turn at a small error, which read as robotic)
@@ -738,6 +742,8 @@ class Simulation {
     var foClear = FOLLOW_CLEAR; var foGhost = 0.0                           // its present berth round a trunk (m), and the last-resort time it may slip through trunks (s)
     var foGhostThrough = false   // the dash found the trunks touching (pinned between them): only then does it go through the wood itself
     var foLostT = 0.0            // how long (s) it has been farther than FOLLOW_FAIL from him (see followOrbLost)
+    var foWallT = 0.0            // how long (s) it has been braking for a trunk close ahead (see the pace in stepFollowOrb)
+    var foCrawlT = 0.0           // how long (s) it has been going at less than FOLLOW_CRAWL_RATIO of his pace
     var foPlan = 0; var foPhase = 0.0   // the route the orb takes this run, and where in its waves it starts (kept over a reset: beginRun picks the next)
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
@@ -764,7 +770,7 @@ class Simulation {
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0; foIntroVX = 0.0; foIntroVZ = 0.0
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
-        foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foGhost = 0.0; foGhostThrough = false; foLostT = 0.0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
+        foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foGhost = 0.0; foGhostThrough = false; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
 }
@@ -1187,8 +1193,11 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     }
     // No way round a trunk close ahead at this pace (every arc it can turn ends at the bark: foFree is short): it brakes as a runner would, to a pace
     // at which its arc is tight enough, instead of running up to the bark and stopping dead there (the run log of 17:45, right after the intro).
+    // Only while there is an arc with some room (with none at all, free = 0, braking only made it crawl at 1.5 m/s for 4 s in front of the trunk: the
+    // run log of 18:40, he ran past it and lost it behind him; then the bay check below plans a way out instead), and for FOLLOW_WALL_TIME at most.
     val stopV = sqrt(2.0 * FOLLOW_WALL_PLAN * max(0.0, s.foFree - 0.4)) + FOLLOW_WALL_MIN_V
-    val walled = s.foPathN == 0 && stopV < target
+    val walled = s.foPathN == 0 && s.foFree >= FOLLOW_WALL_ROOM && s.foWallT < FOLLOW_WALL_TIME && stopV < target
+    s.foWallT = if (walled) s.foWallT + dt else max(0.0, s.foWallT - 0.5 * dt)
     val target2 = if (walled) stopV else target
     s.fov += ((target2 - s.fov) * min(1.0, dt / (if (walled) 0.12 else FOLLOW_SPEED_TAU))).coerceIn(-(if (walled) FOLLOW_WALL_DEC else FOLLOW_DEC) * dt, FOLLOW_ACC * dt)
 
@@ -1306,13 +1315,22 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     }
     // A bay: every way ahead ends within a few metres although it is going at speed (the log: the free way 15 -> 0 m with hardly any turn, and the planned way
     // only started once it was pinned: gap 8 m, then the ghost). It plans its way out of the bay while there is still room to turn, not after the wedge.
-    s.foBayT = if (s.foFree < max(FOLLOW_BAY_FREE, 0.75 * s.fov) && s.fov > 6.0 && s.foPathN == 0 && !s.foIntro) s.foBayT + dt else 0.0
+    // (going at speed: its own pace or, once it has braked for a trunk, his; the run log of 18:40 had it braked to 1.5 m/s, and then it was never a bay)
+    s.foBayT = if (s.foFree < max(FOLLOW_BAY_FREE, 0.75 * s.fov) && max(s.fov, runner) > 6.0 && s.foPathN == 0 && !s.foIntro) s.foBayT + dt else 0.0
     // (blocked outright, the quiet time after an escape and the first seconds do not hold it back: the run log had it sliding along a trunk with the way ahead at 0 m for up to 3 s)
     val blocked = s.foFree < FOLLOW_BLOCKED
     if (s.foBayT > FOLLOW_BAY_TIME && (s.foEscapeT <= 0.0 || blocked) && s.foPathN == 0 && (s.foAge > 6.0 || (blocked && s.foAge > FOLLOW_INTRO_AGE)) && t - s.foBayLast > (if (blocked) 1.0 else 2.0)) {
         s.foBayLast = t; s.foBayT = 0.0; s.foPathTry = 0
         if (pocketAgain(s, t)) startGhostEscape(s)   // (the third pocket in a few seconds: it does not go round the same trunks again, it slips through)
         else orbPlanEscape(s)   // (no way found: nothing yet, the wedge check below is still the last resort)
+    }
+    // Crawling: whatever the reason, it must not dawdle in front of a trunk at a fraction of his pace (the run log of 18:40: 1.5-4 m/s for 4 s, none of
+    // the checks above saw it, as it was moving at the pace it meant to). Past FOLLOW_CRAWL_TIME it plans a way out, or dashes when he is about to reach it.
+    val crawling = s.foPathN == 0 && s.foCaughtT < 0.0 && s.fov < FOLLOW_CRAWL_RATIO * runner
+    s.foCrawlT = if (crawling) s.foCrawlT + dt else 0.0
+    if (s.foCrawlT > FOLLOW_CRAWL_TIME) {
+        s.foCrawlT = 0.0; s.foPathTry = 0; s.foWallT = FOLLOW_WALL_TIME
+        if (runnerTooNear(s, runner, FOLLOW_GHOST_TTC) || !orbPlanEscape(s)) startGhostEscape(s)
     }
     // Going round in circles: lots of path, hardly any progress over a longer window (the wedge check above cannot see that, the orb keeps moving).
     s.foLoopT += dt
