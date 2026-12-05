@@ -12,6 +12,10 @@
 * The red glow already shines from behind the runner's heading (the renderer uses the opposite of `heading`), so it is always behind him, whichever way he runs.
 * It is drawn with the Follow orb's own code (`followOrbShown`: sphere, halo and light), which is also true while `soOn`.
 
+## The Ghost orb
+* While he has it he runs straight through the trunks: no hit, no push, and his eye goes through with him (the camera's push out of the bark is off, it comes
+  back as the effect fades). It does not run out while he is inside a trunk: it lasts until he is out, `GHOST_EXIT_MAX` (1 s) longer at most. Test: `GhostPowerUpTest`.
+
 ## The Boost orb (the fourth)
 * Lemon yellow (`Palette.boost`, 0xFFE81A), the same sphere, halo and screen frame as the others. It adds 25 % to the runner's pace, whatever it is at the moment (`BOOST_FAST`, also over the level's top speed), for `POWERUP_DURATION` (5 s). The Follow orb does not speed up with it (`runnerPace` is without the Boost): that is how he can catch it, see below.
 * The four kinds come in proportion to their rates (a quarter each; `powerUpRate` is the sum over four). Developer settings: a "Boost" occurrence slider (0 = never), reset with the others.

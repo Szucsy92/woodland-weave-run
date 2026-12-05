@@ -578,4 +578,34 @@ class FollowBehaviorTest {
         }
         assertTrue("the orb reversed its turn $reversals times while passing the trunks", reversals <= 6)
     }
+
+    /**
+     * The run log of 17:45: the intro handed the orb over with a trunk 2 m in front of it; it ran straight up to it, stopped, dashed through the trunks
+     * 70 deg aside and then circled the trunk. Now it looks at once, takes the sharp arc when cornered and brakes for it: no dash, no standstill, and it goes on ahead of him.
+     */
+    @Test fun handoverInFrontOfATrunkGoesRoundIt() {
+        for (dxTree in doubleArrayOf(-0.3, 0.0, 0.3)) {
+            val s = Simulation()
+            s.reset(Difficulty.values()[2], GameMode.FOLLOW, Phase.MENU)
+            beginRun(s)
+            s.phase = Phase.RUNNING; s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.distance = 0.0
+            s.trees = listOf(Tree(dxTree, -14.0, 1.2, "t"))   // (its berth starts ~2 m in front of the orb, as in the log: free = 2 m)
+            s.foIntro = true; s.foKicked = true; s.foIntroT = FOLLOW_INTRO_TIME
+            s.fox = 0.0; s.foz = -10.0; s.foh = 0.0; s.fov = runnerPace(s)
+            var ghost = false; var slowT = 0.0; var px = s.fox; var pz = s.foz
+            var steer = 0.0
+            for (i in 0 until 60 * 3) {
+                steer = steerFor(s, steer)
+                stepSimulation(s, steer, dt)
+                if (s.phase != Phase.RUNNING) break
+                if (s.foGhost > 0.0) ghost = true
+                if (i > 0 && hypot(s.fox - px, s.foz - pz) / dt < 3.0) slowT += dt
+                px = s.fox; pz = s.foz
+            }
+            val ahead = (s.fox - s.x) * -sin(s.heading) + (s.foz - s.z) * -cos(s.heading)
+            assertTrue("tree at x=$dxTree: it dashed through the trunks", !ghost)
+            assertTrue("tree at x=$dxTree: it was nearly at a standstill (< 3 m/s) for ${"%.2f".format(slowT)} s", slowT < 0.25)
+            assertTrue("tree at x=$dxTree: not ahead of him after 3 s (${"%.1f".format(ahead)} m)", ahead > 5.0)
+        }
+    }
 }

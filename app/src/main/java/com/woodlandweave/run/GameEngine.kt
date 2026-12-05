@@ -676,7 +676,9 @@ class GameEngine(
         c.ex = s.x + fall * .45 + leanAmount * .3 + stepX + sin(s.heading) * fallBack * fall
         c.ey = groundHeight(s.x, s.z) + 1.6 - fall * 1.28 + bob
         c.ez = s.z + fall * .65 + stepZ + cos(s.heading) * fallBack * fall
-        if (!lying && s.phase != Phase.MENU) keepEyeOutOfTrunks(c, s)
+        // With the Ghost orb he goes through the trunks, and so does his eye (the push out of the bark threw the view aside: "it bounces me off"); the push
+        // comes back as the effect fades (ghostK), so there is no jump when it runs out.
+        if (!lying && s.phase != Phase.MENU) keepEyeOutOfTrunks(c, s, if (s.powerUp == PowerUpType.GHOST) 0.0 else 1.0 - ghostK)
         val canLook = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
         val lookTarget = if (canLook) steering * .5 else 0.0
         menuLook += (lookTarget - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
@@ -725,7 +727,8 @@ class GameEngine(
      * a trunk it ended up inside it, the near plane (0.1 m) cut it open and the view flickered. The eye is pushed out of the trunk's ellipse to
      * [EYE_TRUNK_CLEAR] from the bark, on the same ellipse the body uses (so it is a few centimetres at most and moves as smoothly as he does).
      */
-    private fun keepEyeOutOfTrunks(c: CameraPose, s: Simulation) {
+    private fun keepEyeOutOfTrunks(c: CameraPose, s: Simulation, weight: Double = 1.0) {
+        if (weight <= 0.0) return
         for (tree in s.trees) {
             val dx = c.ex - tree.x; val dz = c.ez - tree.z
             if (dx * dx + dz * dz > 16.0) continue
@@ -734,7 +737,7 @@ class GameEngine(
             val rx = cx - BODY_RADIUS + EYE_TRUNK_CLEAR; val rz = cz - BODY_RADIUS + EYE_TRUNK_CLEAR
             val nx = dx / rx; val nz = dz / rz
             val len = hypot(nx, nz)
-            if (len < 1.0 && len > 1e-6) { c.ex = tree.x + dx / len; c.ez = tree.z + dz / len }
+            if (len < 1.0 && len > 1e-6) { c.ex += (tree.x + dx / len - c.ex) * weight; c.ez += (tree.z + dz / len - c.ez) * weight }
         }
     }
 

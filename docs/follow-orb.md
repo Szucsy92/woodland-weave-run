@@ -37,6 +37,8 @@ and does not go through a trunk unless it is the last resort. Its speed is never
 ## Camera
 The eye is the runner's position, swaying and leaning. `keepEyeOutOfTrunks` (GameEngine) keeps it at least 0.22 m from the bark, so beside a trunk the near
 plane (0.1 m) never cuts it open.
+Not while he has the Ghost orb: then the eye goes through the trunk with him (the push threw the view aside and read as a bounce); the push fades back
+in with the effect (`ghostK`), so there is no jump when it runs out.
 
 ## Run log (developer settings)
 Off by default. Settings -> tap the version five times -> Developer settings -> **Run log** On; then *Save .txt* / *Clear*. While it is off nothing is
@@ -166,3 +168,30 @@ Log: 4 Follow runs on HARD (v2.0.0 build 857). Two ended "the orb was lost (34 m
   looks for it -> may be lost, but only past 34 m. The whole-run suite (`FollowBehaviorTest`): widest gap 27.7 -> 21.4 m, time behind him 15.2 % -> 0 % (sum over the runs),
   no run lost. The remaining failures of the suite are the same ones as before this change (too close at times, straight stretches on Easy, the intro sideways speed, the
   special worlds test); none is new.
+
+## Zig-zag round a trunk after the intro; the Ghost orb "bounces" (5 Dec, logs "whats_this" and "Whattttttt", build 858)
+
+- **Log 17:45:44 (Hard).** The intro handed the orb over with a trunk 2 m ahead (`free=2,0`). Its turning rate stayed at 0.00 for 0.7 s (every arc of the look-ahead ended
+  at the same metre, and the gentle ones won the sum), it ran up to the bark (`free=0`), he closed to 6 m, and the dash went 70 deg aside (10 m to his left; he
+  turned after it and hit a trunk). Then two planned ways out turned at up to 2.15 rad/s for 1.5 s: the trunk slide had swung it to the other side of the trunk
+  from the planned way, and the pursuit went round the trunk to reach it ("irreális cikázás").
+- **Fixes.**
+  - The look-ahead charges for how deep an arc that ends at a trunk would go into its berth (`FOLLOW_W_DEEP`), and when every arc ends within
+    `FOLLOW_CORNER_FREE` (4 m, or half a second of its pace) it is cornered and takes the sharp arc that gets farthest and only grazes (never one that swings
+    it back at him).
+  - It brakes for such a trunk (`FOLLOW_WALL_PLAN` / `FOLLOW_WALL_DEC` / `FOLLOW_WALL_MIN_V`): to the pace at which it would stop just short of the bark,
+    never below 1.5 m/s, so its arc is tight enough. Only in its ordinary steering; braking on a planned way out was tried and doubled the dashes.
+  - At the handover it looks ahead at once; the gentle start after the intro (`settle`) does not apply with a trunk close ahead.
+  - On a planned way out the trunk slide no longer swings its heading (only head-on, and then to the side the way goes on); a way it cannot turn into
+    is given up after `FOLLOW_PATH_GIVE_UP` (0.4 s, was 0.9). The escape turns a little less sharply (`FOLLOW_ESCAPE_TURN` 0.6 -> 0.45).
+  - The dash never heads wider than `FOLLOW_GHOST_SWING` off the way it faces (the bark-free heading search could pick up to 90 deg).
+- **Ghost orb (the runner's).** The simulation never stopped him (`collide` returns at once with the Ghost orb), but the camera did: `keepEyeOutOfTrunks`
+  pushed his eye out of every trunk he went through, sideways, which looked like a bounce. Now it is off while he has the orb. And the orb does not run out
+  while he is inside a trunk (`runnerInsideTrunk`, at most `GHOST_EXIT_MAX` = 1 s longer): ending there shoved him out and counted a hit.
+- **Run log.** A new tag `pu=GHOST` / `FREEZER` / `SHOCKWAVE` / `BOOST` while he has a power-up, so a log shows when an orb was in his hands.
+- **Measured** (56 whole Hard/Normal runs of 90 s, a player who steers after it; before -> after): steps under 3 m/s 734 -> 385, steps turning sharper than
+  1.8 rad/s 1897 -> 169, dashes 60 -> 49 (6307 -> 4563 steps), dash steps in the bark 0 -> 0 (only when pinned), lost 0, widest gap 18 m. `FollowBehaviorTest`
+  suite: ghost time 94 -> 52 s in all, closest approaches under 5 m in 11 -> 9 runs, widest gap 21.4 -> 19.8 m.
+- **Tests.** New: `handoverInFrontOfATrunkGoesRoundIt` (a trunk 2 m in front of the orb at the handover, three offsets: no dash, under 3 m/s for less than
+  0.25 s, well ahead of him after 3 s), `GhostPowerUpTest` (straight through a trunk with no push and no hit; it lasts until he is out). The suite's other
+  failures are the same ones as before (too close at times, straight stretches, the intro sideways speed, the special worlds).
