@@ -533,7 +533,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (builtVersion != e.worldVersion) { rebuildProps(); builtVersion = e.worldVersion }
         syncCleared(s)
         animT += dt
-        xmas = christmasOn(e.settings.christmas) && !Gallery.active   // the element viewer shows the elements as they are, without the snow (as the GameStudio game view)
+        xmas = christmasOn(e.settings.christmas)   // the element viewer too: the elements as they look in the game when it is on (set, or 24-31 December)
         val tune = e.settings.fx
         pp.tune = tune
         pp.sharpen = feat.sharpen * tune.sharp
@@ -1553,7 +1553,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val t = s.elapsed
         // (the element viewer builds only the sprites of the layers on show; outside it every layer is on)
         if (Visuals.ForestLights.ON && Gallery.shows("lights")) buildForestLights(s, e, t)
-        if (Gallery.shows("atmos")) { if (xmas) { buildSnow(s, t); buildXmasLights(s, t) } else if (Visuals.Pollen.ON) buildPollen(s, e, t) }
+        // Christmas: the falling snow is part of the air, the bulbs belong to the pines (so a single pine in the element viewer has them too)
+        if (Gallery.shows("atmos")) { if (xmas) buildSnow(s, t) else if (Visuals.Pollen.ON) buildPollen(s, e, t) }
+        if (xmas && Gallery.shows("trees")) buildXmasLights(s, t)
         if (Visuals.OrbHalo.ON && Gallery.shows("orbs")) buildOrbHalos(e)
         if (Visuals.Mist.ON && Gallery.shows("atmos")) buildMist(s, t)
         if (Visuals.BlackHole.GLOW && Gallery.shows("holes")) buildBlackHoleGlow(s, t)
