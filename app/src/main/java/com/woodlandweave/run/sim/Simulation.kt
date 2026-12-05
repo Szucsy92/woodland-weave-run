@@ -250,13 +250,13 @@ const val FOLLOW_BESIDE_TO = 1.95    // and 2 m in front of him at this moment (
 const val FOLLOW_SHOW = 1.0    // it enters the picture when it is this far ahead of the runner: the lens kick and the sound start then (m)
 
 const val SECRET_CELL = 180
-const val SECRET_CHANCE = 0.4
+const val SECRET_CHANCE = 0.324   // 10 / km² (180 m cells)
 const val SPIRAL_SHARE = 0.55    // the rest are fairy rings
 const val SECRET_REACH = 6.0     // found as soon as the runner is within 6 m of the relic (not at its centre)
 const val SECRET_CLEARING = 6.0
 
 const val GATE_CELL = 400        // one cell of the gate lattice, in metres
-const val GATE_CHANCE = 0.2      // the chance that a cell holds a gate
+const val GATE_CHANCE = 0.48     // the chance that a cell holds a gate: 3 / km² (400 m cells)
 const val GATE_HALF = 3.6
 const val GATE_DEPTH = 0.9
 const val GATE_CLEARING = 6.5
@@ -264,7 +264,7 @@ const val GATE_REARM = 9.0
 const val GATE_KICK_TIME = 1.6   // the lens kick when a gate is passed (into or out of Survive)
 
 const val DAYGATE_CELL = 320         // one cell of the day-gate lattice, in metres
-const val DAYGATE_CHANCE = 0.22      // the chance that a cell holds a day gate
+const val DAYGATE_CHANCE = 0.512     // the chance that a cell holds a day gate: 5 / km² (320 m cells)
 const val DAYGATE_TRIGGER = 4.1      // the dive starts as soon as the runner is this close to the middle (at the ring itself)
 const val DAYGATE_CLEARING = 14.0    // no trees within this of the middle: room on both sides of the ring
 const val DAYGATE_REARM = 12.0       // the same gate works again after the runner has been this far from it
@@ -288,7 +288,7 @@ object Tuning {
 }
 
 const val HOLE_CELL = 220
-const val HOLE_CHANCE = 0.3
+const val HOLE_CHANCE = 0.242   // 5 / km² (220 m cells)
 const val HOLE_SEE = 160.0
 const val HOLE_RADIUS = 2.2
 const val HOLE_HEIGHT = 2.6
