@@ -30,6 +30,8 @@ jobs:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      # Google Play: a service account JSON kulcsa. Amíg nincs megadva, a Play-feltöltés kimarad (az APK-kiadás ugyanúgy elkészül).
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
     steps:
       - uses: actions/checkout@v4
 
@@ -47,11 +49,11 @@ jobs:
           path: ~/.gradle/wrapper/dists
           key: gradle-dist-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
 
-      - name: Android APK
+      - name: Android APK és AAB
         run: |
           chmod +x ./gradlew
           for attempt in 1 2 3 4 5 6; do
-            if ./gradlew assembleRelease \
+            if ./gradlew assembleRelease bundleRelease \
                 -PciVersionCode=${{ github.run_number }} \
                 -PciVersionName=${{ needs.meta.outputs.version }}; then
               exit 0
@@ -84,6 +86,31 @@ jobs:
         with:
           name: woodland-weave-run-apk
           path: apk-out/*.apk
+
+      - name: AAB ellenőrzése
+        run: |
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          keytool -printcert -jarfile "$AAB" > /tmp/aab-certificates.txt
+          ACTUAL=$(sed -n 's/^.*SHA256: //p' /tmp/aab-certificates.txt | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          test -n "$ACTUAL"
+          test "$ACTUAL" = "$ANDROID_SIGNING_SHA256"
+
+      - name: AAB feltöltése
+        uses: actions/upload-artifact@v4
+        with:
+          name: woodland-weave-run-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+
+      - name: Google Play belső teszt
+        if: ${{ env.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ env.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.woodlandweave.run
+          releaseFiles: app/build/outputs/bundle/release/app-release.aab
+          track: internal
+          status: completed
+          releaseName: ${{ needs.meta.outputs.version }} (build ${{ github.run_number }})
 
       - name: Kulcs törlése
         if: always()
