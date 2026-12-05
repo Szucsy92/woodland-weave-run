@@ -210,3 +210,34 @@ Log: 4 Follow runs on HARD (v2.0.0 build 857). Two ended "the orb was lost (34 m
 - **Tests.** `FollowBehaviorTest` whole runs now also fail on a crawl: under half his pace for more than 1 s (`crawl=` in the printed line). Measured: no
   run crawls longer than 0 s now (56 whole Hard/Normal runs, with and without the runner's Ghost orb; also a replay of this run's steering from the log,
   41 intro variants). Suite: closest approaches under 5 m in 9 -> 5 runs, widest gap 19.7 m, none lost; the remaining failures are the old ones.
+
+## Caught, run past, and lost out of sight (5 Dec, log "LastTimeLog", build 860)
+
+- **Log 20:04:31 (Hard).** He caught the orb with the Boost orb at 65.2 s (gap 2.9 m). He was going 1.25 x his pace (~19 m/s, the log's `v` shows the pace without
+  the Boost), the orb only 15.6 m/s: before the catch it is held at 1.04 x his normal pace (so he can catch it), and after it, it sped up at 3.5 m/s^2 at most
+  and even braked for a trunk 11 m ahead (the braking of the previous change, `free=11`). He ran through it at 66.1 s (gap 0.3 m) and past it. Then two
+  planned ways "straight away along the line from him" (from behind him that line points back or aside) and the run off after the catch sent it 33 m to his
+  side, out of his sight; 34 m and the run was over at 72.7 s. The second run (20:05:50) had a normal catch and run off.
+- **Fixes: it cannot be run past.**
+  - At the catch it takes his real pace (Boost included) at once; the jump is hidden by the glitch of the catch.
+  - The guard: in front of him and nearer than `FOLLOW_GUARD_GAP` (6 m), unless it is his to catch, it goes `FOLLOW_GUARD_RATIO` (1.12) x his real pace,
+    speeding up at `FOLLOW_GUARD_ACC` (8 m/s^2, the test limit for a runner-like change of pace), with no braking for anything; on a planned way as well.
+  - The braking for a trunk (`walled`) only when it is cornered, never with him near, never in or right after a catch.
+- **Fixes: no change of direction after a catch.** While it slides apart and runs off (`FOLLOW_CATCH_RUN`) its "away" is his heading, the route's turns
+  are cut to `FOLLOW_RUNOFF_WISH` and the turn episodes wait. Its "away" heading is never more than `FOLLOW_AWAY_MAX_OFF` (40 deg) off his heading, in the
+  steering, the planned ways out and the dash alike (`orbAwayHeading`): beside him "straight away along the line" pointed out sideways.
+- **Fixes: never turned back, never left beside or behind him.**
+  - Beside or behind him (`orbRegaining`: less than 2 m ahead, or more than 75 deg off his heading) it aims at a point 14-30 m ahead of him on his way, on
+    its own side, at 1.2 x his pace at least: it overtakes him on its side, never across his face.
+  - A planned way out never leads farther back along his way than `FOLLOW_PATH_BACK` (1.5 m) and is given up once it has turned the orb more than
+    `FOLLOW_PATH_MAX_OFF` (75 deg) off his heading (unless it already faced aside when it was planned). In the tests a way round a trunk turned it 170 deg in
+    0.6 s, from 14 m in front of him to behind him.
+  - The cornered sharp arc of the look-ahead pays for turning off his way.
+  - Pinned outright (`FOLLOW_PIN_WINDOWS` wedge checks in a row, ~1 s, with no planned way younger than 1 s) it dashes at once, turned to its way first;
+    and it counts as crawling when it really gets on at less than half his pace, whatever its pace says (`foSlowWin`): in the tests it was held fast
+    against a trunk at "17.8 m/s" for 3 s while one planned way after another was given up.
+- **Tests.** `followOrbCannotBeRunPast` (Hard, top pace, 12 seeds: just caught with the Boost orb, or 4 m in front of him with nothing in his hands, he
+  steers straight at it for 4 s): it is never behind him (least ahead 0.7 m). `afterACatchOrOvertakeItComesBackInFront` (Hard, top pace, 10 seeds): never
+  lost; running off after the catch never more than 70 deg off his heading (54 deg at most, trunks dodged); beside or behind him it is in front again within
+  5 s with a runner who steers after it (4.2 s at most). Whole runs: time behind him 0 %, no run lost, ghost time 52 -> 26 s, closest approaches under 5 m
+  in 5 -> 4 runs. The suite's other failures are the old ones (too close at times, straight stretches, the intro sideways speed, the special worlds).
