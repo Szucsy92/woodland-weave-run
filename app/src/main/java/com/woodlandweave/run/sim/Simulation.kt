@@ -203,8 +203,6 @@ const val FOLLOW_GHOST_SWING = 0.7  // the dash heads at most this far (rad, ~40
 // does it go through the wood.
 const val FOLLOW_GHOST_SKIN = 0.06
 const val FOLLOW_GHOST_CLEAR = FOLLOW_GHOST_SKIN - 0.16   // the berth (foClear) it keeps during the dash: the collision edge is PLAYER_COLLISION_RADIUS (0.16) outside the bark
-const val FOLLOW_GHOST_PINNED = 0.3  // the dash got on less than this share of its pace in a wedge-check window: it is pinned (was 0.45, and at once)
-const val FOLLOW_GHOST_OUT = 0.1     // out of the bark this long (s), a dash that went through the wood slips between the trunks again
 const val FOLLOW_CLEAR_RETURN = 1.5  // after an escape its berth grows back to FOLLOW_CLEAR this fast (m/s), so it is eased off the bark, not shoved
 const val FOLLOW_GHOST_TIME = 1.8    // how long the last-resort escape may slip through trunks (s); its path ends exactly then
 const val FOLLOW_NO_BACK = 1.7       // while the runner is within FOLLOW_NO_BACK_RANGE, an escape never aims more than this far (rad, ~97 deg) off the way straight away from him
@@ -758,8 +756,6 @@ class Simulation {
     var foPathErrT = 0.0; var foGhostEnd = -99.0; var foPathN = 0; var foPathI = 0; var foPathT = 0.0; var foPathTry = 0   // waypoints, the one it is heading for, seconds on the path, how roomy a way it may take (0..2)
     var foClear = FOLLOW_CLEAR; var foGhost = 0.0                           // its present berth round a trunk (m), and the last-resort time it may slip through trunks (s)
     var foGhostThrough = false   // the dash found the trunks touching (pinned between them): only then does it go through the wood itself
-    var foGhostPinN = 0          // wedge checks in the dash in which it was pinned (1: it aims again; 2: through the wood)
-    var foGhostOutT = 0.0        // how long (s) it has been out of the bark while going through the wood
     var foLostT = 0.0            // how long (s) it has been farther than FOLLOW_FAIL from him (see followOrbLost)
     var foWallT = 0.0            // how long (s) it has been braking for a trunk close ahead (see the pace in stepFollowOrb)
     var foCrawlT = 0.0           // how long (s) it has been going at less than FOLLOW_CRAWL_RATIO of his pace
@@ -792,7 +788,7 @@ class Simulation {
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0; foIntroVX = 0.0; foIntroVZ = 0.0
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
-        foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foGhost = 0.0; foGhostThrough = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
+        foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foGhost = 0.0; foGhostThrough = false; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
 }
@@ -1332,11 +1328,6 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.foh += s.foOmega * dt
     }
 
-    // Through the wood only while it is in the bark: out of it for FOLLOW_GHOST_OUT s, the dash slips between the trunks again.
-    if (s.foGhostThrough) {
-        s.foGhostOutT = if (orbInBark(s)) 0.0 else s.foGhostOutT + dt
-        if (s.foGhostOutT > FOLLOW_GHOST_OUT) { s.foGhostThrough = false; s.foGhostPinN = 0; s.foGhostOutT = 0.0 }
-    }
     // After an escape its berth grows back to the usual one (eased: no shove off the bark).
     if (s.foPathN == 0 && s.foClear < FOLLOW_CLEAR) s.foClear = min(FOLLOW_CLEAR, s.foClear + FOLLOW_CLEAR_RETURN * dt)
     // Move in small steps and never let it into a trunk: should it touch one, it slides round it (it cannot pass through one).
@@ -1368,16 +1359,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         // Wedged, or only just not: it hardly moves although it is going at speed (sooner, if the runner is near; he must not catch it in a pocket).
         val need = if (gap < catchD * 1.5) 0.6 else 0.32
         if (s.foGhost > 0.0) {
-            // Pinned in the dash: first it aims again from where it is (another gap), and only pinned once more (the trunks really touch, there is no gap)
-            // does it go through the wood; and only until it is out of that bark again (see stepFollowOrb), not for the rest of the dash.
-            if (moved < FOLLOW_GHOST_PINNED * expected) {
-                s.foGhostPinN++
-                if (s.foGhostPinN == 1) {
-                    val h = ghostHeading(s, s.foh, s.foGhostH)
-                    s.foGhostH = h; s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz
-                    s.foPathX[1] = s.fox - sin(h) * 14.0; s.foPathZ[1] = s.foz - cos(h) * 14.0
-                } else s.foGhostThrough = true
-            } else if (!s.foGhostThrough) s.foGhostPinN = 0
+            if (moved < 0.45 * expected) s.foGhostThrough = true    // the dash is pinned: the trunks touch, there is no gap to slip through, so through the wood it goes
         } else if (s.foPathN > 0) {
             if (moved < 0.3 * expected && s.foPathT > 0.5) {          // the way it planned is blocked after all: a roomier plan, or the last resort
                 s.foPathTry = min(3, s.foPathTry + 1)
@@ -2084,19 +2066,6 @@ private fun startGhostEscape(s: Simulation, force: Boolean = false) {
     // the way it is facing, towards the away side.
     val lead = s.foh + 0.4 * s.foOmega   // where it will be heading in a moment: a dash that starts against the turn it is on makes an S
     val awayBase = lead + wrapPi(lineAway - lead).coerceIn(-FOLLOW_GHOST_SWING, FOLLOW_GHOST_SWING)
-    val away = ghostHeading(s, lead, awayBase)
-    s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz
-    s.foPathX[1] = s.fox - sin(away) * 14.0; s.foPathZ[1] = s.foz - cos(away) * 14.0
-    s.foGhostH = away     // the dash keeps this heading: steering for a fixed point 14 m off made it circle that point at full turn (the run log)
-    s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0; s.foPathErrT = 0.0; s.foGhost = FOLLOW_GHOST_TIME
-    s.foClear = FOLLOW_GHOST_CLEAR; s.foGhostThrough = false   // it keeps clear of the bark (see keepOrbOutOfTrunks): a slip between trunks, not through one
-    // (the wedge check starts afresh with the dash: before, its first window still held the slow going before the dash, it counted as pinned at once and
-    // went through the wood for the whole dash; the run log of 07:49, at 980 m, through a trunk where it could have slipped between two)
-    s.foGhostPinN = 0; s.foGhostOutT = 0.0; s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
-}
-
-/** The heading of a dash from where the orb is now: of those near [awayBase] (never wider than FOLLOW_GHOST_SWING off [lead]), the one that goes into the least bark. */
-private fun ghostHeading(s: Simulation, lead: Double, awayBase: Double): Double {
     // It slips BETWEEN trunks, not through one: of the headings within ~50 deg of that one, the one whose line (16 m) goes deepest into no bark wins.
     // Going into the bark (past FOLLOW_GHOST_SKIN) costs a lot per metre of depth, a narrow gap (inside the usual berth but clear of the bark) only a
     // little, and every bit it turns off the way away from the runner a little more, so that it does not turn without need. The line is sampled every
@@ -2125,7 +2094,11 @@ private fun ghostHeading(s: Simulation, lead: Double, awayBase: Double): Double 
         if (cost < bestCost) { bestCost = cost; away = h }
         k++
     }
-    return away
+    s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz
+    s.foPathX[1] = s.fox - sin(away) * 14.0; s.foPathZ[1] = s.foz - cos(away) * 14.0
+    s.foGhostH = away     // the dash keeps this heading: steering for a fixed point 14 m off made it circle that point at full turn (the run log)
+    s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0; s.foPathErrT = 0.0; s.foGhost = FOLLOW_GHOST_TIME
+    s.foClear = FOLLOW_GHOST_CLEAR; s.foGhostThrough = false   // it keeps clear of the bark (see keepOrbOutOfTrunks): a slip between trunks, not through one
 }
 
 /**
@@ -2182,17 +2155,6 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
         s.foPlanF *= FOLLOW_ESCAPE_PLAN_KEEP   // the turning wish that piled up while it was in the pocket is damped, so it does not swing back into it
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz; restartLoopWindow(s)
     }
-}
-
-/** Whether the orb's centre is in the bark (plus [FOLLOW_GHOST_SKIN]) of a standing trunk. */
-private fun orbInBark(s: Simulation): Boolean {
-    for (tree in orbTrees(s, 3.0)) {
-        if (!trunkStands(s, tree)) continue
-        val (cx, cz) = tree.collisionRadii
-        val ex = (s.fox - tree.x) / (cx + FOLLOW_GHOST_CLEAR); val ez = (s.foz - tree.z) / (cz + FOLLOW_GHOST_CLEAR)
-        if (ex * ex + ez * ez < 1.0) return true
-    }
-    return false
 }
 
 /** Whether the orb is inside the berth of a standing trunk (a little looser than the push of [keepOrbOutOfTrunks]). */

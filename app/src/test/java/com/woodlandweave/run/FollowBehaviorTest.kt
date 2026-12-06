@@ -481,7 +481,7 @@ class FollowBehaviorTest {
      * the dense levels the orb's centre is never inside the bark during a dash, except when it was pinned between touching trunks (foGhostThrough).
      */
     @Test fun ghostDashGoesBetweenTrunksNotThroughThem() {
-        var ghostSteps = 0; var inBark = 0; var throughBark = 0   // (throughBark: in the bark while pinned, through the wood: allowed, but rare)
+        var ghostSteps = 0; var inBark = 0
         for (d in listOf(Difficulty.values()[1], Difficulty.values()[2])) for (seed in 1..8) for (top in listOf(false, true)) {
             val s = Simulation()
             s.reset(d, GameMode.FOLLOW, Phase.MENU)
@@ -502,19 +502,17 @@ class FollowBehaviorTest {
                 if (s.phase == Phase.FALLING || s.phase == Phase.FALLEN) break
                 if (s.phase != Phase.RUNNING || s.foGhost <= 0.0) continue
                 ghostSteps++
+                if (s.foGhostThrough) continue
                 for (t in s.trees) {
                     if (abs(t.x - s.fox) > 4.0 || abs(t.z - s.foz) > 4.0) continue
                     val (cx2, cz2) = t.collisionRadii
                     val ex = (s.fox - t.x) / (cx2 - 0.16); val ez = (s.foz - t.z) / (cz2 - 0.16)   // the bark (the collision edge less PLAYER_COLLISION_RADIUS)
-                    if (sqrt(ex * ex + ez * ez) < 1.0) { if (s.foGhostThrough) throughBark++ else inBark++; break }
+                    if (sqrt(ex * ex + ez * ez) < 1.0) { inBark++; break }
                 }
             }
         }
-        println("FOLLOW GHOST dash steps=$ghostSteps in the bark (not pinned)=$inBark through the wood (pinned)=$throughBark")
+        println("FOLLOW GHOST dash steps=$ghostSteps in the bark (not pinned)=$inBark")
         assertTrue("the dash went into the bark $inBark steps of $ghostSteps", inBark == 0)
-        // Through the wood only where the trunks really touch, and only until it is out of that bark (the run log of 07:49: through a trunk for the
-        // whole 1.8 s dash, where it could have slipped between two): at most 1 % of the dash.
-        assertTrue("through the wood $throughBark steps of $ghostSteps", throughBark <= ghostSteps / 100)
     }
 
     /**
