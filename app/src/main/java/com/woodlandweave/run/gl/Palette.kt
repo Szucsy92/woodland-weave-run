@@ -32,8 +32,8 @@ object Palette {
     // The inner ripples of the orbs: the thin veils that flow inside the glass (Shaders.ORB_FS; they go to white where they are dense). Every orb has its own
     // colour (above) and its own ripple colour here; the default of each is the neon lemon the ripples always had.
     val freezerVeil = lin(0xeaff61); val ghostVeil = lin(0xeaff61); val shockVeil = lin(0xeaff61); val boostVeil = lin(0xeaff61)
-    // The Follow orb (the red one) has its own colour and ripples as well; its colour was the gate/black-hole ember before, now they are told apart. Its ripples are black (like ink in red glass).
-    val followOrb = lin(0xff2a1a); val followVeil = lin(0x000000)   // red glass with black ink swirls inside
+    // The Follow orb (the red one) has its own colour and ripples as well; its colour was the gate/black-hole ember before, now they are told apart.
+    val followOrb = lin(0xff2a1a); val followVeil = lin(0xeaff61)
     // Relics: the six sphere colours of the fairy ring, and the three odd spores that drift in a spore spiral.
     val fairy = intArrayOf(0x2b6cff, 0x2ee88a, 0xb04dff, 0xff7a3d, 0xf6ff4f, 0xff6bd6).map { lin(it) }
     val spiralTrio = intArrayOf(0xff6bd6, 0x6bffe1, 0xffd36b).map { lin(it) }

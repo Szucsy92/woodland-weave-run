@@ -49,7 +49,7 @@ Every orb has two colours, both in `Palette`, and both can be tuned in GameStudi
 | Follow orb | `followOrb` | `followVeil` |
 
 - The ripples (the thin veils that flow inside the glass, `Shaders.ORB_FS`) used to be one fixed neon lemon for all the orbs: they now take `uVeil`, set per orb
-  in `GameRenderer.drawFlowOrbs` (`orbVeil`). The default of the four power-up orbs' ripple colours is that same lemon (`0xeaff61`), so they look as before until a colour is changed; the Follow orb's ripples (`followVeil`) are black (`0x000000`), ink swirling in red glass.
+  in `GameRenderer.drawFlowOrbs` (`orbVeil`). The default of every ripple colour is that same lemon (`0xeaff61`), so nothing looks different until a colour is changed.
   Where the ripples are dense they still go to white.
 - The Follow orb's colour was the gate/black-hole `ember`; it has its own `followOrb` now (same default, `0xff2a1a`), used for its glass, its halo and the light it
   throws. While it is caught and slid apart, the two halves use the Ghost and the Shockwave orb's colours and ripples.
