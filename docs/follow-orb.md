@@ -5,7 +5,7 @@ older notes and models are kept in `follow-orb-motion-model/` (history only). Ru
 
 ## Goal
 A living light ahead of the runner: it winds and turns, plays, flees when he comes close, never comes at him or behind him on purpose, never wedges,
-and never goes through the middle of a trunk (v9: the bark itself is no wall for it, see the last section). Its speed is never a jerk.
+and does not go through a trunk unless it is the last resort. Its speed is never a jerk.
 
 ## Parts, in the order a run meets them
 1. **Intro** (`introAhead`, `placeIntroOrb`, `nudgeIntroOrb`): scripted in the runner's frame, `FOLLOW_INTRO_TIME` = 3.3 s. The orb starts behind him, passes
@@ -258,55 +258,3 @@ Log: 4 Follow runs on HARD (v2.0.0 build 857). Two ended "the orb was lost (34 m
 - **Measured** (56 whole Hard/Normal runs): dash steps with the orb's centre in the bark 63 -> 9 (all of them where the trunks touch), deepest 82 % -> 38 %
   of the bark radius. `ghostDashGoesBetweenTrunksNotThroughThem` now also counts the pinned steps: through the wood at most 1 % of the dash (it was 0 of
   1331). The other failures of the suite are the old ones.
-
-## v8: the core of a trunk is never entered (6 Dec)
-
-- Through the wood (pinned twice in a dash) the trunk push is no longer off: a core of each trunk (`FOLLOW_GHOST_CORE`, 0.55 of the bark radius) still keeps the
-  orb out, so it squeezes through the pinch between two trunks but never through the middle of one. Head-on at a core it turns up to `FOLLOW_GHOST_ROUND` (0.4 rad)
-  and runs round it.
-- Tests: `ghostDashSqueezesThroughAPinchButNeverThroughATrunkCore` (touching and overlapping pairs), and `ghostDashGoesBetweenTrunksNotThroughThem` counts any
-  step inside a core as a failure.
-- Written without a Kotlin compiler: run `./gradlew testDebugUnitTest`.
-
-## v9: the core of a trunk is the only wall; gentle turns; it cannot be run past (6 Dec)
-
-Built on v8 (which holds v6's "straight first, then winding" after a catch with the 60 deg cap on its "away" heading, and v7's two-step dash: aim again,
-and only pinned twice go through the wood). v5 (no run-off rule, no 60 deg cap, no ease) was dropped; v4's all-or-nothing run-off was replaced by v6's eased one
-that v8 already has. What v9 adds:
-
-- **One obstacle model for the orb** (`orbTrunkRadii`): the CORE of a trunk, `FOLLOW_CORE` (0.55) of its bark radius, without the 0.16 m the runner's collision
-  adds, plus an `air`. The bark is no obstacle for the orb (it is a light 0.46 m wide), and neither is the runner's or the camera's collision size: between two
-  close trunks it goes through unless it would have to cross the middle of one, and it does not deliberate about it.
-  - hard berth `FOLLOW_CLEAR` 0.12 m outside the core (was 0.70 m outside the collision edge); the through mode (a dash pinned twice) is the bare core;
-  - the look-ahead counts a way as free outside the cores plus `FOLLOW_MARGIN` (0.15 m, was 0.80 m outside the edge): any gap wider than the two cores is a
-    way through. A wide pass is still liked: `FOLLOW_COMFORT` (0.85 m) is a berth it only pays for (`FOLLOW_W_COMFORT`), it never blocks a way;
-  - the escape planner's walls, the dash's heading choice and the "in the trunk" checks use the same radii. Pockets that used to be closed (3 m between
-    centres) are now open; the escape and the dash stay as last resorts for real dead ends (cores that touch, the runner about to catch it).
-  - the scripted intro keeps its old wide berth (`FOLLOW_INTRO_CLEAR`, 0.70 m from the collision edge): its path is a known pass beside the runner.
-- **Gentle turning off the straight.** Two more gentle arcs in the look-ahead (0.04 x the turning rate), `FOLLOW_W_GENTLE` 0.9 -> 1.2, and a limit on its sideways
-  acceleration: in the open (way free for 20 m) its turning rate is at most `FOLLOW_LAT_ACC` (12 m/s^2) / pace (0.8 rad/s at 15 m/s; `FOLLOW_OPEN_TURN` still
-  applies, it is the lower of the two below 11 m/s); with a trunk within 20 m but room to turn `FOLLOW_LAT_ACC_ROOM` (18 m/s^2); only cornered, or out of his
-  sight coming back in front of him, the full rate. The swing a touch of a trunk core stores is smaller and slower (`FOLLOW_SNAP_MAX` 1.2 -> 0.6 rad,
-  `FOLLOW_SNAP_RATE` 1.8 -> 1.0 rad/s): with the small hard berth contact is rare, and it is a lean, not a dart.
-- **It cannot be run past.** `FOLLOW_GUARD_GAP` 6 -> 8 m: the guard (1.12 x his real pace, 8 m/s^2, no braking) starts while it is still outside the catch
-  distance, so a trunk or a dodge near him never costs it the pace that keeps it in front. The rest of the v8 rules stay (beside or behind him it overtakes on
-  its own side at 1.2 x his pace; planned ways never lead back past him; the Boost orb is the only case where he may catch it, and that is the game's).
-- **Tests.** The "inside a trunk" checks now test the core (`orbCoreE`, any mode). Replaced: `followOrbLeavesTheCuspBetweenTwoTrunks` and
-  `followOrbGoesRoundAClosedGap` (both described walls that are open now) by `followOrbGoesBetweenTwoCloseTrunks` (bark gaps 1.0 / 0.5 / 0.2 m: through
-  without a dash, never in a core, no crawl) and `followOrbTurnsOffTheStraightGentlyForAFarTrunk` (turning rate under 0.95 rad/s, sideways speed under 4 m/s,
-  never in the core). `ghostDashGoesBetweenTrunksNotThroughThem` fails only on a step in a core; steps that only sink into the bark are printed.
-- Written without a Kotlin compiler and without a run: `./gradlew testDebugUnitTest` first. Numbers to tune from the printed lines: `FOLLOW_COMFORT` /
-  `FOLLOW_W_COMFORT` (how wide it passes a single trunk), `FOLLOW_LAT_ACC`, `FOLLOW_GUARD_GAP`.
-
-## v10: the core of a trunk is bigger again (6 Dec)
-
-Playtest of v9: with a core of 0.55 of the bark radius and a 0.12 m berth the orb went through nearly every trunk. Values moved back towards v8 (the model
-of v9 stays: the core and the bark, not the runner's collision size):
-
-- `FOLLOW_CORE` 0.55 -> 0.80 of the bark radius. The through mode (a dash pinned twice) keeps v8's smaller core in its own `FOLLOW_GHOST_CORE` (0.55), so
-  touching trunks can still be squeezed through; it is no longer the same constant.
-- Hard berth `FOLLOW_CLEAR` 0.12 -> 0.45 m outside the core; look-ahead `FOLLOW_MARGIN` 0.15 -> 0.50; `FOLLOW_COMFORT` 0.85 -> 1.10; the dash's
-  `FOLLOW_GHOST_CLEAR` 0.02 -> 0.10; the escape planner's berths 0.30/0.15/0.12 -> 0.60/0.45/0.30 (v8: 0.70/0.48/0.30).
-- For a trunk of 0.4 m bark radius the orb's wall is now about 0.77 m from the trunk's centre (v9: 0.34, v8: 1.26). Tests that check "not in the core"
-  use the smallest core (`FOLLOW_GHOST_CORE`), the hard-edge tests the berth in force.
-- Written without a Kotlin compiler: run `./gradlew testDebugUnitTest`.

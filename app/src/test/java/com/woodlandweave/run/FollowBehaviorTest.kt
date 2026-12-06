@@ -62,9 +62,8 @@ class FollowBehaviorTest {
             "maxTurn=${"%.2f".format(maxTurn)}rad/s ratio=${"%.2f".format(maxRatio)} accel=${"%.1f".format(maxAccel)}m/s2 turn near/far=${"%.2f".format(if (nNear > 0) turnNear / nNear else 0.0)}/${"%.2f".format(if (nFar > 0) turnFar / nFar else 0.0)} inTrunk=$inTrunk winding=${"%.0f".format(if (travelled > 0) 100.0 * turned / travelled else 0.0)}rad/100m"
     }
 
-    /** v9: normalised distance of the orb's centre from the CORE of a trunk (the bark is no obstacle for it): below 1 it is in the middle of the trunk. */
     private fun hardE(s: Simulation, t: Tree): Double {
-        val (cx, cz) = orbTrunkRadii(t, 0.0)
+        val (cx, cz) = t.collisionRadii
         val ex = (s.fox - t.x) / cx; val ez = (s.foz - t.z) / cz
         return sqrt(ex * ex + ez * ez)
     }
@@ -315,8 +314,8 @@ class FollowBehaviorTest {
     }
 
     /**
-     * A wall of trunks across the way (v9: 3 m between the centres, so the orb may simply go between two of them, never through the middle of one):
-     * it must not turn back and come out past the player. The player runs straight at the wall after it.
+     * A wall of trunks across the way, wider than the orb can squeeze through anywhere: the orb has to go round it (or, as the last resort, slip
+     * through straight on); it must not turn back and come out past the player. The player runs straight at the wall after it.
      */
     @Test fun followOrbGetsPastAWallWithoutComingBackAtThePlayer() {
         val wall = (-3..3).map { Tree(it * 3.0, -40.0, 1.0, "w$it") }
@@ -479,8 +478,7 @@ class FollowBehaviorTest {
 
     /**
      * The ghost dash slips between trunks, not through one (the playtest: after a wedge it went through the middle of a trunk). Over whole runs on
-     * the dense levels the orb's centre is never in the core of a trunk during a dash (v9: it may sink into the bark between close trunks, that is
-     * no wall for it; the number of such steps is only printed).
+     * the dense levels the orb's centre is never inside the bark during a dash, except when it was pinned between touching trunks (foGhostThrough).
      */
     @Test fun ghostDashGoesBetweenTrunksNotThroughThem() {
         var ghostSteps = 0; var inBark = 0; var throughBark = 0   // (throughBark: in the bark while pinned, through the wood: allowed, but rare)
@@ -508,14 +506,15 @@ class FollowBehaviorTest {
                     if (abs(t.x - s.fox) > 4.0 || abs(t.z - s.foz) > 4.0) continue
                     val (cx2, cz2) = t.collisionRadii
                     val ex = (s.fox - t.x) / (cx2 - 0.16); val ez = (s.foz - t.z) / (cz2 - 0.16)   // the bark (the collision edge less PLAYER_COLLISION_RADIUS)
-                    val share = sqrt(ex * ex + ez * ez)
-                    if (share < FOLLOW_GHOST_CORE - 1e-6) { inBark++; break }   // (never into the core of a trunk, pinned or not)
-                    if (share < 1.0) { throughBark++; break }             // (in the bark, outside the core: a squeeze between trunks)
+                    if (sqrt(ex * ex + ez * ez) < 1.0) { if (s.foGhostThrough) throughBark++ else inBark++; break }
                 }
             }
         }
-        println("FOLLOW GHOST dash steps=$ghostSteps in a core=$inBark in the bark only (a squeeze)=$throughBark")
-        assertTrue("the dash went into the core of a trunk $inBark steps of $ghostSteps", inBark == 0)
+        println("FOLLOW GHOST dash steps=$ghostSteps in the bark (not pinned)=$inBark through the wood (pinned)=$throughBark")
+        assertTrue("the dash went into the bark $inBark steps of $ghostSteps", inBark == 0)
+        // Through the wood only where the trunks really touch, and only until it is out of that bark (the run log of 07:49: through a trunk for the
+        // whole 1.8 s dash, where it could have slipped between two): at most 1 % of the dash.
+        assertTrue("through the wood $throughBark steps of $ghostSteps", throughBark <= ghostSteps / 100)
     }
 
     /**
