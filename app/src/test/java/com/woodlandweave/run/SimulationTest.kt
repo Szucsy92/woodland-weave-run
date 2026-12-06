@@ -399,7 +399,7 @@ class SimulationTest {
 
     /**
      * The 972 m case of the playtest: the orb pinned between two trunks that touch. The dash squeezes through the pinch (the pair is no wall for it),
-     * but never through the middle of either trunk (the core of FOLLOW_GHOST_CORE of the radius), and the through mode is over once it is out.
+     * but never through the middle of either trunk (the core of FOLLOW_GHOST_CORE of the radius), and the through mode ends once it is out of the bark.
      */
     @Test fun ghostDashSqueezesThroughAPinchButNeverThroughATrunkCore() {
         for (gapBetweenBarks in listOf(0.0, -0.15, -0.3)) {
@@ -419,7 +419,7 @@ class SimulationTest {
             s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
             s.foGhost = FOLLOW_GHOST_TIME; s.foGhostH = 0.0; s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0
             s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz; s.foPathX[1] = s.fox; s.foPathZ[1] = s.foz - 14.0
-            s.foClear = FOLLOW_GHOST_CLEAR; s.foGhostThrough = true; s.foThroughT = 0.0
+            s.foClear = FOLLOW_GHOST_CLEAR; s.foGhostThrough = true; s.foGhostOutT = 0.0
             var passed = false
             for (i in 0 until 240) {
                 stepSimulation(s, 0.0, 1.0 / 60)

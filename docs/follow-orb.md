@@ -30,10 +30,7 @@ and does not go through a trunk unless it is the last resort. Its speed is never
    Only when the third is blocked as well, or the runner is about to catch it in the pocket: the **ghost dash** (1.8 s, up to 3 s while still inside a trunk; not again within 3 s of one - a planned way out is tried first; the runner counts as "about to catch it" at 0.4 s of his pace, not 0.6).
    The ghost keeps one heading (never a point it can circle), at most ~70 degrees off the way it faces; of 25 headings the one that goes least deep into bark wins.
    During the dash it slips **between** trunks, not through one: its berth shrinks to `FOLLOW_GHOST_CLEAR` (6 cm outside the bark), it slides along the bark without swinging,
-   and only when it is pinned between touching trunks (`foGhostThrough`, log tag `ghost-through`) does it squeeze through the pinch: it may sink into the bark of the pair, but its centre
-   never gets nearer than `FOLLOW_GHOST_CORE` (0.55) of a trunk's radius to the trunk's middle (head-on at a core it turns up to `FOLLOW_GHOST_ROUND` and runs round it). The through mode is judged on the dash's own
-   movement (the wedge window is reset when the dash starts; not before `FOLLOW_GHOST_THROUGH_MIN`) and ends as soon as the orb is out of the bark, so the rest of the dash is a slip between trunks again.
-   Afterwards the berth grows back (`FOLLOW_CLEAR_RETURN`), no shove.
+   and only when it is pinned between touching trunks (`foGhostThrough`, log tag `ghost-through`) does it go through the wood. Afterwards the berth grows back (`FOLLOW_CLEAR_RETURN`), no shove.
 10. **Nearly caught**: `FOLLOW_CATCH` = 7.4 m (grows with the pace). The warning is a lens kick plus `foAlert`: the orb's light and halo grow from 1.6 x the catch
     distance to the catch reach (fast up, slow down), so the danger is seen before it is felt.
 
@@ -247,6 +244,26 @@ Log: 4 Follow runs on HARD (v2.0.0 build 857). Two ended "the orb was lost (34 m
   5 s with a runner who steers after it (4.2 s at most). Whole runs: time behind him 0 %, no run lost, ghost time 52 -> 23 s, closest approaches under 5 m
   in 5 -> 4 runs. The suite's other failures are the old ones (too close at times, straight stretches, the intro sideways speed, the special worlds).
 
-## Log of 07:49 (6th of December, 972 m), what it changed
-* Pinned between two trunks at 972-983 m, the orb went "through the wood" (`ghost-through`) for the whole 1.8 s dash, 25 m, through the middle of trunks. Two causes: the first wedge window of the dash still held the pocket's pinned time, so the through mode came 0.1 s after the dash started, before it could slip through the gap; and the through mode switched the trunk push off entirely, for the rest of the dash.
-* Now the window is reset when the dash starts, the through mode only keeps a core of each trunk out (`FOLLOW_GHOST_CORE`), and it ends when the orb is out of the bark.
+## A dash through a trunk where it could have slipped between two (6 Dec, log "Escape_Noreason" + video, build 863)
+
+- **Log 07:49:46 (Hard), ~980-1010 m.** In a thicket (`free=0`) it planned a way out at 73.8 s, he closed to 7 m and it dashed at 74.0 s. The very first
+  wedge check of the dash counted it as pinned (`ghost-through` from the first sample): that check's window still held the slow going *before* the dash,
+  and the bar was 45 % of its pace. So it went through the wood, and stayed in that mode for the whole dash (1.8 s, to 75.8 s). The video shows it
+  half inside a trunk at 985 m. All the other dashes of the run slipped between trunks (`ghost`).
+- **Fixes.**
+  - The wedge check starts afresh when a dash starts (`foStuckT`, `foPx/foPz`).
+  - Pinned in a dash (`FOLLOW_GHOST_PINNED`, 30 % of its pace in a window): first it aims again from where it is (`ghostHeading`, the same choice of the
+    line through the least bark); only pinned once more does it go through the wood (`foGhostPinN`).
+  - Through the wood only while it is in the bark: out of it for `FOLLOW_GHOST_OUT` (0.1 s), it slips between the trunks again (`orbInBark`).
+- **Measured** (56 whole Hard/Normal runs): dash steps with the orb's centre in the bark 63 -> 9 (all of them where the trunks touch), deepest 82 % -> 38 %
+  of the bark radius. `ghostDashGoesBetweenTrunksNotThroughThem` now also counts the pinned steps: through the wood at most 1 % of the dash (it was 0 of
+  1331). The other failures of the suite are the old ones.
+
+## v8: the core of a trunk is never entered (6 Dec)
+
+- Through the wood (pinned twice in a dash) the trunk push is no longer off: a core of each trunk (`FOLLOW_GHOST_CORE`, 0.55 of the bark radius) still keeps the
+  orb out, so it squeezes through the pinch between two trunks but never through the middle of one. Head-on at a core it turns up to `FOLLOW_GHOST_ROUND` (0.4 rad)
+  and runs round it.
+- Tests: `ghostDashSqueezesThroughAPinchButNeverThroughATrunkCore` (touching and overlapping pairs), and `ghostDashGoesBetweenTrunksNotThroughThem` counts any
+  step inside a core as a failure.
+- Written without a Kotlin compiler: run `./gradlew testDebugUnitTest`.
