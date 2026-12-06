@@ -478,7 +478,8 @@ class FollowBehaviorTest {
 
     /**
      * The ghost dash slips between trunks, not through one (the playtest: after a wedge it went through the middle of a trunk). Over whole runs on
-     * the dense levels the orb's centre is never inside the bark during a dash, except when it was pinned between touching trunks (foGhostThrough).
+     * the dense levels the orb's centre is never inside the bark during a dash, except when it was pinned between touching trunks (foGhostThrough): then it may sink into the bark
+     * of the pair, but never nearer than FOLLOW_GHOST_CORE of a trunk's radius to its middle.
      */
     @Test fun ghostDashGoesBetweenTrunksNotThroughThem() {
         var ghostSteps = 0; var inBark = 0
@@ -502,12 +503,13 @@ class FollowBehaviorTest {
                 if (s.phase == Phase.FALLING || s.phase == Phase.FALLEN) break
                 if (s.phase != Phase.RUNNING || s.foGhost <= 0.0) continue
                 ghostSteps++
-                if (s.foGhostThrough) continue
                 for (t in s.trees) {
                     if (abs(t.x - s.fox) > 4.0 || abs(t.z - s.foz) > 4.0) continue
                     val (cx2, cz2) = t.collisionRadii
                     val ex = (s.fox - t.x) / (cx2 - 0.16); val ez = (s.foz - t.z) / (cz2 - 0.16)   // the bark (the collision edge less PLAYER_COLLISION_RADIUS)
-                    if (sqrt(ex * ex + ez * ez) < 1.0) { inBark++; break }
+                    val share = sqrt(ex * ex + ez * ez)
+                    // Pinned between touching trunks (foGhostThrough) it may sink into the bark, but never into the core of a trunk (FOLLOW_GHOST_CORE).
+                    if (share < (if (s.foGhostThrough) FOLLOW_GHOST_CORE - 1e-6 else 1.0)) { inBark++; break }
                 }
             }
         }

@@ -397,6 +397,44 @@ class SimulationTest {
         assertTrue("the orb did not get past the pair (pinned in the gap?)", passedAt >= 0)
     }
 
+    /**
+     * The 972 m case of the playtest: the orb pinned between two trunks that touch. The dash squeezes through the pinch (the pair is no wall for it),
+     * but never through the middle of either trunk (the core of FOLLOW_GHOST_CORE of the radius), and the through mode is over once it is out.
+     */
+    @Test fun ghostDashSqueezesThroughAPinchButNeverThroughATrunkCore() {
+        for (gapBetweenBarks in listOf(0.0, -0.15, -0.3)) {
+            // The trunk sizes come from the cell a trunk stands in, so b is placed by a few rounds of "my bark's edge is gapBetweenBarks from a's".
+            val a = Tree(-1.5, -45.0, 1.0, "a"); val barkA = a.collisionRadii.first - 0.16
+            var bx = 1.5
+            repeat(6) { bx = a.x + barkA + (Tree(bx, -45.0, 1.0, "b").collisionRadii.first - 0.16) + gapBetweenBarks }
+            val b = Tree(bx, -45.0, 1.0, "b")
+            val s = Simulation()
+            s.mode = GameMode.FOLLOW
+            beginRun(s)
+            s.foPlan = 0; s.foPhase = 0.0
+            s.trees = listOf(a, b)
+            s.phase = Phase.RUNNING; s.foIntro = false
+            s.x = 10.0; s.z = -20.0; s.heading = 0.0
+            s.fox = (a.x + b.x) / 2; s.foz = -44.4; s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0     // dead ahead of the pinch between the two
+            s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+            s.foGhost = FOLLOW_GHOST_TIME; s.foGhostH = 0.0; s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0
+            s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz; s.foPathX[1] = s.fox; s.foPathZ[1] = s.foz - 14.0
+            s.foClear = FOLLOW_GHOST_CLEAR; s.foGhostThrough = true; s.foThroughT = 0.0
+            var passed = false
+            for (i in 0 until 240) {
+                stepSimulation(s, 0.0, 1.0 / 60)
+                if (s.phase != Phase.RUNNING) break
+                for (t in listOf(a, b)) {
+                    val (cx, cz) = t.collisionRadii
+                    val ex = (s.fox - t.x) / (cx - 0.16); val ez = (s.foz - t.z) / (cz - 0.16)
+                    assertTrue("the orb went into a trunk's core (gap $gapBetweenBarks, step $i)", kotlin.math.sqrt(ex * ex + ez * ez) >= FOLLOW_GHOST_CORE - 1e-6)
+                }
+                if (s.foz < -48.0) { passed = true; break }
+            }
+            assertTrue("the orb did not get through the pinch (gap $gapBetweenBarks)", passed)
+        }
+    }
+
     /** One Survive run up to the red glow; [each] sees every step with the signed distance of the orb ahead of the runner and abeam of him (right is +). */
     private fun surviveIntro(each: (Simulation, Double, Double) -> Unit): Simulation {
         val s = Simulation()
