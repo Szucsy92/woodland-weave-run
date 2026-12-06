@@ -594,7 +594,7 @@ void main() {
 precision highp float;
 in vec3 vW; in vec3 vC; in float vR;
 uniform vec3 uColor, uVeil, uCam, uFog;   // uColor: the glass; uVeil: the ripples inside it (one pair per orb, see Palette)
-uniform float uT, uSteps, uGlow, uAlpha, uFade, uFogNear, uFogFar, uEncode, uVeilA;   // uVeilA: how opaque the ripples are, 0..1 (one per orb, see Palette)
+uniform float uT, uSteps, uGlow, uAlpha, uFade, uFogNear, uFogFar, uEncode;
 out vec4 o;
 vec3 linearToSrgb(vec3 c) {
   c = max(c, vec3(0.0));
@@ -621,7 +621,6 @@ void main() {
   vec3 nrm = normalize(vW - vC);
   float t = (uT + dot(vC.xz, vec2(0.37, 0.61))) * 1.71;   // every sphere ripples out of step with the others; the whole flow runs ~1.7x faster
   float acc = 0.0;
-  float accI = 0.0;   // the same ripples without the speckle: the ink is cut from this, so its edge is clean and not grainy
   float n = max(uSteps, 1.0);
   // Each pixel starts its ray a little off the middle of the first step, so the few steps do not stack into visible layers.
   float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
@@ -636,33 +635,25 @@ void main() {
     p = vec3(p.x, c2 * p.y - s2 * p.z, s2 * p.y + c2 * p.z);   // and tumbles slowly around a second axis
     float g = fract(sin(dot(floor(fixedP * 14.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     float grain = mix(0.6, 1.4, g * g) * (0.8 + 0.2 * sin(t * 2.5 + g * 6.2832));   // each speck twinkles on its own beat, without sparkling from the turning
-    float vl = veil(p, t) * (1.0 - smoothstep(0.55, 1.0, r2));
-    acc += vl * grain;
-    accI += vl;
+    acc += veil(p, t) * grain * (1.0 - smoothstep(0.55, 1.0, r2));
   }
   acc = clamp(acc / n * 3.2, 0.0, 1.0);
-  accI = clamp(accI / n * 3.2, 0.0, 1.0);
   float fr = pow(1.0 - abs(dot(nrm, -rd)), 2.5);
   // The ribbons: the orb's ripple colour (uVeil, neon lemon-yellow by default) where they are thin, going to white where they are dense.
   // A dark ripple colour (down to black) must stay dark: it does not go to white where dense, it is not lifted by the glass tint, and it absorbs light
   // (dk: 0 for a bright colour such as the lemon default, so those look exactly as before; 1 for black).
-  float av = acc * clamp(uVeilA, 0.0, 1.0);   // the ripples' strength with the orb's ripple opacity (1 = as drawn; lower = fainter, more see-through ripples)
   float lum = max(uVeil.r, max(uVeil.g, uVeil.b));
   float dk = 1.0 - clamp(lum, 0.0, 1.0);
-  // Dark ripples are solid ink: where a ribbon is thick enough, the pixel turns fully opaque in the ripple colour (not a see-through smudge), with a crisp edge. Lowering the
-  // ripple opacity (uVeilA) makes the ink see-through again; a bright colour has no ink (dk = 0), so it is drawn as it always was.
-  float ink = dk * smoothstep(0.30, 0.42, accI) * clamp(uVeilA, 0.0, 1.0);   // a sharp edge: strong, solid black strands, not soft smudges
-  vec3 veilCol = mix(uVeil, vec3(1.0), smoothstep(0.25, 0.9, av) * lum);
+  vec3 veilCol = mix(uVeil, vec3(1.0), smoothstep(0.25, 0.9, acc) * lum);
   // The glass is filled with a richer, more saturated version of the orb's colour; the fill dims where a ribbon crosses it,
   // and the ribbons themselves stay bright (a little tinted), so the flow reads clearly against the colour.
   vec3 base = clamp(mix(vec3(dot(uColor, vec3(0.299, 0.587, 0.114))), uColor, 1.45), 0.0, 1.0);
   veilCol = mix(veilCol, mix(base, vec3(1.0), 0.55), 0.3 * lum);
-  vec3 body = base * 0.5 * (1.0 - 0.6 * av) * (1.0 - 0.95 * dk * av) * (1.0 - ink);
-  vec3 emit = (veilCol * av * 1.6 + body + uVeil * ink + mix(base, vec3(1.0), 0.15) * fr * 0.9 * (1.0 - 0.85 * ink)) * uGlow;
-  float a = clamp(uAlpha * 0.9 + fr * 0.3 + av * 0.2 + dk * av * 0.6, 0.0, 0.97);   // a darker glass body, so the ribbons stand out of it
-  a = mix(a, 1.0, ink);                                               // the ink is opaque
+  vec3 body = base * 0.5 * (1.0 - 0.6 * acc) * (1.0 - 0.95 * dk * acc);
+  vec3 emit = (veilCol * acc * 1.6 + body + mix(base, vec3(1.0), 0.15) * fr * 0.9) * uGlow;
+  float a = clamp(uAlpha * 0.9 + fr * 0.3 + acc * 0.2 + dk * acc * 0.6, 0.0, 0.97);   // a darker glass body, so the ribbons stand out of it
   emit *= uFade; a *= uFade;                                          // a picked-up orb fades out (premultiplied: both go down together)
-  vec3 col = emit + base * 0.04 * a * (1.0 - ink);
+  vec3 col = emit + base * 0.04 * a;
   float f = smoothstep(uFogNear, uFogFar, distance(vW, uCam));
   col = mix(col, uFog * a, f);
   o = vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : col, a);
