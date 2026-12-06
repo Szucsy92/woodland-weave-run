@@ -243,3 +243,18 @@ Log: 4 Follow runs on HARD (v2.0.0 build 857). Two ended "the orb was lost (34 m
   lost; running off straight after the catch never more than 70 deg off his heading (18 deg at most); beside or behind him it is in front again within
   5 s with a runner who steers after it (4.2 s at most). Whole runs: time behind him 0 %, no run lost, ghost time 52 -> 23 s, closest approaches under 5 m
   in 5 -> 4 runs. The suite's other failures are the old ones (too close at times, straight stretches, the intro sideways speed, the special worlds).
+
+## A dash through a trunk where it could have slipped between two (6 Dec, log "Escape_Noreason" + video, build 863)
+
+- **Log 07:49:46 (Hard), ~980-1010 m.** In a thicket (`free=0`) it planned a way out at 73.8 s, he closed to 7 m and it dashed at 74.0 s. The very first
+  wedge check of the dash counted it as pinned (`ghost-through` from the first sample): that check's window still held the slow going *before* the dash,
+  and the bar was 45 % of its pace. So it went through the wood, and stayed in that mode for the whole dash (1.8 s, to 75.8 s). The video shows it
+  half inside a trunk at 985 m. All the other dashes of the run slipped between trunks (`ghost`).
+- **Fixes.**
+  - The wedge check starts afresh when a dash starts (`foStuckT`, `foPx/foPz`).
+  - Pinned in a dash (`FOLLOW_GHOST_PINNED`, 30 % of its pace in a window): first it aims again from where it is (`ghostHeading`, the same choice of the
+    line through the least bark); only pinned once more does it go through the wood (`foGhostPinN`).
+  - Through the wood only while it is in the bark: out of it for `FOLLOW_GHOST_OUT` (0.1 s), it slips between the trunks again (`orbInBark`).
+- **Measured** (56 whole Hard/Normal runs): dash steps with the orb's centre in the bark 63 -> 9 (all of them where the trunks touch), deepest 82 % -> 38 %
+  of the bark radius. `ghostDashGoesBetweenTrunksNotThroughThem` now also counts the pinned steps: through the wood at most 1 % of the dash (it was 0 of
+  1331). The other failures of the suite are the old ones.
