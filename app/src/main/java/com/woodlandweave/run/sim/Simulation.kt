@@ -165,7 +165,7 @@ const val FOLLOW_FAST_GAP = 2.5      // ...and the gap the orb keeps is this muc
 const val FOLLOW_GRID_CELL = 0.5     // the escape planner's grid: cell size (m)...
 const val FOLLOW_GRID_N = 72         // ...and cells along a side (a 36 m window round the orb)
 const val FOLLOW_PATH_MAX = 160      // the most waypoints of an escape path
-const val FOLLOW_CLEAR = 0.12   // v9: the hard berth (m) outside a trunk's CORE (FOLLOW_CORE of its bark radius): the orb's centre never goes into the core, but it may sink into the bark (it squeezes between close trunks; the runner's/camera's own collision size does not count for it)
+const val FOLLOW_CLEAR = 0.45   // v10 (v9: 0.12, v8: 0.70 from the collision edge): the hard berth (m) outside a trunk's CORE (FOLLOW_CORE of its bark radius): the orb's centre never goes into the core, but it may sink into the bark (it squeezes between close trunks; the runner's/camera's own collision size does not count for it)
 const val FOLLOW_INTRO_CLEAR = 0.70   // the scripted intro keeps its old wide berth, measured from the collision edge (see placeIntroOrb)
 const val FOLLOW_STUCK_CHECK = 0.4   // it is wedged when it has hardly moved over this many seconds although it is going at speed (shorter still in a fast game)
 const val FOLLOW_LOOP_CHECK = 3.0    // it is going round in circles (a pocket of trunks it keeps circling in) when it got hardly anywhere over this many seconds...
@@ -204,14 +204,14 @@ const val FOLLOW_GHOST_SWING = 0.7  // the dash heads at most this far (rad, ~40
 // brushes the bark on both sides of a narrow gap, so the slip is hardly seen. Only where the trunks really touch (it is pinned, see the wedge check)
 // does it go through the wood.
 const val FOLLOW_GHOST_SKIN = 0.06
-const val FOLLOW_GHOST_CLEAR = 0.02   // the berth (foClear) it keeps during the dash, outside the core (v9)
+const val FOLLOW_GHOST_CLEAR = 0.10   // the berth (foClear) it keeps during the dash, outside the core (v10: was 0.02 in v9)
 const val FOLLOW_GHOST_PINNED = 0.3  // the dash got on less than this share of its pace in a wedge-check window: it is pinned (was 0.45, and at once)
 const val FOLLOW_GHOST_OUT = 0.1     // out of the bark this long (s), a dash that went through the wood slips between the trunks again
 // Pinned twice in a dash (the trunks really touch), it may sink into the bark of the pair, but never into the middle of one: its centre stays outside a
 // core of this share of each trunk's bark radius (the playtest, 972 m: it went through the wood like a ghost). Head-on at a core it turns up to
 // FOLLOW_GHOST_ROUND (rad) off the way it flies and runs round it.
-const val FOLLOW_CORE = 0.55         // v9: the core of a trunk (share of its bark radius, without the runner's collision margin): the one thing the orb never enters, anywhere, any mode
-const val FOLLOW_GHOST_CORE = FOLLOW_CORE
+const val FOLLOW_CORE = 0.80         // v10 (v9: 0.55): the core of a trunk (share of its bark radius, without the runner's collision margin): the orb never enters it, except in the through mode below
+const val FOLLOW_GHOST_CORE = 0.55   // the smaller core of the through mode only (a dash pinned twice between touching trunks), as in v8
 const val FOLLOW_GHOST_ROUND = 0.4
 const val FOLLOW_CLEAR_RETURN = 1.5  // after an escape its berth grows back to FOLLOW_CLEAR this fast (m/s), so it is eased off the bark, not shoved
 const val FOLLOW_GHOST_TIME = 1.8    // how long the last-resort escape may slip through trunks (s); its path ends exactly then
@@ -248,8 +248,8 @@ const val FOLLOW_LOOK0 = 10.0        // how far ahead it looks for trunks: this 
 const val FOLLOW_LOOK1 = 1.8
 const val FOLLOW_LOOK_MAX = 34.0
 const val FOLLOW_LAG = 0.5           // a turn it picks takes this long (s) to build up (its turning rate follows with a lag): the look-ahead plays its arcs with that lag
-const val FOLLOW_MARGIN = 0.15       // v9: the berth (m) outside the core it counts a way as free with: any gap between two trunks that is wider than the two cores (plus this) is a way through, no second thoughts, however small it is for the runner
-const val FOLLOW_COMFORT = 0.85      // ...and the berth it would like to keep when it can: a way through the comfort berth is not blocked, it only costs a little (FOLLOW_W_COMFORT)
+const val FOLLOW_MARGIN = 0.50       // v10 (v9: 0.15, v8: 0.80 from the collision edge): the berth (m) outside the core it counts a way as free with: any gap between two trunks that is wider than the two cores (plus this) is a way through, no second thoughts, however small it is for the runner
+const val FOLLOW_COMFORT = 1.10      // ...and the berth it would like to keep when it can: a way through the comfort berth is not blocked, it only costs a little (FOLLOW_W_COMFORT)
 const val FOLLOW_W_COMFORT = 1.6
 const val FOLLOW_LAT_ACC = 12.0      // in the open its sideways acceleration (m/s^2) is at most this: turning rate <= this / pace (0.8 rad/s at 15 m/s, 1.1 at 11): it turns off the straight early and gently, it never darts
 const val FOLLOW_LAT_ACC_ROOM = 18.0 // with a trunk within 20 m but room to turn it may use this (the full rate is for being cornered only)
@@ -1890,9 +1890,9 @@ private fun orbCloseness(gap: Double): Double = smooth01((FOLLOW_SAFE_GAP - gap)
  * The bark itself is not an obstacle for the orb (it is a light, 0.46 m wide): between two close trunks it goes through unless it would have to cross the
  * middle of one, however small the gap is for the runner or the camera.
  */
-fun orbTrunkRadii(tree: Tree, air: Double): Pair<Double, Double> {
+fun orbTrunkRadii(tree: Tree, air: Double, core: Double = FOLLOW_CORE): Pair<Double, Double> {
     val (cx, cz) = tree.collisionRadii
-    return (FOLLOW_CORE * (cx - PLAYER_COLLISION_RADIUS) + air) to (FOLLOW_CORE * (cz - PLAYER_COLLISION_RADIUS) + air)
+    return (core * (cx - PLAYER_COLLISION_RADIUS) + air) to (core * (cz - PLAYER_COLLISION_RADIUS) + air)
 }
 
 // (v9: two more gentle arcs, so that the gentlest way round a far trunk is really gentle: 0.04 x the turning rate is a bend of about 6 deg in 2 s)
@@ -2003,7 +2003,7 @@ private fun orbPlanEscape(s: Simulation): Boolean {
     val runnerClear = min(FOLLOW_ESCAPE_RUNNER_CLEAR, 0.6 * gap0)
     val reach = half + 4.0
     val near = orbTrees(s, reach * 1.4143).filter { trunkStands(s, it) && abs(it.x - s.fox) < reach && abs(it.z - s.foz) < reach }
-    val clears = doubleArrayOf(0.30, FOLLOW_MARGIN, FOLLOW_CLEAR)   // (v9: outside the core: a roomy berth, then the pass berth, then the hard one)
+    val clears = doubleArrayOf(0.60, FOLLOW_CLEAR, 0.30)   // (v10, as v8's 0.70/0.48/0.30: outside the core: a roomy berth, the hard one, then a tight one)
     val blocked = BooleanArray(n * n)
     val dist = DoubleArray(n * n)
     val prev = IntArray(n * n)
@@ -2287,7 +2287,7 @@ private fun keepOrbOutOfTrunksOnce(s: Simulation, near: List<Tree>): Boolean {
         // to squeeze between two close trunks, never into the middle of one (the runner's and the camera's collision size does not count for it).
         // In the through mode (a dash pinned twice) there is no air at all, only the core.
         val through = s.foGhost > 0.0 && s.foGhostThrough
-        val (ax, az) = orbTrunkRadii(tree, if (through) 0.0 else s.foClear)
+        val (ax, az) = if (through) orbTrunkRadii(tree, 0.0, FOLLOW_GHOST_CORE) else orbTrunkRadii(tree, s.foClear)
         if (ddx == 0.0 && ddz == 0.0) { ddx = 0.01 * cos(s.foh); ddz = -0.01 * sin(s.foh) }
         val e = sqrt((ddx / ax) * (ddx / ax) + (ddz / az) * (ddz / az))
         if (e >= 1.0) continue

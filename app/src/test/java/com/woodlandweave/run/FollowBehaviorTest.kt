@@ -509,7 +509,7 @@ class FollowBehaviorTest {
                     val (cx2, cz2) = t.collisionRadii
                     val ex = (s.fox - t.x) / (cx2 - 0.16); val ez = (s.foz - t.z) / (cz2 - 0.16)   // the bark (the collision edge less PLAYER_COLLISION_RADIUS)
                     val share = sqrt(ex * ex + ez * ez)
-                    if (share < FOLLOW_CORE - 1e-6) { inBark++; break }   // (never into the core of a trunk, pinned or not)
+                    if (share < FOLLOW_GHOST_CORE - 1e-6) { inBark++; break }   // (never into the core of a trunk, pinned or not)
                     if (share < 1.0) { throughBark++; break }             // (in the bark, outside the core: a squeeze between trunks)
                 }
             }

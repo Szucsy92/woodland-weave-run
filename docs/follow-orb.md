@@ -297,3 +297,16 @@ that v8 already has. What v9 adds:
   never in the core). `ghostDashGoesBetweenTrunksNotThroughThem` fails only on a step in a core; steps that only sink into the bark are printed.
 - Written without a Kotlin compiler and without a run: `./gradlew testDebugUnitTest` first. Numbers to tune from the printed lines: `FOLLOW_COMFORT` /
   `FOLLOW_W_COMFORT` (how wide it passes a single trunk), `FOLLOW_LAT_ACC`, `FOLLOW_GUARD_GAP`.
+
+## v10: the core of a trunk is bigger again (6 Dec)
+
+Playtest of v9: with a core of 0.55 of the bark radius and a 0.12 m berth the orb went through nearly every trunk. Values moved back towards v8 (the model
+of v9 stays: the core and the bark, not the runner's collision size):
+
+- `FOLLOW_CORE` 0.55 -> 0.80 of the bark radius. The through mode (a dash pinned twice) keeps v8's smaller core in its own `FOLLOW_GHOST_CORE` (0.55), so
+  touching trunks can still be squeezed through; it is no longer the same constant.
+- Hard berth `FOLLOW_CLEAR` 0.12 -> 0.45 m outside the core; look-ahead `FOLLOW_MARGIN` 0.15 -> 0.50; `FOLLOW_COMFORT` 0.85 -> 1.10; the dash's
+  `FOLLOW_GHOST_CLEAR` 0.02 -> 0.10; the escape planner's berths 0.30/0.15/0.12 -> 0.60/0.45/0.30 (v8: 0.70/0.48/0.30).
+- For a trunk of 0.4 m bark radius the orb's wall is now about 0.77 m from the trunk's centre (v9: 0.34, v8: 1.26). Tests that check "not in the core"
+  use the smallest core (`FOLLOW_GHOST_CORE`), the hard-edge tests the berth in force.
+- Written without a Kotlin compiler: run `./gradlew testDebugUnitTest`.

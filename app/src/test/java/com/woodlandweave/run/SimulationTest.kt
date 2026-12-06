@@ -306,7 +306,7 @@ class SimulationTest {
 
     /** Normalised distance of the Follow orb from the bare CORE of a trunk (FOLLOW_CORE of the bark radius): below 1 it is in the middle of the trunk, in any mode. */
     private fun orbCoreE(s: Simulation, tree: Tree): Double {
-        val (ax, az) = orbTrunkRadii(tree, 0.0)
+        val (ax, az) = orbTrunkRadii(tree, 0.0, FOLLOW_GHOST_CORE)   // v10: the smallest core there is (the through mode's)
         val ddx = s.fox - tree.x; val ddz = s.foz - tree.z
         return kotlin.math.sqrt((ddx / ax) * (ddx / ax) + (ddz / az) * (ddz / az))
     }
