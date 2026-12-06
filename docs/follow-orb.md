@@ -258,3 +258,37 @@ Log: 4 Follow runs on HARD (v2.0.0 build 857). Two ended "the orb was lost (34 m
 - **Measured** (56 whole Hard/Normal runs): dash steps with the orb's centre in the bark 63 -> 9 (all of them where the trunks touch), deepest 82 % -> 38 %
   of the bark radius. `ghostDashGoesBetweenTrunksNotThroughThem` now also counts the pinned steps: through the wood at most 1 % of the dash (it was 0 of
   1331). The other failures of the suite are the old ones.
+
+## v11: v7 is the ordinary run; the finer model is for escapes only (6 Dec)
+
+Base: v7 (the playtest: its ordinary running, "when it just calculates and goes", was already very good; it was more playful because it had less room that was
+safe). v8's through-mode core is kept (a dash pinned twice never goes through the middle of a trunk). The v9/v10 refinements (the core as the only wall,
+smaller berths, gentler turning, a wider no-overtaking guard) are no longer the orb's general running norm. They form an **escape (soft) mode**
+(`foSoftT` / `foSoftK`, `orbWall`) that is on only:
+
+- **after a catch, while the orb is still near the runner** (`FOLLOW_SOFT_GAP` 18 m; the catch slide and the run off, `foCaughtT` / `foRunT`);
+- **when it is wedged**, in a bay, crawling, pinned or going round in circles: **the first thing it tries** (`softFirst`), before a planned way out and before
+  the dash: the soft mode comes on at once (`FOLLOW_SOFT_TIME` 2.5 s at least) and it looks again; where a way ahead is free (`FOLLOW_SOFT_FREE`), that is all:
+  a gap between two close trunks is a way through, no planned way, no dash. Only if it finds none does the old chain follow (planned way out, then the
+  dash), now with the soft walls;
+- on a planned way out and in a dash (they hold it on), plus `FOLLOW_SOFT_HOLD` 0.6 s after.
+
+| | ordinary run (v7) | soft mode |
+|---|---|---|
+| wall of a trunk | collision edge (bark + 0.16 m) + berth | core, `FOLLOW_CORE` 0.80 of the bark radius, + berth |
+| hard berth | `FOLLOW_CLEAR` 0.70 | `FOLLOW_SOFT_CLEAR` 0.45 |
+| look-ahead berth | `FOLLOW_MARGIN` 0.80 | `FOLLOW_SOFT_MARGIN` 0.50, plus the comfort cost (`FOLLOW_COMFORT` 1.10, `FOLLOW_W_COMFORT`) |
+| planner berths | 0.70 / 0.48 / 0.30 | 0.60 / 0.45 / 0.30 (outside the core) |
+| dash berth | `FOLLOW_GHOST_CLEAR` (bark + 0.06) | `FOLLOW_SOFT_GHOST_CLEAR` 0.10 outside the core |
+| arcs | 11 | 13 (two more gentle ones), `FOLLOW_SOFT_W_GENTLE` 1.2 |
+| turning in the open | `FOLLOW_OPEN_TURN` | also `FOLLOW_LAT_ACC` / pace (12 m/s^2; 18 with room) |
+| swing from a touched trunk | 1.2 rad, 1.8 rad/s | `FOLLOW_SOFT_SNAP_MAX` 0.6, `FOLLOW_SOFT_SNAP_RATE` 1.0 |
+| cannot be run past inside | `FOLLOW_GUARD_GAP` 6 m | `FOLLOW_SOFT_GUARD_GAP` 8 m |
+
+The mode comes in at once (so the orb is never shoved) and fades out over `FOLLOW_SOFT_OUT` (1/s): the walls and the berth widen gradually. With the soft
+mode off, `orbWall` is exactly v7's `collisionRadii + berth`; the ordinary run is v7's. The intro never uses it.
+
+- Tests: `followOrbOrdinaryRunKeepsV7Walls` (no soft mode, v7's berth in a plain run), `followOrbCatchRunUsesTheSoftModeOnlyWhileNear`, and the cusp test
+  also checks that the soft mode is tried before any planned way. The through-core tests are v8's. The wall helpers of the tests (`orbHardE`, `orbTrunkE`,
+  `hardE`) follow the wall in force.
+- Written without a Kotlin compiler: run `./gradlew testDebugUnitTest`.

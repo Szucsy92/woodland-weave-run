@@ -62,8 +62,9 @@ class FollowBehaviorTest {
             "maxTurn=${"%.2f".format(maxTurn)}rad/s ratio=${"%.2f".format(maxRatio)} accel=${"%.1f".format(maxAccel)}m/s2 turn near/far=${"%.2f".format(if (nNear > 0) turnNear / nNear else 0.0)}/${"%.2f".format(if (nFar > 0) turnFar / nFar else 0.0)} inTrunk=$inTrunk winding=${"%.0f".format(if (travelled > 0) 100.0 * turned / travelled else 0.0)}rad/100m"
     }
 
+    /** The orb's wall of a trunk in force now (v7: the collision edge; in the escape mode the core of the bark, see orbWall; in the through mode the small core). */
     private fun hardE(s: Simulation, t: Tree): Double {
-        val (cx, cz) = t.collisionRadii
+        val (cx, cz) = if (s.foGhost > 0.0 && s.foGhostThrough) orbThroughWall(t) else orbWall(s, t, 0.0)
         val ex = (s.fox - t.x) / cx; val ez = (s.foz - t.z) / cz
         return sqrt(ex * ex + ez * ez)
     }
@@ -506,7 +507,9 @@ class FollowBehaviorTest {
                     if (abs(t.x - s.fox) > 4.0 || abs(t.z - s.foz) > 4.0) continue
                     val (cx2, cz2) = t.collisionRadii
                     val ex = (s.fox - t.x) / (cx2 - 0.16); val ez = (s.foz - t.z) / (cz2 - 0.16)   // the bark (the collision edge less PLAYER_COLLISION_RADIUS)
-                    if (sqrt(ex * ex + ez * ez) < 1.0) { if (s.foGhostThrough) throughBark++ else inBark++; break }
+                    val share = sqrt(ex * ex + ez * ez)
+                    if (s.foGhostThrough && share < FOLLOW_GHOST_CORE - 1e-6) { inBark++; break }   // (never into the core of a trunk, pinned or not)
+                    if (share < 1.0) { if (s.foGhostThrough) throughBark++ else inBark++; break }
                 }
             }
         }

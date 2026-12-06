@@ -171,9 +171,8 @@ class SimulationTest {
                         if (s.cleared.contains(tree.id)) continue
                         val ddx = s.fox - tree.x; val ddz = s.foz - tree.z
                         if (ddx * ddx + ddz * ddz > 12.0) continue
-                        val (cx, cz) = tree.collisionRadii
-                        val e = kotlin.math.sqrt((ddx / (cx + FOLLOW_CLEAR)) * (ddx / (cx + FOLLOW_CLEAR)) + (ddz / (cz + FOLLOW_CLEAR)) * (ddz / (cz + FOLLOW_CLEAR)))
-                        assertTrue("orb inside trunk ${tree.id} (e=$e) at step $i", e >= 0.999)
+                        val e = orbHardE(s, tree)   // (the wall in force: v7's, or the escape mode's smaller one)
+                        assertTrue("orb inside trunk ${tree.id} (e=$e) at step $i", e >= 0.98)
                     }
                 }
             }
@@ -204,9 +203,8 @@ class SimulationTest {
                 if (s.cleared.contains(tree.id)) continue
                 val ddx = s.fox - tree.x; val ddz = s.foz - tree.z
                 if (ddx * ddx + ddz * ddz > 12.0) continue
-                val (cx, cz) = tree.collisionRadii
-                val e = kotlin.math.sqrt((ddx / (cx + FOLLOW_CLEAR)) * (ddx / (cx + FOLLOW_CLEAR)) + (ddz / (cz + FOLLOW_CLEAR)) * (ddz / (cz + FOLLOW_CLEAR)))
-                assertTrue("the orb went into trunk ${tree.id} while the runner had the Ghost orb", e >= 0.999)
+                val e = orbHardE(s, tree)
+                assertTrue("the orb went into trunk ${tree.id} while the runner had the Ghost orb", e >= 0.98)
             }
         }
     }
@@ -294,14 +292,14 @@ class SimulationTest {
      * FOLLOW_CLEAR, less while an escape through a narrow place is under way): below 1 it is inside the trunk.
      */
     private fun orbHardE(s: Simulation, tree: Tree): Double {
-        val (cx, cz) = tree.collisionRadii
+        val (ax, az) = if (s.foGhost > 0.0 && s.foGhostThrough) orbThroughWall(tree) else orbWall(s, tree, s.foClear)   // (v7's edge in the ordinary run, the core in the escape mode)
         val ddx = s.fox - tree.x; val ddz = s.foz - tree.z
-        val ax = cx + s.foClear; val az = cz + s.foClear
         return kotlin.math.sqrt((ddx / ax) * (ddx / ax) + (ddz / az) * (ddz / az))
     }
 
     /** Normalised distance of the Follow orb from a trunk's clearance ellipse: below 1 it is inside the trunk. */
     private fun orbTrunkE(s: Simulation, tree: Tree): Double {
+        if (s.foSoftK > 0.0) return orbHardE(s, tree)   // (an escape is on: the wall in force)
         val (cx, cz) = tree.collisionRadii
         val ddx = s.fox - tree.x; val ddz = s.foz - tree.z
         return kotlin.math.sqrt((ddx / (cx + FOLLOW_CLEAR)) * (ddx / (cx + FOLLOW_CLEAR)) + (ddz / (cz + FOLLOW_CLEAR)) * (ddz / (cz + FOLLOW_CLEAR)))
@@ -363,16 +361,74 @@ class SimulationTest {
         s.fox = px; s.foz = -40.0 + kotlin.math.sqrt(ea * ea - px * px); s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
         val x0 = s.fox; val z0 = s.foz
+        var softAt = -1; var pathAt = -1
         for (i in 0 until 210) {
             stepSimulation(s, 0.0, 1.0 / 60)
             if (s.phase != Phase.RUNNING) break
+            if (softAt < 0 && s.foSoftK > 0.0) softAt = i
+            if (pathAt < 0 && s.foPathN > 0) pathAt = i
             assertTrue("orb slipped through the trunks (ghost) at step $i", s.foGhost == 0.0)
             assertTrue("orb inside a trunk at step $i: ${orbHardE(s, a)} / ${orbHardE(s, b)} (berth ${s.foClear})", orbHardE(s, a) >= 0.98 && orbHardE(s, b) >= 0.98)
         }
+        // The first thing it tries when wedged is the soft mode (the core of a trunk is its only wall): it is on before any planned way out.
+        assertTrue("the soft mode was never tried in the cusp", softAt >= 0)
+        assertTrue("a planned way out came before the soft mode (soft at $softAt, path at $pathAt)", pathAt < 0 || softAt <= pathAt)
         // Pinned, it would not have moved at all. The escape is planned at the first wedge check (half a second in), then followed as a curve
         // (it first has to turn round), so in these 3.5 s (its turn is now as wide as a runner's) it gets some 5 m away, not the 8 the old instant swing managed.
         val left = kotlin.math.hypot(s.fox - x0, s.foz - z0)
         assertTrue("the orb is still pinned in the cusp (moved $left m)", left > 3.0)
+    }
+
+    /**
+     * The ordinary run is v7's: with no catch and no wedge the escape (soft) mode never comes on, and the berth is the wide one. A lone trunk far ahead
+     * is rounded in good time, with the whole of FOLLOW_CLEAR kept.
+     */
+    @Test fun followOrbOrdinaryRunKeepsV7Walls() {
+        for (dx in doubleArrayOf(-0.4, 0.0, 0.4)) {
+            val t = Tree(dx, -60.0, 1.0, "t")
+            val s = Simulation()
+            s.mode = GameMode.FOLLOW
+            beginRun(s)
+            s.foPlan = 0; s.foPhase = 0.0
+            s.trees = listOf(t)
+            s.phase = Phase.RUNNING; s.foIntro = false
+            s.x = 0.0; s.z = 0.0; s.heading = 0.0
+            s.fox = 0.0; s.foz = -14.0; s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0
+            s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+            var passed = false
+            for (i in 0 until 60 * 6) {
+                stepSimulation(s, 0.0, 1.0 / 60)
+                if (s.phase != Phase.RUNNING) break
+                assertTrue("the soft mode came on in an ordinary run (offset $dx, step $i)", s.foSoftK == 0.0 && s.foSoftT == 0.0)
+                assertTrue("the berth was not v7's (offset $dx, step $i)", s.foClear == FOLLOW_CLEAR)
+                assertTrue("the orb went into the wide berth of the trunk (offset $dx, step $i)", orbTrunkE(s, t) >= 0.999)
+                if (s.foz < -66.0) { passed = true; break }
+            }
+            assertTrue("the orb did not get past the trunk (offset $dx)", passed)
+        }
+    }
+
+    /** After a catch, while the orb is still near the runner, the escape (soft) mode is on; far from him it is not. */
+    @Test fun followOrbCatchRunUsesTheSoftModeOnlyWhileNear() {
+        for ((ahead, wantSoft) in listOf(10.0 to true, 30.0 to false)) {
+            val s = Simulation()
+            s.mode = GameMode.FOLLOW
+            beginRun(s)
+            s.foPlan = 0; s.foPhase = 0.0
+            s.trees = emptyList()
+            s.phase = Phase.RUNNING; s.foIntro = false
+            s.x = 0.0; s.z = 0.0; s.heading = 0.0
+            s.fox = 0.0; s.foz = -ahead; s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0
+            s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+            s.foRunT = FOLLOW_CATCH_RUN; s.foCatchArm = false
+            stepSimulation(s, 0.0, 1.0 / 60)
+            assertEquals("soft mode with the orb $ahead m ahead after a catch", wantSoft, s.foSoftK > 0.0)
+            if (wantSoft) {   // ...and it fades out again (no shove) once the reason is gone
+                s.foRunT = 0.0; s.foz = -22.0; s.foPx = s.fox; s.foPz = s.foz
+                repeat(60 * 4) { stepSimulation(s, 0.0, 1.0 / 60) }
+                assertEquals("the soft mode did not fade out", 0.0, s.foSoftK, 1e-9)
+            }
+        }
     }
 
     /** Two trunks too close together for the orb to use the gap between them are one wall: it goes round the pair instead of into the gap. */
@@ -395,6 +451,44 @@ class SimulationTest {
             if (passedAt < 0 && s.foz < -48.0) passedAt = i
         }
         assertTrue("the orb did not get past the pair (pinned in the gap?)", passedAt >= 0)
+    }
+
+    /**
+     * The 972 m case of the playtest: the orb pinned between two trunks that touch. The dash squeezes through the pinch (the pair is no wall for it),
+     * but never through the middle of either trunk (the core of FOLLOW_GHOST_CORE of the radius), and the through mode ends once it is out of the bark.
+     */
+    @Test fun ghostDashSqueezesThroughAPinchButNeverThroughATrunkCore() {
+        for (gapBetweenBarks in listOf(0.0, -0.15, -0.3)) {
+            // The trunk sizes come from the cell a trunk stands in, so b is placed by a few rounds of "my bark's edge is gapBetweenBarks from a's".
+            val a = Tree(-1.5, -45.0, 1.0, "a"); val barkA = a.collisionRadii.first - 0.16
+            var bx = 1.5
+            repeat(6) { bx = a.x + barkA + (Tree(bx, -45.0, 1.0, "b").collisionRadii.first - 0.16) + gapBetweenBarks }
+            val b = Tree(bx, -45.0, 1.0, "b")
+            val s = Simulation()
+            s.mode = GameMode.FOLLOW
+            beginRun(s)
+            s.foPlan = 0; s.foPhase = 0.0
+            s.trees = listOf(a, b)
+            s.phase = Phase.RUNNING; s.foIntro = false
+            s.x = 10.0; s.z = -20.0; s.heading = 0.0
+            s.fox = (a.x + b.x) / 2; s.foz = -44.4; s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0     // dead ahead of the pinch between the two
+            s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+            s.foGhost = FOLLOW_GHOST_TIME; s.foGhostH = 0.0; s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0
+            s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz; s.foPathX[1] = s.fox; s.foPathZ[1] = s.foz - 14.0
+            s.foClear = FOLLOW_GHOST_CLEAR; s.foGhostThrough = true; s.foGhostOutT = 0.0
+            var passed = false
+            for (i in 0 until 240) {
+                stepSimulation(s, 0.0, 1.0 / 60)
+                if (s.phase != Phase.RUNNING) break
+                for (t in listOf(a, b)) {
+                    val (cx, cz) = t.collisionRadii
+                    val ex = (s.fox - t.x) / (cx - 0.16); val ez = (s.foz - t.z) / (cz - 0.16)
+                    assertTrue("the orb went into a trunk's core (gap $gapBetweenBarks, step $i)", kotlin.math.sqrt(ex * ex + ez * ez) >= FOLLOW_GHOST_CORE - 1e-6)
+                }
+                if (s.foz < -48.0) { passed = true; break }
+            }
+            assertTrue("the orb did not get through the pinch (gap $gapBetweenBarks)", passed)
+        }
     }
 
     /** One Survive run up to the red glow; [each] sees every step with the signed distance of the orb ahead of the runner and abeam of him (right is +). */
@@ -430,9 +524,8 @@ class SimulationTest {
                 for (tree in sim.trees) {
                     val ddx = sim.fox - tree.x; val ddz = sim.foz - tree.z
                     if (ddx * ddx + ddz * ddz > 12.0) continue
-                    val (cx, cz) = tree.collisionRadii
-                    val e = kotlin.math.sqrt((ddx / (cx + FOLLOW_CLEAR)) * (ddx / (cx + FOLLOW_CLEAR)) + (ddz / (cz + FOLLOW_CLEAR)) * (ddz / (cz + FOLLOW_CLEAR)))
-                    if (e < 0.999) inTrunk++
+                    val e = orbHardE(sim, tree)
+                    if (e < 0.98) inTrunk++
                 }
             }
         }
