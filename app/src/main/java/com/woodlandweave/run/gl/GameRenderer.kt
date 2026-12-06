@@ -1233,8 +1233,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var orbColourSum = 0f
     private fun touchOrbColours() {
         orbColourSum = Palette.freezer[0] + Palette.ghost[0] + Palette.shock[0] + Palette.boost[0] + Palette.followOrb[0] +
-            Palette.freezerVeil[0] + Palette.ghostVeil[0] + Palette.shockVeil[0] + Palette.boostVeil[0] + Palette.followVeil[0]
+            Palette.freezerVeil[0] + Palette.ghostVeil[0] + Palette.shockVeil[0] + Palette.boostVeil[0] + Palette.followVeil[0] +
+            Palette.freezerVeilOpacity + Palette.ghostVeilOpacity + Palette.shockVeilOpacity + Palette.boostVeilOpacity + Palette.followVeilOpacity
     }
+    /** How opaque the ripples inside an orb's glass are: one for each power-up (and Palette.followVeilOpacity for the Follow orb). */
+    private fun orbVeilA(t: PowerUpType) = when (t) { PowerUpType.FREEZER -> Palette.freezerVeilOpacity; PowerUpType.GHOST -> Palette.ghostVeilOpacity; PowerUpType.SHOCKWAVE -> Palette.shockVeilOpacity; PowerUpType.BOOST -> Palette.boostVeilOpacity }
     /** The colour of the ripples inside an orb's glass: one for each power-up (and Palette.followVeil for the Follow orb). */
     private fun orbVeil(t: PowerUpType) = when (t) { PowerUpType.FREEZER -> Palette.freezerVeil; PowerUpType.GHOST -> Palette.ghostVeil; PowerUpType.SHOCKWAVE -> Palette.shockVeil; PowerUpType.BOOST -> Palette.boostVeil }
 
@@ -1309,7 +1312,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (o in e.orbs) {
             val k = pickupK(sim, o)
             if (k >= 1.0) continue
-            u3(p, "uColor", orbColor(o.p.type)); u3(p, "uVeil", orbVeil(o.p.type))
+            u3(p, "uColor", orbColor(o.p.type)); u3(p, "uVeil", orbVeil(o.p.type)); u1(p, "uVeilA", orbVeilA(o.p.type))
             // Picked up: it swells and fades over the quarter second the engine keeps it (it used to vanish at once).
             u1(p, "uFade", (1.0 - k).let { it * it }.toFloat())
             val py = groundHeight(o.p.x, o.p.z) + Visuals.OrbSphere.HEIGHT
@@ -1321,7 +1324,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val py = followOrbY(sim)
             val ck = orbCatchK(sim)
             if (ck < 0.0) {
-                u3(p, "uColor", Palette.followOrb); u3(p, "uVeil", Palette.followVeil)
+                u3(p, "uColor", Palette.followOrb); u3(p, "uVeil", Palette.followVeil); u1(p, "uVeilA", Palette.followVeilOpacity)
                 place(parent, sim.fox, py, sim.foz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                 uploadOne(orbMesh(sim.fox, py, sim.foz), parent)
             } else {
@@ -1335,6 +1338,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                     // (a caught orb slides apart into a ghost-coloured and a shock-coloured half, each with that orb's ripples)
                     val ripple = if (spread < .08) Palette.followVeil else if (i == 0) Palette.ghostVeil else Palette.shockVeil
                     u3(p, "uColor", if (spread < .08) Palette.followOrb else if (i == 0) Palette.ghost else Palette.shock); u3(p, "uVeil", ripple)
+                    u1(p, "uVeilA", if (spread < .08) Palette.followVeilOpacity else if (i == 0) Palette.ghostVeilOpacity else Palette.shockVeilOpacity)
                     u1(p, "uFade", (1.0 - .35 * spread).toFloat())
                     place(parent, ox, py, oz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                     uploadOne(orbMesh(ox, py, oz), parent)
