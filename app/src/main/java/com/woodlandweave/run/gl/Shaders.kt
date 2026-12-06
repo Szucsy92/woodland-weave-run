@@ -593,7 +593,7 @@ void main() {
     val ORB_FS = """#version 300 es
 precision highp float;
 in vec3 vW; in vec3 vC; in float vR;
-uniform vec3 uColor, uCam, uFog;
+uniform vec3 uColor, uVeil, uCam, uFog;   // uColor: the glass; uVeil: the ripples inside it (one pair per orb, see Palette)
 uniform float uT, uSteps, uGlow, uAlpha, uFade, uFogNear, uFogFar, uEncode;
 out vec4 o;
 vec3 linearToSrgb(vec3 c) {
@@ -639,15 +639,19 @@ void main() {
   }
   acc = clamp(acc / n * 3.2, 0.0, 1.0);
   float fr = pow(1.0 - abs(dot(nrm, -rd)), 2.5);
-  // The ribbons: neon lemon-yellow where they are thin, going to white where they are dense.
-  vec3 veilCol = mix(vec3(0.82, 1.0, 0.12), vec3(1.0), smoothstep(0.25, 0.9, acc));
+  // The ribbons: the orb's ripple colour (uVeil, neon lemon-yellow by default) where they are thin, going to white where they are dense.
+  // A dark ripple colour (down to black) must stay dark: it does not go to white where dense, it is not lifted by the glass tint, and it absorbs light
+  // (dk: 0 for a bright colour such as the lemon default, so those look exactly as before; 1 for black).
+  float lum = max(uVeil.r, max(uVeil.g, uVeil.b));
+  float dk = 1.0 - clamp(lum, 0.0, 1.0);
+  vec3 veilCol = mix(uVeil, vec3(1.0), smoothstep(0.25, 0.9, acc) * lum);
   // The glass is filled with a richer, more saturated version of the orb's colour; the fill dims where a ribbon crosses it,
   // and the ribbons themselves stay bright (a little tinted), so the flow reads clearly against the colour.
   vec3 base = clamp(mix(vec3(dot(uColor, vec3(0.299, 0.587, 0.114))), uColor, 1.45), 0.0, 1.0);
-  veilCol = mix(veilCol, mix(base, vec3(1.0), 0.55), 0.3);
-  vec3 body = base * 0.5 * (1.0 - 0.6 * acc);
+  veilCol = mix(veilCol, mix(base, vec3(1.0), 0.55), 0.3 * lum);
+  vec3 body = base * 0.5 * (1.0 - 0.6 * acc) * (1.0 - 0.95 * dk * acc);
   vec3 emit = (veilCol * acc * 1.6 + body + mix(base, vec3(1.0), 0.15) * fr * 0.9) * uGlow;
-  float a = clamp(uAlpha * 0.9 + fr * 0.3 + acc * 0.2, 0.0, 0.92);   // a darker glass body, so the ribbons stand out of it
+  float a = clamp(uAlpha * 0.9 + fr * 0.3 + acc * 0.2 + dk * acc * 0.6, 0.0, 0.97);   // a darker glass body, so the ribbons stand out of it
   emit *= uFade; a *= uFade;                                          // a picked-up orb fades out (premultiplied: both go down together)
   vec3 col = emit + base * 0.04 * a;
   float f = smoothstep(uFogNear, uFogFar, distance(vW, uCam));

@@ -556,7 +556,7 @@ class SimulationTest {
         }
     }
 
-    /** The lemon-yellow Boost orb: +25 % on the runner (the Follow orb does not speed up with it); it is one of four kinds, and the developer rate can switch it off. */
+    /** The lemon-yellow Boost orb: +35 % on the runner (the Follow orb does not speed up with it); it is one of four kinds, and the developer rate can switch it off. */
     @Test fun boostOrbAddsAQuarterToTheRunnerAndIsOneOfFourKinds() {
         fun metres(p: PowerUpType?): Double {
             val s = Simulation()
@@ -568,7 +568,7 @@ class SimulationTest {
             for (i in 0 until 30) stepSimulation(s, 0.0, 1.0 / 60)
             return s.distance - d0
         }
-        assertEquals(1.25, metres(PowerUpType.BOOST) / metres(null), 0.02)
+        assertEquals(1.35, metres(PowerUpType.BOOST) / metres(null), 0.02)
         assertEquals(1.0, metres(PowerUpType.GHOST) / metres(null), 0.02)
         val s = Simulation(); beginRun(s); s.distance = 300.0
         val plain = runnerPace(s)

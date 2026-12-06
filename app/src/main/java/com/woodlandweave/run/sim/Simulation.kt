@@ -93,7 +93,7 @@ class Point(val x: Double, val z: Double)
 
 const val POWERUP_START = 100.0
 const val POWERUP_DURATION = 5.0
-const val BOOST_FAST = 1.25    // the lemon-yellow Boost orb: +25 % on his pace (whatever it is at the moment) for POWERUP_DURATION, and the Follow orb's with him
+const val BOOST_FAST = 1.35    // the lemon-yellow Boost orb: +35 % on his pace (was +25 %, 1.25) (whatever it is at the moment) for POWERUP_DURATION, and the Follow orb's with him
 const val CLASSIC_TURN = 1.7   // Classic and Survive: how fast the heading turns at full steering (rad/s); there is no limit to the heading any more, he may go any way
 const val FREEZER_SLOW = 0.55   // the Freezer orb slows the runner to this share of his pace (and the Follow orb with him)
 const val POWERUP_GAP = 120.0
@@ -140,7 +140,7 @@ const val FOLLOW_FAR_EASE = 0.10    // ...by this share of his pace (at 24 m it 
 const val FOLLOW_RETURN_FROM = 26.0 // ...and from this gap (m) on, nearing FOLLOW_FAIL, by this much more over 6 m: it comes back to him
 const val FOLLOW_RETURN_EASE = 0.08
 const val FOLLOW_CATCH = 7.4    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
-const val FOLLOW_BOOST_RATIO = 1.04   // while the runner has the Boost orb the Follow orb does not sprint away from him: its pace is at most this share of his normal pace (he is 25 % faster, so he can catch it)
+const val FOLLOW_BOOST_RATIO = 1.04   // while the runner has the Boost orb the Follow orb does not sprint away from him: its pace is at most this share of his normal pace (he is 35 % faster, so he can catch it)
 const val FOLLOW_CATCH_FX = 0.5       // a catch: the orb slides apart once in green and purple glitch and together again, for this long (s); it keeps pace with him meanwhile
 const val FOLLOW_CATCH_REARM = 12.0   // after a catch it can be caught again only once the gap has been this large (m)...
 const val FOLLOW_CATCH_RUN = 6.0      // ...and once it has formed again (the lens kicks then) it runs for its life for this long (s), the Boost cap off...

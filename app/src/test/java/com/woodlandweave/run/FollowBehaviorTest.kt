@@ -667,7 +667,7 @@ class FollowBehaviorTest {
 
     /**
      * It cannot be run past (the playtest: "it must not even be possible to overtake it"; the run log of 20:04: just caught with the Boost orb, it braked
-     * for a trunk, he ran through it and past it). In the Hard forest at the top pace: just caught (he has the Boost orb, +25 %), or 4 m in front of him
+     * for a trunk, he ran through it and past it). In the Hard forest at the top pace: just caught (he has the Boost orb, +35 %), or 4 m in front of him
      * with no orb in his hands; he steers straight at it the whole time. It is never behind him.
      */
     @Test fun followOrbCannotBeRunPast() {
@@ -689,7 +689,7 @@ class FollowBehaviorTest {
                 val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
                 if (cx != kx || cz != kz) { kx = cx; kz = cz; s.trees = treesAround(cx, cz, lv.treeGap) }
                 if (!caught) { s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0 }   // (no Boost: he goes through the trunks at his top pace, the hardest case)
-                else s.powerUpTime = 0.0                                              // (the Boost orb lasts: +25 % the whole time)
+                else s.powerUpTime = 0.0                                              // (the Boost orb lasts: +35 % the whole time)
                 steer = steerFor(s, steer)
                 stepSimulation(s, steer, dt)
                 if (s.phase != Phase.RUNNING) break

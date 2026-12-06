@@ -1039,7 +1039,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             localLightPositions[1] = (groundHeight(s.fox, s.foz) + 1.15).toFloat()
             localLightPositions[2] = s.foz.toFloat()
             localLightPositions[3] = baseIntensity * (1.0 + 0.5 * orbGhostAlpha(s) + 1.2 * s.foAlert + 0.14 * s.foPulse).toFloat() * (1.0 - fdist / 48.0).coerceIn(0.0, 1.0).toFloat()   // it is always ahead, a good way off: a longer reach
-            val ft = Palette.ember
+            val ft = Palette.followOrb
             localLightColors[0] = ft[0]; localLightColors[1] = ft[1]; localLightColors[2] = ft[2]; localLightColors[3] = lightRadius * (1f + 0.35f * s.foAlert.toFloat())   // nearly caught: the light swells
             pickOccluders(0, s.elapsed, s.fox, s.foz, cam.ex, cam.ez)
         }
@@ -1225,12 +1225,25 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
 
     private fun orbColor(t: PowerUpType) = when (t) { PowerUpType.FREEZER -> Palette.freezer; PowerUpType.GHOST -> Palette.ghost; PowerUpType.SHOCKWAVE -> Palette.shock; PowerUpType.BOOST -> Palette.boost }
+    /**
+     * Reads every orb colour once a frame, drawn or not. The colours are read live (GameStudio sees a number as live only if the game reads it every frame;
+     * otherwise a change restarts the view): the ripple and Follow colours would be read only while that very orb is on screen, so a colour dragged in the
+     * studio would restart the preview again and again.
+     */
+    private var orbColourSum = 0f
+    private fun touchOrbColours() {
+        orbColourSum = Palette.freezer[0] + Palette.ghost[0] + Palette.shock[0] + Palette.boost[0] + Palette.followOrb[0] +
+            Palette.freezerVeil[0] + Palette.ghostVeil[0] + Palette.shockVeil[0] + Palette.boostVeil[0] + Palette.followVeil[0]
+    }
+    /** The colour of the ripples inside an orb's glass: one for each power-up (and Palette.followVeil for the Follow orb). */
+    private fun orbVeil(t: PowerUpType) = when (t) { PowerUpType.FREEZER -> Palette.freezerVeil; PowerUpType.GHOST -> Palette.ghostVeil; PowerUpType.SHOCKWAVE -> Palette.shockVeil; PowerUpType.BOOST -> Palette.boostVeil }
 
     /**
      * The power-up glass spheres (still, translucent, nothing inside them) and the gate ring. Everything about them is in Visuals.
      * The relics (spore spiral, fairy ring) are drawn by drawRelics; the lantern and the gate frames are not drawn.
      */
     private fun drawLandmarks(s: Simulation, e: GameEngine) {
+        touchOrbColours()
         val flow = Visuals.OrbSphere.ON && Visuals.OrbSphere.FLOW && orbProg != 0
         if (flow && Gallery.shows("orbs")) drawFlowOrbs(e)
         if (Visuals.OrbSphere.ON && !flow) for (o in e.orbs) {
@@ -1296,7 +1309,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (o in e.orbs) {
             val k = pickupK(sim, o)
             if (k >= 1.0) continue
-            u3(p, "uColor", orbColor(o.p.type))
+            u3(p, "uColor", orbColor(o.p.type)); u3(p, "uVeil", orbVeil(o.p.type))
             // Picked up: it swells and fades over the quarter second the engine keeps it (it used to vanish at once).
             u1(p, "uFade", (1.0 - k).let { it * it }.toFloat())
             val py = groundHeight(o.p.x, o.p.z) + Visuals.OrbSphere.HEIGHT
@@ -1308,7 +1321,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val py = followOrbY(sim)
             val ck = orbCatchK(sim)
             if (ck < 0.0) {
-                u3(p, "uColor", Palette.ember)
+                u3(p, "uColor", Palette.followOrb); u3(p, "uVeil", Palette.followVeil)
                 place(parent, sim.fox, py, sim.foz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                 uploadOne(orbMesh(sim.fox, py, sim.foz), parent)
             } else {
@@ -1319,7 +1332,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 for (i in 0 until ORB_SLICES) {
                     val off = (if (i == 0) -1.0 else 1.0) * Visuals.OrbSphere.SIZE * spread   // one sphere-radius each way: half of each copy sticks out of the orb
                     val ox = sim.fox + rx * off; val oz = sim.foz + rz * off
-                    u3(p, "uColor", if (spread < .08) Palette.ember else if (i == 0) Palette.ghost else Palette.shock)
+                    // (a caught orb slides apart into a ghost-coloured and a shock-coloured half, each with that orb's ripples)
+                    val ripple = if (spread < .08) Palette.followVeil else if (i == 0) Palette.ghostVeil else Palette.shockVeil
+                    u3(p, "uColor", if (spread < .08) Palette.followOrb else if (i == 0) Palette.ghost else Palette.shock); u3(p, "uVeil", ripple)
                     u1(p, "uFade", (1.0 - .35 * spread).toFloat())
                     place(parent, ox, py, oz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                     uploadOne(orbMesh(ox, py, oz), parent)
@@ -1989,7 +2004,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val ga = orbGhostAlpha(fs)   // its last-resort slip through the trunks (see startGhostEscape): the halo swells and brightens, so it reads as an effect, not a glitch
             val spread = orbCatchSpread(fs)
             val hide = 1.0 - 0.85 * spread   // while it is slid apart its own halo is nearly out
-            bOrbHalo.add(fs.fox, py, fs.foz, v.SIZE * (1.0 + 0.6 * ga), v.SIZE * (1.0 + 0.6 * ga), Palette.ember, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (1.0 + 0.5 * ga) * hide, v.HEIGHT)
+            bOrbHalo.add(fs.fox, py, fs.foz, v.SIZE * (1.0 + 0.6 * ga), v.SIZE * (1.0 + 0.6 * ga), Palette.followOrb, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (1.0 + 0.5 * ga) * hide, v.HEIGHT)
             if (ck >= 0.0) for (i in 0 until 2) {   // and a green and a purple glow, sliding apart and back with it
                 val off = (if (i == 0) -1.0 else 1.0) * Visuals.OrbSphere.SIZE * spread
                 bOrbHalo.add(fs.fox + cos(fs.heading) * off, py, fs.foz - sin(fs.heading) * off, v.SIZE * .8, v.SIZE * .8, if (i == 0) Palette.ghost else Palette.shock, v.ALPHA * spread * .8, v.HEIGHT)
