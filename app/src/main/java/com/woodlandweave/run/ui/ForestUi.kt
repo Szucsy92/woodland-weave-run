@@ -3,7 +3,6 @@ package com.woodlandweave.run.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
@@ -205,7 +204,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                 onResume = engine::resume, onExit = { settingsOpen = false; engine.exitToMenu() },
             )
             // The riddle in the bottom left corner: only while the menu is what the player sees (not in the settings, not in the gallery).
-            MenuRiddle(show = menu && !settingsOpen && !inGallery)
+            MenuRiddle(show = menu && !settingsOpen && !inGallery, starting = ui.phase == Phase.AWAKENING)
             FxReadout(fxDrag)
             ui.gallery?.let { GalleryOverlay(engine, it) { engine.galleryOpen(null) } }
         }
@@ -617,38 +616,61 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
 
 /**
  * A faint riddle bottom left, like the one-line mode descriptions but a little larger so it can be read: the name of a real phenomenon, a colon,
- * and a puzzle that does not say its own name. A new one every time the menu comes back, and the next one fades in by itself every [RIDDLE_EVERY_MS].
- * It takes no touches (a tap beside the panel still starts the run) and goes quiet with the menu.
+ * and a puzzle that does not say its own name. It always fades, and with a blur like the panel's: in over [RIDDLE_IN_MS] from the moment the menu
+ * panel appears; out over [RIDDLE_START_OUT_MS] when a run starts (the whole awakening, 1.15 s, so it is gone just before the run), or [RIDDLE_OUT_MS] when the
+ * menu is left otherwise. A new one every time the menu comes back, and the next one blurs in by itself every [RIDDLE_EVERY_MS].
+ * It takes no touches (a tap beside the panel still starts the run).
  */
 private const val RIDDLE_EVERY_MS = 11_000L
+private const val RIDDLE_IN_MS = 250
+private const val RIDDLE_OUT_MS = 350
+private const val RIDDLE_START_OUT_MS = 1100
 
 @Composable
-private fun MenuRiddle(show: Boolean) {
-    var riddle by remember { mutableStateOf<Pair<String, String>?>(null) }
+private fun MenuRiddle(show: Boolean, starting: Boolean) {
+    val visible by animateFloatAsState(
+        if (show) 1f else 0f,
+        tween(if (show) RIDDLE_IN_MS else if (starting) RIDDLE_START_OUT_MS else RIDDLE_OUT_MS, easing = FastOutSlowInEasing),
+        label = "riddle",
+    )
+    if (!show && visible <= 0.002f) return   // leaves the composition, so the next time it is a fresh riddle
+    RiddleText(show, visible)
+}
+
+@Composable
+private fun RiddleText(show: Boolean, visible: Float) {
+    var riddle by remember { mutableStateOf(RiddleDeck.shared.next()) }
+    var first by remember { mutableStateOf(true) }
     LaunchedEffect(show) {
         if (!show) return@LaunchedEffect
-        riddle = RiddleDeck.shared.next()
+        if (first) first = false else riddle = RiddleDeck.shared.next()   // the menu came back while the last one was still fading out
         while (true) {
             delay(RIDDLE_EVERY_MS)
             riddle = RiddleDeck.shared.next()
         }
     }
-    val visible by animateFloatAsState(if (show) 1f else 0f, tween(if (show) 1600 else 300, easing = FastOutSlowInEasing), label = "riddle")
-    if (visible <= 0.002f) return
-    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 22.dp, bottom = 18.dp), contentAlignment = Alignment.BottomStart) {
-        Crossfade(targetState = riddle, animationSpec = tween(1400), label = "riddleText", modifier = Modifier.graphicsLayer { alpha = visible }) { r ->
-            if (r != null) {
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(r.first + ":") }
-                        append(" " + r.second)
-                    },
-                    color = Muted.copy(alpha = .62f),
-                    fontSize = 14.sp, lineHeight = 19.sp,
-                    style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 1f), 6f)),
-                    modifier = Modifier.widthIn(max = 230.dp),
-                )
-            }
+    Box(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(start = 22.dp, bottom = 18.dp)
+            .blur((14f * (1f - visible)).dp, BlurredEdgeTreatment.Unbounded)
+            .graphicsLayer { alpha = visible },
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        AnimatedContent(
+            targetState = riddle,
+            transitionSpec = { fadeIn(tween(700, delayMillis = 450)) togetherWith fadeOut(tween(650)) },
+            label = "riddleText",
+        ) { r ->
+            val blurRadius by transition.animateDp(label = "riddleBlur", transitionSpec = { tween(650) }) { if (it == EnterExitState.Visible) 0.dp else 12.dp }
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(r.first + ":") }
+                    append(" " + r.second)
+                },
+                color = Muted.copy(alpha = .62f),
+                fontSize = 14.sp, lineHeight = 19.sp,
+                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 1f), 6f)),
+                modifier = Modifier.widthIn(max = 230.dp).blur(blurRadius, BlurredEdgeTreatment.Unbounded),
+            )
         }
     }
 }
