@@ -85,7 +85,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // ---- GL objects ----
     private var litProg = 0; private var groundProg = 0; private var spriteProg = 0
     private var orbProg = 0   // the power-up spheres with the rippling veils inside; 0 = shader failed, the plain glass is drawn
-    private var inkProg = 0   // the red Follow orb: glass with solid black ink inside (Shaders.FOLLOW_ORB_FS); 0 = shader failed, it is drawn like the others
+    private var inkProg = 0   // the red Follow orb: an orange-red fire sphere with thick black ink smoke inside (Shaders.FOLLOW_ORB_FS); 0 = shader failed, it is drawn like the others
     private val locs = android.util.SparseArray<HashMap<String, Int>>()
     private lateinit var meshes: Array<Mesh>
     private lateinit var box: Mesh; private lateinit var orb: Mesh; private lateinit var holeBody: Mesh
@@ -1331,7 +1331,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val py = followOrbY(sim)
             val ck = orbCatchK(sim)
             if (ck < 0.0) {
-                // Its own shader: red glass with solid black ink strands inside (the power-up orbs keep the rippling veils).
+                // Its own shader: an orange-red fire sphere with thick black ink smoke curling inside (the power-up orbs keep the rippling veils).
                 val ip = if (inkProg != 0) inkProg else p
                 if (ip != p) orbUniforms(ip, cam)
                 u3(ip, "uColor", Palette.followOrb); u3(ip, "uVeil", Palette.followVeil); u1(ip, "uVeilA", Palette.followVeilOpacity)

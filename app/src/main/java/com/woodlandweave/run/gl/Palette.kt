@@ -36,7 +36,7 @@ object Palette {
     // (black) ripples. 1.0 is how the ripples were drawn before this setting.
     val freezerVeilOpacity = 1.0f; val ghostVeilOpacity = 1.0f; val shockVeilOpacity = 1.0f; val boostVeilOpacity = 1.0f
     // The Follow orb (the red one) has its own colour and ripples as well; its colour was the gate/black-hole ember before, now they are told apart. Its ripples are black (like ink in red glass).
-    val followOrb = lin(0xff2a1a); val followVeil = lin(0x000000)   // red glass with black ink swirls inside
+    val followOrb = lin(0xff4a14); val followVeil = lin(0x000000)   // a glowing orange-red fire sphere with thick black ink smoke curling inside
     val followVeilOpacity = 1.0f   // ...full: the black is solid ink, not a see-through smudge (lower it to make it see-through)
     // Relics: the six sphere colours of the fairy ring, and the three odd spores that drift in a spore spiral.
     val fairy = intArrayOf(0x2b6cff, 0x2ee88a, 0xb04dff, 0xff7a3d, 0xf6ff4f, 0xff6bd6).map { lin(it) }

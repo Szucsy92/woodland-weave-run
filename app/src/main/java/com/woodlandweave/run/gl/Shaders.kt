@@ -670,18 +670,17 @@ void main() {
 """
 
     /**
-     * The Follow orb: a deep red glass sphere with solid black ink swirling inside it (the colours are Palette.followOrb for the glass and Palette.followVeil for the
+     * The Follow orb: a glowing orange-red fire sphere with thick black ink smoke curling inside it (Palette.followOrb is the fire's base colour, Palette.followVeil the
      * ink, its opacity Palette.followVeilOpacity). Same vertex shader and uniforms as ORB_FS.
      *
-     * The ink is not a ray-marched cloud (which always came out as soft, grainy smudges with a few steps): it is the thin line where the same warped field as the
-     * power-up ripples is zero, cut on five shells inside the ball, one behind the other. A line is the same width on the screen whatever the field does (it is
-     * measured in pixels with fwidth), so the strands are crisp, solid and never grainy; the width tapers from a hair to a fat wisp along each strand, and a slow
-     * cloud pattern makes the ink fatter in some places and slimmer in others (but never fainter).
+     * The ink is cut from a warped field (the same family as the power-up ripples) on three shells inside the ball: fat billows where the field is near zero, with a soft
+     * edge a few pixels wide (measured with fwidth, so it keeps its look at any distance), plus a few hair-thin wisps on the outer two shells. Where the ink is, the fire
+     * glows hottest right along its edge (orange going to yellow), the way hot glass lights up around a drop of ink.
      */
     val FOLLOW_ORB_FS = """#version 300 es
 precision highp float;
 in vec3 vW; in vec3 vC; in float vR;
-uniform vec3 uColor, uVeil, uCam, uFog;   // uColor: the red glass; uVeil: the ink
+uniform vec3 uColor, uVeil, uCam, uFog;   // uColor: the fire's base colour; uVeil: the ink
 uniform float uT, uGlow, uAlpha, uFade, uFogNear, uFogFar, uEncode, uVeilA;   // uVeilA: how much ink there is / how opaque it is, 0..1
 out vec4 o;
 vec3 linearToSrgb(vec3 c) {
@@ -690,12 +689,13 @@ vec3 linearToSrgb(vec3 c) {
   vec3 hi = 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055;
   return vec3(c.r <= 0.0031308 ? lo.r : hi.r, c.g <= 0.0031308 ? lo.g : hi.g, c.b <= 0.0031308 ? lo.b : hi.b);
 }
-// The warped field: its zero set is a thin, curling sheet (the same as ORB_FS's veils, without the finest swirl).
-float inkField(vec3 p, float t) {
-  vec3 q = p * 1.8 + vec3(0.0, t * 0.35, t * 0.2);
-  q += 0.7 * sin(q.yzx * 1.7 + vec3(t * 0.7, t * 0.5, t * 0.6));
-  q += 0.5 * sin(q.zxy * 2.9 - vec3(t * 0.9, t * 0.6, t * 0.8));
-  return sin(q.x * 2.1 + sin(q.y * 1.9 + t * 0.4)) + sin(q.z * 2.3 + sin(q.x * 1.7 - t * 0.35));
+// The warped smoke field: its zero set is a curling sheet; near zero it is a fat, billowing band.
+float smokeField(vec3 p, float t, float fk) {
+  vec3 q = p * 1.6 + vec3(0.0, t * 0.3, t * 0.18) + fk * 1.7;
+  q += 0.9 * sin(q.yzx * 1.3 + vec3(t * 0.6, t * 0.45, t * 0.5));
+  q += 0.6 * sin(q.zxy * 2.3 - vec3(t * 0.8, t * 0.5, t * 0.7));
+  q += 0.15 * sin(q.yzx * 4.1 + vec3(t, -t * 0.7, t * 0.8));
+  return sin(q.x * 1.9 + sin(q.y * 1.7 + t * 0.4)) + sin(q.z * 2.1 + sin(q.x * 1.5 - t * 0.3));
 }
 void main() {
   vec3 rd = normalize(vW - uCam);
@@ -704,12 +704,13 @@ void main() {
   float c0 = dot(oc, oc);
   vec3 nrm = normalize(vW - vC);
   float t = (uT + dot(vC.xz, vec2(0.37, 0.61))) * 2.2;   // the flow's speed
-  // How many pixels the ball's radius is across, so that the strands keep their look at any distance.
+  // How many pixels the ball's radius is across, so that the wisps keep their look at any distance.
   float rpx = vR / max(length(vC - uCam) * length(fwidth(rd)), 0.00001);
-  float ink = 0.0;
-  for (int k = 0; k < 5; k++) {
+  float ink = 0.0;    // how much black ink covers this pixel
+  float heat = 0.0;   // how hot the fire is here: highest right along the edge of the ink
+  for (int k = 0; k < 3; k++) {
     float fk = float(k);
-    float rr = (0.97 - 0.17 * fk) * vR;
+    float rr = (0.97 - 0.2 * fk) * vR;
     float disc = b * b - (c0 - rr * rr);
     float sq = sqrt(max(disc, 0.0));
     vec3 p = (uCam + rd * (-b - sq) - vC) / rr;   // where the ray meets this shell
@@ -717,31 +718,40 @@ void main() {
     p = vec3(ca * p.x - sa * p.z, p.y, sa * p.x + ca * p.z);   // the whole inside turns, each shell a little out of step
     float cb = cos(t * 0.17), sb = sin(t * 0.17);
     p = vec3(p.x, cb * p.y - sb * p.z, sb * p.y + cb * p.z);   // and tumbles slowly around a second axis
-    float n = inkField(p + fk * 0.37, t);
+    float n = smokeField(p + fk * 0.37, t, fk);
     float fw = max(fwidth(n), 0.0001);
-    // The width of the strand in pixels: from a hair to a fat wisp, and the ink gathers in slow clouds.
-    float tp = 0.5 + 0.5 * sin(p.x * 3.1 + sin(p.y * 2.7 + t * 0.5) + p.z * 2.3);
+    // The billows: thicker in some places, slimmer in others, with a soft edge (never sharper than ~0.07 in field units, never softer than ~1.3 pixels).
     float cl = 0.5 + 0.5 * sin(p.y * 2.1 + sin(p.x * 1.9 - t * 0.3) * 1.3 + p.z * 1.7 + fk);
-    // (the clouds make the strands fatter, never fainter: every strand is solid black, and none is thinner than 3 pixels)
-    float wpx = max((3.0 + 30.0 * tp * tp) * (0.5 + 0.8 * smoothstep(0.3, 0.7, cl)) * (rpx / 150.0), 3.0);
-    float line = 1.0 - smoothstep(wpx * 0.5 - 1.0, wpx * 0.5 + 0.6, abs(n) / fw);   // a solid core with a one-pixel soft edge
-    line *= smoothstep(0.08, 0.3, sq / rr);   // (and none at the very edge of a shell, where the field is cut off)
-    ink = max(ink, line);
+    float wf = 0.09 + 0.24 * cl;
+    float s = max(fw * 1.3, 0.07);
+    float d1 = (k < 2 ? 1.0 : 0.0) * (1.0 - smoothstep(wf - s, wf + s, abs(n)));
+    // A few hair-thin wisps trailing off, on the outer two shells.
+    float d2 = 0.0;
+    if (k < 2) {
+      float n2 = smokeField(p * 2.3 + 5.1 + fk, t * 1.25, fk + 3.0);
+      float fw2 = max(fwidth(n2), 0.0001);
+      float wl = max(3.0 * rpx / 150.0, 2.0);
+      d2 = 0.7 * (1.0 - smoothstep(wl * 0.5 - 1.0, wl * 0.5 + 1.0, abs(n2) / fw2));
+    }
+    float edge = 1.0 - smoothstep(wf, wf + 0.6, abs(n));   // the glow all round a billow
+    float fade = smoothstep(0.08, 0.3, sq / rr);           // (none at the very edge of a shell, where the field is cut off)
+    ink = max(ink, max(d1, d2) * fade);
+    heat = max(heat, edge * fade);
   }
   ink *= clamp(uVeilA, 0.0, 1.0);
-  // The glass: a deep, saturated red that glows from inside in slow patches, a brighter red towards the rim, and a small bright highlight.
+  // The fire: deep red in the cool patches, the base orange in the middle, hot orange-yellow along the ink, slowly mottled.
   float cm = cos(t * 0.2), sm = sin(t * 0.2);
   vec3 m = vec3(cm * nrm.x - sm * nrm.z, nrm.y, sm * nrm.x + cm * nrm.z);
   float mott = 0.5 + 0.5 * sin(m.x * 5.0 + sin(m.y * 4.0 + t)) * sin(m.z * 4.5 + m.y * 3.0);
   float fr = pow(1.0 - abs(dot(nrm, -rd)), 2.5);
-  vec3 up = vec3(0.0, 1.0, 0.0);
-  vec3 side = normalize(cross(up, rd));
-  vec3 ld = normalize(-rd * 0.7 + up * 0.6 + side * 0.4);   // a light over the camera's left shoulder
-  float spec = pow(max(dot(nrm, ld), 0.0), 40.0);
-  vec3 glass = uColor * (0.55 + 0.6 * mott) + mix(uColor, vec3(1.0), 0.12) * fr * 0.3 + vec3(spec * 0.25);   // (the shine: the rim glow and the highlight, half of what they were)
-  float ag = 1.0;   // (fully opaque: the forest does not show through)
+  float h = clamp(0.18 + 0.3 * mott + 0.6 * heat, 0.0, 1.0);
+  vec3 deep = uColor * vec3(0.5, 0.22, 0.3);
+  vec3 hot = mix(uColor, vec3(1.0, 0.62, 0.17), 0.85);
+  vec3 fire = h < 0.5 ? mix(deep, uColor, smoothstep(0.0, 0.5, h)) : mix(uColor, hot, smoothstep(0.5, 1.0, h));
+  fire = fire * (1.0 - 0.2 * fr) + mix(uColor, vec3(1.0, 0.3, 0.06), 0.5) * fr * 0.1;   // a slightly darker, redder rim
+  vec3 glass = fire * 1.15;
   vec3 col = glass * (1.0 - ink) + uVeil * ink;
-  float a = ag * (1.0 - ink) + ink;                  // the ink is solid
+  float a = 1.0;   // (fully opaque: the forest does not show through)
   col *= uFade; a *= uFade;                          // (premultiplied: both go down together)
   float f = smoothstep(uFogNear, uFogFar, distance(vW, uCam));
   col = mix(col, uFog * a, f);
