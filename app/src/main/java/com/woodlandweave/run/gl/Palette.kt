@@ -28,7 +28,8 @@ object Palette {
     val bulbs = arrayOf(lin(0xff2a3a), lin(0xffc23a), lin(0x2bff6a), lin(0x3aa0ff))
     val portal = lin(0xa58cff)
     val ember = lin(0xff2a1a); val pursuer = lin(0xff1e10); val blood = lin(0x3a0605)
-    val freezer = lin(0x1650ff); val ghost = lin(0x1eea4a); val shock = lin(0xa818ff); val boost = lin(0xffe81a);   // pure blue, green and purple: strong and easy to tell apart val secret = lin(0x7fe8d8)
+    // Pure blue, green and purple (strong and easy to tell apart), lemon yellow for Boost.
+    val freezer = lin(0x1650ff); val ghost = lin(0x1eea4a); val shock = lin(0xa818ff); val boost = lin(0xffe81a); val secret = lin(0x7fe8d8)
     // The inner ripples of the orbs: the thin veils that flow inside the glass (Shaders.ORB_FS). Every orb has its own
     // colour (above) and its own ripple colour here: a brighter shade of the orb's own colour (the Boost orb keeps the neon lemon), so the colours stay pure.
     val freezerVeil = lin(0x2a7aff); val ghostVeil = lin(0x30ff50); val shockVeil = lin(0xc030ff); val boostVeil = lin(0xeaff61)
