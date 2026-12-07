@@ -14,6 +14,8 @@ object Visuals {
         const val EMISSIVE = 1.6f
         const val ROUGH = .2f
         const val HEIGHT = 1.15      // centre above the ground
+        /** How far the Follow orb's centre rises and sinks round HEIGHT (m, each way). Only the picture: the simulation knows the orb in the plane (x, z), not its height. It was .10. */
+        const val FOLLOW_BOB = .42
         /** The morphing veils inside the sphere (off: the plain still glass above). */
         const val FLOW = true
     }

@@ -1285,8 +1285,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         return ((s.elapsed - t) / .25).coerceIn(0.0, 1.0)
     }
 
-    /** The height of the Follow orb's centre: it bobs gently, and its halo follows the same bob. */
-    private fun followOrbY(s: Simulation) = groundHeight(s.fox, s.foz) + Visuals.OrbSphere.HEIGHT + sin(animT * 1.7) * .1
+    /** The height of the Follow orb's centre: it rises and sinks ([Visuals.OrbSphere.FOLLOW_BOB]; purely visual, the simulation has no height), and its halo follows the same bob. */
+    private fun followOrbY(s: Simulation) = groundHeight(s.fox, s.foz) + Visuals.OrbSphere.HEIGHT + sin(animT * 1.7) * Visuals.OrbSphere.FOLLOW_BOB
 
     /** The power-up spheres: glass with slowly morphing, rippling veils inside (see Shaders.ORB_FS). */
     private fun drawFlowOrbs(e: GameEngine) {
