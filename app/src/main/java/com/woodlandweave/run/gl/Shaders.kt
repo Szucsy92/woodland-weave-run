@@ -670,12 +670,13 @@ void main() {
 """
 
     /**
-     * The Follow orb: a glowing orange-red fire sphere with thick black ink smoke curling inside it (Palette.followOrb is the fire's base colour, Palette.followVeil the
+     * The Follow orb: a glowing orange-red fire sphere with soft, billowing black ink smoke inside it (Palette.followOrb is the fire's base colour, Palette.followVeil the
      * ink, its opacity Palette.followVeilOpacity). Same vertex shader and uniforms as ORB_FS.
      *
-     * The ink is cut from a warped field (the same family as the power-up ripples) on three shells inside the ball: fat billows where the field is near zero, with a soft
-     * edge a few pixels wide (measured with fwidth, so it keeps its look at any distance), plus a few hair-thin wisps on the outer two shells. Where the ink is, the fire
-     * glows hottest right along its edge (orange going to yellow), the way hot glass lights up around a drop of ink.
+     * The ink is cut from a warped field (the same family as the power-up ripples) on three shells inside the ball. The field is roughed up with a little turbulence, so the
+     * edge of every billow is feathered and uneven, not a clean outline; the density ramps up from a thin veil to a black core, and the shells stack as translucent layers
+     * (so where two overlap the smoke is deeper). The fire glows hottest along the ink and is shaded like a ball: bright in the middle, darker and redder towards the rim,
+     * with a small soft highlight.
      */
     val FOLLOW_ORB_FS = """#version 300 es
 precision highp float;
@@ -697,6 +698,17 @@ float smokeField(vec3 p, float t, float fk) {
   q += 0.15 * sin(q.yzx * 4.1 + vec3(t, -t * 0.7, t * 0.8));
   return sin(q.x * 1.9 + sin(q.y * 1.7 + t * 0.4)) + sin(q.z * 2.1 + sin(q.x * 1.5 - t * 0.3));
 }
+// A few octaves of soft, swirling turbulence, roughly -1..1: it feathers the ink's edges and mottles the fire.
+float turb(vec3 p, float t) {
+  float v = 0.0, a = 0.5;
+  vec3 q = p * 2.0;
+  for (int i = 0; i < 3; i++) {
+    q += 0.5 * sin(q.yzx * 1.7 + t * 0.4 + float(i));
+    v += a * sin(q.x * 1.3 + sin(q.y * 1.1 + q.z * 0.9 + t * 0.3));
+    q *= 1.9; a *= 0.5;
+  }
+  return v * 1.3;
+}
 void main() {
   vec3 rd = normalize(vW - uCam);
   vec3 oc = uCam - vC;
@@ -704,13 +716,11 @@ void main() {
   float c0 = dot(oc, oc);
   vec3 nrm = normalize(vW - vC);
   float t = (uT + dot(vC.xz, vec2(0.37, 0.61))) * 2.2;   // the flow's speed
-  // How many pixels the ball's radius is across, so that the wisps keep their look at any distance.
-  float rpx = vR / max(length(vC - uCam) * length(fwidth(rd)), 0.00001);
-  float ink = 0.0;    // how much black ink covers this pixel
-  float heat = 0.0;   // how hot the fire is here: highest right along the edge of the ink
+  float clear = 1.0;   // how much of the fire still shows through the ink layers (1 = none of it covered)
+  float heat = 0.0;    // how hot the fire is here: highest along the edge of the ink
   for (int k = 0; k < 3; k++) {
     float fk = float(k);
-    float rr = (0.97 - 0.2 * fk) * vR;
+    float rr = (0.97 - 0.17 * fk) * vR;
     float disc = b * b - (c0 - rr * rr);
     float sq = sqrt(max(disc, 0.0));
     vec3 p = (uCam + rd * (-b - sq) - vC) / rr;   // where the ray meets this shell
@@ -718,39 +728,33 @@ void main() {
     p = vec3(ca * p.x - sa * p.z, p.y, sa * p.x + ca * p.z);   // the whole inside turns, each shell a little out of step
     float cb = cos(t * 0.17), sb = sin(t * 0.17);
     p = vec3(p.x, cb * p.y - sb * p.z, sb * p.y + cb * p.z);   // and tumbles slowly around a second axis
-    float n = smokeField(p + fk * 0.37, t, fk);
-    float fw = max(fwidth(n), 0.0001);
-    // The billows: thicker in some places, slimmer in others, with a soft edge (never sharper than ~0.07 in field units, never softer than ~1.3 pixels).
+    float n = smokeField(p + fk * 0.37, t, fk) + 0.22 * turb(p + fk * 0.5, t);   // (the turbulence feathers the edges)
     float cl = 0.5 + 0.5 * sin(p.y * 2.1 + sin(p.x * 1.9 - t * 0.3) * 1.3 + p.z * 1.7 + fk);
-    float wf = 0.09 + 0.24 * cl;
-    float s = max(fw * 1.3, 0.07);
-    float d1 = (k < 2 ? 1.0 : 0.0) * (1.0 - smoothstep(wf - s, wf + s, abs(n)));
-    // A few hair-thin wisps trailing off, on the outer two shells.
-    float d2 = 0.0;
-    if (k < 2) {
-      float n2 = smokeField(p * 2.3 + 5.1 + fk, t * 1.25, fk + 3.0);
-      float fw2 = max(fwidth(n2), 0.0001);
-      float wl = max(3.0 * rpx / 150.0, 2.0);
-      d2 = 0.7 * (1.0 - smoothstep(wl * 0.5 - 1.0, wl * 0.5 + 1.0, abs(n2) / fw2));
-    }
-    float edge = 1.0 - smoothstep(wf, wf + 0.6, abs(n));   // the glow all round a billow
-    float fade = smoothstep(0.08, 0.3, sq / rr);           // (none at the very edge of a shell, where the field is cut off)
-    ink = max(ink, max(d1, d2) * fade);
-    heat = max(heat, edge * fade);
+    float wf = 0.07 + 0.2 * cl;                                   // thicker billows in some places, slimmer in others
+    float dens = 1.0 - smoothstep(wf * 0.35, wf + 0.4, abs(n));   // a thin veil at the edge, rising to a dense core
+    float fade = smoothstep(0.15, 0.5, sq / rr);                  // (none at the very edge of a shell, where the field is cut off)
+    float layer = clamp(dens * 1.8, 0.0, 1.0) * fade * (k == 2 ? 0.8 : 1.0);
+    clear *= 1.0 - layer;
+    heat = max(heat, (1.0 - smoothstep(wf, wf + 0.9, abs(n))) * fade);
   }
-  ink *= clamp(uVeilA, 0.0, 1.0);
-  // The fire: deep red in the cool patches, the base orange in the middle, hot orange-yellow along the ink, slowly mottled.
+  float ink = (1.0 - clear) * clamp(uVeilA, 0.0, 1.0);
+  // The fire: deep red in the cool patches, the base orange in the middle, hot orange-yellow along the ink, finely mottled by the turbulence.
   float cm = cos(t * 0.2), sm = sin(t * 0.2);
   vec3 m = vec3(cm * nrm.x - sm * nrm.z, nrm.y, sm * nrm.x + cm * nrm.z);
-  float mott = 0.5 + 0.5 * sin(m.x * 5.0 + sin(m.y * 4.0 + t)) * sin(m.z * 4.5 + m.y * 3.0);
-  float fr = pow(1.0 - abs(dot(nrm, -rd)), 2.5);
-  float h = clamp(0.18 + 0.3 * mott + 0.6 * heat, 0.0, 1.0);
+  float mott = 0.5 + 0.5 * turb(m * 1.3, t * 0.8);
+  float ndv = abs(dot(nrm, -rd));
+  float fr = pow(1.0 - ndv, 2.5);
+  float h = clamp(0.15 + 0.5 * mott + 0.7 * heat, 0.0, 1.0);
   vec3 deep = uColor * vec3(0.5, 0.22, 0.3);
   vec3 hot = mix(uColor, vec3(1.0, 0.62, 0.17), 0.85);
   vec3 fire = h < 0.5 ? mix(deep, uColor, smoothstep(0.0, 0.5, h)) : mix(uColor, hot, smoothstep(0.5, 1.0, h));
-  fire = fire * (1.0 - 0.2 * fr) + mix(uColor, vec3(1.0, 0.3, 0.06), 0.5) * fr * 0.1;   // a slightly darker, redder rim
-  vec3 glass = fire * 1.15;
-  vec3 col = glass * (1.0 - ink) + uVeil * ink;
+  fire *= 0.75 + 0.45 * pow(ndv, 0.6);                                          // shaded like a ball: bright in the middle, darker at the rim
+  fire += vec3(1.0, 0.35, 0.08) * fr * 0.18;                                    // a warm glow right at the rim
+  vec3 up = vec3(0.0, 1.0, 0.0);
+  vec3 side = normalize(cross(up, rd));
+  vec3 ld = normalize(-rd * 0.7 + up * 0.6 + side * 0.4);                       // a light over the camera's left shoulder
+  fire += vec3(pow(max(dot(nrm, ld), 0.0), 60.0) * 0.18);                       // a small, soft highlight
+  vec3 col = fire * 1.1 * (1.0 - ink) + uVeil * ink;
   float a = 1.0;   // (fully opaque: the forest does not show through)
   col *= uFade; a *= uFade;                          // (premultiplied: both go down together)
   float f = smoothstep(uFogNear, uFogFar, distance(vW, uCam));
