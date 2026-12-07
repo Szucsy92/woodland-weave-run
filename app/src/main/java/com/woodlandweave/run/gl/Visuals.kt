@@ -107,7 +107,7 @@ object Visuals {
     object DayGate {
         const val ON = true
         const val SEE = 130.0
-        const val MAX = 4              // day gates drawn at once
+        const val MAX = 8              // day gates drawn at once (the renderer's GATE_MAX)
         const val GLOW_COUNT = 22
         const val GLOW_SIZE = 3.2
         const val GLOW_ALPHA = .5

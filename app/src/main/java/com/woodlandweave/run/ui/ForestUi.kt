@@ -807,7 +807,7 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         DevSlider("Ghost", s.dev.ghost) { a.setDev("ghost", it) }
         DevSlider("Shockwave", s.dev.shockwave) { a.setDev("shockwave", it) }
         DevSlider("Boost", s.dev.boost) { a.setDev("boost", it) }
-        DevSlider("Day gates", s.dev.dayGates, max = 1000f) { a.setDev("daygates", it) }
+        DevSlider("Day gates", s.dev.dayGates) { a.setDev("daygates3", it) }
         DevSlider("Survive gates", s.dev.surviveGates) { a.setDev("survivegates", it) }
         DevSlider("Black holes", s.dev.blackHoles) { a.setDev("blackholes", it) }
         DevSlider("Secrets", s.dev.secrets) { a.setDev("secrets", it) }
@@ -816,7 +816,7 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
                 "Reset to default", color = Muted, fontSize = 11.sp,
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
                     for (k in listOf("freezer", "ghost", "shockwave", "boost", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
-                    a.setDev("daygates", DEFAULT_DAY_GATES)
+                    a.setDev("daygates3", DEFAULT_DAY_GATES)
                 }.padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
