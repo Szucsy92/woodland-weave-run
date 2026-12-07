@@ -762,7 +762,9 @@ class Simulation {
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
     var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
     val foIntroSides = HashMap<String, Double>(); var foIntroDelta = 0.0; var foIntroDeltaF = 0.0
-    var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0; var foIntroNudgeX = 0.0; var foIntroNudgeZ = 0.0; var foIntroVX = 0.0; var foIntroVZ = 0.0   // the overtaking intro: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right)
+    var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0; var foIntroNudgeX = 0.0; var foIntroNudgeZ = 0.0; var foIntroVX = 0.0; var foIntroVZ = 0.0
+    var foIntroGlide = false; var foIntroGX = 0.0; var foIntroGZ = 0.0; var foIntroGVX = 0.0; var foIntroGVZ = 0.0   // the intro orb's glide: how far it is off its nominal pass (m, world axes) and how fast that is changing, see glideIntroOrb
+    // (the intro's own state above: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right))
     var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // wedge check: time and place of the last sample
     var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
     // Survive intro: the red orb that comes at the runner from ahead, rushes past on one side and is gone (it uses fox/foz and the intro nudge above).
@@ -819,6 +821,7 @@ class Simulation {
         foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foPocketN = 0; foPocketLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
         foIntroSides.clear(); foIntroDelta = 0.0; foIntroDeltaF = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0; foIntroVX = 0.0; foIntroVZ = 0.0
+        foIntroGlide = false; foIntroGX = 0.0; foIntroGZ = 0.0; foIntroGVX = 0.0; foIntroGVZ = 0.0
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
@@ -1625,6 +1628,14 @@ fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
     s.fox = baseX + s.foIntroNudgeX
     s.foz = baseZ + s.foIntroNudgeZ
     keepOrbOutOfTrunks(s)
+    // The run log of 13:26-13:45: the orb twitched sideways by 0.5-1.7 m within a tenth of a second among the trunks (its side speed jumped between +10 and -17 m/s).
+    // The spring above is smooth, but the push out of a trunk's berth, which comes after it, is a hard projection, and where two berths meet it jumps from one side
+    // to the other. So what is off the nominal pass (the spring's give and that push together) goes through one more critically damped glide, and the orb is drawn
+    // there: the pass itself (the timeline) is untouched, in the open there is nothing to glide, and a jump of the push becomes a short, round move.
+    glideIntroOrb(s, s.fox - baseX, s.foz - baseZ, dt)
+    s.fox = baseX + s.foIntroGX
+    s.foz = baseZ + s.foIntroGZ
+    keepOrbOutOfTrunks(s)   // (a safety only: the glide lags the push, it never leads the orb into a trunk, so this finds next to nothing)
     // The runner's turning rate this step (his heading was copied to foh at the start of the step), low-passed: it is what the orb takes over
     // as foOmega when the intro ends, so the hand-over continues the curve he is on instead of starting from a straight line.
     if (dt > 1e-6) {
@@ -1632,6 +1643,26 @@ fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
         s.foOmega += (runnerRate - s.foOmega) * (1.0 - exp(-6.0 * dt))
     }
     s.foh = h
+}
+
+private const val INTRO_GLIDE_W = 9.0     // the glide's natural frequency (rad/s): a jump of the target is covered in ~0.4 s, with no jump in speed and no overshoot (2 / 9 = 0.22 s of lag)
+
+/** Moves the intro orb's give off its nominal pass ([foIntroGX]/[foIntroGZ], world axes) towards [tx]/[tz] as a critically damped spring. The first call starts it on the target. */
+private fun glideIntroOrb(s: Simulation, tx: Double, tz: Double, dt: Double) {
+    if (!s.foIntroGlide) {
+        s.foIntroGlide = true; s.foIntroGX = tx; s.foIntroGZ = tz; s.foIntroGVX = 0.0; s.foIntroGVZ = 0.0
+        return
+    }
+    var left = dt.coerceIn(0.0, 0.1)
+    val w = INTRO_GLIDE_W
+    while (left > 1e-9) {
+        val h = min(left, 1.0 / 120.0)
+        left -= h
+        val ax = w * w * (tx - s.foIntroGX) - 2.0 * w * s.foIntroGVX
+        val az = w * w * (tz - s.foIntroGZ) - 2.0 * w * s.foIntroGVZ
+        s.foIntroGVX += ax * h; s.foIntroGVZ += az * h
+        s.foIntroGX += s.foIntroGVX * h; s.foIntroGZ += s.foIntroGVZ * h
+    }
 }
 
 private const val INTRO_LEAD_FWD_MIN = -6.0   // the pass may end this much shorter (m): the orb need not end up 14 m ahead of him, it may just rush by
