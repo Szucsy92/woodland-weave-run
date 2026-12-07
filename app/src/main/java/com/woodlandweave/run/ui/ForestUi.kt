@@ -616,26 +616,39 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
 
 /**
  * A faint riddle bottom left, like the one-line mode descriptions but a little larger so it can be read: the name of a real phenomenon, a colon,
- * and a puzzle that does not say its own name. It always fades, and with a blur like the panel's: in over [RIDDLE_IN_MS], starting [RIDDLE_DELAY_MS] after the menu
- * panel appears; out over [RIDDLE_START_OUT_MS] when a run starts (the whole awakening, 1.15 s, so it is gone just before the run), or [RIDDLE_OUT_MS] when the
- * menu is left otherwise. A new one every time the menu comes back, and the next one blurs in by itself every [RIDDLE_EVERY_MS].
- * It takes no touches (a tap beside the panel still starts the run).
+ * and a puzzle that does not say its own name. One riddle per appearance of the menu: it comes out of a blur ([RIDDLE_BLUR_DP], clearing as it fades in over
+ * [RIDDLE_IN_MS]) [RIDDLE_DELAY_MS] after the menu panel has appeared, and stays; only if the player lingers does the next one blur in, every [RIDDLE_EVERY_MS].
+ * It leaves the same way: over the whole awakening when a run starts ([RIDDLE_START_OUT_MS], gone just before the run), else over [RIDDLE_OUT_MS].
+ * It never reaches onto the panel (see [riddleWidthDp]) and takes no touches (a tap beside the panel still starts the run).
  */
-private const val RIDDLE_EVERY_MS = 11_000L
+private const val RIDDLE_EVERY_MS = 30_000L
 private const val RIDDLE_DELAY_MS = 250   // after the menu panel has appeared
-private const val RIDDLE_IN_MS = 700
+private const val RIDDLE_IN_MS = 900
 private const val RIDDLE_OUT_MS = 350
 private const val RIDDLE_START_OUT_MS = 1100
+private const val RIDDLE_BLUR_DP = 18f
+
+/**
+ * Width of the riddle's column in dp, [areaDp] being the width of the safe area. The menu panel is centred and as wide as the 344 dp card plus its 18 dp margins
+ * (380 dp, or the whole area when that is less). Where there is room beside it (a phone in landscape) the riddle is as wide as that room, so it never overlaps
+ * the panel; where there is none (portrait) it sits under the panel, as wide as the screen allows.
+ */
+internal fun riddleWidthDp(areaDp: Float, panelDp: Float = 380f, startDp: Float = 22f, gapDp: Float = 14f, minBesideDp: Float = 110f): Float {
+    val beside = (areaDp - minOf(areaDp, panelDp)) / 2f - startDp - gapDp
+    return if (beside >= minBesideDp) minOf(beside, 230f) else (areaDp - startDp - 18f).coerceIn(0f, 300f)
+}
 
 @Composable
 private fun MenuRiddle(show: Boolean, starting: Boolean) {
-    val visible by animateFloatAsState(
-        if (show) 1f else 0f,
-        tween(if (show) RIDDLE_IN_MS else if (starting) RIDDLE_START_OUT_MS else RIDDLE_OUT_MS, delayMillis = if (show) RIDDLE_DELAY_MS else 0, easing = FastOutSlowInEasing),
-        label = "riddle",
-    )
-    if (!show && visible <= 0.002f) return   // leaves the composition, so the next time it is a fresh riddle
-    RiddleText(show, visible)
+    val visible = remember { Animatable(0f) }   // starts at 0, so even the first menu of the app blurs in
+    LaunchedEffect(show) {
+        visible.animateTo(
+            if (show) 1f else 0f,
+            tween(if (show) RIDDLE_IN_MS else if (starting) RIDDLE_START_OUT_MS else RIDDLE_OUT_MS, delayMillis = if (show) RIDDLE_DELAY_MS else 0, easing = FastOutSlowInEasing),
+        )
+    }
+    if (!show && visible.value <= 0.002f) return   // leaves the composition, so the next time it is a fresh riddle
+    RiddleText(show, visible.value)
 }
 
 @Composable
@@ -650,28 +663,35 @@ private fun RiddleText(show: Boolean, visible: Float) {
             riddle = RiddleDeck.shared.next()
         }
     }
-    Box(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(start = 22.dp, bottom = 18.dp)
-            .blur((14f * (1f - visible)).dp, BlurredEdgeTreatment.Unbounded)
-            .graphicsLayer { alpha = visible },
-        contentAlignment = Alignment.BottomStart,
-    ) {
-        AnimatedContent(
-            targetState = riddle,
-            transitionSpec = { fadeIn(tween(700, delayMillis = 450)) togetherWith fadeOut(tween(650)) },
-            label = "riddleText",
-        ) { r ->
-            val blurRadius by transition.animateDp(label = "riddleBlur", transitionSpec = { tween(650) }) { if (it == EnterExitState.Visible) 0.dp else 12.dp }
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(r.first + ":") }
-                    append(" " + r.second)
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val textWidth = riddleWidthDp(maxWidth.value).dp
+        Box(
+            Modifier.fillMaxSize()
+                .blur((RIDDLE_BLUR_DP * (1f - visible)).dp, BlurredEdgeTreatment.Unbounded)
+                .graphicsLayer { alpha = visible }
+                // A soft dark corner instead of a text shadow: the letters stay crisp, and are legible on the pale ground too.
+                .drawBehind {
+                    drawRect(Brush.radialGradient(listOf(Color.Black.copy(alpha = .40f), Color.Transparent), center = Offset(0f, size.height), radius = 230.dp.toPx()))
                 },
-                color = Muted.copy(alpha = .62f),
-                fontSize = 14.sp, lineHeight = 19.sp,
-                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 1f), 6f)),
-                modifier = Modifier.widthIn(max = 230.dp).blur(blurRadius, BlurredEdgeTreatment.Unbounded),
-            )
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            AnimatedContent(
+                targetState = riddle,
+                modifier = Modifier.padding(start = 22.dp, bottom = 18.dp),
+                transitionSpec = { fadeIn(tween(900, delayMillis = 600)) togetherWith fadeOut(tween(800)) },
+                label = "riddleText",
+            ) { r ->
+                val blurRadius by transition.animateDp(label = "riddleBlur", transitionSpec = { tween(800) }) { if (it == EnterExitState.Visible) 0.dp else RIDDLE_BLUR_DP.dp }
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(r.first + ":") }
+                        append(" " + r.second)
+                    },
+                    color = TextC.copy(alpha = .78f),
+                    fontSize = 14.sp, lineHeight = 19.sp,
+                    modifier = Modifier.width(textWidth).blur(blurRadius, BlurredEdgeTreatment.Unbounded),
+                )
+            }
         }
     }
 }

@@ -34,9 +34,10 @@ It runs fully native and offline, and adapts its effects to your phone, so it st
 ## What the forest whispers
 
 Under the menu, in the bottom left corner, a faint line waits before every run: the exact name of something real, a colon,
-and a puzzle that never says its own name. A new one every time the menu comes back, and it blurs into the next by itself, slowly, while
-you hesitate. They always fade, with a blur, like the menu panel: in a quarter of a second after the panel has appeared, and out through the
-whole awakening when you tap, gone just before the run begins. They are not hints. They are there to make you wonder.
+and a puzzle that never says its own name. Each time the menu appears it brings exactly one, a quarter of a second after the panel
+has: it comes out of a blur and clears as it fades in. It stays; only if you hesitate for half a minute does it blur into the next. When
+you tap, it fades out in a blur through the whole awakening, gone just before the run begins. It never reaches onto the panel (beside it in
+landscape, under it in portrait). They are not hints. They are there to make you wonder.
 
 - **Déjà vu:** You swear you have stood on this very spot, yet the memory will not come, however hard you reach for it.
 - **Claustrophobia:** The sky is still up there somewhere, but the walls lean closer and every way out is the same wall.
