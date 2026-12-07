@@ -1331,7 +1331,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val py = followOrbY(sim)
             val ck = orbCatchK(sim)
             if (ck < 0.0) {
-                // Its own shader: an orange-red fire sphere with thick black ink smoke curling inside (the power-up orbs keep the rippling veils).
+                // Its own shader: an orange-red fire sphere with black ink smoke flowing inside (the power-up orbs flow) (the power-up orbs keep the rippling veils).
                 val ip = if (inkProg != 0) inkProg else p
                 if (ip != p) orbUniforms(ip, cam)
                 u3(ip, "uColor", Palette.followOrb); u3(ip, "uVeil", Palette.followVeil); u1(ip, "uVeilA", Palette.followVeilOpacity)
