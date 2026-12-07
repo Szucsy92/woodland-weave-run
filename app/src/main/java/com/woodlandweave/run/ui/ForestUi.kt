@@ -3,6 +3,7 @@ package com.woodlandweave.run.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
@@ -52,7 +53,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.pm.PackageInfoCompat
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -200,6 +204,8 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                 onSettings = { settingsOpen = true }, onCloseSettings = { settingsOpen = false },
                 onResume = engine::resume, onExit = { settingsOpen = false; engine.exitToMenu() },
             )
+            // The riddle in the bottom left corner: only while the menu is what the player sees (not in the settings, not in the gallery).
+            MenuRiddle(show = menu && !settingsOpen && !inGallery)
             FxReadout(fxDrag)
             ui.gallery?.let { GalleryOverlay(engine, it) { engine.galleryOpen(null) } }
         }
@@ -606,6 +612,44 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
         // The difficulty sits right under the modes: three buttons as wide as the four above (3/4 of the row), centred beneath them.
         Spacer(Modifier.height(8.dp))
         Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 0.75f)
+    }
+}
+
+/**
+ * A faint riddle bottom left, like the one-line mode descriptions but a little larger so it can be read: the name of a real phenomenon, a colon,
+ * and a puzzle that does not say its own name. A new one every time the menu comes back, and the next one fades in by itself every [RIDDLE_EVERY_MS].
+ * It takes no touches (a tap beside the panel still starts the run) and goes quiet with the menu.
+ */
+private const val RIDDLE_EVERY_MS = 11_000L
+
+@Composable
+private fun MenuRiddle(show: Boolean) {
+    var riddle by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(show) {
+        if (!show) return@LaunchedEffect
+        riddle = RiddleDeck.shared.next()
+        while (true) {
+            delay(RIDDLE_EVERY_MS)
+            riddle = RiddleDeck.shared.next()
+        }
+    }
+    val visible by animateFloatAsState(if (show) 1f else 0f, tween(if (show) 1600 else 300, easing = FastOutSlowInEasing), label = "riddle")
+    if (visible <= 0.002f) return
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 22.dp, bottom = 18.dp), contentAlignment = Alignment.BottomStart) {
+        Crossfade(targetState = riddle, animationSpec = tween(1400), label = "riddleText", modifier = Modifier.graphicsLayer { alpha = visible }) { r ->
+            if (r != null) {
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(r.first + ":") }
+                        append(" " + r.second)
+                    },
+                    color = Muted.copy(alpha = .62f),
+                    fontSize = 14.sp, lineHeight = 19.sp,
+                    style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 1f), 6f)),
+                    modifier = Modifier.widthIn(max = 230.dp),
+                )
+            }
+        }
     }
 }
 

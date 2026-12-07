@@ -1,24 +1,62 @@
 # Woodland Weave Run
 
+> **Fugue state:** you arrived running, and no one can tell you from where.
+
 You come to in a mystic forest, already running. Faster with every step. You don't know who you are, or what is waiting
 ahead, only that stopping is not an option and the trunks are coming at you out of the fog.
 
+> **Déjà vu:** you swear you have stood on this very spot, yet the memory will not come, however hard you reach for it.
+
 At first it is only beautiful: light falling through the crowns, drifting motes, the soft hum of the woods. Then the
 forest starts to get strange. Something small and bright slips past you between the trees, close enough to touch, and is gone.
-It is back a moment later, always a little ahead. You follow it. Or does it lead you? Further in the light dies, and
-in the dark something red is breathing behind you. And after that, everything gets stranger still.
+It is back a moment later, always a little ahead. You follow it. Or does it lead you?
+
+> **Will-o'-the-wisp:** a small light that leads travellers on, and never once says where.
+
+Further in the light dies, and in the dark something red is breathing behind you.
+
+> **Nyctophobia:** the dark is only the absence of light, so why does it feel like it is breathing?
+
+And after that, everything gets stranger still.
 
 **What it is:** a first-person forest runner you steer by tilting your phone (or touching the screen), where the forest is
 the main character. Trees, fog, shadows, shafts of light and a score of sounds are all built for one atmosphere, and the
 bright orb you chase has a mind of its own: it weaves round the trunks, flees when you get near, and has a voice.
 
 **Ways to play:**
-- **Classic:** run, dodge the trunks, see how far you get.
-- **Follow:** a living light runs ahead of you through the trees. Keep it in sight, and see what it does when you get close.
-- **Survive:** the lights die, and something comes for you in the dark. Keep running.
-- **Free roam:** no rules; wander, and find the secrets, gates and black holes the forest keeps.
+- **Classic:** run, dodge the trunks, see how far you get. *(Claustrophobia: the sky is still up there somewhere, but the walls lean closer.)*
+- **Follow:** a living light runs ahead of you through the trees. Keep it in sight, and see what it does when you get close. *(Ouroboros: follow it far enough and you find it was following you.)*
+- **Survive:** the lights die, and something comes for you in the dark. Keep running. *(Doppelgänger: something behind you keeps your pace, and perhaps your face.)*
+- **Free roam:** no rules; wander, and find the secrets, gates and black holes the forest keeps. *(Paradox: you can see it standing right there, and it could not possibly be.)*
 
 It runs fully native and offline, and adapts its effects to your phone, so it stays smooth on a modest one.
+
+## What the forest whispers
+
+Under the menu, in the bottom left corner, a faint line waits before every run: the exact name of something real, a colon,
+and a puzzle that never says its own name. A new one every time the menu comes back, and it changes by itself, slowly, while
+you hesitate. They are not hints. They are there to make you wonder.
+
+- **Déjà vu:** You swear you have stood on this very spot, yet the memory will not come, however hard you reach for it.
+- **Claustrophobia:** The sky is still up there somewhere, but the walls lean closer and every way out is the same wall.
+- **Paradox:** You can see it standing right there, and it could not possibly be.
+- **Fugue state:** You arrived running, and no one can tell you from where.
+- **Pareidolia:** The trunks have eyes tonight, and the forest looks back.
+- **Apophenia:** A message in the fog, a pattern in the bark, and not one of them meant for you.
+- **Liminal space:** A place made for passing through, that has quietly forgotten where it was going.
+- **Jamais vu:** Every tree is familiar, every word is known, and still none of it is yours.
+- **Uncanny valley:** Almost right is the worst kind of wrong.
+- **Ouroboros:** Follow it far enough and you find it was following you.
+- **Nyctophobia:** The dark is only the absence of light, so why does it feel like it is breathing?
+- **Hypnagogia:** Between waking and sleep, the trunks lean in and whisper in your own voice.
+- **Will-o'-the-wisp:** A small light that leads travellers on, and never once says where.
+- **Vertigo:** The ground is exactly where it always was; only you have forgotten how to trust it.
+- **Mirage:** It shines brightest exactly where nothing is.
+- **Anemoia:** You miss a forest you have never walked.
+- **Doppelgänger:** Something behind you keeps your pace, and perhaps your face.
+- **Chronostasis:** One heartbeat lasts too long, in a world that has not noticed.
+
+*(In the code: `ui/Riddles.kt`, shown by `MenuRiddle` in `ui/ForestUi.kt`. The list above and the list in the code are the same; keep them in step.)*
 
 ---
 
@@ -63,7 +101,7 @@ system installer through a FileProvider (it sends you to the "install unknown ap
 | `data` | DataStore settings and best scores. |
 | `update` | The in-app updater. |
 | `input` | Gravity-sensor tilt steering (no gimbal flip). |
-| `ui` | Jetpack Compose menu, HUD, pause, settings in the original glass style. |
+| `ui` | Jetpack Compose menu, HUD, pause, settings in the original glass style; the riddles under the menu (`Riddles.kt`). |
 
 ## Rendering notes
 - The game always asks for the full effect set (`Quality.HIGH`: filmic tone mapping, key-light shadows, light shafts, depth of
@@ -76,5 +114,6 @@ system installer through a FileProvider (it sends you to the "install unknown ap
   march (only while the camera has not moved) and the glass mip chain. A run is never held back.
 
 ## Tests
+`RiddlesTest` pins the shape of the riddles (name, colon, short puzzle that does not give the name away) and the deck (all shown before any repeats).
 `SimulationTest` pins the deterministic world (hash, terrain, forest layout, secrets, gates, holes) and the run rules
 (tree hits, pause / exit, day-gate dive, power-up rate). `UpdaterTest` covers tag parsing, update selection and the trusted-URL rule.
