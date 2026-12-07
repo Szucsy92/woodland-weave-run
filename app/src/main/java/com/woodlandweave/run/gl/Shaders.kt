@@ -594,7 +594,7 @@ void main() {
 precision highp float;
 in vec3 vW; in vec3 vC; in float vR;
 uniform vec3 uColor, uVeil, uCam, uFog;   // uColor: the glass; uVeil: the ripples inside it (one pair per orb, see Palette)
-uniform float uT, uSteps, uGlow, uAlpha, uFade, uFogNear, uFogFar, uEncode;
+uniform float uT, uSteps, uGlow, uAlpha, uFade, uFogNear, uFogFar, uEncode, uVeilA;   // uVeilA: how opaque the ripples are, 0..1 (one per orb, see Palette)
 out vec4 o;
 vec3 linearToSrgb(vec3 c) {
   c = max(c, vec3(0.0));
@@ -621,6 +621,7 @@ void main() {
   vec3 nrm = normalize(vW - vC);
   float t = (uT + dot(vC.xz, vec2(0.37, 0.61))) * 1.71;   // every sphere ripples out of step with the others; the whole flow runs ~1.7x faster
   float acc = 0.0;
+  float accI = 0.0;   // the same ripples without the speckle: the ink is cut from this, so its edge is clean and not grainy
   float n = max(uSteps, 1.0);
   // Each pixel starts its ray a little off the middle of the first step, so the few steps do not stack into visible layers.
   float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
@@ -635,25 +636,112 @@ void main() {
     p = vec3(p.x, c2 * p.y - s2 * p.z, s2 * p.y + c2 * p.z);   // and tumbles slowly around a second axis
     float g = fract(sin(dot(floor(fixedP * 14.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     float grain = mix(0.6, 1.4, g * g) * (0.8 + 0.2 * sin(t * 2.5 + g * 6.2832));   // each speck twinkles on its own beat, without sparkling from the turning
-    acc += veil(p, t) * grain * (1.0 - smoothstep(0.55, 1.0, r2));
+    float vl = veil(p, t) * (1.0 - smoothstep(0.55, 1.0, r2));
+    acc += vl * grain;
+    accI += vl;
   }
   acc = clamp(acc / n * 3.2, 0.0, 1.0);
+  accI = clamp(accI / n * 3.2, 0.0, 1.0);
   float fr = pow(1.0 - abs(dot(nrm, -rd)), 2.5);
   // The ribbons: the orb's ripple colour (uVeil, neon lemon-yellow by default) where they are thin, going to white where they are dense.
   // A dark ripple colour (down to black) must stay dark: it does not go to white where dense, it is not lifted by the glass tint, and it absorbs light
   // (dk: 0 for a bright colour such as the lemon default, so those look exactly as before; 1 for black).
+  float av = acc * clamp(uVeilA, 0.0, 1.0);   // the ripples' strength with the orb's ripple opacity (1 = as drawn; lower = fainter, more see-through ripples)
   float lum = max(uVeil.r, max(uVeil.g, uVeil.b));
   float dk = 1.0 - clamp(lum, 0.0, 1.0);
-  vec3 veilCol = mix(uVeil, vec3(1.0), smoothstep(0.25, 0.9, acc) * lum);
+  // Dark ripples are solid ink: where a ribbon is thick enough, the pixel turns fully opaque in the ripple colour (not a see-through smudge), with a crisp edge. Lowering the
+  // ripple opacity (uVeilA) makes the ink see-through again; a bright colour has no ink (dk = 0), so it is drawn as it always was.
+  float ink = dk * smoothstep(0.30, 0.42, accI) * clamp(uVeilA, 0.0, 1.0);   // a sharp edge: strong, solid black strands, not soft smudges
+  vec3 veilCol = mix(uVeil, vec3(1.0), smoothstep(0.25, 0.9, av) * lum);
   // The glass is filled with a richer, more saturated version of the orb's colour; the fill dims where a ribbon crosses it,
   // and the ribbons themselves stay bright (a little tinted), so the flow reads clearly against the colour.
   vec3 base = clamp(mix(vec3(dot(uColor, vec3(0.299, 0.587, 0.114))), uColor, 1.45), 0.0, 1.0);
   veilCol = mix(veilCol, mix(base, vec3(1.0), 0.55), 0.3 * lum);
-  vec3 body = base * 0.5 * (1.0 - 0.6 * acc) * (1.0 - 0.95 * dk * acc);
-  vec3 emit = (veilCol * acc * 1.6 + body + mix(base, vec3(1.0), 0.15) * fr * 0.9) * uGlow;
-  float a = clamp(uAlpha * 0.9 + fr * 0.3 + acc * 0.2 + dk * acc * 0.6, 0.0, 0.97);   // a darker glass body, so the ribbons stand out of it
+  vec3 body = base * 0.5 * (1.0 - 0.6 * av) * (1.0 - 0.95 * dk * av) * (1.0 - ink);
+  vec3 emit = (veilCol * av * 1.6 + body + uVeil * ink + mix(base, vec3(1.0), 0.15) * fr * 0.9 * (1.0 - 0.85 * ink)) * uGlow;
+  float a = clamp(uAlpha * 0.9 + fr * 0.3 + av * 0.2 + dk * av * 0.6, 0.0, 0.97);   // a darker glass body, so the ribbons stand out of it
+  a = mix(a, 1.0, ink);                                               // the ink is opaque
   emit *= uFade; a *= uFade;                                          // a picked-up orb fades out (premultiplied: both go down together)
-  vec3 col = emit + base * 0.04 * a;
+  vec3 col = emit + base * 0.04 * a * (1.0 - ink);
+  float f = smoothstep(uFogNear, uFogFar, distance(vW, uCam));
+  col = mix(col, uFog * a, f);
+  o = vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : col, a);
+}
+"""
+
+    /**
+     * The Follow orb: a deep red glass sphere with solid black ink swirling inside it (the colours are Palette.followOrb for the glass and Palette.followVeil for the
+     * ink, its opacity Palette.followVeilOpacity). Same vertex shader and uniforms as ORB_FS.
+     *
+     * The ink is not a ray-marched cloud (which always came out as soft, grainy smudges with a few steps): it is the thin line where the same warped field as the
+     * power-up ripples is zero, cut on four shells inside the ball, one behind the other. A line is the same width on the screen whatever the field does (it is
+     * measured in pixels with fwidth), so the strands are crisp, solid and never grainy; the width tapers from a hair to a fat wisp along each strand, and a slow
+     * cloud pattern decides where the ink gathers and where the glass stays clean.
+     */
+    val FOLLOW_ORB_FS = """#version 300 es
+precision highp float;
+in vec3 vW; in vec3 vC; in float vR;
+uniform vec3 uColor, uVeil, uCam, uFog;   // uColor: the red glass; uVeil: the ink
+uniform float uT, uGlow, uAlpha, uFade, uFogNear, uFogFar, uEncode, uVeilA;   // uVeilA: how much ink there is / how opaque it is, 0..1
+out vec4 o;
+vec3 linearToSrgb(vec3 c) {
+  c = max(c, vec3(0.0));
+  vec3 lo = c * 12.92;
+  vec3 hi = 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055;
+  return vec3(c.r <= 0.0031308 ? lo.r : hi.r, c.g <= 0.0031308 ? lo.g : hi.g, c.b <= 0.0031308 ? lo.b : hi.b);
+}
+// The warped field: its zero set is a thin, curling sheet (the same as ORB_FS's veils, without the finest swirl).
+float inkField(vec3 p, float t) {
+  vec3 q = p * 1.8 + vec3(0.0, t * 0.35, t * 0.2);
+  q += 0.7 * sin(q.yzx * 1.7 + vec3(t * 0.7, t * 0.5, t * 0.6));
+  q += 0.5 * sin(q.zxy * 2.9 - vec3(t * 0.9, t * 0.6, t * 0.8));
+  return sin(q.x * 2.1 + sin(q.y * 1.9 + t * 0.4)) + sin(q.z * 2.3 + sin(q.x * 1.7 - t * 0.35));
+}
+void main() {
+  vec3 rd = normalize(vW - uCam);
+  vec3 oc = uCam - vC;
+  float b = dot(oc, rd);
+  float c0 = dot(oc, oc);
+  vec3 nrm = normalize(vW - vC);
+  float t = (uT + dot(vC.xz, vec2(0.37, 0.61))) * 2.2;   // the flow's speed
+  // How many pixels the ball's radius is across, so that the strands keep their look at any distance.
+  float rpx = vR / max(length(vC - uCam) * length(fwidth(rd)), 0.00001);
+  float ink = 0.0;
+  for (int k = 0; k < 4; k++) {
+    float fk = float(k);
+    float rr = (0.97 - 0.18 * fk) * vR;
+    float disc = b * b - (c0 - rr * rr);
+    float sq = sqrt(max(disc, 0.0));
+    vec3 p = (uCam + rd * (-b - sq) - vC) / rr;   // where the ray meets this shell
+    float ca = cos(t * 0.26 + fk), sa = sin(t * 0.26 + fk);
+    p = vec3(ca * p.x - sa * p.z, p.y, sa * p.x + ca * p.z);   // the whole inside turns, each shell a little out of step
+    float cb = cos(t * 0.17), sb = sin(t * 0.17);
+    p = vec3(p.x, cb * p.y - sb * p.z, sb * p.y + cb * p.z);   // and tumbles slowly around a second axis
+    float n = inkField(p + fk * 0.37, t);
+    float fw = max(fwidth(n), 0.0001);
+    // The width of the strand in pixels: from a hair to a fat wisp, and the ink gathers in slow clouds.
+    float tp = 0.5 + 0.5 * sin(p.x * 3.1 + sin(p.y * 2.7 + t * 0.5) + p.z * 2.3);
+    float wpx = (4.0 + 40.0 * tp * tp) * (rpx / 150.0);
+    float cl = 0.5 + 0.5 * sin(p.y * 2.1 + sin(p.x * 1.9 - t * 0.3) * 1.3 + p.z * 1.7 + fk);
+    float line = 1.0 - smoothstep(wpx * 0.5 - 1.0, wpx * 0.5 + 0.6, abs(n) / fw);   // a solid core with a one-pixel soft edge
+    line *= (0.5 + 0.5 * smoothstep(0.3, 0.65, cl)) * smoothstep(0.08, 0.3, sq / rr);   // (and none at the very edge of a shell, where the field is cut off)
+    ink = max(ink, line);
+  }
+  ink *= clamp(uVeilA, 0.0, 1.0);
+  // The glass: a deep, saturated red that glows from inside in slow patches, a brighter red towards the rim, and a small bright highlight.
+  float cm = cos(t * 0.2), sm = sin(t * 0.2);
+  vec3 m = vec3(cm * nrm.x - sm * nrm.z, nrm.y, sm * nrm.x + cm * nrm.z);
+  float mott = 0.5 + 0.5 * sin(m.x * 5.0 + sin(m.y * 4.0 + t)) * sin(m.z * 4.5 + m.y * 3.0);
+  float fr = pow(1.0 - abs(dot(nrm, -rd)), 2.5);
+  vec3 up = vec3(0.0, 1.0, 0.0);
+  vec3 side = normalize(cross(up, rd));
+  vec3 ld = normalize(-rd * 0.7 + up * 0.6 + side * 0.4);   // a light over the camera's left shoulder
+  float spec = pow(max(dot(nrm, ld), 0.0), 40.0);
+  vec3 glass = uColor * (0.55 + 0.6 * mott) + mix(uColor, vec3(1.0), 0.12) * fr * 0.6 + vec3(spec * 0.5);
+  float ag = 1.0;   // (fully opaque: the forest does not show through)
+  vec3 col = glass * (1.0 - ink) + uVeil * ink;
+  float a = ag * (1.0 - ink) + ink;                  // the ink is solid
+  col *= uFade; a *= uFade;                          // (premultiplied: both go down together)
   float f = smoothstep(uFogNear, uFogFar, distance(vW, uCam));
   col = mix(col, uFog * a, f);
   o = vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : col, a);
