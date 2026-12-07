@@ -81,12 +81,6 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "apk-out/woodland-weave-run-${{ needs.meta.outputs.ts }}.apk"
           ls apk-out
 
-      - name: APK feltöltése
-        uses: actions/upload-artifact@v4
-        with:
-          name: woodland-weave-run-apk
-          path: apk-out/*.apk
-
       - name: AAB ellenőrzése
         run: |
           AAB=app/build/outputs/bundle/release/app-release.aab
@@ -95,11 +89,15 @@ jobs:
           test -n "$ACTUAL"
           test "$ACTUAL" = "$ANDROID_SIGNING_SHA256"
 
-      - name: AAB feltöltése
-        uses: actions/upload-artifact@v4
+      # A kiadás ugyanebben a jobban készül, közvetlenül az apk-out mappából: nincs szükség Actions-műtermékre (artifact), ezért
+      # a tárhelykvóta betelte sem töri el a buildet.
+      - name: Kiadás
+        uses: softprops/action-gh-release@v2
         with:
-          name: woodland-weave-run-aab
-          path: app/build/outputs/bundle/release/app-release.aab
+          tag_name: v${{ needs.meta.outputs.version }}-${{ needs.meta.outputs.ts }}-build${{ github.run_number }}
+          name: Woodland Weave Run ${{ needs.meta.outputs.ts }} (build ${{ github.run_number }})
+          body: ${{ needs.meta.outputs.version }} (build ${{ github.run_number }}) · aláírt APK, az app magától frissít.
+          files: apk-out/*.apk
 
       - name: Google Play belső teszt
         if: ${{ env.PLAY_SERVICE_ACCOUNT_JSON != '' }}
@@ -115,22 +113,3 @@ jobs:
       - name: Kulcs törlése
         if: always()
         run: rm -f app/release.keystore
-
-  release:
-    needs: [meta, android]
-    if: ${{ !cancelled() && needs.android.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: APK letöltése
-        uses: actions/download-artifact@v4
-        with:
-          name: woodland-weave-run-apk
-          path: out
-
-      - name: Kiadás
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ needs.meta.outputs.version }}-${{ needs.meta.outputs.ts }}-build${{ github.run_number }}
-          name: Woodland Weave Run ${{ needs.meta.outputs.ts }} (build ${{ github.run_number }})
-          body: ${{ needs.meta.outputs.version }} (build ${{ github.run_number }}) · aláírt APK, az app magától frissít.
-          files: out/*

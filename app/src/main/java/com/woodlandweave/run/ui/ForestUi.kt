@@ -616,13 +616,14 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
 
 /**
  * A faint riddle bottom left, like the one-line mode descriptions but a little larger so it can be read: the name of a real phenomenon, a colon,
- * and a puzzle that does not say its own name. It always fades, and with a blur like the panel's: in over [RIDDLE_IN_MS] from the moment the menu
+ * and a puzzle that does not say its own name. It always fades, and with a blur like the panel's: in over [RIDDLE_IN_MS], starting [RIDDLE_DELAY_MS] after the menu
  * panel appears; out over [RIDDLE_START_OUT_MS] when a run starts (the whole awakening, 1.15 s, so it is gone just before the run), or [RIDDLE_OUT_MS] when the
  * menu is left otherwise. A new one every time the menu comes back, and the next one blurs in by itself every [RIDDLE_EVERY_MS].
  * It takes no touches (a tap beside the panel still starts the run).
  */
 private const val RIDDLE_EVERY_MS = 11_000L
-private const val RIDDLE_IN_MS = 250
+private const val RIDDLE_DELAY_MS = 250   // after the menu panel has appeared
+private const val RIDDLE_IN_MS = 700
 private const val RIDDLE_OUT_MS = 350
 private const val RIDDLE_START_OUT_MS = 1100
 
@@ -630,7 +631,7 @@ private const val RIDDLE_START_OUT_MS = 1100
 private fun MenuRiddle(show: Boolean, starting: Boolean) {
     val visible by animateFloatAsState(
         if (show) 1f else 0f,
-        tween(if (show) RIDDLE_IN_MS else if (starting) RIDDLE_START_OUT_MS else RIDDLE_OUT_MS, easing = FastOutSlowInEasing),
+        tween(if (show) RIDDLE_IN_MS else if (starting) RIDDLE_START_OUT_MS else RIDDLE_OUT_MS, delayMillis = if (show) RIDDLE_DELAY_MS else 0, easing = FastOutSlowInEasing),
         label = "riddle",
     )
     if (!show && visible <= 0.002f) return   // leaves the composition, so the next time it is a fresh riddle
