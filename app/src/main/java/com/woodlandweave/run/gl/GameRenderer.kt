@@ -85,7 +85,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // ---- GL objects ----
     private var litProg = 0; private var groundProg = 0; private var spriteProg = 0
     private var orbProg = 0   // the power-up spheres with the rippling veils inside; 0 = shader failed, the plain glass is drawn
-    private var inkProg = 0   // the red Follow orb: glass with solid black ink inside (Shaders.FOLLOW_ORB_FS); 0 = shader failed, it is drawn like the others
     private val locs = android.util.SparseArray<HashMap<String, Int>>()
     private lateinit var meshes: Array<Mesh>
     private lateinit var box: Mesh; private lateinit var orb: Mesh; private lateinit var holeBody: Mesh
@@ -251,7 +250,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         shadow = null; shadowProg = 0
         spriteProg = GlUtil.program(Shaders.SPRITE_VS, Shaders.SPRITE_FS)
         orbProg = GlUtil.programOrNull(Shaders.ORB_VS, Shaders.ORB_FS)
-        inkProg = GlUtil.programOrNull(Shaders.ORB_VS, Shaders.FOLLOW_ORB_FS)
         locs.clear()
         meshes = arrayOf(
             Mesh(Geo.treeBody(false, variant = 0), MAX_PROPS), Mesh(Geo.flatQuad(), MAX_PROPS * 2),
@@ -1235,11 +1233,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var orbColourSum = 0f
     private fun touchOrbColours() {
         orbColourSum = Palette.freezer[0] + Palette.ghost[0] + Palette.shock[0] + Palette.boost[0] + Palette.followOrb[0] +
-            Palette.freezerVeil[0] + Palette.ghostVeil[0] + Palette.shockVeil[0] + Palette.boostVeil[0] + Palette.followVeil[0] +
-            Palette.freezerVeilOpacity + Palette.ghostVeilOpacity + Palette.shockVeilOpacity + Palette.boostVeilOpacity + Palette.followVeilOpacity
+            Palette.freezerVeil[0] + Palette.ghostVeil[0] + Palette.shockVeil[0] + Palette.boostVeil[0] + Palette.followVeil[0]
     }
-    /** How opaque the ripples inside an orb's glass are: one for each power-up (and Palette.followVeilOpacity for the Follow orb). */
-    private fun orbVeilA(t: PowerUpType) = when (t) { PowerUpType.FREEZER -> Palette.freezerVeilOpacity; PowerUpType.GHOST -> Palette.ghostVeilOpacity; PowerUpType.SHOCKWAVE -> Palette.shockVeilOpacity; PowerUpType.BOOST -> Palette.boostVeilOpacity }
     /** The colour of the ripples inside an orb's glass: one for each power-up (and Palette.followVeil for the Follow orb). */
     private fun orbVeil(t: PowerUpType) = when (t) { PowerUpType.FREEZER -> Palette.freezerVeil; PowerUpType.GHOST -> Palette.ghostVeil; PowerUpType.SHOCKWAVE -> Palette.shockVeil; PowerUpType.BOOST -> Palette.boostVeil }
 
@@ -1293,16 +1288,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** The height of the Follow orb's centre: it bobs gently, and its halo follows the same bob. */
     private fun followOrbY(s: Simulation) = groundHeight(s.fox, s.foz) + Visuals.OrbSphere.HEIGHT + sin(animT * 1.7) * .1
 
-    /** Binds [p] (the power-up orb shader or the Follow orb's) and sets the uniforms they share. */
-    private fun orbUniforms(p: Int, cam: CameraPose) {
-        GL.glUseProgram(p)
-        GL.glUniformMatrix4fv(loc(p, "uVP"), 1, false, vp, 0)
-        u3(p, "uCam", cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat())
-        u3(p, "uFog", fog); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar); u1(p, "uEncode", encode)
-        u1(p, "uT", animT.toFloat()); u1(p, "uSteps", (4 + min(feat.rank, 2)).toFloat())
-        u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f); u1(p, "uAlpha", Visuals.OrbSphere.ALPHA); u1(p, "uFade", 1f)
-    }
-
     /** The power-up spheres: glass with slowly morphing, rippling veils inside (see Shaders.ORB_FS). */
     private fun drawFlowOrbs(e: GameEngine) {
         val sim = e.sim
@@ -1312,14 +1297,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (!any) return
         val p = orbProg
         val cam = engine.camera
-        orbUniforms(p, cam)
+        GL.glUseProgram(p)
+        GL.glUniformMatrix4fv(loc(p, "uVP"), 1, false, vp, 0)
+        u3(p, "uCam", cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat())
+        u3(p, "uFog", fog); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar); u1(p, "uEncode", encode)
+        u1(p, "uT", animT.toFloat()); u1(p, "uSteps", (4 + min(feat.rank, 2)).toFloat())
+        u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f); u1(p, "uAlpha", Visuals.OrbSphere.ALPHA); u1(p, "uFade", 1f)
         // Premultiplied: the veils and rim add light, the glass body darkens a little. No depth write, front faces only.
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
         GL.glEnable(GL.GL_CULL_FACE); GL.glCullFace(GL.GL_BACK)
         for (o in e.orbs) {
             val k = pickupK(sim, o)
             if (k >= 1.0) continue
-            u3(p, "uColor", orbColor(o.p.type)); u3(p, "uVeil", orbVeil(o.p.type)); u1(p, "uVeilA", orbVeilA(o.p.type))
+            u3(p, "uColor", orbColor(o.p.type)); u3(p, "uVeil", orbVeil(o.p.type))
             // Picked up: it swells and fades over the quarter second the engine keeps it (it used to vanish at once).
             u1(p, "uFade", (1.0 - k).let { it * it }.toFloat())
             val py = groundHeight(o.p.x, o.p.z) + Visuals.OrbSphere.HEIGHT
@@ -1331,10 +1321,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val py = followOrbY(sim)
             val ck = orbCatchK(sim)
             if (ck < 0.0) {
-                // Its own shader: red glass with solid black ink strands inside (the power-up orbs keep the rippling veils).
-                val ip = if (inkProg != 0) inkProg else p
-                if (ip != p) orbUniforms(ip, cam)
-                u3(ip, "uColor", Palette.followOrb); u3(ip, "uVeil", Palette.followVeil); u1(ip, "uVeilA", Palette.followVeilOpacity)
+                u3(p, "uColor", Palette.followOrb); u3(p, "uVeil", Palette.followVeil)
                 place(parent, sim.fox, py, sim.foz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                 uploadOne(orbMesh(sim.fox, py, sim.foz), parent)
             } else {
@@ -1348,7 +1335,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                     // (a caught orb slides apart into a ghost-coloured and a shock-coloured half, each with that orb's ripples)
                     val ripple = if (spread < .08) Palette.followVeil else if (i == 0) Palette.ghostVeil else Palette.shockVeil
                     u3(p, "uColor", if (spread < .08) Palette.followOrb else if (i == 0) Palette.ghost else Palette.shock); u3(p, "uVeil", ripple)
-                    u1(p, "uVeilA", if (spread < .08) Palette.followVeilOpacity else if (i == 0) Palette.ghostVeilOpacity else Palette.shockVeilOpacity)
                     u1(p, "uFade", (1.0 - .35 * spread).toFloat())
                     place(parent, ox, py, oz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                     uploadOne(orbMesh(ox, py, oz), parent)
