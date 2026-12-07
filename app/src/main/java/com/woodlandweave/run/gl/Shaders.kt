@@ -737,7 +737,7 @@ void main() {
   vec3 side = normalize(cross(up, rd));
   vec3 ld = normalize(-rd * 0.7 + up * 0.6 + side * 0.4);   // a light over the camera's left shoulder
   float spec = pow(max(dot(nrm, ld), 0.0), 40.0);
-  vec3 glass = uColor * (0.55 + 0.6 * mott) + mix(uColor, vec3(1.0), 0.12) * fr * 0.6 + vec3(spec * 0.5);
+  vec3 glass = uColor * (0.55 + 0.6 * mott) + mix(uColor, vec3(1.0), 0.12) * fr * 0.3 + vec3(spec * 0.25);   // (the shine: the rim glow and the highlight, half of what they were)
   float ag = 1.0;   // (fully opaque: the forest does not show through)
   vec3 col = glass * (1.0 - ink) + uVeil * ink;
   float a = ag * (1.0 - ink) + ink;                  // the ink is solid
