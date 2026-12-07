@@ -674,9 +674,9 @@ void main() {
      * ink, its opacity Palette.followVeilOpacity). Same vertex shader and uniforms as ORB_FS.
      *
      * The ink is not a ray-marched cloud (which always came out as soft, grainy smudges with a few steps): it is the thin line where the same warped field as the
-     * power-up ripples is zero, cut on four shells inside the ball, one behind the other. A line is the same width on the screen whatever the field does (it is
+     * power-up ripples is zero, cut on five shells inside the ball, one behind the other. A line is the same width on the screen whatever the field does (it is
      * measured in pixels with fwidth), so the strands are crisp, solid and never grainy; the width tapers from a hair to a fat wisp along each strand, and a slow
-     * cloud pattern decides where the ink gathers and where the glass stays clean.
+     * cloud pattern makes the ink fatter in some places and slimmer in others (but never fainter).
      */
     val FOLLOW_ORB_FS = """#version 300 es
 precision highp float;
@@ -707,9 +707,9 @@ void main() {
   // How many pixels the ball's radius is across, so that the strands keep their look at any distance.
   float rpx = vR / max(length(vC - uCam) * length(fwidth(rd)), 0.00001);
   float ink = 0.0;
-  for (int k = 0; k < 4; k++) {
+  for (int k = 0; k < 5; k++) {
     float fk = float(k);
-    float rr = (0.97 - 0.18 * fk) * vR;
+    float rr = (0.97 - 0.17 * fk) * vR;
     float disc = b * b - (c0 - rr * rr);
     float sq = sqrt(max(disc, 0.0));
     vec3 p = (uCam + rd * (-b - sq) - vC) / rr;   // where the ray meets this shell
@@ -721,10 +721,11 @@ void main() {
     float fw = max(fwidth(n), 0.0001);
     // The width of the strand in pixels: from a hair to a fat wisp, and the ink gathers in slow clouds.
     float tp = 0.5 + 0.5 * sin(p.x * 3.1 + sin(p.y * 2.7 + t * 0.5) + p.z * 2.3);
-    float wpx = (4.0 + 40.0 * tp * tp) * (rpx / 150.0);
     float cl = 0.5 + 0.5 * sin(p.y * 2.1 + sin(p.x * 1.9 - t * 0.3) * 1.3 + p.z * 1.7 + fk);
+    // (the clouds make the strands fatter, never fainter: every strand is solid black, and none is thinner than 3 pixels)
+    float wpx = max((3.0 + 30.0 * tp * tp) * (0.5 + 0.8 * smoothstep(0.3, 0.7, cl)) * (rpx / 150.0), 3.0);
     float line = 1.0 - smoothstep(wpx * 0.5 - 1.0, wpx * 0.5 + 0.6, abs(n) / fw);   // a solid core with a one-pixel soft edge
-    line *= (0.5 + 0.5 * smoothstep(0.3, 0.65, cl)) * smoothstep(0.08, 0.3, sq / rr);   // (and none at the very edge of a shell, where the field is cut off)
+    line *= smoothstep(0.08, 0.3, sq / rr);   // (and none at the very edge of a shell, where the field is cut off)
     ink = max(ink, line);
   }
   ink *= clamp(uVeilA, 0.0, 1.0);
