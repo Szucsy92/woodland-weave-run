@@ -1303,6 +1303,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         u3(p, "uFog", fog); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar); u1(p, "uEncode", encode)
         u1(p, "uT", animT.toFloat()); u1(p, "uSteps", (4 + min(feat.rank, 2)).toFloat())
         u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f); u1(p, "uAlpha", Visuals.OrbSphere.ALPHA); u1(p, "uFade", 1f)
+        u1(p, "uInk", 0f)   // the power-up orbs have no black ink; only the Follow orb does (below)
         // Premultiplied: the veils and rim add light, the glass body darkens a little. No depth write, front faces only.
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
         GL.glEnable(GL.GL_CULL_FACE); GL.glCullFace(GL.GL_BACK)
@@ -1322,8 +1323,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val ck = orbCatchK(sim)
             if (ck < 0.0) {
                 u3(p, "uColor", Palette.followOrb); u3(p, "uVeil", Palette.followVeil)
+                u1(p, "uInk", 1f)   // black ink flows in the red glass as well as the ripples
                 place(parent, sim.fox, py, sim.foz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                 uploadOne(orbMesh(sim.fox, py, sim.foz), parent)
+                u1(p, "uInk", 0f)
             } else {
                 // Caught: the orb slides apart sideways into green and purple slices ONCE and back together (one smooth out-and-in, no jitter);
                 // when it has formed again the lens kicks and it runs off (the simulation). Only the orb glitches.
@@ -1336,10 +1339,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                     val ripple = if (spread < .08) Palette.followVeil else if (i == 0) Palette.ghostVeil else Palette.shockVeil
                     u3(p, "uColor", if (spread < .08) Palette.followOrb else if (i == 0) Palette.ghost else Palette.shock); u3(p, "uVeil", ripple)
                     u1(p, "uFade", (1.0 - .35 * spread).toFloat())
+                    u1(p, "uInk", if (spread < .08) 1f else 0f)   // (the red orb keeps its ink until it has slid apart into the green and purple halves)
                     place(parent, ox, py, oz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                     uploadOne(orbMesh(ox, py, oz), parent)
                 }
-                u1(p, "uFade", 1f)
+                u1(p, "uFade", 1f); u1(p, "uInk", 0f)
             }
         }
         GL.glDisable(GL.GL_CULL_FACE); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)

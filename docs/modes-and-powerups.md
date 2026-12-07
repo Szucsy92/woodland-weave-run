@@ -55,3 +55,6 @@ Every orb has two colours, both in `Palette`, and both can be tuned in GameStudi
   throws. While it is caught and slid apart, the two halves use the Ghost and the Shockwave orb's colours and ripples.
 - A ripple colour can be as dark as black: a dark colour does not go to white where the ripples are dense and it absorbs light (the glass darkens and turns more opaque
   there), so black ripples show as black bands. A bright colour (the lemon default) looks exactly as before.
+- The Follow orb also has black ink flowing inside its red glass: `ORB_FS` has a `uInk` uniform (0 for the power-up orbs, set to 1 for the Follow orb in
+  `GameRenderer.drawFlowOrbs`). The ink is a second set of the same ripples (the same field, turning and ray steps, offset in space and time and without the speckle);
+  where it adds up the pixel turns opaque black, with a soft ramp so the edge is feathered. At `uInk = 0` the shader draws exactly as before.
