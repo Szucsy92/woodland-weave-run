@@ -15,7 +15,9 @@ object Visuals {
         const val ROUGH = .2f
         const val HEIGHT = 1.15      // centre above the ground
         /** How far the Follow orb's centre rises and sinks round HEIGHT (m, each way). Only the picture: the simulation knows the orb in the plane (x, z), not its height. It was .10. */
-        const val FOLLOW_BOB = .42
+        const val FOLLOW_BOB = .38
+        /** How fast it bobs (rad/s; one rise and sink takes 2 pi / this seconds). It was 1.7 (3.7 s), now 1.9 (3.3 s). */
+        const val FOLLOW_BOB_SPEED = 1.9
         /** The morphing veils inside the sphere (off: the plain still glass above). */
         const val FLOW = true
     }
