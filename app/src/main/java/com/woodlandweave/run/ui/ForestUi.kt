@@ -627,6 +627,8 @@ private const val RIDDLE_IN_MS = 900
 private const val RIDDLE_OUT_MS = 350
 private const val RIDDLE_START_OUT_MS = 1100
 private const val RIDDLE_BLUR_DP = 18f
+private const val RIDDLE_SWAP_OUT_MS = 600   // the old riddle blurs away in place ...
+private const val RIDDLE_SWAP_IN_MS = 700    // ... and only then does the next one clear out of the blur, at the same spot
 
 /**
  * Width of the riddle's column in dp, [areaDp] being the width of the safe area. The menu panel is centred and as wide as the 344 dp card plus its 18 dp margins
@@ -674,13 +676,24 @@ private fun RiddleText(show: Boolean, visible: Float) {
             AnimatedContent(
                 targetState = riddle,
                 modifier = Modifier.padding(start = 22.dp, bottom = 18.dp),
-                transitionSpec = { fadeIn(tween(900, delayMillis = 600)) togetherWith fadeOut(tween(800)) },
+                contentAlignment = Alignment.BottomStart,
+                // In place, no drifting: the old one fades into blur completely, then the next comes out of blur; the size never animates between the two.
+                transitionSpec = {
+                    (fadeIn(tween(RIDDLE_SWAP_IN_MS, delayMillis = RIDDLE_SWAP_OUT_MS)) togetherWith fadeOut(tween(RIDDLE_SWAP_OUT_MS)))
+                        .using(SizeTransform(clip = false) { _, _ -> snap() })
+                },
                 label = "riddleText",
             ) { r ->
-                val blurRadius by transition.animateDp(label = "riddleBlur", transitionSpec = { tween(800) }) { if (it == EnterExitState.Visible) 0.dp else RIDDLE_BLUR_DP.dp }
+                // The blur follows the fade exactly: into it while leaving, and (after the old one is gone) out of it while arriving.
+                val blurRadius by transition.animateDp(
+                    label = "riddleBlur",
+                    transitionSpec = {
+                        if (targetState == EnterExitState.Visible) tween(RIDDLE_SWAP_IN_MS, delayMillis = RIDDLE_SWAP_OUT_MS) else tween(RIDDLE_SWAP_OUT_MS)
+                    },
+                ) { if (it == EnterExitState.Visible) 0.dp else RIDDLE_BLUR_DP.dp }
                 Text(
                     buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(r.first + ":") }
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(r.first + ":") }
                         append(" " + r.second)
                     },
                     // The soft, slightly smoky look of the shadow stays; the letters are a little brighter than before (.62 -> .80).

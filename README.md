@@ -35,7 +35,7 @@ It runs fully native and offline, and adapts its effects to your phone, so it st
 
 Under the menu, in the bottom left corner, a faint line waits before every run: the exact name of something real, a colon,
 and a puzzle that never says its own name. Each time the menu appears it brings exactly one, a quarter of a second after the panel
-has: it comes out of a blur and clears as it fades in. It stays; only if you hesitate for half a minute does it blur into the next. When
+has: it comes out of a blur and clears as it fades in. The name is set in bold. It stays; only if you hesitate for half a minute does it fade into blur where it stands, and the next one clear out of the blur at the same spot (nothing drifts). When
 you tap, it fades out in a blur through the whole awakening, gone just before the run begins. It never reaches onto the panel (beside it in
 landscape, under it in portrait). They are not hints. They are there to make you wonder.
 
