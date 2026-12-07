@@ -49,16 +49,9 @@ Every orb has two colours, both in `Palette`, and both can be tuned in GameStudi
 | Follow orb | `followOrb` | `followVeil` |
 
 - The ripples (the thin veils that flow inside the glass, `Shaders.ORB_FS`) used to be one fixed neon lemon for all the orbs: they now take `uVeil`, set per orb
-  in `GameRenderer.drawFlowOrbs` (`orbVeil`). The default of the four power-up orbs' ripple colours is that same lemon (`0xeaff61`), so they look as before until a colour is changed; the Follow orb's ripples (`followVeil`) are black (`0x000000`), ink swirling in red glass.
+  in `GameRenderer.drawFlowOrbs` (`orbVeil`). The default of every ripple colour is that same lemon (`0xeaff61`), so nothing looks different until a colour is changed.
   Where the ripples are dense they still go to white.
-- Each orb also has a ripple opacity (`freezerVeilOpacity`, `ghostVeilOpacity`, `shockVeilOpacity`, `boostVeilOpacity`, `followVeilOpacity`; 0..1, `uVeilA` in the shader):
-  lower is fainter and more see-through, which softens dark ripples. 1.0 is the old look (and solid ink for a dark colour: see below); the Follow orb's default is 1.0.
 - The Follow orb's colour was the gate/black-hole `ember`; it has its own `followOrb` now (same default, `0xff2a1a`), used for its glass, its halo and the light it
   throws. While it is caught and slid apart, the two halves use the Ghost and the Shockwave orb's colours and ripples.
 - A ripple colour can be as dark as black: a dark colour does not go to white where the ripples are dense and it absorbs light (the glass darkens and turns more opaque
-  there), so black ripples show as black bands. More than that, a dark ripple is solid ink: wherever a ribbon is, the pixel is fully opaque in the ripple colour (`ink` in `ORB_FS`, scaled by the ripple opacity). A bright colour (the lemon default) looks exactly as before.
-
-- The Follow orb has its own shader since 6 Dec (`Shaders.FOLLOW_ORB_FS`): deep red glass with solid black ink strands inside. The ink is the zero line of the same
-  warped field as the ripples, cut on five shells inside the ball and drawn with a width measured in pixels (`fwidth`), so it is crisp and never grainy; it tapers from
-  a hair to a fat wisp and gathers in slow clouds. The glass is `followOrb`, the ink `followVeil` (any colour, black by default) and `followVeilOpacity` its opacity.
-  If that shader fails to compile the orb is drawn with the power-up shader as before. The caught, slid-apart halves still use the power-up shader.
+  there), so black ripples show as black bands. A bright colour (the lemon default) looks exactly as before.
