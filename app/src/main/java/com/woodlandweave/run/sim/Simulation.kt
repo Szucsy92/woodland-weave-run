@@ -337,8 +337,8 @@ const val GATE_CLEARING = 6.5
 const val GATE_REARM = 9.0
 const val GATE_KICK_TIME = 1.6   // the lens kick when a gate is passed (into or out of Survive)
 
-const val DAYGATE_CELL = 320         // one cell of the day-gate lattice, in metres
-const val DAYGATE_CHANCE = 1.6896    // the day gates' built-in rate (= 100% on the slider): 3.3 x the old 0.512, i.e. ~16.5 / km² (above 1 the cells shrink, see dayGatesAround)
+const val DAYGATE_CELL = GATE_CELL   // one cell of the day-gate lattice, in metres: the same as the survive gates'
+const val DAYGATE_CHANCE = GATE_CHANCE   // the chance that a cell holds a day gate = 100% on the slider: the same as the survive gates (3 / km²; above 1 the cells shrink, see dayGatesAround)
 const val DAYGATE_TRIGGER = 4.1      // the dive starts as soon as the runner is this close to the middle (at the ring itself)
 const val DAYGATE_CLEARING = 14.0    // no trees within this of the middle: room on both sides of the ring
 const val DAYGATE_REARM = 12.0       // the same gate works again after the runner has been this far from it
