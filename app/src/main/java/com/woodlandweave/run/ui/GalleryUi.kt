@@ -52,9 +52,10 @@ private val GBar = Color(0x8C0B1220)
 private val Ember = Color(0xFFFF2A1A)
 private val Portal = Color(0xFFA58CFF)
 private val Boost = Color(0xFFFFE81A)
-private val Freezer = Color(0xFF2B6CFF)
-private val Ghost = Color(0xFF2EE88A)
-private val Shock = Color(0xFFB04DFF)
+private val Freezer = Color(0xFF1650FF)
+private val Ghost = Color(0xFF1EEA4A)
+private val Shock = Color(0xFFA818FF)
+private val Red = Color(0xFFFF1A10)   // the Follow orb
 private val Lemon = Color(0xFFF6FF4F)
 private val Leaf = Color(0xFF24D975)
 private val Bark = Color(0xFF8A6A4A)
@@ -128,8 +129,8 @@ private fun DrawScope.glyphOf(id: String, s: Float) {
         "orb-shock" -> orb(Shock, s * .26f)
         "follow" -> {
             val trail = Path().apply { moveTo(s * .06f, s * .86f); cubicTo(s * .24f, s * .36f, s * .46f, s * .96f, s * .64f, s * .46f) }
-            drawPath(trail, Ember.copy(alpha = .45f), style = Stroke(width = s * .05f))
-            orb(Ember, s * .20f, Offset(s * .70f, s * .40f))
+            drawPath(trail, Red.copy(alpha = .45f), style = Stroke(width = s * .05f))
+            orb(Red, s * .20f, Offset(s * .70f, s * .40f))
         }
         "gate" -> { drawOval(Ember, Offset(s * .22f, s * .08f), Size(s * .56f, s * .84f), style = Stroke(width = s * .08f)); drawLine(Ember.copy(alpha = .4f), Offset(s * .1f, s * .94f), Offset(s * .9f, s * .94f), s * .03f) }
         "daygate" -> {

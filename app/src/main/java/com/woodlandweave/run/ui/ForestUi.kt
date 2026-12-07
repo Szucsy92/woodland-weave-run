@@ -517,7 +517,7 @@ private fun PauseButton(onClick: () -> Unit) {
  */
 @Composable
 private fun PowerFrame(type: PowerUpType, active: Boolean) {
-    val c = when (type) { PowerUpType.FREEZER -> Color(0xFF2B6CFF); PowerUpType.GHOST -> Color(0xFF2EE88A); PowerUpType.SHOCKWAVE -> Color(0xFFB04DFF); PowerUpType.BOOST -> Color(0xFFFFE81A) }
+    val c = when (type) { PowerUpType.FREEZER -> Color(0xFF1650FF); PowerUpType.GHOST -> Color(0xFF1EEA4A); PowerUpType.SHOCKWAVE -> Color(0xFFA818FF); PowerUpType.BOOST -> Color(0xFFFFE81A) }
     val density = LocalDensity.current.density
     val entry = remember { Animatable(0f) }
     val pulse = remember { Animatable(.55f) }

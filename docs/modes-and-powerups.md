@@ -49,9 +49,9 @@ Every orb has two colours, both in `Palette`, and both can be tuned in GameStudi
 | Follow orb | `followOrb` | `followVeil` |
 
 - The ripples (the thin veils that flow inside the glass, `Shaders.ORB_FS`) used to be one fixed neon lemon for all the orbs: they now take `uVeil`, set per orb
-  in `GameRenderer.drawFlowOrbs` (`orbVeil`). The default of every ripple colour is that same lemon (`0xeaff61`), so nothing looks different until a colour is changed.
-  Where the ripples are dense they still go to white.
-- The Follow orb's colour was the gate/black-hole `ember`; it has its own `followOrb` now (same default, `0xff2a1a`), used for its glass, its halo and the light it
+  in `GameRenderer.drawFlowOrbs` (`orbVeil`). The Boost orb's ripples are still that lemon (`0xeaff61`); the others are a brighter shade of their own orb's colour (Freezer `0x2a7aff`, Ghost `0x30ff50`, Shockwave `0xc030ff`, Follow `0xff5a1a`), so the colours stay pure. Since 3.0.0 the ripples no longer go to white where they are dense.
+  (Up to 2.0.0 they went to white where dense; they no longer do.)
+- The Follow orb's colour was the gate/black-hole `ember`; it has its own `followOrb` now (`0xff1a10` since 3.0.0; it was `0xff2a1a`), used for its glass, its halo and the light it
   throws. While it is caught and slid apart, the two halves use the Ghost and the Shockwave orb's colours and ripples.
 - A ripple colour can be as dark as black: a dark colour does not go to white where the ripples are dense and it absorbs light (the glass darkens and turns more opaque
   there), so black ripples show as black bands. A bright colour (the lemon default) looks exactly as before.
