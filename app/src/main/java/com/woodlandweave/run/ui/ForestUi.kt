@@ -668,11 +668,7 @@ private fun RiddleText(show: Boolean, visible: Float) {
         Box(
             Modifier.fillMaxSize()
                 .blur((RIDDLE_BLUR_DP * (1f - visible)).dp, BlurredEdgeTreatment.Unbounded)
-                .graphicsLayer { alpha = visible }
-                // A soft dark corner instead of a text shadow: the letters stay crisp, and are legible on the pale ground too.
-                .drawBehind {
-                    drawRect(Brush.radialGradient(listOf(Color.Black.copy(alpha = .40f), Color.Transparent), center = Offset(0f, size.height), radius = 230.dp.toPx()))
-                },
+                .graphicsLayer { alpha = visible },
             contentAlignment = Alignment.BottomStart,
         ) {
             AnimatedContent(
@@ -687,8 +683,10 @@ private fun RiddleText(show: Boolean, visible: Float) {
                         withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(r.first + ":") }
                         append(" " + r.second)
                     },
-                    color = TextC.copy(alpha = .78f),
+                    // The soft, slightly smoky look of the shadow stays; the letters are a little brighter than before (.62 -> .80).
+                    color = Muted.copy(alpha = .80f),
                     fontSize = 14.sp, lineHeight = 19.sp,
+                    style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .60f), Offset(0f, 1f), 6f)),
                     modifier = Modifier.width(textWidth).blur(blurRadius, BlurredEdgeTreatment.Unbounded),
                 )
             }
