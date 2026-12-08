@@ -556,7 +556,7 @@ private fun HitOutline(hits: Int, modifier: Modifier) {
         val measure = androidx.compose.ui.graphics.PathMeasure().apply { setPath(path, false) }
         val side = measure.length / 4f
         val seg = androidx.compose.ui.graphics.Path()
-        val layers = listOf(4.5.dp.toPx() to .07f, 2.6.dp.toPx() to .12f, 1.dp.toPx() to .55f)   // glow, glow, the line itself (as thin as the edge)
+        val layers = listOf(4.5.dp.toPx() to .17f, 2.6.dp.toPx() to .30f, 1.dp.toPx() to .55f)   // glow, glow, the line itself (as thin as the edge)
         withTransform({ translate(inset, inset) }) {
             for ((width, alpha) in layers) {
                 for (k in 0 until 4) {
