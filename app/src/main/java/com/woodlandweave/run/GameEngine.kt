@@ -13,6 +13,9 @@ import com.woodlandweave.run.data.SettingsRepo
 import com.woodlandweave.run.diag.RunLog
 import com.woodlandweave.run.diag.RunTrace
 import com.woodlandweave.run.gl.GlassState
+import com.woodlandweave.run.input.TouchHold
+import com.woodlandweave.run.input.TouchSteer
+import com.woodlandweave.run.input.touchTarget
 import com.woodlandweave.run.sim.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,7 +83,9 @@ class GameEngine(
     private val commands = ConcurrentLinkedQueue<() -> Unit>()
 
     // Input (written by sensor / touch threads).
-    @Volatile var touch = 0.0
+    @Volatile var touch = 0.0                 // the menu / pause look-around drag (-1..1)
+    @Volatile var touchHold: TouchHold? = null   // the finger that steers while running (see TouchSteer)
+    private val touchSteer = TouchSteer()
     @Volatile var tilt = 0.0
     @Volatile var touchMode = false
     val tiltCal = TiltCal()
@@ -174,7 +179,7 @@ class GameEngine(
         if (s.phase != Phase.MENU && s.phase != Phase.FALLEN) return@post
         applySelection()
         beginRun(s)
-        touch = 0.0; tilt = 0.0
+        touch = 0.0; touchHold = null; touchSteer.reset(); tilt = 0.0
         recenterTilt()
         // The relics come back every run (beginRun cleared them); only the best count is kept.
         secretCount = s.found.size
@@ -183,7 +188,7 @@ class GameEngine(
     }
 
     fun pause() = post {
-        if (requestPause(sim)) { touch = 0.0; trace.flush(); publish(force = true) }
+        if (requestPause(sim)) { touch = 0.0; touchHold = null; touchSteer.reset(); trace.flush(); publish(force = true) }
     }
 
     fun resume() = post {
@@ -241,7 +246,12 @@ class GameEngine(
         rebuildWorldIfNeeded()
         // In the menu and while paused a drag (or tilt) looks around; while running it steers.
         val lookMode = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
-        steeringNow = if (lookMode && abs(touch) > 0.06) touch.coerceIn(-1.0, 1.0) else getSteering(touchMode, touch, tilt)
+        steeringNow = when {
+            lookMode && abs(touch) > 0.06 -> touch.coerceIn(-1.0, 1.0)
+            // Touch steering is a spring after the finger's side and drag, not the finger itself (see TouchSteer): no jerk, no corner.
+            touchMode -> if (lookMode) { touchSteer.reset(); 0.0 } else touchSteer.step(touchTarget(touchHold, nowMs().toLong()), raw)
+            else -> getSteering(false, touch, tilt)
+        }
         stepSimulation(s, steeringNow, raw)
         trace.onStep(s, raw)
         handleEvents(raw)
