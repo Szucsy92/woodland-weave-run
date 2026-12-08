@@ -33,11 +33,12 @@ It runs fully native and offline, and adapts its effects to your phone, so it st
 
 ## What the forest whispers
 
-Under the menu, in the bottom left corner, a faint line waits before every run: the exact name of something real, a colon,
-and a puzzle that never says its own name. Each time the menu appears it brings exactly one, a quarter of a second after the panel
-has: it comes out of a blur and clears as it fades in. The name is set in bold. It stays; only if you hesitate for half a minute does it fade into blur where it stands, and the next one clear out of the blur at the same spot (nothing drifts). When
-you tap, it fades out in a blur through the whole awakening, gone just before the run begins. It never reaches onto the panel (beside it in
-landscape, under it in portrait). They are not hints. They are there to make you wonder.
+Under the menu, in the bottom left corner, a faint line waits before every run: the exact name of something real (in bold), a colon,
+and a puzzle that never says its own name. Each time the menu appears it brings exactly one, a quarter of a second after the panel has: it is turned in
+from the left like a page, a sharp edge sweeping to the right with the text still to come blurred just ahead of it, and when it has been turned in it
+glitches once, like the title "tap and run!". It stays for 31 seconds; only if you hesitate that long does it fade into blur where it stands and the next
+one turn in. When you tap, it fades out in a blur through the whole awakening, gone just before the run begins. It never reaches onto the panel
+(beside it in landscape, under it in portrait). They are not hints. They are there to make you wonder.
 
 - **Déjà vu:** You swear you have stood on this very spot, yet the memory will not come, however hard you reach for it.
 - **Claustrophobia:** The sky is still up there somewhere, but the walls lean closer and every way out is the same wall.

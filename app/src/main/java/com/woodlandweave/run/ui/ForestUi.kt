@@ -52,6 +52,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.pm.PackageInfoCompat
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -60,6 +61,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -616,19 +618,23 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
 
 /**
  * A faint riddle bottom left, like the one-line mode descriptions but a little larger so it can be read: the name of a real phenomenon, a colon,
- * and a puzzle that does not say its own name. One riddle per appearance of the menu: it comes out of a blur ([RIDDLE_BLUR_DP], clearing as it fades in over
- * [RIDDLE_IN_MS]) [RIDDLE_DELAY_MS] after the menu panel has appeared, and stays; only if the player lingers does the next one blur in, every [RIDDLE_EVERY_MS].
- * It leaves the same way: over the whole awakening when a run starts ([RIDDLE_START_OUT_MS], gone just before the run), else over [RIDDLE_OUT_MS].
- * It never reaches onto the panel (see [riddleWidthDp]) and takes no touches (a tap beside the panel still starts the run).
+ * and a puzzle that does not say its own name. One riddle per appearance of the menu, [RIDDLE_DELAY_MS] after the menu panel has appeared:
+ * it is turned in from the left like a page, a sharp edge sweeping to the right over [RIDDLE_WIPE_MS] with the text still to come blurred just ahead of it,
+ * and when it has been turned in it glitches once for [RIDDLE_GLITCH_MS], with the purple and green copies of the "tap and run!" title.
+ * It stays for [RIDDLE_EVERY_MS] (31 s, one second longer than it was); only if the player lingers that long does it fade away into blur where it stands and the next
+ * one turn in. It leaves the menu the same way: fading into blur over the whole awakening when a run starts ([RIDDLE_START_OUT_MS], gone just before the run),
+ * else over [RIDDLE_OUT_MS]. It never reaches onto the panel (see [riddleWidthDp]) and takes no touches (a tap beside the panel still starts the run).
  */
-private const val RIDDLE_EVERY_MS = 30_000L
-private const val RIDDLE_DELAY_MS = 250   // after the menu panel has appeared
-private const val RIDDLE_IN_MS = 900
+private const val RIDDLE_EVERY_MS = 31_000L
+private const val RIDDLE_DELAY_MS = 250L   // after the menu panel has appeared
+private const val RIDDLE_WIPE_MS = 1100
+private const val RIDDLE_GLITCH_MS = 240   // the title's glitch: 7 % of its 3.4 s cycle
 private const val RIDDLE_OUT_MS = 350
 private const val RIDDLE_START_OUT_MS = 1100
 private const val RIDDLE_BLUR_DP = 18f
-private const val RIDDLE_SWAP_OUT_MS = 600   // the old riddle blurs away in place ...
-private const val RIDDLE_SWAP_IN_MS = 700    // ... and only then does the next one clear out of the blur, at the same spot
+private const val RIDDLE_SWAP_OUT_MS = 600   // the old riddle blurs away in place, then the next one is turned in
+private const val RIDDLE_SOFT = .5f          // how far ahead of the sharp edge the blurred text still shows (of the width)
+private const val RIDDLE_EDGE = .15f         // the width of the crossfade from sharp to blurred at the edge
 
 /**
  * Width of the riddle's column in dp, [areaDp] being the width of the safe area. The menu panel is centred and as wide as the 344 dp card plus its 18 dp margins
@@ -642,12 +648,14 @@ internal fun riddleWidthDp(areaDp: Float, panelDp: Float = 380f, startDp: Float 
 
 @Composable
 private fun MenuRiddle(show: Boolean, starting: Boolean) {
-    val visible = remember { Animatable(0f) }   // starts at 0, so even the first menu of the app blurs in
+    val visible = remember { Animatable(0f) }   // 0 while hidden; the line itself turns in, so this only fades it OUT
     LaunchedEffect(show) {
-        visible.animateTo(
-            if (show) 1f else 0f,
-            tween(if (show) RIDDLE_IN_MS else if (starting) RIDDLE_START_OUT_MS else RIDDLE_OUT_MS, delayMillis = if (show) RIDDLE_DELAY_MS else 0, easing = FastOutSlowInEasing),
-        )
+        if (show) {
+            delay(RIDDLE_DELAY_MS)
+            visible.snapTo(1f)
+        } else {
+            visible.animateTo(0f, tween(if (starting) RIDDLE_START_OUT_MS else RIDDLE_OUT_MS, easing = FastOutSlowInEasing))
+        }
     }
     if (!show && visible.value <= 0.002f) return   // leaves the composition, so the next time it is a fresh riddle
     RiddleText(show, visible.value)
@@ -657,12 +665,22 @@ private fun MenuRiddle(show: Boolean, starting: Boolean) {
 private fun RiddleText(show: Boolean, visible: Float) {
     var riddle by remember { mutableStateOf(RiddleDeck.shared.next()) }
     var first by remember { mutableStateOf(true) }
+    val wipe = remember { Animatable(0f) }     // 0 not turned in yet .. 1 turned in
+    val gone = remember { Animatable(0f) }     // 0 .. 1: fading away into blur in place
+    val glitch = remember { Animatable(0f) }   // 0 .. 1 while the one glitch runs, otherwise it is idle
     LaunchedEffect(show) {
         if (!show) return@LaunchedEffect
-        if (first) first = false else riddle = RiddleDeck.shared.next()   // the menu came back while the last one was still fading out
+        if (first) first = false else {          // the menu came back while the last one was still fading out
+            riddle = RiddleDeck.shared.next(); wipe.snapTo(0f); gone.snapTo(0f); glitch.snapTo(0f)
+        }
+        delay(RIDDLE_DELAY_MS)
         while (true) {
+            wipe.animateTo(1f, tween(RIDDLE_WIPE_MS, easing = FastOutSlowInEasing))
+            glitch.snapTo(0f)
+            glitch.animateTo(1f, tween(RIDDLE_GLITCH_MS, easing = LinearEasing))
             delay(RIDDLE_EVERY_MS)
-            riddle = RiddleDeck.shared.next()
+            gone.animateTo(1f, tween(RIDDLE_SWAP_OUT_MS, easing = FastOutSlowInEasing))
+            riddle = RiddleDeck.shared.next(); wipe.snapTo(0f); gone.snapTo(0f); glitch.snapTo(0f)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -673,39 +691,67 @@ private fun RiddleText(show: Boolean, visible: Float) {
                 .graphicsLayer { alpha = visible },
             contentAlignment = Alignment.BottomStart,
         ) {
-            AnimatedContent(
-                targetState = riddle,
-                modifier = Modifier.padding(start = 22.dp, bottom = 18.dp),
-                contentAlignment = Alignment.BottomStart,
-                // In place, no drifting: the old one fades into blur completely, then the next comes out of blur; the size never animates between the two.
-                transitionSpec = {
-                    (fadeIn(tween(RIDDLE_SWAP_IN_MS, delayMillis = RIDDLE_SWAP_OUT_MS)) togetherWith fadeOut(tween(RIDDLE_SWAP_OUT_MS)))
-                        .using(SizeTransform(clip = false) { _, _ -> snap() })
-                },
-                label = "riddleText",
-            ) { r ->
-                // The blur follows the fade exactly: into it while leaving, and (after the old one is gone) out of it while arriving.
-                val blurRadius by transition.animateDp(
-                    label = "riddleBlur",
-                    transitionSpec = {
-                        if (targetState == EnterExitState.Visible) tween(RIDDLE_SWAP_IN_MS, delayMillis = RIDDLE_SWAP_OUT_MS) else tween(RIDDLE_SWAP_OUT_MS)
-                    },
-                ) { if (it == EnterExitState.Visible) 0.dp else RIDDLE_BLUR_DP.dp }
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(r.first + ":") }
-                        append(" " + r.second)
-                    },
-                    // The soft, slightly smoky look of the shadow stays; the letters are a little brighter than before (.62 -> .80).
-                    color = Muted.copy(alpha = .80f),
-                    fontSize = 14.sp, lineHeight = 19.sp,
-                    style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .60f), Offset(0f, 1f), 6f)),
-                    modifier = Modifier.width(textWidth).blur(blurRadius, BlurredEdgeTreatment.Unbounded),
-                )
-            }
+            RiddleLine(riddle, wipe.value, gone.value, glitch.value, textWidth, Modifier.padding(start = 22.dp, bottom = 18.dp))
         }
     }
 }
+
+/**
+ * One riddle, drawn as three layers: the sharp text left of the sweeping edge, the same text blurred in a band ahead of it (crossfading over [RIDDLE_EDGE]),
+ * and nothing beyond; then, for one moment, the purple and green copies of the title's glitch. [gone] fades the whole line away into blur.
+ */
+@Composable
+private fun RiddleLine(r: Pair<String, String>, wipe: Float, gone: Float, glitch: Float, width: Dp, modifier: Modifier) {
+    val density = LocalDensity.current.density
+    val text = remember(r) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(r.first + ":") }
+            append(" " + r.second)
+        }
+    }
+    val e = wipe * (1f + RIDDLE_SOFT) - RIDDLE_SOFT     // the sharp edge, as a fraction of the width: -soft (nothing yet) .. 1 (all of it)
+    val ink = Muted.copy(alpha = .80f)
+    val shadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .60f), Offset(0f, 1f), 6f))
+    Box(modifier.blur((RIDDLE_BLUR_DP * gone).dp, BlurredEdgeTreatment.Unbounded).graphicsLayer { alpha = 1f - gone }) {
+        Box(Modifier.maskX { x -> if (x <= e) 1f else if (x >= e + RIDDLE_EDGE) 0f else 1f - (x - e) / RIDDLE_EDGE }) {
+            RiddleBody(text, ink, width, shadow)
+        }
+        if (wipe < 1f) {
+            Box(Modifier.maskX { x ->
+                if (x <= e) 0f else if (x < e + RIDDLE_EDGE) (x - e) / RIDDLE_EDGE
+                else if (x < e + RIDDLE_SOFT) 1f - (x - e - RIDDLE_EDGE) / (RIDDLE_SOFT - RIDDLE_EDGE) else 0f
+            }) {
+                RiddleBody(text, ink, width, shadow, Modifier.blur(RIDDLE_BLUR_DP.dp, BlurredEdgeTreatment.Unbounded))
+            }
+        }
+        if (glitch > 0f && glitch < 1f) {
+            // The title's glitch (see Title), its 7 % window stretched over [glitch] 0 .. 1: purple first, then green, each jumping 2 dp one way and then the other.
+            val g = glitch
+            Box(Modifier.graphicsLayer {
+                alpha = if (g < .4286f) .85f else if (g < .857f) .6f else 0f
+                translationX = (if (g < .4286f) 2f else if (g < .857f) -2f else 0f) * density
+            }) { RiddleBody(text, Color(0xFF883CDB), width, TextStyle.Default) }
+            Box(Modifier.graphicsLayer {
+                alpha = if (g < .1429f) 0f else if (g < .5714f) .8f else .55f
+                translationX = (if (g < .1429f) 0f else if (g < .5714f) -2f else 2f) * density
+            }) { RiddleBody(text, Color(0xFF24D975), width, TextStyle.Default) }
+        }
+    }
+}
+
+@Composable
+private fun RiddleBody(text: AnnotatedString, color: Color, width: Dp, style: TextStyle, modifier: Modifier = Modifier) {
+    Text(text, color = color, fontSize = 14.sp, lineHeight = 19.sp, style = style, modifier = modifier.width(width))
+}
+
+/** Shows this layer only where [profile] (0..1, over x = 0 .. 1 across its width) says so: a horizontal alpha mask, drawn on an offscreen layer. */
+private fun Modifier.maskX(profile: (Float) -> Float): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val stops = Array(17) { i -> val x = i / 16f; x to Color.Black.copy(alpha = profile(x).coerceIn(0f, 1f)) }
+        drawRect(Brush.horizontalGradient(*stops, startX = 0f, endX = size.width), blendMode = BlendMode.DstIn)
+    }
 
 @Composable
 private fun Score(label: String, value: Int, modifier: Modifier) {
