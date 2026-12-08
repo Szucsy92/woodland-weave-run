@@ -6,33 +6,45 @@ import kotlin.math.min
 import kotlin.math.pow
 
 /**
- * Touch steering, made to feel like tilting: a finger on the left / right half only picks the SIDE; how hard he turns comes from the drag.
- * Holding alone turns gently (a soft ramp, never at once); dragging further out to that side adds to it up to full steering, dragging back
- * takes it off again. The result is not applied as it is: a spring follows it, so it builds up and lets go smoothly (no jerk, no sharp corner),
- * and a finger on the other side turns the wheel through the middle instead of snapping over.
+ * Touch steering, made to feel like tilting and to work with one thumb: the finger is a small joystick laid down wherever it touches. Dragging
+ * right turns right, dragging left turns left, from the point where it went down, so either side of the screen steers both ways. Its start
+ * side adds a quick gentle turn on holding (the left half leans left, the right half right) that melts away as the drag takes over, and the
+ * anchor trails the finger once it is dragged to full: turning back needs only a short move. The result is not applied as it is: a spring follows
+ * it, so it builds up and lets go smoothly (no jerk, no sharp corner).
  */
-const val TOUCH_FULL_DRAG_DP = 90f     // a drag this far (dp) out to its side is full steering
-const val TOUCH_DEAD_DP = 4f           // ...the first few dp of a drag are finger wobble
-const val TOUCH_HOLD_BASE = 0.35       // holding alone builds up to this much (0..1) ...
-const val TOUCH_HOLD_RAMP_S = 0.5      // ...over this long (s)
-const val TOUCH_OMEGA_UP = 10.0        // how quickly the steering follows more of it (1/s, a critically damped spring: ~0.45 s to settle)
-const val TOUCH_OMEGA_DOWN = 5.5       // ...and how slowly it lets go on release (~0.85 s)
-const val TOUCH_OMEGA_CROSS = 8.0      // ...and goes over to the other side
-const val TOUCH_CURVE = 1.4            // small amounts are finer than linear (half of the intensity is a third of the steering); full stays full
+const val TOUCH_FULL_DRAG_DP = 55f     // a drag this far (dp) from the anchor is full steering (the anchor then trails the finger)
+const val TOUCH_DEAD_DP = 3f           // ...the first few dp of a drag are finger wobble
+const val TOUCH_HOLD_BASE = 0.5        // holding alone, on one side, builds up to this much (0..1) toward that side ...
+const val TOUCH_HOLD_RAMP_S = 0.25     // ...over this long (s); a drag across it takes it off again (it is gone at half a drag)
+const val TOUCH_OMEGA_UP = 16.0        // how quickly the steering follows more of it (1/s, a critically damped spring: ~0.3 s to settle)
+const val TOUCH_OMEGA_DOWN = 9.0       // ...and how quickly it lets go on release (~0.5 s)
+const val TOUCH_OMEGA_CROSS = 14.0     // ...and goes over to the other side
+const val TOUCH_CURVE = 1.15           // almost linear: small amounts are a little finer, full stays full
 
-/** One finger as the UI sees it: [side] -1 left / +1 right, how far it has been dragged out to that side ([outwardDp], negative = back), and since when it is down. */
-class TouchHold(val side: Int, val outwardDp: Float, val sinceMs: Long)
+/** One finger as the UI sees it: the side it went down on ([side] -1 left / +1 right), its drag from the anchor in dp (+ = right), and since when it is down. */
+class TouchHold(val side: Int, val dragDp: Float, val sinceMs: Long)
+
+/** The finger's anchor: where it went down, trailing the finger once it is dragged further than [fullPx] from it. */
+class TouchFinger(val side: Int, x0: Float, val since: Long) {
+    var anchor = x0; private set
+    var x = x0; private set
+    fun move(nx: Float, fullPx: Float) {
+        x = nx
+        if (x - anchor > fullPx) anchor = x - fullPx else if (anchor - x > fullPx) anchor = x + fullPx
+    }
+    fun dragDp(density: Float) = (x - anchor) / density
+}
 
 private fun smooth01(x: Double): Double { val t = x.coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
 
 /** The wanted turn of a finger, signed (-1 left .. +1 right). */
 fun touchTarget(hold: TouchHold?, nowMs: Long): Double {
-    if (hold == null || hold.side == 0) return 0.0
+    if (hold == null) return 0.0
     val heldS = max(0L, nowMs - hold.sinceMs) / 1000.0
-    val o = hold.outwardDp
+    val o = hold.dragDp
     val drag = (if (o >= 0f) max(0f, o - TOUCH_DEAD_DP) else min(0f, o + TOUCH_DEAD_DP)) / TOUCH_FULL_DRAG_DP
-    val intensity = (TOUCH_HOLD_BASE * smooth01(heldS / TOUCH_HOLD_RAMP_S) + drag).coerceIn(0.0, 1.0)
-    return hold.side * intensity
+    val lean = hold.side * TOUCH_HOLD_BASE * smooth01(heldS / TOUCH_HOLD_RAMP_S) * (1.0 - min(1.0, abs(drag) / 0.5))
+    return (lean + drag).coerceIn(-1.0, 1.0)
 }
 
 class TouchSteer {

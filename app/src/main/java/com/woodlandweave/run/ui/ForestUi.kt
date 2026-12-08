@@ -83,6 +83,8 @@ import com.woodlandweave.run.gl.FX_NEUTRAL
 import com.woodlandweave.run.gl.PerfStatus
 import com.woodlandweave.run.gl.GlassState
 import com.woodlandweave.run.gl.GameView
+import com.woodlandweave.run.input.TOUCH_FULL_DRAG_DP
+import com.woodlandweave.run.input.TouchFinger
 import com.woodlandweave.run.input.TouchHold
 import com.woodlandweave.run.sim.*
 import com.woodlandweave.run.update.UpdateController
@@ -160,7 +162,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                 .fillMaxSize()
                 .onSizeChanged { engine.glass.rootWidthDp = it.width / density; engine.glass.rootHeightDp = it.height / density }
                 .background(Color(0xFF282828))
-                // Touch steering: a finger on the left / right half picks the side, the drag out to that side gives the strength (see TouchSteer).
+                // Touch steering: the finger is a small joystick laid down where it touches; its drag from there steers either way, so one thumb on either side is enough (see TouchSteer).
                 // The newest finger steers; if it lifts, an older one that is still down takes over. In the menu a tap starts the run and a
                 // horizontal drag looks around. Anything a button handled is ignored.
                 .pointerInput(Unit) {
@@ -186,7 +188,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                                 engine.touch = (-dx / 90f).coerceIn(-1f, 1f).toDouble()
                             } else if (uiNow.pause == PauseState.NONE) {
                                 val f = fingers.values.lastOrNull()
-                                engine.touchHold = f?.let { TouchHold(it.side, (it.x - it.x0) * it.side / dp, it.since) }
+                                engine.touchHold = f?.let { TouchHold(it.side, it.dragDp(dp), it.since) }
                             }
                         }
                         touchDown(down)
@@ -200,7 +202,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                             for (e in ev.changes) {
                                 val f = fingers[e.id]
                                 if (!e.pressed) fingers.remove(e.id)
-                                else if (f != null) f.x = e.position.x
+                                else if (f != null) f.move(e.position.x, TOUCH_FULL_DRAG_DP * dp)
                                 else if (!e.previousPressed && !e.isConsumed) touchDown(e)
                             }
                             if (ev.changes.none { it.pressed }) break
@@ -542,9 +544,6 @@ private fun PauseButton(hits: Int, onClick: () -> Unit) {
 }
 
 private val HitRed = Color(0xFFFF4A44)
-
-/** A finger that steers: the side it went down on (-1 left, +1 right), where it went down and where it is now (px), and when it went down. */
-private class TouchFinger(val side: Int, val x0: Float, val since: Long) { var x = x0 }
 
 /**
  * The tree hits, kept quiet: the pause button's thin outline fills in red, a quarter of its length per hit (bottom, left,
