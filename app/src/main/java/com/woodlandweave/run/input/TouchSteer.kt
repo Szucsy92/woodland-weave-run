@@ -14,7 +14,7 @@ import kotlin.math.sign
  */
 const val TOUCH_FULL_DRAG_DP = 48f     // a drag this far (dp) from the anchor is full steering (a tilt of 25 deg is full on the phone)
 const val TOUCH_DEADZONE = 0.06        // the same share of the throw the tilt ignores (getSteering: 0.06), but eased in, not a step
-const val TOUCH_ANCHOR_SLACK = 1.35    // the drag may go this far beyond full (still full steering) before the anchor trails the finger
+const val TOUCH_ANCHOR_SLACK = 1.35f   // the drag may go this far beyond full (still full steering) before the anchor trails the finger
 const val TOUCH_HOLD_BASE = 0.25       // holding alone, on one side, leans up to this much (0..1) toward that side ...
 const val TOUCH_HOLD_RAMP_S = 0.3      // ...over this long (s); a drag takes it off again (it is gone at half a drag)
 const val TOUCH_OMEGA_UP = 16.0        // how quickly the steering follows more of it (1/s, a critically damped spring: ~0.3 s to settle)
