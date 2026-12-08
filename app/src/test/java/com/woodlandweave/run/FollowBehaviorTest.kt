@@ -194,7 +194,7 @@ class FollowBehaviorTest {
     /** Every seed at the start of a run (the pace still low) and at the top pace of the level; [body] sees each run. */
     private fun forEachRun(d: Difficulty, seeds: IntRange, seconds: Double, openField: Boolean, lazy: Boolean = false, body: (Stats, String) -> Unit) {
         val lv = levelOf(d)
-        val top = (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0
+        val top = (lv.maxSpeed - lv.startSpeed) * lv.accel + 60.0
         for (seed in seeds) for (v0 in doubleArrayOf(0.0, top)) {
             val st = play(d, seed, v0, seconds, openField, lazy)
             val line = st.line("${if (lazy) "LAZY " else ""}${if (openField) "OPEN " else ""}${d.name} seed=$seed ${if (v0 == 0.0) "start" else "top-pace"}")
@@ -361,7 +361,7 @@ class FollowBehaviorTest {
             s.trees = trees
             s.phase = Phase.RUNNING; s.foIntro = false
             val top = levelOf(d).maxSpeed
-            s.x = 0.0; s.z = -30.0; s.heading = 0.0; s.distance = (top - BASE_SPEED) * levelOf(d).accel + 60.0
+            s.x = 0.0; s.z = -30.0; s.heading = 0.0; s.distance = (top - levelOf(d).startSpeed) * levelOf(d).accel + 60.0
             s.fox = 0.5; s.foz = -52.0; s.foh = 0.0; s.fov = top; s.foOmega = 0.0
             s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
             var steer = 0.0; var turned = 0.0; var prevFoh = s.foh; var behind = 0.0
@@ -444,7 +444,7 @@ class FollowBehaviorTest {
             beginRun(s)
             s.trees = emptyList()
             val lv = levelOf(d)
-            s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.distance = (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0
+            s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.distance = (lv.maxSpeed - lv.startSpeed) * lv.accel + 60.0
             s.foIntro = false; s.foAge = 30.0; s.phase = Phase.RUNNING
             s.fox = 0.0; s.foz = -25.0; s.foh = 0.0; s.fov = runnerPace(s)
             s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
@@ -489,7 +489,7 @@ class FollowBehaviorTest {
             beginRun(s)
             val lv = levelOf(d)
             s.x = seed * 1731.0 + d.ordinal * 400.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.0
-            s.distance = if (top) (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0 else 0.0
+            s.distance = if (top) (lv.maxSpeed - lv.startSpeed) * lv.accel + 60.0 else 0.0
             s.foPlan = seed % FOLLOW_PLANS
             s.fox = s.x + FOLLOW_SIDE; s.foz = s.z + FOLLOW_BEHIND; s.foh = s.heading; s.foLat0 = FOLLOW_SIDE
             s.foPx = s.fox; s.foPz = s.foz
@@ -634,7 +634,7 @@ class FollowBehaviorTest {
             s.reset(d, GameMode.FOLLOW, Phase.MENU)
             beginRun(s)
             s.phase = Phase.RUNNING
-            s.x = seed * 1731.0 + 57.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.3 * (seed % 5 - 2); s.distance = (lv.maxSpeed - BASE_SPEED) * lv.accel + 80.0
+            s.x = seed * 1731.0 + 57.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.3 * (seed % 5 - 2); s.distance = (lv.maxSpeed - lv.startSpeed) * lv.accel + 80.0
             s.foIntro = false; s.foAge = 30.0; s.foPlan = seed % FOLLOW_PLANS
             val fx = -sin(s.heading); val fz = -cos(s.heading); val rx = cos(s.heading); val rz = -sin(s.heading)
             val side = if (seed % 2 == 0) 1.0 else -1.0
@@ -678,7 +678,7 @@ class FollowBehaviorTest {
             s.reset(d, GameMode.FOLLOW, Phase.MENU)
             beginRun(s)
             s.phase = Phase.RUNNING
-            s.x = seed * 1731.0 + 57.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.3 * (seed % 5 - 2); s.distance = (lv.maxSpeed - BASE_SPEED) * lv.accel + 80.0
+            s.x = seed * 1731.0 + 57.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.3 * (seed % 5 - 2); s.distance = (lv.maxSpeed - lv.startSpeed) * lv.accel + 80.0
             s.foIntro = false; s.foAge = 30.0; s.foPlan = seed % FOLLOW_PLANS
             val gap0 = if (caught) 2.9 else 4.0
             s.fox = s.x - sin(s.heading) * gap0; s.foz = s.z - cos(s.heading) * gap0; s.foh = s.heading; s.fov = runnerPace(s)
@@ -712,7 +712,7 @@ class FollowBehaviorTest {
             beginRun(s)
             val lv = levelOf(d)
             s.x = seed * 1731.0 + d.ordinal * 400.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.0
-            s.distance = if (top) (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0 else 0.0
+            s.distance = if (top) (lv.maxSpeed - lv.startSpeed) * lv.accel + 60.0 else 0.0
             s.foPlan = seed % FOLLOW_PLANS
             s.fox = s.x + FOLLOW_SIDE; s.foz = s.z + FOLLOW_BEHIND; s.foh = s.heading; s.foLat0 = FOLLOW_SIDE
             s.foPx = s.fox; s.foPz = s.foz
@@ -750,7 +750,7 @@ class FollowBehaviorTest {
             beginRun(s)
             val lv = levelOf(d)
             s.x = seed * 1731.0 + d.ordinal * 400.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.0
-            s.distance = if (top) (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0 else 0.0
+            s.distance = if (top) (lv.maxSpeed - lv.startSpeed) * lv.accel + 60.0 else 0.0
             s.foPlan = seed % FOLLOW_PLANS
             s.fox = s.x + FOLLOW_SIDE; s.foz = s.z + FOLLOW_BEHIND; s.foh = s.heading; s.foLat0 = FOLLOW_SIDE
             s.foPx = s.fox; s.foPz = s.foz

@@ -63,7 +63,7 @@ class RunTrace(private val log: RunLog) {
     private fun begin(s: Simulation) {
         inRun = true; runT = 0.0; nextSample = 0.0; prevHits = 0; prevBeh = -1; prevPath = 0; prevGhost = 0.0; prevKick = -1.0; prevCatches = 0; prevIntro = false; closest = 1e9; prevH = s.heading; prevHT = 0.0; lastLineT = -1.0; trunk = "-"; nextCheck = 0.0
         val lv = levelOf(s.difficulty)
-        log.beginRun("mode=${s.mode} level=${s.difficulty} treeGap=${lv.treeGap} accel=${lv.accel} maxSpeed=${lv.maxSpeed}" +
+        log.beginRun("mode=${s.mode} level=${s.difficulty} treeGap=${lv.treeGap} accel=${lv.accel} startSpeed=${lv.startSpeed} maxSpeed=${lv.maxSpeed}" +
             (if (s.mode == GameMode.FOLLOW) " plan=${s.foPlan} side=${f1(s.foLat0)}" else ""))
     }
 

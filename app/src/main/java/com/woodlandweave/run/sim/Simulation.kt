@@ -388,17 +388,17 @@ const val WARP_FADE_IN = 0.7
 const val WARP_FADE_OUT = 1.0
 const val WARP_EXIT_TIME = 1.4
 
-class Level(val treeGap: Double, val accel: Double, val maxSpeed: Double)
+class Level(val treeGap: Double, val accel: Double, val maxSpeed: Double, val startSpeed: Double = BASE_SPEED)
 
 fun levelOf(d: Difficulty) = when (d) {
-    Difficulty.EASY -> Level(0.57, 140.0, 13.0)
-    Difficulty.NORMAL -> Level(0.63, 110.0, 14.0)
-    Difficulty.HARD -> Level(0.69, 80.0, 15.0)
+    Difficulty.EASY -> Level(0.57, 155.0, 13.8, startSpeed = 8.8)
+    Difficulty.NORMAL -> Level(0.63, 120.0, 15.6, startSpeed = 9.4)
+    Difficulty.HARD -> Level(0.69, 90.0, 17.5, startSpeed = 10.2)
 }
 
-const val BASE_SPEED = 8.4
+const val BASE_SPEED = 9.4
 const val STRIDE_RATE = 11.0
-const val STRIDE_MAX_MUL = 1.4
+const val STRIDE_MAX_MUL = 1.55
 
 fun strideMultiplier(speed: Double) = min(STRIDE_MAX_MUL, max(0.5, speed / BASE_SPEED))
 
@@ -863,7 +863,7 @@ fun beginRun(s: Simulation) {
         s.fox = s.x + s.foLat0                   // heading 0 at the start: to the right is +x, behind is +z
         s.foz = s.z + FOLLOW_BEHIND
         s.foh = s.heading
-        s.fov = BASE_SPEED
+        s.fov = levelOf(s.difficulty).startSpeed
         s.foLane = -side * r.nextDouble() * 2.0  // it ends up on the other side of the runner's path, or near it
         s.foIntro = true
         s.foPlanB = s.foPlan; s.foNextSwitch = FOLLOW_SWITCH_MIN + 9.0 + r.nextDouble() * FOLLOW_SWITCH_SPAN
@@ -882,7 +882,7 @@ fun followCurve(plan: Int, t: Double, ph: Double): Double = when (plan) {
 
 fun runSpeed(s: Simulation): Double {
     val level = levelOf(s.difficulty)
-    return min(level.maxSpeed, BASE_SPEED + s.distance / level.accel)
+    return min(level.maxSpeed, level.startSpeed + s.distance / level.accel)
 }
 
 // ---- collisions -------------------------------------------------------------------------------
@@ -1105,7 +1105,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     for (i in 0 until count) {
         if (s.phase != Phase.RUNNING) break
         val chaos = warpEnvelope(s)
-        val speed = min(level.maxSpeed, BASE_SPEED + s.distance / level.accel) *
+        val speed = min(level.maxSpeed, level.startSpeed + s.distance / level.accel) *
             (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0) * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0) *
             (1 + chaos * 0.2 * sin(s.warp * 3.1))
         if (chaos > 0) s.heading += chaos * (sin(s.warp * 2.1) * cos(s.warp * 0.73 + 1.3) * 0.7 + sin(s.warp * 5.3) * 0.25) * sub
@@ -1156,7 +1156,7 @@ fun followOrbLost(s: Simulation, dt: Double): Boolean {
 /** The runner's pace as the level and the Freezer orb set it (not the Boost orb's: the Follow orb does not speed up with it, that is how he can catch it): the pace the Follow orb keeps, so that it slows when he is slowed. */
 fun runnerPace(s: Simulation): Double {
     val level = levelOf(s.difficulty)
-    return min(level.maxSpeed, BASE_SPEED + s.distance / level.accel) * (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0)
+    return min(level.maxSpeed, level.startSpeed + s.distance / level.accel) * (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0)
 }
 
 fun stepFollowOrb(s: Simulation, dt: Double) {
@@ -1223,7 +1223,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     } else s.foLeadHold = 0.0
     // The faster the game, the less he is allowed to come close: the orb keeps a larger gap, hurries sooner and harder, and darts from farther off.
     val lvl = levelOf(s.difficulty)
-    val fast = ((min(lvl.maxSpeed, BASE_SPEED + s.distance / lvl.accel) - BASE_SPEED) / (lvl.maxSpeed - BASE_SPEED)).coerceIn(0.0, 1.0)
+    val fast = ((min(lvl.maxSpeed, lvl.startSpeed + s.distance / lvl.accel) - lvl.startSpeed) / (lvl.maxSpeed - lvl.startSpeed)).coerceIn(0.0, 1.0)
     val catchD = FOLLOW_CATCH * (1.0 + FOLLOW_FAST_CATCH * fast)
     // Its pace: the runner's pace times a ratio that follows the gap (it hurries when he closes in, eases when he lags, within FOLLOW_RATIO_MIN..MAX),
     // breathes a little, eases into a bend, and gets a small push when nearly caught; the pace follows that through a lag and limits on its change,
