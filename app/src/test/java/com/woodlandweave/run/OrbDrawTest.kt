@@ -1,11 +1,14 @@
 package com.woodlandweave.run
 
+import com.woodlandweave.run.sim.ORB_BODY_RADIUS
 import com.woodlandweave.run.sim.Simulation
+import com.woodlandweave.run.sim.Tree
 import com.woodlandweave.run.sim.updateOrbDraw
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 class OrbDrawTest {
     private fun fresh(): Simulation = Simulation().also { it.x = 0.0; it.z = 0.0; it.fox = 0.0; it.foz = -10.0 }
@@ -36,5 +39,31 @@ class OrbDrawTest {
         updateOrbDraw(s, 1.0 / 60.0)
         assertEquals(20.0, s.foDrawX, 1e-9)
         assertEquals(-30.0, s.foDrawZ, 1e-9)
+    }
+    /**
+     * The run log "it still goes through" (a thin tree, plain WIND): the runner runs straight on, the true orb at the same pace but 30 deg off his line, so
+     * its speed relative to him is several m/s and the spring trails the true place by ~1 m sideways. The true orb passes a thin trunk with the usual
+     * berth; the DRAWN one must not be seen in the bark.
+     */
+    @Test fun theDrawnOrbIsNeverSeenInATrunkWhileTheRunnerTurnsAwayFromIt() {
+        val s = Simulation()
+        val v = 15.0; val th = Math.toRadians(30.0)
+        val vox = -v * kotlin.math.sin(th); val voz = -v * kotlin.math.cos(th)         // the orb's velocity (the runner's is (0, -v))
+        val px = 0.866; val pz = -0.5                                                  // perpendicular to it, on the side the runner's velocity leans to
+        val tT = 2.0
+        val tree = Tree(vox * tT + px * 1.3, -v + voz * tT + pz * 1.3, 0.75, "thin")   // 1.3 m from the true path: clear of any bark + the orb's radius
+        s.trees = listOf(tree)
+        var worst = 1e9
+        for (i in 0..180) {
+            val t = i / 60.0
+            s.x = 0.0; s.z = -v * t
+            s.fox = vox * t; s.foz = -v + voz * t
+            updateOrbDraw(s, 1.0 / 60.0)
+            if (t < tT - 0.3 || t > tT + 0.3) continue
+            val (cx, cz) = tree.collisionRadii
+            val ex = (s.foDrawX - tree.x) / (cx - 0.16 + ORB_BODY_RADIUS); val ez = (s.foDrawZ - tree.z) / (cz - 0.16 + ORB_BODY_RADIUS)
+            worst = minOf(worst, sqrt(ex * ex + ez * ez))
+        }
+        assertTrue("the drawn orb sank into the bark (wall share $worst)", worst >= 0.999)
     }
 }
