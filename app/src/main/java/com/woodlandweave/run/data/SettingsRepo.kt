@@ -115,7 +115,7 @@ class SettingsRepo(private val context: Context) {
             ),
             dev = DevTuning(
                 freezer = p[devKey("freezer")] ?: 100f, ghost = p[devKey("ghost")] ?: 100f,
-                shockwave = p[devKey("shockwave")] ?: 100f, boost = p[devKey("boost")] ?: 100f, dayGates = p[devKey("daygates3")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
+                shockwave = p[devKey("shockwave")] ?: 100f, boost = p[devKey("boost")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
                 blackHoles = p[devKey("blackholes")] ?: 100f, secrets = p[devKey("secrets")] ?: 100f,
             ),
             best = p[K.best] ?: 0,

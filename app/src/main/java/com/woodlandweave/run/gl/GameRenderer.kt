@@ -1034,14 +1034,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         var picked = 0
         val orbList = e.orbs
         if (slot0 == 1) {
-            val fdist = hypot(s.fox - cam.ex, s.foz - cam.ez)
-            localLightPositions[0] = s.fox.toFloat()
-            localLightPositions[1] = (groundHeight(s.fox, s.foz) + 1.15).toFloat()
-            localLightPositions[2] = s.foz.toFloat()
+            val fdist = hypot(s.foDrawX - cam.ex, s.foDrawZ - cam.ez)
+            localLightPositions[0] = s.foDrawX.toFloat()
+            localLightPositions[1] = (groundHeight(s.foDrawX, s.foDrawZ) + 1.15).toFloat()
+            localLightPositions[2] = s.foDrawZ.toFloat()
             localLightPositions[3] = baseIntensity * (1.0 + 0.5 * orbGhostAlpha(s) + 1.2 * s.foAlert + 0.14 * s.foPulse).toFloat() * (1.0 - fdist / 48.0).coerceIn(0.0, 1.0).toFloat()   // it is always ahead, a good way off: a longer reach
             val ft = Palette.followOrb
             localLightColors[0] = ft[0]; localLightColors[1] = ft[1]; localLightColors[2] = ft[2]; localLightColors[3] = lightRadius * (1f + 0.35f * s.foAlert.toFloat())   // nearly caught: the light swells
-            pickOccluders(0, s.elapsed, s.fox, s.foz, cam.ex, cam.ez)
+            pickOccluders(0, s.elapsed, s.foDrawX, s.foDrawZ, cam.ex, cam.ez)
         }
         if (lightCount > 0) for (oi in 0 until orbList.size) {
             if (orbList[oi].taken != null) continue   // a picked-up power-up gives no light
@@ -1286,7 +1286,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
 
     /** The height of the Follow orb's centre: it rises and sinks ([Visuals.OrbSphere.FOLLOW_BOB]; purely visual, the simulation has no height), and its halo follows the same bob. */
-    private fun followOrbY(s: Simulation) = groundHeight(s.fox, s.foz) + Visuals.OrbSphere.HEIGHT + sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED) * Visuals.OrbSphere.FOLLOW_BOB
+    private fun followOrbY(s: Simulation) = groundHeight(s.foDrawX, s.foDrawZ) + Visuals.OrbSphere.HEIGHT + sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED) * Visuals.OrbSphere.FOLLOW_BOB
 
     /** The power-up spheres: glass with slowly morphing, rippling veils inside (see Shaders.ORB_FS). */
     private fun drawFlowOrbs(e: GameEngine) {
@@ -1324,8 +1324,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (ck < 0.0) {
                 u3(p, "uColor", Palette.followOrb); u3(p, "uVeil", Palette.followVeil)
                 u1(p, "uInk", 1f)   // black ink flows in the red glass as well as the ripples
-                place(parent, sim.fox, py, sim.foz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
-                uploadOne(orbMesh(sim.fox, py, sim.foz), parent)
+                place(parent, sim.foDrawX, py, sim.foDrawZ, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
+                uploadOne(orbMesh(sim.foDrawX, py, sim.foDrawZ), parent)
                 u1(p, "uInk", 0f)
             } else {
                 // Caught: the orb slides apart sideways into green and purple slices ONCE and back together (one smooth out-and-in, no jitter);
@@ -1334,7 +1334,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val spread = orbCatchSpread(sim)                                                  // 0 -> 1 -> 0
                 for (i in 0 until ORB_SLICES) {
                     val off = (if (i == 0) -1.0 else 1.0) * Visuals.OrbSphere.SIZE * spread   // one sphere-radius each way: half of each copy sticks out of the orb
-                    val ox = sim.fox + rx * off; val oz = sim.foz + rz * off
+                    val ox = sim.foDrawX + rx * off; val oz = sim.foDrawZ + rz * off
                     // (a caught orb slides apart into a ghost-coloured and a shock-coloured half, each with that orb's ripples)
                     val ripple = if (spread < .08) Palette.followVeil else if (i == 0) Palette.ghostVeil else Palette.shockVeil
                     u3(p, "uColor", if (spread < .08) Palette.followOrb else if (i == 0) Palette.ghost else Palette.shock); u3(p, "uVeil", ripple)
@@ -2008,10 +2008,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val ga = orbGhostAlpha(fs)   // its last-resort slip through the trunks (see startGhostEscape): the halo swells and brightens, so it reads as an effect, not a glitch
             val spread = orbCatchSpread(fs)
             val hide = 1.0 - 0.85 * spread   // while it is slid apart its own halo is nearly out
-            bOrbHalo.add(fs.fox, py, fs.foz, v.SIZE * (1.0 + 0.6 * ga), v.SIZE * (1.0 + 0.6 * ga), Palette.followOrb, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (1.0 + 0.5 * ga) * hide, v.HEIGHT)
+            bOrbHalo.add(fs.foDrawX, py, fs.foDrawZ, v.SIZE * (1.0 + 0.6 * ga), v.SIZE * (1.0 + 0.6 * ga), Palette.followOrb, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (1.0 + 0.5 * ga) * hide, v.HEIGHT)
             if (ck >= 0.0) for (i in 0 until 2) {   // and a green and a purple glow, sliding apart and back with it
                 val off = (if (i == 0) -1.0 else 1.0) * Visuals.OrbSphere.SIZE * spread
-                bOrbHalo.add(fs.fox + cos(fs.heading) * off, py, fs.foz - sin(fs.heading) * off, v.SIZE * .8, v.SIZE * .8, if (i == 0) Palette.ghost else Palette.shock, v.ALPHA * spread * .8, v.HEIGHT)
+                bOrbHalo.add(fs.foDrawX + cos(fs.heading) * off, py, fs.foDrawZ - sin(fs.heading) * off, v.SIZE * .8, v.SIZE * .8, if (i == 0) Palette.ghost else Palette.shock, v.ALPHA * spread * .8, v.HEIGHT)
             }
         }
     }

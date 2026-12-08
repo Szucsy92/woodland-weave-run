@@ -337,8 +337,8 @@ const val GATE_CLEARING = 6.5
 const val GATE_REARM = 9.0
 const val GATE_KICK_TIME = 1.6   // the lens kick when a gate is passed (into or out of Survive)
 
-const val DAYGATE_CELL = GATE_CELL   // one cell of the day-gate lattice, in metres: the same as the survive gates'
-const val DAYGATE_CHANCE = GATE_CHANCE   // the chance that a cell holds a day gate = 100% on the slider: the same as the survive gates (3 / km²; above 1 the cells shrink, see dayGatesAround)
+const val DAYGATE_CELL = 320         // one cell of the day-gate lattice, in metres
+const val DAYGATE_CHANCE = 0.512     // the chance that a cell holds a day gate: 5 / km² (320 m cells)
 const val DAYGATE_TRIGGER = 4.1      // the dive starts as soon as the runner is this close to the middle (at the ring itself)
 const val DAYGATE_CLEARING = 14.0    // no trees within this of the middle: room on both sides of the ring
 const val DAYGATE_REARM = 12.0       // the same gate works again after the runner has been this far from it
@@ -534,7 +534,6 @@ fun dayGatesAround(x: Double, z: Double): List<DayGate> {
         if (upright.any { hypot(px - it.x, pz - it.z) < 40.0 }) continue   // never on top of a survive gate
         out += DayGate(px, pz, "d$gx:$gz")
     }
-    out.sortBy { hypot(it.x - x, it.z - z) }   // nearest first: the renderer's cap of gates drawn at once then keeps the close ones
     return out
 }
 
@@ -765,6 +764,10 @@ class Simulation {
     val foIntroSides = HashMap<String, Double>(); var foIntroDelta = 0.0; var foIntroDeltaF = 0.0
     var foIntro = false; var foKicked = false; var foIntroT = 0.0; var foLane = 0.0; var foLat0 = 0.0; var foIntroNudgeX = 0.0; var foIntroNudgeZ = 0.0; var foIntroVX = 0.0; var foIntroVZ = 0.0
     var foIntroGlide = false; var foIntroGX = 0.0; var foIntroGZ = 0.0; var foIntroGVX = 0.0; var foIntroGVZ = 0.0   // the intro orb's glide: how far it is off its nominal pass (m, world axes) and how fast that is changing, see glideIntroOrb
+    // Where the Follow/Survive orb is DRAWN (see updateOrbDraw): its offset from the runner, smoothed, so a hard push out of a trunk's berth is a short round move, not a pop.
+    var foDrawOn = false; var foDrawRX = 0.0; var foDrawRZ = 0.0; var foDrawVX = 0.0; var foDrawVZ = 0.0
+    val foDrawX: Double get() = if (foDrawOn) x + foDrawRX else fox
+    val foDrawZ: Double get() = if (foDrawOn) z + foDrawRZ else foz
     // (the intro's own state above: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right))
     var foStuckT = 0.0; var foPx = 0.0; var foPz = -FOLLOW_START   // wedge check: time and place of the last sample
     var foFrozen = false   // the orb's speed has been cut with the runner's Freezer orb
@@ -823,6 +826,7 @@ class Simulation {
         foIntroSides.clear(); foIntroDelta = 0.0; foIntroDeltaF = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0; foIntroVX = 0.0; foIntroVZ = 0.0
         foIntroGlide = false; foIntroGX = 0.0; foIntroGZ = 0.0; foIntroGVX = 0.0; foIntroGVZ = 0.0
+        foDrawOn = false; foDrawRX = 0.0; foDrawRZ = 0.0; foDrawVX = 0.0; foDrawVZ = 0.0
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
@@ -1103,6 +1107,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     if (s.mode == GameMode.FOLLOW && s.foIntro) placeIntroOrb(s, dt)   // the intro orb is placed relative to the runner, after he has moved
     // (Freeroam: the same intro whenever a gate takes the runner into Survive; outside it the call only keeps the orb off)
     if (s.mode == GameMode.SURVIVE || s.mode == GameMode.FREEROAM) placeSurviveOrb(s, dt)
+    if (followOrbShown(s)) updateOrbDraw(s, dt) else s.foDrawOn = false   // (last: after every move of the orb this step)
     if (s.mode == GameMode.FOLLOW && s.phase == Phase.RUNNING && followOrbLost(s, dt)) {
         s.phase = Phase.FALLING; s.phaseTime = 0.0      // the orb is lost
     }
@@ -1644,6 +1649,34 @@ fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
         s.foOmega += (runnerRate - s.foOmega) * (1.0 - exp(-6.0 * dt))
     }
     s.foh = h
+}
+
+private const val ORB_DRAW_W = 16.0    // the drawn orb's natural frequency (rad/s): a push of 1 m is covered in ~0.15 s, critically damped (no overshoot, no jump in speed)
+private const val ORB_DRAW_SNAP = 3.5  // a jump of more than this (m: a teleport, a dash through the wood, a new run) is not smoothed
+
+/**
+ * The orb is DRAWN at its offset from the runner ([Simulation.foDrawRX]/[Simulation.foDrawRZ]) run through a critically damped spring, not at its true place.
+ * The orb itself is steered smoothly, but where it is pushed out of a trunk's berth, or where a dodge around two trunks changes side, its true place jumps
+ * (the run log of 17:34-17:36: 0.5-1.7 m within a tenth of a second, three times plainly ugly). The offset from the runner is used because it changes slowly
+ * (the orb keeps his pace), so the spring adds a lag of only ~0.1 s x the speed it gains on him, a few decimetres, where one in the world frame would lag by metres.
+ * Only the picture: the simulation, the catch, the sound and the hint arrow use the true place. Works for the Survive orb too (the same fox/foz).
+ */
+fun updateOrbDraw(s: Simulation, dt: Double) {
+    val rx = s.fox - s.x; val rz = s.foz - s.z
+    if (!s.foDrawOn || hypot(rx - s.foDrawRX, rz - s.foDrawRZ) > ORB_DRAW_SNAP) {
+        s.foDrawOn = true; s.foDrawRX = rx; s.foDrawRZ = rz; s.foDrawVX = 0.0; s.foDrawVZ = 0.0
+        return
+    }
+    var left = dt.coerceIn(0.0, 0.1)
+    val w = ORB_DRAW_W
+    while (left > 1e-9) {
+        val h = min(left, 1.0 / 120.0)
+        left -= h
+        val ax = w * w * (rx - s.foDrawRX) - 2.0 * w * s.foDrawVX
+        val az = w * w * (rz - s.foDrawRZ) - 2.0 * w * s.foDrawVZ
+        s.foDrawVX += ax * h; s.foDrawVZ += az * h
+        s.foDrawRX += s.foDrawVX * h; s.foDrawRZ += s.foDrawVZ * h
+    }
 }
 
 private const val INTRO_GLIDE_W = 9.0     // the glide's natural frequency (rad/s): a jump of the target is covered in ~0.4 s, with no jump in speed and no overshoot (2 / 9 = 0.22 s of lag)

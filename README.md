@@ -116,6 +116,7 @@ system installer through a FileProvider (it sends you to the "install unknown ap
   march (only while the camera has not moved) and the glass mip chain. A run is never held back.
 
 ## Tests
+`OrbDrawTest` pins the drawn orb (a push of 1 m out of a trunk's berth is a round move of ~0.15 s, a teleport is not smoothed).
 `RiddlesTest` pins the shape of the riddles (name, colon, short puzzle that does not give the name away) and the deck (all shown before any repeats).
 `SimulationTest` pins the deterministic world (hash, terrain, forest layout, secrets, gates, holes) and the run rules
 (tree hits, pause / exit, day-gate dive, power-up rate). `UpdaterTest` covers tag parsing, update selection and the trusted-URL rule.
