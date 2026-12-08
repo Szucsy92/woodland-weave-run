@@ -75,7 +75,7 @@ class TouchSteerTest {
         repeat(120) { s.step(1.0, dt) }
         var v = 1.0
         repeat(6) { v = s.step(0.0, dt) }            // 0.1 s after the release
-        assertTrue("still turning: $v", v > 0.5)
+        assertTrue("still turning: $v", v > 0.4)
         repeat(180) { v = s.step(0.0, dt) }
         assertEquals(0.0, v, 1e-9)
     }
@@ -93,5 +93,26 @@ class TouchSteerTest {
         assertTrue("it does cross over", crossed)
         assertTrue("no frame jumps: $worst", worst < 0.22)
         assertTrue(prev > 0.95)
+    }
+
+    @Test fun withTheBoostOrbTheSpringIsQuickerByTheSamePace() {
+        val normal = TouchSteer(); val boosted = TouchSteer()
+        repeat(6) { normal.step(1.0, dt); boosted.step(1.0, dt, 1.35) }          // 0.1 s into a turn
+        val a = normal.step(1.0, dt); val b = boosted.step(1.0, dt, 1.35)
+        assertTrue("quicker: $a vs $b", b > a + 0.03)
+        var peak = 0.0
+        val c = TouchSteer()
+        repeat(120) { peak = maxOf(peak, c.step(1.0, dt, 1.35)) }
+        assertTrue("still no overshoot: $peak", peak <= 1.0 + 1e-9)
+    }
+
+    @Test fun releaseIsAsQuickAsTheBuildUp() {
+        val up = TouchSteer(); val down = TouchSteer()
+        repeat(120) { down.step(1.0, dt) }
+        repeat(12) { up.step(1.0, dt) }
+        val built = up.step(1.0, dt)                        // 0.22 s in: this much of the way
+        var rel = 0.0
+        repeat(12) { rel = down.step(0.0, dt) }
+        assertTrue("it has let go about as much: built $built, left $rel", abs((1 - rel) - built) < 0.08)
     }
 }

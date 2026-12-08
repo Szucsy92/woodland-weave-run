@@ -249,7 +249,7 @@ class GameEngine(
         steeringNow = when {
             lookMode && abs(touch) > 0.06 -> touch.coerceIn(-1.0, 1.0)
             // Touch steering is a spring after the finger's side and drag, not the finger itself (see TouchSteer): no jerk, no corner.
-            touchMode -> if (lookMode) { touchSteer.reset(); 0.0 } else touchSteer.step(touchTarget(touchHold, nowMs().toLong()), raw)
+            touchMode -> if (lookMode) { touchSteer.reset(); 0.0 } else touchSteer.step(touchTarget(touchHold, nowMs().toLong()), raw, if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
             else -> getSteering(false, touch, tilt)
         }
         stepSimulation(s, steeringNow, raw)

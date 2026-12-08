@@ -18,8 +18,8 @@ const val TOUCH_ANCHOR_SLACK = 1.35f   // the drag may go this far beyond full (
 const val TOUCH_HOLD_BASE = 0.25       // holding alone, on one side, leans up to this much (0..1) toward that side ...
 const val TOUCH_HOLD_RAMP_S = 0.3      // ...over this long (s); a drag takes it off again (it is gone at half a drag)
 const val TOUCH_OMEGA_UP = 16.0        // how quickly the steering follows more of it (1/s, a critically damped spring: ~0.3 s to settle)
-const val TOUCH_OMEGA_DOWN = 13.0      // ...and how quickly it lets go (a tilt comes back as fast as it goes: nearly the same)
-const val TOUCH_OMEGA_CROSS = 15.0     // ...and goes over to the other side
+const val TOUCH_OMEGA_DOWN = 16.0      // ...and how quickly it lets go: as fast as it builds up (a tilt comes back as fast as it goes)
+const val TOUCH_OMEGA_CROSS = 15.0     // ...and goes over to the other side (a full sweep from one side to the other: a touch gentler so it does not snap)
 
 /** One finger as the UI sees it: the side it went down on ([side] -1 left / +1 right), its drag from the anchor in dp (+ = right), and since when it is down. */
 class TouchHold(val side: Int, val dragDp: Float, val sinceMs: Long)
@@ -53,13 +53,16 @@ class TouchSteer {
 
     fun reset() { x = 0.0; v = 0.0 }
 
-    /** Follows [target] (-1..1) for [dt] seconds; returns the steering to use (-1..1). */
-    fun step(target: Double, dt: Double): Double {
+    /**
+     * Follows [target] (-1..1) for [dt] seconds; returns the steering to use (-1..1). [pace] is how much faster than usual the runner is going (the
+     * Boost orb: 1.35): the spring is that much quicker, so the lag costs the same distance in metres, not 35 % more of the way to a trunk.
+     */
+    fun step(target: Double, dt: Double, pace: Double = 1.0): Double {
         val omega = when {
             target * x < -1e-6 -> TOUCH_OMEGA_CROSS
             abs(target) < abs(x) -> TOUCH_OMEGA_DOWN
             else -> TOUCH_OMEGA_UP
-        }
+        } * pace.coerceIn(0.5, 2.0)
         var left = min(dt, 0.05)
         while (left > 1e-9) {
             val h = min(left, 1.0 / 240)
