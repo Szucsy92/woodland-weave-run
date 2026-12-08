@@ -1,6 +1,6 @@
 package com.woodlandweave.run
 
-import com.woodlandweave.run.input.TOUCH_DEAD_DP
+import com.woodlandweave.run.input.TOUCH_DEADZONE
 import com.woodlandweave.run.input.TOUCH_FULL_DRAG_DP
 import com.woodlandweave.run.input.TOUCH_HOLD_BASE
 import com.woodlandweave.run.input.TouchFinger
@@ -14,7 +14,7 @@ import org.junit.Test
 
 class TouchSteerTest {
     private val dt = 1.0 / 60
-    private val full = TOUCH_FULL_DRAG_DP + TOUCH_DEAD_DP
+    private val full = TOUCH_FULL_DRAG_DP
 
     @Test fun aFingerThatJustWentDownDoesNotTurnAtOnce() {
         assertEquals(0.0, touchTarget(TouchHold(-1, 0f, 1000), 1000), 1e-9)
@@ -30,8 +30,18 @@ class TouchSteerTest {
         assertEquals(-1.0, touchTarget(TouchHold(-1, -full, 0), 2000), 1e-9)   // left half, dragged left: full left
         assertEquals(1.0, touchTarget(TouchHold(1, full, 0), 2000), 1e-9)
         assertEquals(-1.0, touchTarget(TouchHold(1, -full, 0), 2000), 1e-9)
-        val quarter = TOUCH_DEAD_DP + TOUCH_FULL_DRAG_DP * 0.25f               // the lean is half gone, the drag cancels the rest: straight
-        assertEquals(0.0, touchTarget(TouchHold(-1, quarter, 0), 2000), 1e-9)
+        // the lean is half gone at the drag where lean + drag cancel out: straight
+        val g = TOUCH_HOLD_BASE / (1 + 2 * TOUCH_HOLD_BASE)
+        val cancel = (TOUCH_FULL_DRAG_DP * (TOUCH_DEADZONE + g * (1 - TOUCH_DEADZONE))).toFloat()
+        assertEquals(0.0, touchTarget(TouchHold(-1, cancel, 0), 2000), 1e-6)
+    }
+
+    @Test fun theDeadZoneIsTheTilts() {
+        val inside = (TOUCH_FULL_DRAG_DP * TOUCH_DEADZONE * 0.9).toFloat()
+        assertEquals(0.0, touchTarget(TouchHold(1, inside, 0), 0), 1e-9)             // up to 6 % of the throw: nothing (no lean at 0 s)
+        val beyond = (TOUCH_FULL_DRAG_DP * 0.5).toFloat()
+        val expected = (0.5 - TOUCH_DEADZONE) / (1 - TOUCH_DEADZONE)                  // linear after it, like the tilt
+        assertEquals(expected, touchTarget(TouchHold(1, beyond, 0), 0), 1e-6)
     }
 
     @Test fun theAnchorTrailsTheFingerSoTurningBackIsShort() {

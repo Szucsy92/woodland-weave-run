@@ -83,6 +83,7 @@ import com.woodlandweave.run.gl.FX_NEUTRAL
 import com.woodlandweave.run.gl.PerfStatus
 import com.woodlandweave.run.gl.GlassState
 import com.woodlandweave.run.gl.GameView
+import com.woodlandweave.run.input.TOUCH_ANCHOR_SLACK
 import com.woodlandweave.run.input.TOUCH_FULL_DRAG_DP
 import com.woodlandweave.run.input.TouchFinger
 import com.woodlandweave.run.input.TouchHold
@@ -202,7 +203,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                             for (e in ev.changes) {
                                 val f = fingers[e.id]
                                 if (!e.pressed) fingers.remove(e.id)
-                                else if (f != null) f.move(e.position.x, TOUCH_FULL_DRAG_DP * dp)
+                                else if (f != null) f.move(e.position.x, TOUCH_FULL_DRAG_DP * TOUCH_ANCHOR_SLACK * dp)
                                 else if (!e.previousPressed && !e.isConsumed) touchDown(e)
                             }
                             if (ev.changes.none { it.pressed }) break

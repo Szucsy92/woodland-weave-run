@@ -3,34 +3,34 @@ package com.woodlandweave.run.input
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
+import kotlin.math.sign
 
 /**
- * Touch steering, made to feel like tilting and to work with one thumb: the finger is a small joystick laid down wherever it touches. Dragging
- * right turns right, dragging left turns left, from the point where it went down, so either side of the screen steers both ways. Its start
- * side adds a quick gentle turn on holding (the left half leans left, the right half right) that melts away as the drag takes over, and the
- * anchor trails the finger once it is dragged to full: turning back needs only a short move. The result is not applied as it is: a spring follows
- * it, so it builds up and lets go smoothly (no jerk, no sharp corner).
+ * Touch steering, scaled to behave like the tilt (see updateTilt / getSteering): the finger is a small joystick laid down where it touches, as the
+ * tilt's neutral is the pose the phone was in. The drag from there is the "tilt": proportional and linear, the same 6 % dead zone, clamped at full
+ * (a little slack beyond it, as a tilt past 25 deg is still full), then followed by a spring like the hand and the sensor lag behind a tilt.
+ * Dragging right turns right, left turns left, so either side of the screen steers both ways with one thumb. The only thing a tilt does not have is
+ * a small lean toward the side a finger went down on (it fades as the drag takes over; TOUCH_HOLD_BASE = 0 switches it off).
  */
-const val TOUCH_FULL_DRAG_DP = 48f     // a drag this far (dp) from the anchor is full steering (the anchor then trails the finger)
-const val TOUCH_DEAD_DP = 2.5f           // ...the first few dp of a drag are finger wobble
-const val TOUCH_HOLD_BASE = 0.5        // holding alone, on one side, builds up to this much (0..1) toward that side ...
-const val TOUCH_HOLD_RAMP_S = 0.25     // ...over this long (s); a drag across it takes it off again (it is gone at half a drag)
+const val TOUCH_FULL_DRAG_DP = 48f     // a drag this far (dp) from the anchor is full steering (a tilt of 25 deg is full on the phone)
+const val TOUCH_DEADZONE = 0.06        // the same share of the throw the tilt ignores (getSteering: 0.06), but eased in, not a step
+const val TOUCH_ANCHOR_SLACK = 1.35    // the drag may go this far beyond full (still full steering) before the anchor trails the finger
+const val TOUCH_HOLD_BASE = 0.25       // holding alone, on one side, leans up to this much (0..1) toward that side ...
+const val TOUCH_HOLD_RAMP_S = 0.3      // ...over this long (s); a drag takes it off again (it is gone at half a drag)
 const val TOUCH_OMEGA_UP = 16.0        // how quickly the steering follows more of it (1/s, a critically damped spring: ~0.3 s to settle)
-const val TOUCH_OMEGA_DOWN = 9.0       // ...and how quickly it lets go on release (~0.5 s)
-const val TOUCH_OMEGA_CROSS = 14.0     // ...and goes over to the other side
-const val TOUCH_CURVE = 1.15           // almost linear: small amounts are a little finer, full stays full
+const val TOUCH_OMEGA_DOWN = 13.0      // ...and how quickly it lets go (a tilt comes back as fast as it goes: nearly the same)
+const val TOUCH_OMEGA_CROSS = 15.0     // ...and goes over to the other side
 
 /** One finger as the UI sees it: the side it went down on ([side] -1 left / +1 right), its drag from the anchor in dp (+ = right), and since when it is down. */
 class TouchHold(val side: Int, val dragDp: Float, val sinceMs: Long)
 
-/** The finger's anchor: where it went down, trailing the finger once it is dragged further than [fullPx] from it. */
+/** The finger's anchor: where it went down, trailing the finger once it is dragged further than [slackPx] from it. */
 class TouchFinger(val side: Int, x0: Float, val since: Long) {
     var anchor = x0; private set
     var x = x0; private set
-    fun move(nx: Float, fullPx: Float) {
+    fun move(nx: Float, slackPx: Float) {
         x = nx
-        if (x - anchor > fullPx) anchor = x - fullPx else if (anchor - x > fullPx) anchor = x + fullPx
+        if (x - anchor > slackPx) anchor = x - slackPx else if (anchor - x > slackPx) anchor = x + slackPx
     }
     fun dragDp(density: Float) = (x - anchor) / density
 }
@@ -41,8 +41,8 @@ private fun smooth01(x: Double): Double { val t = x.coerceIn(0.0, 1.0); return t
 fun touchTarget(hold: TouchHold?, nowMs: Long): Double {
     if (hold == null) return 0.0
     val heldS = max(0L, nowMs - hold.sinceMs) / 1000.0
-    val o = hold.dragDp
-    val drag = (if (o >= 0f) max(0f, o - TOUCH_DEAD_DP) else min(0f, o + TOUCH_DEAD_DP)) / TOUCH_FULL_DRAG_DP
+    val d = (hold.dragDp / TOUCH_FULL_DRAG_DP).toDouble().coerceIn(-1.0, 1.0)   // the finger's "tilt", -1..1
+    val drag = if (abs(d) < TOUCH_DEADZONE) 0.0 else sign(d) * (abs(d) - TOUCH_DEADZONE) / (1.0 - TOUCH_DEADZONE)
     val lean = hold.side * TOUCH_HOLD_BASE * smooth01(heldS / TOUCH_HOLD_RAMP_S) * (1.0 - min(1.0, abs(drag) / 0.5))
     return (lean + drag).coerceIn(-1.0, 1.0)
 }
@@ -69,6 +69,6 @@ class TouchSteer {
         }
         x = x.coerceIn(-1.0, 1.0)
         if (target == 0.0 && abs(x) < 0.01 && abs(v) < 0.05) reset()
-        return if (x < 0) -(-x).pow(TOUCH_CURVE) else x.pow(TOUCH_CURVE)
+        return x   // linear, like the tilt
     }
 }
