@@ -619,7 +619,8 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
 /**
  * A faint riddle bottom left, like the one-line mode descriptions but a little larger so it can be read: the name of a real phenomenon, a colon,
  * and a puzzle that does not say its own name. One riddle per appearance of the menu, [RIDDLE_DELAY_MS] after the menu panel has appeared:
- * it is turned in from the left like a page, a sharp edge sweeping to the right over [RIDDLE_WIPE_MS] with the text still to come blurred just ahead of it,
+ * it fades in slowly over [RIDDLE_WIPE_MS] and, at the same time, is turned in from the left like a page: a sharp edge sweeping to the right with only a narrow band of blurred
+ * text just ahead of it ([RIDDLE_SOFT]); the rest of the text is not seen at all until the edge has reached it,
  * and when it has been turned in it glitches once for [RIDDLE_GLITCH_MS], with the purple and green copies of the "tap and run!" title.
  * It stays for [RIDDLE_EVERY_MS] (31 s, one second longer than it was); only if the player lingers that long does it fade away into blur where it stands and the next
  * one turn in. It leaves the menu the same way: fading into blur over the whole awakening when a run starts ([RIDDLE_START_OUT_MS], gone just before the run),
@@ -627,14 +628,14 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
  */
 private const val RIDDLE_EVERY_MS = 31_000L
 private const val RIDDLE_DELAY_MS = 250L   // after the menu panel has appeared
-private const val RIDDLE_WIPE_MS = 1100
+private const val RIDDLE_WIPE_MS = 2800   // the sweep and the fade-in take the same time: slowly
 private const val RIDDLE_GLITCH_MS = 240   // the title's glitch: 7 % of its 3.4 s cycle
-private const val RIDDLE_OUT_MS = 350
+private const val RIDDLE_OUT_MS = 500
 private const val RIDDLE_START_OUT_MS = 1100
 private const val RIDDLE_BLUR_DP = 18f
-private const val RIDDLE_SWAP_OUT_MS = 600   // the old riddle blurs away in place, then the next one is turned in
-private const val RIDDLE_SOFT = .5f          // how far ahead of the sharp edge the blurred text still shows (of the width)
-private const val RIDDLE_EDGE = .15f         // the width of the crossfade from sharp to blurred at the edge
+private const val RIDDLE_SWAP_OUT_MS = 1000   // the old riddle blurs away in place, then the next one is turned in
+private const val RIDDLE_SOFT = .28f         // how far ahead of the sharp edge the blurred text still shows (of the width): beyond it, nothing of the text is seen
+private const val RIDDLE_EDGE = .12f         // the width of the crossfade from sharp to blurred at the edge
 
 /**
  * Width of the riddle's column in dp, [areaDp] being the width of the safe area. The menu panel is centred and as wide as the 344 dp card plus its 18 dp margins
@@ -675,7 +676,7 @@ private fun RiddleText(show: Boolean, visible: Float) {
         }
         delay(RIDDLE_DELAY_MS)
         while (true) {
-            wipe.animateTo(1f, tween(RIDDLE_WIPE_MS, easing = FastOutSlowInEasing))
+            wipe.animateTo(1f, tween(RIDDLE_WIPE_MS, easing = LinearEasing))
             glitch.snapTo(0f)
             glitch.animateTo(1f, tween(RIDDLE_GLITCH_MS, easing = LinearEasing))
             delay(RIDDLE_EVERY_MS)
@@ -709,10 +710,11 @@ private fun RiddleLine(r: Pair<String, String>, wipe: Float, gone: Float, glitch
             append(" " + r.second)
         }
     }
+    val fadeIn = wipe * wipe * (3f - 2f * wipe)         // the whole line also brightens slowly with the sweep (smoothstep)
     val e = wipe * (1f + RIDDLE_SOFT) - RIDDLE_SOFT     // the sharp edge, as a fraction of the width: -soft (nothing yet) .. 1 (all of it)
     val ink = Muted.copy(alpha = .80f)
     val shadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .60f), Offset(0f, 1f), 6f))
-    Box(modifier.blur((RIDDLE_BLUR_DP * gone).dp, BlurredEdgeTreatment.Unbounded).graphicsLayer { alpha = 1f - gone }) {
+    Box(modifier.blur((RIDDLE_BLUR_DP * gone).dp, BlurredEdgeTreatment.Unbounded).graphicsLayer { alpha = (1f - gone) * fadeIn }) {
         Box(Modifier.maskX { x -> if (x <= e) 1f else if (x >= e + RIDDLE_EDGE) 0f else 1f - (x - e) / RIDDLE_EDGE }) {
             RiddleBody(text, ink, width, shadow)
         }
