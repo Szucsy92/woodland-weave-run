@@ -46,6 +46,12 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -523,54 +529,43 @@ private fun PauseButton(hits: Int, onClick: () -> Unit) {
 private val HitRed = Color(0xFFFF4A44)
 
 /**
- * The tree hits, kept quiet: the pause button's thin outline fills in red, one side per hit (bottom, left, top, right),
- * so the fourth hit closes the frame and the next one is the last. Each side draws itself in over half a second in one
- * continuous sweep round the button, with a soft glow; no number, nothing else on the screen.
+ * The tree hits, kept quiet: the pause button's thin outline fills in red, a quarter of its length per hit (bottom, left,
+ * top, right), so the fourth hit closes the frame and the next one is the last. It is one continuous line that draws itself
+ * on round the button (no joints), with a soft glow; no number, nothing else on the screen.
  */
 @Composable
 private fun HitOutline(hits: Int, modifier: Modifier) {
     val shown = hits.coerceIn(0, 4)
-    val fill = remember { Animatable(shown.toFloat()) }   // starts at the present count: coming back from the pause menu plays nothing again
+    val fill = remember { Animatable(shown / 4f) }   // starts at the present count: coming back from the pause menu plays nothing again
     LaunchedEffect(shown) {
-        if (shown == 0) fill.snapTo(0f) else fill.animateTo(shown.toFloat(), tween(520, easing = FastOutSlowInEasing))
+        if (shown == 0) fill.snapTo(0f) else fill.animateTo(shown / 4f, tween(520, easing = FastOutSlowInEasing))
     }
     Box(modifier.drawBehind {
         val f = fill.value
         if (f <= 0.001f) return@drawBehind
-        val inset = .5.dp.toPx()   // the button's 1 dp edge is drawn inside its bounds: the red line sits exactly on it
-        val w = size.width - 2 * inset; val h = size.height - 2 * inset; val r = 10.dp.toPx() - inset
-        // One closed path from the bottom-right corner's 45 deg point: bottom, left, top, right, each side runs from corner middle to corner middle.
-        val path = androidx.compose.ui.graphics.Path().apply {
-            fun corner(x: Float, y: Float, start: Float, sweep: Float, first: Boolean = false) =
-                arcTo(androidx.compose.ui.geometry.Rect(x, y, x + 2 * r, y + 2 * r), start, sweep, first)
-            corner(w - 2 * r, h - 2 * r, 45f, 45f, true)
-            lineTo(r, h)
-            corner(0f, h - 2 * r, 90f, 90f)
-            lineTo(0f, r)
-            corner(0f, 0f, 180f, 90f)
-            lineTo(w - r, 0f)
-            corner(w - 2 * r, 0f, 270f, 90f)
-            lineTo(w, h - r)
-            corner(w - 2 * r, h - 2 * r, 0f, 45f)
+        val i = .5.dp.toPx()   // the button's 1 dp edge is drawn inside its bounds: the red line sits exactly on it
+        val r = 10.dp.toPx() - i
+        val l = i; val t = i; val rt = size.width - i; val b = size.height - i
+        // One closed path from the bottom-right corner's middle: along the bottom, up the left, along the top, down the right.
+        val path = Path().apply {
+            arcTo(Rect(rt - 2 * r, b - 2 * r, rt, b), 45f, 45f, true)
+            lineTo(l + r, b)
+            arcTo(Rect(l, b - 2 * r, l + 2 * r, b), 90f, 90f, false)
+            lineTo(l, t + r)
+            arcTo(Rect(l, t, l + 2 * r, t + 2 * r), 180f, 90f, false)
+            lineTo(rt - r, t)
+            arcTo(Rect(rt - 2 * r, t, rt, t + 2 * r), 270f, 90f, false)
+            lineTo(rt, b - r)
+            arcTo(Rect(rt - 2 * r, b - 2 * r, rt, b), 0f, 45f, false)
+            close()
         }
-        val measure = androidx.compose.ui.graphics.PathMeasure().apply { setPath(path, false) }
-        val side = measure.length / 4f
-        val seg = androidx.compose.ui.graphics.Path()
-        val layers = listOf(4.5.dp.toPx() to .17f, 2.6.dp.toPx() to .30f, 1.dp.toPx() to .55f)   // glow, glow, the line itself (as thin as the edge)
-        withTransform({ translate(inset, inset) }) {
-            for ((width, alpha) in layers) {
-                for (k in 0 until 4) {
-                    val p = (f - k).coerceIn(0f, 1f)
-                    if (p <= 0f) continue
-                    seg.reset()
-                    measure.getSegment(k * side, k * side + side * p, seg, true)
-                    drawPath(
-                        seg, HitRed.copy(alpha = alpha),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = width, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                    )
-                }
-            }
+        val line = if (f >= .999f) path else Path().also {
+            val m = PathMeasure().apply { setPath(path, false) }
+            m.getSegment(0f, m.length * f, it, true)
         }
+        // Soft glow and the line itself: the same path twice, so nothing can break between them.
+        drawPath(line, HitRed.copy(alpha = .28f), style = Stroke(3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(line, HitRed.copy(alpha = .6f), style = Stroke(1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     })
 }
 
