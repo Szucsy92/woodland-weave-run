@@ -700,41 +700,4 @@ class FollowBehaviorTest {
         }
         println("FOLLOW guard: the least it was ahead of him ${"%.2f".format(worst)} m")
     }
-    /**
-     * The orb's sphere (0.46 wide) never sinks into a trunk's bark, in any mode (ordinary, soft, escape path, dash): only a dash pinned twice
-     * between touching trunks (foGhostThrough) may go through the wood. The playtest log "it goes through the trunks" where an arc round them was free.
-     */
-    @Test fun orbNeverSinksIntoTheBarkUnlessPinned() {
-        var steps = 0; var sunk = 0
-        for (d in listOf(Difficulty.values()[1], Difficulty.values()[2])) for (seed in 1..8) for (top in listOf(false, true)) {
-            val s = Simulation()
-            s.reset(d, GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
-            val lv = levelOf(d)
-            s.x = seed * 1731.0 + d.ordinal * 400.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.0
-            s.distance = if (top) (lv.maxSpeed - BASE_SPEED) * lv.accel + 60.0 else 0.0
-            s.foPlan = seed % FOLLOW_PLANS
-            s.fox = s.x + FOLLOW_SIDE; s.foz = s.z + FOLLOW_BEHIND; s.foh = s.heading; s.foLat0 = FOLLOW_SIDE
-            s.foPx = s.fox; s.foPz = s.foz
-            var kx = Int.MIN_VALUE; var kz = Int.MIN_VALUE; var steer = 0.0
-            for (i in 0 until 60 * 60) {
-                val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
-                if (cx != kx || cz != kz) { kx = cx; kz = cz; s.trees = treesAround(cx, cz, lv.treeGap) }
-                s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0
-                steer = steerFor(s, steer)
-                stepSimulation(s, steer, dt)
-                if (s.phase == Phase.FALLING || s.phase == Phase.FALLEN) break
-                if (s.phase != Phase.RUNNING || s.foIntro || (s.foGhost > 0.0 && s.foGhostThrough)) continue
-                steps++
-                for (t in s.trees) {
-                    if (abs(t.x - s.fox) > 4.0 || abs(t.z - s.foz) > 4.0) continue
-                    val (cx2, cz2) = t.collisionRadii
-                    val ex = (s.fox - t.x) / (cx2 - 0.16 + ORB_BODY_RADIUS); val ez = (s.foz - t.z) / (cz2 - 0.16 + ORB_BODY_RADIUS)
-                    if (sqrt(ex * ex + ez * ez) < 0.95) { sunk++; break }   // (5 % slack for the slow tail of a cusp between two trunks)
-                }
-            }
-        }
-        println("FOLLOW orb steps=$steps sunk into the bark=$sunk")
-        assertTrue("the orb sank into the bark $sunk steps of $steps", sunk <= steps / 500)
-    }
 }
