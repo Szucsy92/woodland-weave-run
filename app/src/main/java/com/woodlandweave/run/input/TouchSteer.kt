@@ -12,8 +12,8 @@ import kotlin.math.pow
  * anchor trails the finger once it is dragged to full: turning back needs only a short move. The result is not applied as it is: a spring follows
  * it, so it builds up and lets go smoothly (no jerk, no sharp corner).
  */
-const val TOUCH_FULL_DRAG_DP = 55f     // a drag this far (dp) from the anchor is full steering (the anchor then trails the finger)
-const val TOUCH_DEAD_DP = 3f           // ...the first few dp of a drag are finger wobble
+const val TOUCH_FULL_DRAG_DP = 48f     // a drag this far (dp) from the anchor is full steering (the anchor then trails the finger)
+const val TOUCH_DEAD_DP = 2.5f           // ...the first few dp of a drag are finger wobble
 const val TOUCH_HOLD_BASE = 0.5        // holding alone, on one side, builds up to this much (0..1) toward that side ...
 const val TOUCH_HOLD_RAMP_S = 0.25     // ...over this long (s); a drag across it takes it off again (it is gone at half a drag)
 const val TOUCH_OMEGA_UP = 16.0        // how quickly the steering follows more of it (1/s, a critically damped spring: ~0.3 s to settle)
