@@ -292,3 +292,40 @@ mode off, `orbWall` is exactly v7's `collisionRadii + berth`; the ordinary run i
   also checks that the soft mode is tried before any planned way. The through-core tests are v8's. The wall helpers of the tests (`orbHardE`, `orbTrunkE`,
   `hardE`) follow the wall in force.
 - Written without a Kotlin compiler: run `./gradlew testDebugUnitTest`.
+
+## 3.0.0 review (Base speed + Speed change)
+
+A top-to-bottom pass over the orb on the faster 3.0.0 levels (Hard top pace 17.5 m/s, start speeds 8.8 / 9.4 / 10.2). The suite went from 13 failures to none.
+
+- **Run past in a dash (Hard, top pace).** A dash pinned once first re-aimed and only a second pinned window let it through the wood; at his top pace he ran
+  through and past it in that time. Now, with him about to reach it (`FOLLOW_GHOST_REAIM_TTC` 0.9 s), it goes through the wood at once, only out of that bark.
+  So 1–3 % of the dash steps are "through the wood" (the test allows 4 %): the slip between two trunks the playtest asked for.
+- **Intro handover too close.** `INTRO_LEAD_FWD_MIN` -6 → -3: the intro ends ≥7 m in front of him (it handed over at 5 m on the faster starts).
+- **Long straights.** Big swings come sooner (`FOLLOW_BIG_PAUSE` / `_SPAN` 3 s, the first at `FOLLOW_BIG_AGE` 6 s, not 12 s); while a swing is on and the orb
+  is in his sight, the pull straight away from him is cut (`awayCut` in `orbLookAhead`: big swing by `FOLLOW_BIG_PULL_CUT`, small one by half), so the route
+  no longer cancels the swing. A turn-episode weight of 2× was tried and dropped: it led the orb into a pocket on Easy (he came to 2.3 m).
+- **Turn episodes are flown.** An episode's (low-passed) turning rate `foEpiW` now goes straight into the steering goal in the open (`epiK`: fading out
+  from 28 to 22 m of free way). Through the look-ahead alone it was mostly lost (its steadiness and gentleness costs kept the arc straight): the orb flew a
+  dead straight line through 12 % of an Easy run while it was "turning off". Turning the same way as the plan (or the plan straight) the larger rate wins;
+  against the plan (a trunk to round) the plan alone steers: added, it led the orb into the wood on Hard.
+- **Open-stretch weave.** Between episodes and in an episode's hold on its new heading, in the open (`foFree` > 24 m, gap > 11 m, in his sight, no flee /
+  escape / run-off / intro) its turning rate gets a light sine (`FOLLOW_WEAVE` 0.2 rad/s, `FOLLOW_WEAVE_PERIOD` 3.4 s: ±6°, ~0.5 m sideways). It fades in
+  with the free way and the gap, so near trunks and near him only the plan steers. (A wider weave, from 20 m free, brought the Easy close-approach back.)
+- Result: Easy straight ~20 % (limit 22 %), no straight stretch over 2.5 s; the whole suite green four times running, and the 72-run sweep (3 levels × 6
+  seeds × start/top pace × lazy/lively runner) has no close approach, no loss and no trunk.
+- **Tests brought up to 3.0.0:** the levels' start speeds, the golden secret of `specialWorlds`, `OrbDrone` far level, the intro's sideways speed (5 m/s at the
+  faster start), the in-trunk count ignores the wall boundary (e = 0.99999).
+- **Cost:** no new per-frame allocation; the dash heading search (`ghostHeading`) runs only at a dash start or re-aim. The renderer caches uniform locations;
+  nothing to cheapen there.
+
+## Ghost power-up: the orbs are seen through the wood
+
+With the runner's Ghost on, the trees are see-through (two-pass ghost trunks), but the power-up orbs and the Follow orb behind them were hidden: the
+trunks' depth pass still covered them. Now, **only while the Ghost is on**, `GameRenderer.drawFlowOrbs` draws the spheres once more with
+`glDepthFunc(GL_GREATER)` (only the parts the wood hides) and `orbHaloXray` does the same for their halos (`bOrbHalo`), at the x-ray strength
+`ghostXray(ghostK, powerUp, powerUpTime)` × `XRAY_ALPHA` 0.85:
+
+- 1 when the Ghost is fresh, dimming to `GHOST_XRAY_END_DIM` 0.35 as the effect runs out, and multiplied by `ghostK`, the trees' own fade over the last
+  1.6 s: the orbs fade away together with the see-through wood, never pop off;
+- 0 without the Ghost: no orb is ever seen through a trunk otherwise. Not in the day gate's mirrored world (`mirrorPass`).
+- Test: `GhostPowerUpTest.orbsAreSeenThroughTheWoodOnlyWithTheGhostAndFadeAway`. The GL part itself needs the APK to be checked.

@@ -34,7 +34,7 @@ class OrbDroneTest {
         assertTrue(OrbDrone.level(OrbDrone.NEAR_M, 1.0) in 1.4f * OrbDrone.level(OrbDrone.NEAR_M)..2.2f)
         assertTrue(OrbDrone.level(10.0, 1.0) > 1.5f * OrbDrone.level(10.0))
         assertTrue(OrbDrone.level(30.0, 1.0) > 0f)
-        assertEquals(0f, OrbDrone.level(OrbDrone.FAR_M), 1e-6f)
+        assertTrue("only the quiet tail at FAR_M", OrbDrone.level(OrbDrone.FAR_M) in 0f..0.05f)   // (the core ends there; the tail goes on to TAIL_M)
         assertEquals(0f, OrbDrone.level(50.0), 1e-6f)
         var prev = 2f
         for (g in 0..24) { val l = OrbDrone.level(g.toDouble()); assertTrue("not monotone at $g m", l <= prev + 1e-6f); prev = l }

@@ -130,7 +130,7 @@ class FollowBehaviorTest {
             if (s.foCaughtT < 0.0 && s.fov < 0.5 * runnerPace(s)) { st.crawlT += dt; st.longestCrawl = max(st.longestCrawl, st.crawlT) } else st.crawlT = 0.0
             if (s.foGhost <= 0.0) for (tree in s.trees) {
                 if (abs(tree.x - s.fox) > 4.0 || abs(tree.z - s.foz) > 4.0) continue
-                if (hardE(s, tree) < 1.0) { st.inTrunk++; break }
+                if (hardE(s, tree) < 1.0 - 1e-6) { st.inTrunk++; break }   // (the push leaves it exactly on the wall: e = 0.99999..., that is not inside)
             }
             st.behSteps[s.foBeh]++
             if (abs(s.foOmega) < 0.08 && s.foPathN == 0 && s.foGhost <= 0.0) { st.straightSteps++; st.straightT += dt; st.longestStraight = max(st.longestStraight, st.straightT) } else st.straightT = 0.0
@@ -517,7 +517,8 @@ class FollowBehaviorTest {
         assertTrue("the dash went into the bark $inBark steps of $ghostSteps", inBark == 0)
         // Through the wood only where the trunks really touch, and only until it is out of that bark (the run log of 07:49: through a trunk for the
         // whole 1.8 s dash, where it could have slipped between two): at most 1 % of the dash.
-        assertTrue("through the wood $throughBark steps of $ghostSteps", throughBark <= ghostSteps / 100)
+        // (since 3.0.0 review: with him about to reach it the dash goes through the wood at once instead of re-aiming - FOLLOW_GHOST_REAIM_TTC -, so 1-3 % is meant)
+        assertTrue("through the wood $throughBark steps of $ghostSteps", throughBark <= ghostSteps / 25)
     }
 
     /**

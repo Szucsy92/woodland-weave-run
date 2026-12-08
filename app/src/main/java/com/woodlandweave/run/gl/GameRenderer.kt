@@ -32,6 +32,7 @@ import kotlin.math.tan
  */
 class GameRenderer(private val context: Context, private val engine: GameEngine) : GLSurfaceView.Renderer {
     private companion object {
+        const val XRAY_ALPHA = 0.85f   // the alpha of the see-through copy of an orb during the Ghost (its strength: ghostXray)
         const val ORB_SLICES = 2      // a caught Follow orb slides apart into two: a green one to the left and a purple one to the right
         const val CROWN_NEAR_SUBDIVISIONS = 2     // same canopy detail as the web build, close to the runner
         const val CROWN_FAR_SUBDIVISIONS = 2      // same detail at every distance: avoids a visible LOD silhouette seam
@@ -808,7 +809,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 forest()
                 // The rest of the world too, so the mirror is complete: the landmarks, the black holes and spores, the contact shadows and every
                 // sprite batch (the lights strung on the trees, snow, pollen, glows, mist). The sprites were built once, for both views.
+                mirrorPass = true
                 drawLandmarks(s, e)
+                mirrorPass = false
                 drawBlackHoles(s)
                 drawWarpSpores(s)
                 if (!feat.shadows && Gallery.shows("shadows")) {
@@ -865,6 +868,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         beginSprites()
         for (b in spriteBatches) drawSprites(b)
+        orbHaloXray(e)
 
         post.present(effectState, e.glass, pp)
     }
@@ -1288,8 +1292,39 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** The height of the Follow orb's centre: it rises and sinks ([Visuals.OrbSphere.FOLLOW_BOB]; purely visual, the simulation has no height), and its halo follows the same bob. */
     private fun followOrbY(s: Simulation) = groundHeight(s.foDrawX, s.foDrawZ) + Visuals.OrbSphere.HEIGHT + sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED) * Visuals.OrbSphere.FOLLOW_BOB
 
+    private var mirrorPass = false   // true while the day gate's mirrored world draws its landmarks: no x-ray there
+
+    /**
+     * The Ghost power-up's "x-ray": while it is on, the trees are see-through, so the power-up orbs and the Follow orb behind them are seen through the
+     * wood too (they were hidden by the trunks' depth). Only then: 0 without the Ghost. It dims as the effect runs out (from 1 to GHOST_XRAY_END_DIM over
+     * the effect) and fades away with the trees' own fade (ghostK, the last 1.6 s), so it never pops off.
+     */
+    private fun orbXray(e: GameEngine): Float = ghostXray(e.ghostK, e.sim.powerUp, e.sim.powerUpTime).toFloat()
+
+    /** The orbs' halos behind the wood during the Ghost: the same sprites once more, only where something is in front of them, at the x-ray strength. */
+    private fun orbHaloXray(e: GameEngine) {
+        val k = orbXray(e)
+        val b = bOrbHalo
+        if (k <= 0f || b.count == 0) return
+        for (i in 0 until b.count) b.data.put(i * 10 + 8, b.data.get(i * 10 + 8) * k * XRAY_ALPHA)
+        GL.glDepthFunc(GL.GL_GREATER)          // only the parts hidden behind a trunk (the visible parts are already drawn)
+        drawSprites(b)
+        GL.glDepthFunc(GL.GL_LESS)
+    }
+
     /** The power-up spheres: glass with slowly morphing, rippling veils inside (see Shaders.ORB_FS). */
     private fun drawFlowOrbs(e: GameEngine) {
+        drawFlowOrbsPass(e, 1f)
+        val k = if (!mirrorPass) orbXray(e) else 0f   // (not in the day gate's mirrored world)
+        if (k > 0f) {
+            // The Ghost's x-ray (orbXray): the spheres once more, only where the wood hides them, faded by the x-ray strength.
+            GL.glDepthFunc(GL.GL_GREATER)
+            drawFlowOrbsPass(e, k * XRAY_ALPHA)
+            GL.glDepthFunc(GL.GL_LESS)
+        }
+    }
+
+    private fun drawFlowOrbsPass(e: GameEngine, fadeMul: Float) {
         val sim = e.sim
         val follow = followOrbShown(sim)      // the red orb of the Follow mode: the same sphere, red
         var any = follow
@@ -1302,7 +1337,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         u3(p, "uCam", cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat())
         u3(p, "uFog", fog); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar); u1(p, "uEncode", encode)
         u1(p, "uT", animT.toFloat()); u1(p, "uSteps", (4 + min(feat.rank, 2)).toFloat())
-        u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f); u1(p, "uAlpha", Visuals.OrbSphere.ALPHA); u1(p, "uFade", 1f)
+        u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f); u1(p, "uAlpha", Visuals.OrbSphere.ALPHA); u1(p, "uFade", fadeMul)
         u1(p, "uInk", 0f)   // the power-up orbs have no black ink; only the Follow orb does (below)
         // Premultiplied: the veils and rim add light, the glass body darkens a little. No depth write, front faces only.
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
@@ -1312,12 +1347,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (k >= 1.0) continue
             u3(p, "uColor", orbColor(o.p.type)); u3(p, "uVeil", orbVeil(o.p.type))
             // Picked up: it swells and fades over the quarter second the engine keeps it (it used to vanish at once).
-            u1(p, "uFade", (1.0 - k).let { it * it }.toFloat())
+            u1(p, "uFade", (1.0 - k).let { it * it }.toFloat() * fadeMul)
             val py = groundHeight(o.p.x, o.p.z) + Visuals.OrbSphere.HEIGHT
             place(parent, o.p.x, py, o.p.z, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE * (1.0 + .5 * k))
             uploadOne(orbMesh(o.p.x, py, o.p.z), parent)
         }
-        u1(p, "uFade", 1f)
+        u1(p, "uFade", fadeMul)
         if (follow) {
             val py = followOrbY(sim)
             val ck = orbCatchK(sim)
@@ -1338,12 +1373,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                     // (a caught orb slides apart into a ghost-coloured and a shock-coloured half, each with that orb's ripples)
                     val ripple = if (spread < .08) Palette.followVeil else if (i == 0) Palette.ghostVeil else Palette.shockVeil
                     u3(p, "uColor", if (spread < .08) Palette.followOrb else if (i == 0) Palette.ghost else Palette.shock); u3(p, "uVeil", ripple)
-                    u1(p, "uFade", (1.0 - .35 * spread).toFloat())
+                    u1(p, "uFade", (1.0 - .35 * spread).toFloat() * fadeMul)
                     u1(p, "uInk", if (spread < .08) 1f else 0f)   // (the red orb keeps its ink until it has slid apart into the green and purple halves)
                     place(parent, ox, py, oz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                     uploadOne(orbMesh(ox, py, oz), parent)
                 }
-                u1(p, "uFade", 1f); u1(p, "uInk", 0f)
+                u1(p, "uFade", fadeMul); u1(p, "uInk", 0f)
             }
         }
         GL.glDisable(GL.GL_CULL_FACE); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
