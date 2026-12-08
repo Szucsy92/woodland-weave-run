@@ -88,6 +88,7 @@ import kotlin.math.hypot
 // oklch(0.94 .004 290), oklch(0.77 .015 290), oklch(0.36 .009 290 / .3), oklch(0.87 .01 290 / .2)
 private val TextC = Color(0xFFEBEBEE)
 private val Muted = Color(0xFFB4B3BD)
+private val RiddleName = Color(0xD9D2CDA6)   // (85 % opaque, the body is 80 %) the riddle name: Muted's lightness, a dull yellow (hue 54, saturation ~25 %), a touch brighter so the bold reads
 private val GlassC = Color(0x4D3D3C42)   // only used when no GL backdrop is available
 private val Edge = Color(0x33D4D3DA)
 private val Lit = Color(0x1AFFFFFF)
@@ -704,7 +705,14 @@ private fun RiddleText(show: Boolean, visible: Float) {
 @Composable
 private fun RiddleLine(r: Pair<String, String>, wipe: Float, gone: Float, glitch: Float, width: Dp, modifier: Modifier) {
     val density = LocalDensity.current.density
+    // The name is bold and, very faintly, a dull yellow: grey like the rest (the same lightness as Muted), leaning towards the yellow of the catch counter.
     val text = remember(r) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = RiddleName)) { append(r.first + ":") }
+            append(" " + r.second)
+        }
+    }
+    val plain = remember(r) {   // for the glitch copies: they carry their own colours
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(r.first + ":") }
             append(" " + r.second)
@@ -732,11 +740,11 @@ private fun RiddleLine(r: Pair<String, String>, wipe: Float, gone: Float, glitch
             Box(Modifier.graphicsLayer {
                 alpha = if (g < .4286f) .85f else if (g < .857f) .6f else 0f
                 translationX = (if (g < .4286f) 2f else if (g < .857f) -2f else 0f) * density
-            }) { RiddleBody(text, Color(0xFF883CDB), width, TextStyle.Default) }
+            }) { RiddleBody(plain, Color(0xFF883CDB), width, TextStyle.Default) }
             Box(Modifier.graphicsLayer {
                 alpha = if (g < .1429f) 0f else if (g < .5714f) .8f else .55f
                 translationX = (if (g < .1429f) 0f else if (g < .5714f) -2f else 2f) * density
-            }) { RiddleBody(text, Color(0xFF24D975), width, TextStyle.Default) }
+            }) { RiddleBody(plain, Color(0xFF24D975), width, TextStyle.Default) }
         }
     }
 }
