@@ -103,12 +103,13 @@ class GameEngine(
     var redMix = 0.0; private set
     var dieRef = 0.0; private set
     var ghostK = 0.0; private set
-    var lampX = 0.0; var lampY = 0.0; var lampZ = 0.0; var lampIntensity = 65.0; private set
+    var lampX = 0.0; var lampY = 0.0; var lampZ = 0.0; var lampIntensity = 53.0; private set
     var lean = 0.0; private set
     var menuLook = 0.0; private set
     var steeringNow = 0.0; private set
 
     private var lampSway = 0.0
+    private var lampK = 1.0   // the lamp's brightness factor as it is drawn: the target (flicker, waking) followed softly, so it never jumps
     private var previousPhase = Phase.MENU
     private var lastImpact = 0.0
     private var stage = SurviveStage.LIT
@@ -709,15 +710,19 @@ class GameEngine(
         c.rotZ = warpW * (sin(t * 1.1) * .12 + sin(t * 2.7) * .04) - leanAmount * .065 + bump * .12 + fall * .72 +
             waking * sin(t * 4) * .03 + (if (running) sin(s.stride * .5) * .007 else sin(t * .4) * .008)
 
-        val swayTarget = if (running) -steering * .55 else 0.0
+        val swayTarget = if (running) -steering * LAMP_SWAY else 0.0
         lampSway += (swayTarget - lampSway) * min(1.0, raw * 4)
-        val stepSway = if (running) sin(s.stride) * .09 else 0.0
+        val stepSway = if (running) sin(s.stride) * LAMP_STEP_SWAY else 0.0
         val rx = cos(vh); val rz = -sin(vh)
         lampX = c.ex + rx * (lampSway + stepSway)
         lampY = c.ey + .35 + (if (running) (sin(s.stride) * .5 + .5) * .05 else 0.0)
         lampZ = c.ez + rz * (lampSway + stepSway)
-        val flicker = if (lying) (if (sin(t * 5.7) + sin(t * 13.2) > .25) .14 else .035) else 1 - waking * .8
-        lampIntensity = 65 * flicker
+        // Lying after a fall the lamp used to blink between 14 % and 3.5 % with no way between (two fast waves, a hard threshold). Now: the same range, slower waves
+        // (3.4 and 7.1 rad/s instead of 5.7 and 13.2) through a smoothstep, then the factor itself is followed softly (~0.1 s), so waking up and the first light are soft too.
+        val wave = .5 * (sin(t * 3.4) + sin(t * 7.1))
+        val flicker = if (lying) .035 + .105 * smoothstep(wave, -.4, .7) else 1 - waking * .8
+        lampK += (flicker - lampK) * min(1.0, raw * 10)
+        lampIntensity = LAMP_INTENSITY * lampK
     }
 
     private var fallBack = 0.0; private var fallBackDone = false
@@ -815,3 +820,6 @@ private const val GALLERY_FOLLOW_CLEAR = 6.5   // no trunk this near the hoverin
 private const val GALLERY_EAR = 0.6         // the viewer's camera is farther from the orb than a runner is: the drone hears it this much nearer
 private const val GALLERY_CLEAR = 18.0      // no trunk this near the element on show (m)
 
+private const val LAMP_INTENSITY = 53.0   // the headlamp (was 65: about a fifth dimmer)
+private const val LAMP_SWAY = .40          // how far it swings sideways with the steering (m; was .55)
+private const val LAMP_STEP_SWAY = .06     // and with each stride (m; was .09)
