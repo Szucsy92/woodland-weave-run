@@ -537,7 +537,8 @@ private fun HitOutline(hits: Int, modifier: Modifier) {
     Box(modifier.drawBehind {
         val f = fill.value
         if (f <= 0.001f) return@drawBehind
-        val w = size.width; val h = size.height; val r = 10.dp.toPx()
+        val inset = .5.dp.toPx()   // the button's 1 dp edge is drawn inside its bounds: the red line sits exactly on it
+        val w = size.width - 2 * inset; val h = size.height - 2 * inset; val r = 10.dp.toPx() - inset
         // One closed path from the bottom-right corner's 45 deg point: bottom, left, top, right, each side runs from corner middle to corner middle.
         val path = androidx.compose.ui.graphics.Path().apply {
             fun corner(x: Float, y: Float, start: Float, sweep: Float, first: Boolean = false) =
@@ -555,17 +556,19 @@ private fun HitOutline(hits: Int, modifier: Modifier) {
         val measure = androidx.compose.ui.graphics.PathMeasure().apply { setPath(path, false) }
         val side = measure.length / 4f
         val seg = androidx.compose.ui.graphics.Path()
-        val layers = listOf(6.dp.toPx() to .07f, 3.5.dp.toPx() to .13f, 1.6.dp.toPx() to .85f)   // glow, glow, the line itself
-        for ((width, alpha) in layers) {
-            for (k in 0 until 4) {
-                val p = (f - k).coerceIn(0f, 1f)
-                if (p <= 0f) continue
-                seg.reset()
-                measure.getSegment(k * side, k * side + side * p, seg, true)
-                drawPath(
-                    seg, HitRed.copy(alpha = alpha),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = width, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                )
+        val layers = listOf(4.5.dp.toPx() to .07f, 2.6.dp.toPx() to .12f, 1.dp.toPx() to .55f)   // glow, glow, the line itself (as thin as the edge)
+        withTransform({ translate(inset, inset) }) {
+            for ((width, alpha) in layers) {
+                for (k in 0 until 4) {
+                    val p = (f - k).coerceIn(0f, 1f)
+                    if (p <= 0f) continue
+                    seg.reset()
+                    measure.getSegment(k * side, k * side + side * p, seg, true)
+                    drawPath(
+                        seg, HitRed.copy(alpha = alpha),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = width, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    )
+                }
             }
         }
     })
