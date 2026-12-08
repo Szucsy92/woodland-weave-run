@@ -43,6 +43,8 @@ class CameraPose {
 data class UiState(
     val phase: Phase = Phase.MENU,
     val pause: PauseState = PauseState.NONE,
+    /** Tree hits so far in this run (the pause button's outline shows them, see PauseButton). */
+    val hits: Int = 0,
     val distance: Int = 0,
     val power: PowerUpType? = null,
     val leavingPower: PowerUpType? = null,
@@ -791,6 +793,7 @@ class GameEngine(
         val next = UiState(
             phase = s.phase,
             pause = pauseUi,
+            hits = s.hits,
             distance = floor(s.distance).toInt(),
             power = activePower,
             leavingPower = leavingPower,

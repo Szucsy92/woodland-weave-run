@@ -199,7 +199,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             // (the settings panel reaches up to where the HUD is: with it open the HUD is not shown, so the two never overlap)
             if (!inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING)) Hud(ui)
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW) OrbCompass(engine)
-            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE) PauseButton(onClick = engine::pause)
+            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE) PauseButton(hits = ui.hits, onClick = engine::pause)
             val panel = when { inGallery -> null; settingsOpen -> PanelKind.SETTINGS; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
             PanelHost(
                 panel, ui, actions, updates, fxDrag, { fxDrag = it },
@@ -493,7 +493,7 @@ private fun DrawScope.orbGlow(alpha: Float, bearing: Float, halfH: Float) {
 }
 
 @Composable
-private fun PauseButton(onClick: () -> Unit) {
+private fun PauseButton(hits: Int, onClick: () -> Unit) {
     val glass = LocalGlass.current
     val density = LocalDensity.current.density
     var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -516,7 +516,59 @@ private fun PauseButton(onClick: () -> Unit) {
                 repeat(2) { Box(Modifier.size(width = 4.dp, height = 15.dp).clip(RoundedCornerShape(1.dp)).background(TextC)) }
             }
         }
+        HitOutline(hits, Modifier.align(Alignment.TopStart).size(40.dp))
     }
+}
+
+private val HitRed = Color(0xFFFF4A44)
+
+/**
+ * The tree hits, kept quiet: the pause button's thin outline fills in red, one side per hit (bottom, left, top, right),
+ * so the fourth hit closes the frame and the next one is the last. Each side draws itself in over half a second in one
+ * continuous sweep round the button, with a soft glow; no number, nothing else on the screen.
+ */
+@Composable
+private fun HitOutline(hits: Int, modifier: Modifier) {
+    val shown = hits.coerceIn(0, 4)
+    val fill = remember { Animatable(shown.toFloat()) }   // starts at the present count: coming back from the pause menu plays nothing again
+    LaunchedEffect(shown) {
+        if (shown == 0) fill.snapTo(0f) else fill.animateTo(shown.toFloat(), tween(520, easing = FastOutSlowInEasing))
+    }
+    Box(modifier.drawBehind {
+        val f = fill.value
+        if (f <= 0.001f) return@drawBehind
+        val w = size.width; val h = size.height; val r = 10.dp.toPx()
+        // One closed path from the bottom-right corner's 45 deg point: bottom, left, top, right, each side runs from corner middle to corner middle.
+        val path = androidx.compose.ui.graphics.Path().apply {
+            fun corner(x: Float, y: Float, start: Float, sweep: Float, first: Boolean = false) =
+                arcTo(androidx.compose.ui.geometry.Rect(x, y, x + 2 * r, y + 2 * r), start, sweep, first)
+            corner(w - 2 * r, h - 2 * r, 45f, 45f, true)
+            lineTo(r, h)
+            corner(0f, h - 2 * r, 90f, 90f)
+            lineTo(0f, r)
+            corner(0f, 0f, 180f, 90f)
+            lineTo(w - r, 0f)
+            corner(w - 2 * r, 0f, 270f, 90f)
+            lineTo(w, h - r)
+            corner(w - 2 * r, h - 2 * r, 0f, 45f)
+        }
+        val measure = androidx.compose.ui.graphics.PathMeasure().apply { setPath(path, false) }
+        val side = measure.length / 4f
+        val seg = androidx.compose.ui.graphics.Path()
+        val layers = listOf(6.dp.toPx() to .07f, 3.5.dp.toPx() to .13f, 1.6.dp.toPx() to .85f)   // glow, glow, the line itself
+        for ((width, alpha) in layers) {
+            for (k in 0 until 4) {
+                val p = (f - k).coerceIn(0f, 1f)
+                if (p <= 0f) continue
+                seg.reset()
+                measure.getSegment(k * side, k * side + side * p, seg, true)
+                drawPath(
+                    seg, HitRed.copy(alpha = alpha),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = width, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                )
+            }
+        }
+    })
 }
 
 /**
