@@ -211,6 +211,7 @@ const val FOLLOW_CLEAR_RETURN = 1.5  // after an escape its berth grows back to 
 // in circles (there it is the first thing tried, before a planned way out and before the dash). In it the orb's wall is the CORE of a trunk (FOLLOW_CORE of
 // its bark radius, without the runner's collision margin) plus a smaller berth: it sinks into the bark between two close trunks, never into the middle of one.
 // Every value below has a v7 twin (FOLLOW_CLEAR, FOLLOW_MARGIN, FOLLOW_GHOST_CLEAR, FOLLOW_W_GENTLE, FOLLOW_SNAP_RATE, FOLLOW_GUARD_GAP, the arcs) it moves from.
+const val ORB_BODY_RADIUS = 0.23      // the drawn orb is 0.46 wide: its centre is never nearer to the bark than this (m), whatever the mode (see orbWall)
 const val FOLLOW_CORE = 0.80          // the core of a trunk (share of its bark radius) that the orb never enters in the soft mode
 const val FOLLOW_SOFT_CLEAR = 0.45    // the hard berth outside the core in the soft mode (m)
 const val FOLLOW_SOFT_MARGIN = 0.50   // the berth outside the core it counts a way as free with in the soft mode (m)
@@ -2003,10 +2004,15 @@ fun orbGhostClear(s: Simulation): Double = orbMix(s, FOLLOW_GHOST_CLEAR, FOLLOW_
 fun orbWall(s: Simulation, tree: Tree, air: Double): Pair<Double, Double> {
     val (cx, cz) = tree.collisionRadii
     val k = s.foSoftK
-    if (k <= 0.0) return (cx + air) to (cz + air)
+    // The orb's centre never goes closer to the bark than the orb's own radius: its sphere would be seen sunk into the trunk (the playtest: it went
+    // through the trunks where it could have gone round them in an arc). Only the through mode (orbThroughWall: a dash pinned twice between trunks
+    // that really touch) may break this rule, as the very last resort.
+    val floorX = cx - PLAYER_COLLISION_RADIUS + ORB_BODY_RADIUS
+    val floorZ = cz - PLAYER_COLLISION_RADIUS + ORB_BODY_RADIUS
+    if (k <= 0.0) return max(cx + air, floorX) to max(cz + air, floorZ)
     val f = 1.0 - k * (1.0 - FOLLOW_CORE)
     val m = PLAYER_COLLISION_RADIUS * (1.0 - k)
-    return ((cx - PLAYER_COLLISION_RADIUS) * f + m + air) to ((cz - PLAYER_COLLISION_RADIUS) * f + m + air)
+    return max((cx - PLAYER_COLLISION_RADIUS) * f + m + air, floorX) to max((cz - PLAYER_COLLISION_RADIUS) * f + m + air, floorZ)
 }
 
 /** The wall of the through mode (a dash pinned twice between touching trunks): only the small core of the bark, [FOLLOW_GHOST_CORE] of its radius. */
