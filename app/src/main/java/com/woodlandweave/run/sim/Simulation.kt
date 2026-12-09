@@ -159,7 +159,11 @@ const val FOLLOW_CATCH_FX = 0.25      // (was 0.5) a catch: the orb slides apart
 const val FOLLOW_CATCH_REARM = 12.0   // after a catch it can be caught again only once the gap has been this large (m)...
 const val FOLLOW_CATCH_RUN = 6.0      // ...and once it has formed again (the lens kicks then) it runs for its life for this long (s), the Boost cap off...
 const val FOLLOW_CATCH_FAR = 14.0     // ...aiming this much farther ahead than its cruise gap (m)...
-const val FOLLOW_CATCH_SPRINT = 0.30  // ...up to this much faster than he really goes (share of his pace, the Boost orb's included)
+const val FOLLOW_CATCH_SPRINT = 0.30  // ...up to this much faster than he really goes (share of his pace, the Boost orb's included)...
+const val FOLLOW_RUNOFF_BRAKE = 2.5  // (m/s2) the run off after a catch eases down to his pace by its aim at this rate
+const val FOLLOW_FAR_DEC = 10.0      // farther than it wants to be it may brake this hard (m/s2): when his Boost ran out it went on at its boosted pace for 2 s (+8 m)
+const val FOLLOW_CATCH_MAX_GAP = 22.0 // ...but never aiming farther than this (m), and past its aim no faster than he is (4.0.1: the run log of 05:13 had it
+                                      // run off at 30 m/s - 1.3 x his boosted pace - for 2.5 s, to 34 m: lost)
 const val FOLLOW_CATCH_COOLDOWN = 3.5   // seconds before it can be nearly caught again
 const val FOLLOW_TURN_RATE = 1.5     // the fastest it turns while running (rad/s): what the runner can do himself (FREEROAM_TURN at full steering), so its arcs look like his
 const val FOLLOW_TURN_ACCEL = 2.2    // and how fast its turning rate may change (rad/s^2): arcs start and end gently, never as a kink
@@ -192,15 +196,15 @@ const val FOLLOW_POCKET_N = 3        // the third planned way out of a pocket wi
 const val FOLLOW_POCKET_WINDOW = 3.5
 const val FOLLOW_GHOST_REST = 3.0   // after a dash another one is not the first resort for this long (s): a planned way out is tried first
 const val FOLLOW_BAY_TIME = 0.3       // ...this long (s)
-const val FOLLOW_SWAY = 0.46        // the always-present sway of its steering wish (rad/s)
+const val FOLLOW_SWAY = 0.41        // the always-present sway of its steering wish (rad/s)
 const val FOLLOW_SWAY_W = 1.25       // its angular frequency (rad/s)
 const val FOLLOW_W_GENTLE = 0.9      // a gentle arc is preferred to a sharp one when both are free: dodges start early and stay curved (was none)
 const val FOLLOW_SAFE_GAP = 15.0     // from this gap (m) down the orb stops braking (bends, trunks ahead, escape paths) and starts to pick up pace; full push at FOLLOW_SAFE_GAP - 5
 const val FOLLOW_CLOSE_PUSH = 0.14   // the pace it goes faster than the runner at full push (share): the gap grows again at once, the closest he comes stays ~10 m
 const val FOLLOW_OPEN_TURN = 1.1     // the sharpest turn (rad/s) it takes while the way ahead is free (his own 90th percentile is ~1.0)
-const val FOLLOW_EPI_RATE = 0.4       // the turning wish while it turns off and back (rad/s)
-const val FOLLOW_EPI_MIN = 0.28       // the size of a turn off the course (rad, ~16 deg; x0.7 near the runner, x1.3 far from him)...
-const val FOLLOW_EPI_SPAN = 0.2      // ...up to this much more
+const val FOLLOW_EPI_RATE = 0.36      // the turning wish while it turns off and back (rad/s)
+const val FOLLOW_EPI_MIN = 0.25       // the size of a turn off the course (rad, ~16 deg; x0.7 near the runner, x1.3 far from him)...
+const val FOLLOW_EPI_SPAN = 0.18     // ...up to this much more
 const val FOLLOW_EPI_PAUSE = 3.0      // the pause between two episodes (s)...
 const val FOLLOW_EPI_PAUSE_SPAN = 4.5 // ...up to this much more
 const val FOLLOW_EPI_GAP = 19.0       // no episode starts (and a running one ends) farther from him than this (m): the orb must not be able to get lost by one
@@ -211,9 +215,9 @@ const val FOLLOW_EPI_BACK_MAX = 4.5   // the way back may take this long at most
 // where the way ahead is free far and he is not close, never in a flee, an escape or while he has the Boost orb to catch it, so it is playful, not dangerous.
 const val FOLLOW_STRAIGHT_BAND = 0.14  // it counts as going straight while its heading stays within this (rad, 8 deg) of where the count started
 const val FOLLOW_BIG_AFTER = 2.2       // ...for this long (s)
-const val FOLLOW_BIG_MIN = 0.50        // the size of a big swing (rad, 29 deg)...
-const val FOLLOW_BIG_SPAN = 0.30       // ...up to this much more (46 deg)
-const val FOLLOW_BIG_RATE = 0.60       // the turning wish while it swings off and back (rad/s; the runner's own liveliest is ~1.0)
+const val FOLLOW_BIG_MIN = 0.45        // the size of a big swing (rad, 29 deg)...
+const val FOLLOW_BIG_SPAN = 0.27       // ...up to this much more (46 deg)
+const val FOLLOW_BIG_RATE = 0.54       // the turning wish while it swings off and back (rad/s; the runner's own liveliest is ~1.0)
 const val FOLLOW_BIG_FREE = 26.0       // it starts only when the way ahead is free this far (m)
 const val FOLLOW_BIG_GAP_MIN = 12.0    // ...and the runner is at least this far behind it (m)
 const val FOLLOW_BIG_HOLD_MIN = 0.3    // it holds the new heading this long (s), plus up to FOLLOW_BIG_HOLD_SPAN far from him
@@ -221,7 +225,9 @@ const val FOLLOW_BIG_HOLD_SPAN = 0.9
 const val FOLLOW_BIG_PAUSE = 3.0       // the next big swing is not due for this long (s), plus up to FOLLOW_BIG_PAUSE_SPAN (was 4.5 + 4.0: straights of 10-13 s were left, the pause was what held it back)
 const val FOLLOW_BIG_PAUSE_SPAN = 3.0
 const val FOLLOW_BIG_AGE = 6.0         // a big swing may come this soon (s) after the start (the small episodes wait 12 s): the first long straight came before 12 s
-const val FOLLOW_WEAVE = 0.2           // the open-stretch weave: its turning rate amplitude (rad/s)
+const val FOLLOW_WEAVE = 0.18          // the open-stretch weave: its turning rate amplitude (rad/s)
+// (4.0.1: the winding is cut by ~10 %, the playtest's wish: FOLLOW_SWAY 0.46, FOLLOW_EPI_RATE 0.4, _MIN 0.28, _SPAN 0.2, FOLLOW_BIG_MIN 0.50,
+// _SPAN 0.30, _RATE 0.60, FOLLOW_WEAVE 0.2 were all taken to 0.9 x)
 const val FOLLOW_WEAVE_PERIOD = 3.4     // and its period (s)
 const val FOLLOW_BIG_PULL_CUT = 0.8    // while it swings, the pull back to "straight away from him" is cut by this share (it would cancel a 30-45 deg swing)
 const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
@@ -305,6 +311,11 @@ const val FOLLOW_LOOK1 = 1.8
 const val FOLLOW_LOOK_MAX = 34.0
 const val FOLLOW_LAG = 0.5           // a turn it picks takes this long (s) to build up (its turning rate follows with a lag): the look-ahead plays its arcs with that lag
 const val FOLLOW_MARGIN = 0.80       // the berth (m) it plans with round every trunk (the hard berth, FOLLOW_CLEAR, is a little smaller)
+const val FOLLOW_W_OPEN = 1.4        // (in an open spell) a way that keeps FOLLOW_OPEN_BERTH clear of every trunk is worth this much more than one that grazes them
+const val FOLLOW_OPEN_BERTH = 1.6    // ...the berth (x the trunk's margin wall) that counts as clear
+const val FOLLOW_OPEN_SHARE = 0.55   // the share of open spells...
+const val FOLLOW_OPEN_SPELL = 5.0    // ...each lasting this long (s)...
+const val FOLLOW_OPEN_SPAN = 5.0     // ...plus up to this much
 const val FOLLOW_W_FREE = 8.0        // what a way is worth: how far it is free (most), ...
 const val FOLLOW_W_AWAY = 1.2        // ...how little it leads back towards the runner, ...
 const val FOLLOW_W_PLAN = 0.6        // ...how well it fits the route's wish, ...
@@ -826,6 +837,7 @@ class Simulation {
     // The escape: a way out of a pocket of trunks is planned on a grid (see orbPlanEscape) and followed as a smooth curve.
     val foPathX = DoubleArray(FOLLOW_PATH_MAX); val foPathZ = DoubleArray(FOLLOW_PATH_MAX)
     var foPathErrT = 0.0; var foGhostEnd = -99.0; var foPathN = 0; var foPathI = 0; var foPathT = 0.0; var foPathTry = 0   // waypoints, the one it is heading for, seconds on the path, how roomy a way it may take (0..2)
+    var foOpenK = 0.0; var foOpenWant = 0.0; var foOpenT = 0.0; var foOpenN = 0   // the open-way taste (see FOLLOW_W_OPEN): its strength, its aim, the time to its next turn, a counter
     var foSoftT = 0.0; var foSoftK = 0.0   // the escape (soft) mode: time left (s) and how much of it is in force (0 = v7's ordinary run, 1 = the whole escape model)
     var foClear = FOLLOW_CLEAR; var foGhost = 0.0                           // its present berth round a trunk (m), and the last-resort time it may slip through trunks (s)
     var foGhostThrough = false   // the dash found the trunks touching (pinned between them): only then does it go through the wood itself
@@ -865,6 +877,7 @@ class Simulation {
         foDrawOn = false; foDrawRX = 0.0; foDrawRZ = 0.0; foDrawVX = 0.0; foDrawVZ = 0.0
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
+        foOpenK = 0.0; foOpenWant = 0.0; foOpenT = 0.0; foOpenN = 0
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
     }
@@ -1227,6 +1240,17 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // Otherwise it is off and everything is v7's. It comes in at once, it fades out over FOLLOW_SOFT_OUT.
     if (((s.foCaughtT >= 0.0 || s.foRunT > 0.0) && gap < FOLLOW_SOFT_GAP) || s.foPathN > 0 || s.foGhost > 0.0) s.foSoftT = max(s.foSoftT, FOLLOW_SOFT_HOLD)
     if (s.foSoftT > 0.0) { s.foSoftT = max(0.0, s.foSoftT - dt); s.foSoftK = 1.0 } else s.foSoftK = max(0.0, s.foSoftK - FOLLOW_SOFT_OUT * dt)
+    // The open-way taste (4.0.1, the playtest: "not into the trees every time"): for spells of FOLLOW_OPEN_SPELL..+_SPAN s it either likes the open
+    // (a way that keeps clear of the trunks is worth more: FOLLOW_W_OPEN) or does not mind threading between them, by turns; FOLLOW_OPEN_SHARE of the
+    // spells are open ones. (a fixed sequence per run from its route phase: no randomness of its own)
+    s.foOpenT -= dt
+    if (s.foOpenT <= 0.0) {
+        s.foOpenN++
+        fun h(k: Int) = (sin(s.foPhase * 7.31 + s.foOpenN * 12.9898 + k * 78.233) * 43758.5453).let { it - floor(it) }
+        s.foOpenWant = if (h(0) < FOLLOW_OPEN_SHARE) 1.0 else 0.0
+        s.foOpenT = FOLLOW_OPEN_SPELL + h(1) * FOLLOW_OPEN_SPAN
+    }
+    s.foOpenK += (s.foOpenWant - s.foOpenK) * min(1.0, dt / 1.2)
     // The Freezer orb is the runner's: it cuts his pace at once, and the Follow orb's with it (and gives it back at once when it runs out), so
     // the gap neither grows nor shrinks; it is not eased over half a second.
     val frozen = s.powerUp == PowerUpType.FREEZER
@@ -1261,7 +1285,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.foBeh == FOLLOW_WIND && gap < cruiseGap + FOLLOW_WIND_OUT -> FOLLOW_DRIFT
         else -> s.foBeh
     }
-    val gapGoalNow = if (s.foRunT > 0.0) cruiseGap + FOLLOW_CATCH_FAR   // after a catch: off, well ahead
+    val gapGoalNow = if (s.foRunT > 0.0) min(cruiseGap + FOLLOW_CATCH_FAR, FOLLOW_CATCH_MAX_GAP)   // after a catch: off, well ahead (not too far)
         else when (s.foBeh) { FOLLOW_WIND -> cruiseGap; FOLLOW_FLEE -> cruiseGap + FOLLOW_FLEE_GAP; else -> FOLLOW_DRIFT_GAP * catchD }
     // The goal glides to the new behaviour's value instead of jumping, so a change of behaviour is never a jerk in the pace.
     s.foGapGoal = if (s.foGapGoal <= 0.0) gapGoalNow else s.foGapGoal + (gapGoalNow - s.foGapGoal) * min(1.0, dt * 2.5)
@@ -1295,9 +1319,20 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.foCaughtT >= 0.0 -> runnerTrue * FOLLOW_GUARD_RATIO
         // beside or behind him (he ran past it): it hurries back in front of him along his way, whatever the gap says (see orbAwayHeading); not the
         // run off after a catch at 1.3 x his boosted pace, which, aimed aside, only carried it off faster (20 m/s, 40 m in 2.5 s in the tests)
-        regaining -> runner * max(ratio, FOLLOW_REGAIN_SPRINT).coerceAtMost(FOLLOW_REGAIN_SPRINT + 0.1)
+        // (far off - he has turned away from it - the sprint fades out to the far pace: the run log of 9 Dec, 05:13, with him turned 40 deg off, it
+        // "regained" at 1.2 x his pace from 20 m to 37 m and was lost)
+        regaining -> (FOLLOW_REGAIN_SPRINT + (1.0 - ease - FOLLOW_REGAIN_SPRINT) * smooth01((gap - FOLLOW_SAFE_GAP) / 6.0)).let { sp ->
+            runner * max(min(ratio, sp + 0.1), sp) }
         // scurrying off: against the pace he really has (with the Boost orb), so the gap really opens
-        s.foRunT > 0.0 -> runner * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0) * ratio.coerceIn(1.0, 1.0 + FOLLOW_CATCH_SPRINT)
+        // (once past its aim it eases off like anywhere else: before, the floor of 1.0 x his boosted pace held it at 23-30 m/s to 34 m)
+        // (and by the gap alone, braking in time: it goes no faster than it can come down to his pace by its aim at FOLLOW_RUNOFF_BRAKE; the gap gain
+        // and the catch's kick (foBoost) let it arrive at +7 m/s and overshoot by 8 m)
+        // (his Boost running out within the next second is foreseen: it then drops his pace by a quarter at once, and the orb came down too late)
+        s.foRunT > 0.0 -> (s.foGapGoal - gap).let { err ->
+            val rt = if (s.powerUp == PowerUpType.BOOST) runner * (1.0 + (BOOST_FAST - 1.0) * smooth01(POWERUP_DURATION - s.powerUpTime)) else runner
+            if (err > 0.0) rt + min(FOLLOW_CATCH_SPRINT * rt, sqrt(2.0 * FOLLOW_RUNOFF_BRAKE * err))
+            else rt * (1.0 - (1.0 - FOLLOW_RATIO_MIN + ease) * smooth01(-err / 3.0))
+        }
         else -> runner * ratio.coerceIn(0.7, if (catchable) FOLLOW_BOOST_RATIO else FOLLOW_RATIO_MAX + 0.08)
     }
     // No way round a trunk close ahead at this pace (every arc it can turn ends at the bark: foFree is short): it brakes as a runner would, to a pace
@@ -1318,7 +1353,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val guard = !catchable && gap < orbGuardGap(s) && aheadOfHim > -0.5
     val target2 = if (guard) max(target, runnerTrue * FOLLOW_GUARD_RATIO) else if (walled) stopV else target
     s.fov += ((target2 - s.fov) * min(1.0, dt / (if (walled || guard) 0.12 else FOLLOW_SPEED_TAU)))
-        .coerceIn(-(if (walled) FOLLOW_WALL_DEC else FOLLOW_DEC) * dt, (if (guard) FOLLOW_GUARD_ACC else FOLLOW_ACC) * dt)
+        .coerceIn(-(if (walled) FOLLOW_WALL_DEC else if (gap > s.foGapGoal + 2.0 && s.foBeh != FOLLOW_FLEE) FOLLOW_FAR_DEC else FOLLOW_DEC) * dt,
+            (if (guard) FOLLOW_GUARD_ACC else FOLLOW_ACC) * dt)
 
     // The Ghost orb is the runner's privilege: whatever power-up he has, the Follow orb never goes through a trunk.
     // Its route: the plan's slow waves, plus a quick small weave on top so that it never looks as if it ran on rails.
@@ -1467,7 +1503,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // on (a planned way had just led it into a pocket between two trunks that touch), and he 11 m back. The wedge check below needs a full window and
     // then tries a planned way first: it went on 0.5 s, he closed to 2 m, ran into the trunk and the run ended. Now, in that state, the dash comes at once.
     // (getting on means away from him: in the pocket it slid along the bark at ~10 m/s, sideways and back, which a plain distance counts as going)
-    if (s.foGhost <= 0.0 && s.foCaughtT < 0.0 && !s.foIntro && s.foFree < FOLLOW_BLOCKED && s.foStuckT > 0.1 && gap > 1e-6 &&
+    // (and on a planned way out that does not get it on: the sweep of 4.0.1 had it crawl along a 27-point way while he came from 10 m to 3.6 m)
+    if (s.foGhost <= 0.0 && s.foCaughtT < 0.0 && !s.foIntro && (s.foFree < FOLLOW_BLOCKED || s.foPathN > 0) && s.foStuckT > 0.1 && gap > 1e-6 &&
         ((s.fox - s.foPx) * (s.fox - s.x) + (s.foz - s.foPz) * (s.foz - s.z)) / gap < FOLLOW_CRAWL_RATIO * runner * s.foStuckT &&
         runnerTooNear(s, runner, FOLLOW_CORNER_TTC)) {
         startGhostEscape(s, force = true)
@@ -2170,6 +2207,9 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
         n++
     }
     var bestJ = -1e18; var bestOm = 0.0; var bestFree = len
+    // the open taste: off in a flee, an escape (soft mode) and the intro; the berth is the margin wall widened by FOLLOW_OPEN_BERTH
+    val openW = if (soft || s.foBeh == FOLLOW_FLEE || s.foIntro) 0.0 else FOLLOW_W_OPEN * s.foOpenK
+    val ob2 = FOLLOW_OPEN_BERTH * FOLLOW_OPEN_BERTH
     // A turn episode is a deliberate swing off and back: the arcs are played on with a constant turn for the whole look (up to 34 m, 2-3 s), so every
     // turning arc ended far off "away" and that cost made the straight arc win: an episode of 0.4-0.6 rad/s was never flown (straights of 10-13 s).
     // While one is on, the "away" cost is cut (the pull back and the other checks still hold it; a flee keeps it in full).
@@ -2182,6 +2222,7 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
         var x = s.fox; var z = s.foz; var h = s.foh
         var free = len
         var minC = 1.0        // (soft mode) how deep into the comfort berth the arc goes (1 = not at all): a wide pass is liked, but never at the price of a way
+        var minO = 1.0        // (open spell) how deep into the open berth it goes, up to where it is stopped
         var minE = 1.0        // how deep into a berth the arc goes (1 = it only grazes): of arcs that all end at a trunk, the one that only grazes it wins
         var stopAt = len      // (the arc is played on a few metres past its hit, to see how deep it goes)
         var k = 0
@@ -2199,6 +2240,7 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
                 val fx = ddx / q[8 * i + 2]; val fz = ddz / q[8 * i + 3]
                 val e = fx * fx + fz * fz
                 if (e < q[8 * i + 4]) { hit = true; minE = min(minE, e / q[8 * i + 4]) }
+                if (openW > 0.0 && free >= len && e < ob2) minO = min(minO, e / ob2)
                 if (soft) {
                     val gx = ddx / q[8 * i + 5]; val gz = ddz / q[8 * i + 6]
                     val c = gx * gx + gz * gz
@@ -2211,6 +2253,7 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
         val j = FOLLOW_W_FREE * min(1.0, free / len) - (FOLLOW_W_AWAY + (if (s.foBeh == FOLLOW_FLEE) FOLLOW_FLEE_AWAY else 0.0)) * awayCut * max(0.0, dev - 0.35) -
             FOLLOW_W_PLAN * abs(omc - wish) / cap - FOLLOW_W_STEADY * abs(omc - s.foGoal) / cap - (if (omc * s.foGoal < 0.0) FOLLOW_W_REVERSE * min(1.0, 2.0 * abs(s.foGoal) / cap) * min(1.0, 2.0 * abs(omc) / cap) else 0.0) - orbMix(s, FOLLOW_W_GENTLE, FOLLOW_SOFT_W_GENTLE) * (abs(omc) / cap) * (abs(omc) / cap) -
             FOLLOW_W_COMFORT * s.foSoftK * (1.0 - minC) -   // (soft mode: a wide pass is liked, a narrow one is allowed)
+            openW * (1.0 - minO) -   // (open spell: away from the trunks is liked; never more than a way is worth)
             FOLLOW_W_DEEP * (1.0 - minE)   // (the run log of 17:45: with a trunk dead ahead every arc ended at about the same metre, and the straight one won)
         if (j > bestJ) { bestJ = j; bestOm = omc; bestFree = free }
         if (abs(arcs[ci]) >= 0.7) {

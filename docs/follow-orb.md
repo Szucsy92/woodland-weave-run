@@ -351,3 +351,21 @@ orb started from its logged place) reproduced it.
   acceleration and was dropped); the tree store test tolerates the store being emptied during the calls (it depends on the tests before it).
 - The run log now carries the orb's own place and heading (`o=`, `oh=`) on every Follow line, so a stretch can be replayed exactly; and the build and the
   date-time are always recorded (see docs/run-log.md).
+
+## 4.0.1: less winding, not always into the trees, never lost after a catch (the run log of 9 Dec, 05:13)
+
+- **Lost after a catch (Hard, Boost orb).** The run off after the 2nd catch went at 1.3 x his boosted pace (30 m/s) with a floor of his boosted pace,
+  whatever the gap; the catch's kick (`foBoost`) multiplied in; when his Boost ran out it went on at its boosted pace (it slows at 5 m/s2). Then, with him
+  turned 40 deg off, it "regained" at 1.2 x his pace. 3 m → 34 m in 4 s: lost.
+  - Run off aim at most `FOLLOW_CATCH_MAX_GAP` 22 m; its pace is set by the gap alone and brakes in time: at most `FOLLOW_RUNOFF_BRAKE` 2.5 m/s2 worth
+    of closing speed above his pace (`sqrt(2·a·err)`), past its aim it eases below his pace; the end of his Boost within the next second is foreseen.
+  - Farther than it wants to be (gap > aim + 2 m, not fleeing) it may brake at `FOLLOW_FAR_DEC` 10 m/s2.
+  - The "regain" sprint fades out from `FOLLOW_SAFE_GAP` over 6 m to the far pace.
+  - Test `theRunOffAfterACatchNeverLosesIt` (Boost ending mid-run-off, none, full): under 26 m. Replay of the log: 28 m at most, then back to 21 m.
+- **Winding −10 %** (`FOLLOW_SWAY` 0.41, `FOLLOW_EPI_RATE` 0.36, `_MIN` 0.25, `_SPAN` 0.18, `FOLLOW_BIG_MIN` 0.45, `_SPAN` 0.27, `_RATE` 0.54,
+  `FOLLOW_WEAVE` 0.18). The straightness test's limit goes with it: 26 % (was 22 %).
+- **Not into the trees every time: the open-way taste.** In spells of 5–10 s (55 % of them) a way that keeps `FOLLOW_OPEN_BERTH` (1.6 x the margin
+  wall) clear of every trunk is worth up to `FOLLOW_W_OPEN` 1.4 more in the look-ahead (a free way is worth 8): it takes the open when there is one; in
+  the other spells it threads between the trunks as before. Off in a flee, an escape and the intro. The sequence is fixed per run (from its route phase).
+- **The cornered check also covers a planned way out that does not get it on** (`foPathN > 0`): the sweep had it crawl along a 27-point way while he came
+  from 10 m to 3.6 m.

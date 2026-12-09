@@ -254,7 +254,7 @@ class FollowBehaviorTest {
             var straight = 0; var all = 0; var longest = 0.0
             forEachRun(d, 1..3, 50.0, openField = false) { st, _ -> straight += st.straightSteps; all += st.steps; longest = max(longest, st.longestStraight) }
             val pct = 100.0 * straight / all.coerceAtLeast(1)
-            if (pct > 22.0) problems += "${d.name}: straight ${"%.0f".format(pct)} % of the time"
+            if (pct > 26.0) problems += "${d.name}: straight ${"%.0f".format(pct)} % of the time"   // (4.0.1: 26 %, was 22 %: the winding was cut by ~10 % on the playtest's wish)
             if (longest > 2.5) problems += "${d.name}: one straight stretch of ${"%.1f".format(longest)} s"
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
@@ -774,5 +774,32 @@ class FollowBehaviorTest {
         println("FOLLOW big swings=$bigEpisodes in ${"%.0f".format(steps / 60.0)} s of orb, longest straight ${"%.1f".format(longestStraight)} s")
         assertTrue("the orb never took a big swing", bigEpisodes >= 10)
         assertTrue("the orb went straight for ${"%.1f".format(longestStraight)} s", longestStraight <= 9.0)
+    }
+
+    /**
+     * After a catch it runs off, but never so far that it is lost (the run log of 9 Dec, 05:13, Hard: with the Boost orb it ran off at 30 m/s - 1.3 x his
+     * boosted pace - for 2.5 s, and on at 23-27 m/s once the Boost was over: 34 m, the run ended). Hard, his top pace, the Boost on for 2.5 s of the
+     * 6 s run off, open ground: the gap stays well inside FOLLOW_FAIL and ends near its run-off aim.
+     */
+    @Test fun theRunOffAfterACatchNeverLosesIt() {
+        for (boostLeft in doubleArrayOf(2.5, 0.0, POWERUP_DURATION)) {
+            val s = Simulation(); s.reset(Difficulty.HARD, GameMode.FOLLOW, Phase.MENU); beginRun(s)
+            s.phase = Phase.RUNNING; s.distance = 5000.0; s.trees = emptyList()
+            s.x = 0.0; s.z = 0.0; s.heading = 0.0
+            s.foIntro = false; s.foAge = 60.0; s.fox = 0.0; s.foz = -3.0; s.foh = 0.0; s.fov = runnerPace(s)
+            s.foRunT = FOLLOW_CATCH_RUN; s.foCatchArm = false; s.foBoost = 0.30
+            if (boostLeft > 0.0) { s.powerUp = PowerUpType.BOOST; s.powerUpTime = POWERUP_DURATION - boostLeft }
+            var maxGap = 0.0; var t = 0.0; val dt = 1.0 / 60
+            while (t < 9.0) {
+                t += dt
+                if (s.powerUp == PowerUpType.BOOST) { s.powerUpTime += dt; if (s.powerUpTime >= POWERUP_DURATION) s.powerUp = null }
+                val v = runnerPace(s) * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
+                val hh = atan2(-(s.fox - s.x), -(s.foz - s.z)); s.heading = hh   // he runs straight after it
+                s.x += -sin(hh) * v * dt; s.z += -cos(hh) * v * dt
+                stepFollowOrb(s, dt); s.foRunT = max(0.0, s.foRunT - dt)   // (the run-off clock is kept by stepSimulation)
+                maxGap = max(maxGap, hypot(s.fox - s.x, s.foz - s.z))
+            }
+            assertTrue("Boost left $boostLeft s: the run off took it to ${"%.1f".format(maxGap)} m", maxGap < FOLLOW_CATCH_MAX_GAP + 4.0)
+        }
     }
 }
