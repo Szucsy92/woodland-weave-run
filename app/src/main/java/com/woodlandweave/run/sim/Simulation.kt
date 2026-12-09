@@ -226,6 +226,8 @@ const val FOLLOW_WEAVE_PERIOD = 3.4     // and its period (s)
 const val FOLLOW_BIG_PULL_CUT = 0.8    // while it swings, the pull back to "straight away from him" is cut by this share (it would cancel a 30-45 deg swing)
 const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
 const val FOLLOW_GHOST_TTC = 0.4     // a pocket is not left by a planned way when the runner needs less than this long (s) to reach the orb: it slips straight on (the run log: planned at 8.5 m, he ran past)
+const val FOLLOW_CORNER_LINE = 2.5   // ...and when even the dash's line runs into bark this near (m), it goes through the wood at once
+const val FOLLOW_CORNER_TTC = 1.0   // cornered (way ahead blocked, hardly getting on) with him this near in time (s): the dash at once
 const val FOLLOW_GHOST_REAIM_TTC = 0.9  // a dash pinned in the bark aims again only if he needs longer than this (s) to reach it; else it goes through the wood at once
 const val FOLLOW_GHOST_SWITCH = 0.35  // ...and a way already being flown turns into the same straight dash when he gets that near
 const val FOLLOW_CATCH_REACH = 3.0   // (m) he has caught it when the gap is this small
@@ -1461,6 +1463,21 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.foPlanT = FOLLOW_REPLAN
         return s.foFree >= max(FOLLOW_SOFT_FREE, 0.75 * s.fov)
     }
+    // Cornered with him about to reach it (4.0.0, the run log "beragadt", Hard at 17.5 m/s): the way ahead blocked (free 0 m), the orb hardly getting
+    // on (a planned way had just led it into a pocket between two trunks that touch), and he 11 m back. The wedge check below needs a full window and
+    // then tries a planned way first: it went on 0.5 s, he closed to 2 m, ran into the trunk and the run ended. Now, in that state, the dash comes at once.
+    // (getting on means away from him: in the pocket it slid along the bark at ~10 m/s, sideways and back, which a plain distance counts as going)
+    if (s.foGhost <= 0.0 && s.foCaughtT < 0.0 && !s.foIntro && s.foFree < FOLLOW_BLOCKED && s.foStuckT > 0.1 && gap > 1e-6 &&
+        ((s.fox - s.foPx) * (s.fox - s.x) + (s.foz - s.foPz) * (s.foz - s.z)) / gap < FOLLOW_CRAWL_RATIO * runner * s.foStuckT &&
+        runnerTooNear(s, runner, FOLLOW_CORNER_TTC)) {
+        startGhostEscape(s, force = true)
+        // It turns to the dash's line on the spot (in the dash's glow): flying round to it at its turning rate it went on along the bark and was pinned
+        // by the next trunk (the replay of the log: a free line 25 deg off, and it stuck 1.4 m on).
+        s.foh = s.foGhostH; s.foOmega = 0.0; s.foSnap = 0.0; s.foSnapV = 0.0
+        // (with him this near there is no window to wait for: the replay of the log had the dash pinned at the very spot for another 0.3 s. When even
+        // the dash's best line runs into bark within FOLLOW_CORNER_LINE m, it goes through the wood at once; only until it is out of that bark, as any through-mode)
+        if (runnerTooNear(s, runner, FOLLOW_GHOST_REAIM_TTC) && ghostLineBlocked(s, s.foGhostH)) { s.foGhostThrough = true; s.foGhostPinN = 2 }
+    }
     // Wedged between trunks: it has hardly moved although it is going at speed. It swings off the freest way (a wide choice, even back).
     s.foStuckT += dt
     if (s.foStuckT >= FOLLOW_STUCK_CHECK * (1.0 - 0.3 * fast)) {
@@ -2369,6 +2386,22 @@ private fun startGhostEscape(s: Simulation, force: Boolean = false) {
     // (the wedge check starts afresh with the dash: before, its first window still held the slow going before the dash, it counted as pinned at once and
     // went through the wood for the whole dash; the run log of 07:49, at 980 m, through a trunk where it could have slipped between two)
     s.foGhostPinN = 0; s.foGhostOutT = 0.0; s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+}
+
+/** True when the line of a dash on [h] runs into the bark (the dash's own wall) within [FOLLOW_CORNER_LINE] m of the orb: it cannot slip out between the trunks. */
+private fun ghostLineBlocked(s: Simulation, h: Double): Boolean {
+    var d = 0.3
+    while (d <= FOLLOW_CORNER_LINE) {
+        val px = s.fox - sin(h) * d; val pz = s.foz - cos(h) * d
+        for (tree in orbTrees(s, 6.0)) {
+            val dx = px - tree.x; val dz = pz - tree.z
+            if (dx * dx + dz * dz > 9.0 || !trunkStands(s, tree)) continue
+            val (ex, ez) = orbWall(s, tree, orbGhostClear(s))
+            if ((dx / ex) * (dx / ex) + (dz / ez) * (dz / ez) < 1.0) return true
+        }
+        d += 0.3
+    }
+    return false
 }
 
 /** The heading of a dash from where the orb is now: of those near [awayBase] (never wider than FOLLOW_GHOST_SWING off [lead]), the one that goes into the least bark. */

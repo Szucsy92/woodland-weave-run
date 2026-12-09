@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
         val saveLog = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
             if (uri != null) {
                 val ok = try {
-                    contentResolver.openOutputStream(uri)?.use { it.write(runLog.text().toByteArray(Charsets.UTF_8)) } != null
+                    contentResolver.openOutputStream(uri)?.use { it.write(runLog.exportText().toByteArray(Charsets.UTF_8)) } != null
                 } catch (_: Exception) { false }
                 Toast.makeText(this, if (ok) "Run log saved" else "Could not save the run log", Toast.LENGTH_SHORT).show()
             }
@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
             setDev = { k, v -> lifecycleScope.launch { repo.setDev(k, v) } },
             audioStatus = { audio.status() },
             runLogInfo = { runLog.summary() },
-            saveRunLog = { saveLog.launch("woodland-run-log.txt") },
+            saveRunLog = { saveLog.launch(runLog.exportName()) },
             clearRunLog = { runLog.clear() },
             finish = { finish() },
             openGallery = { engine.galleryOpen("forest") },

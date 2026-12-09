@@ -45,7 +45,7 @@ class RunTrace(private val log: RunLog) {
         if (s.pause != PauseState.NONE) return
         runT += dt
         val follow = s.mode == GameMode.FOLLOW
-        if (s.hits > prevHits) { log.line("  t=${f1(runT)} HIT #${s.hits} at (${f1(s.x)}, ${f1(s.z)})" + (if (follow) " orb gap=${f1(gap(s))}" else "")); prevHits = s.hits }
+        if (s.hits > prevHits) { log.line(ev() + "HIT #${s.hits} at (${f1(s.x)}, ${f1(s.z)})" + (if (follow) " orb gap=${f1(gap(s))}" else "")); prevHits = s.hits }
         if (follow) followEvents(s)
         // His own way is recorded too (to learn from how he goes round trunks): where he is, how fast he turns, the nearest trunk within 5 m
         // ahead of him (edge distance / bearing). While a trunk is that near the lines come every 0.1 s, so that the whole dodge is on record.
@@ -75,21 +75,21 @@ class RunTrace(private val log: RunLog) {
             s.phase == Phase.MENU -> "left to the menu"
             else -> "phase ${s.phase}"
         }
-        log.line("  END t=${f1(runT)} distance=${s.distance.roundToInt()} m hits=${s.hits} reason: $why" +
+        log.line("  END t=${f1(runT)} [${log.stamp()} ${log.build()}] distance=${s.distance.roundToInt()} m hits=${s.hits} reason: $why" +
             (if (s.mode == GameMode.FOLLOW) " closest sampled orb gap=${f1(closest)} m" else ""))
         log.flush()
     }
 
     private fun followEvents(s: Simulation) {
-        if (s.foBeh != prevBeh) { if (prevBeh >= 0) log.line("  t=${f1(runT)} BEHAVIOUR ${name(prevBeh)} -> ${name(s.foBeh)} gap=${f1(gap(s))}"); prevBeh = s.foBeh }
-        if (s.foPathN > 0 && prevPath == 0) log.line("  t=${f1(runT)} ESCAPE path planned (${s.foPathN} points) gap=${f1(gap(s))}")
+        if (s.foBeh != prevBeh) { if (prevBeh >= 0) log.line(ev() + "BEHAVIOUR ${name(prevBeh)} -> ${name(s.foBeh)} gap=${f1(gap(s))}"); prevBeh = s.foBeh }
+        if (s.foPathN > 0 && prevPath == 0) log.line(ev() + "ESCAPE path planned (${s.foPathN} points) gap=${f1(gap(s))}")
         prevPath = s.foPathN
-        if (s.foGhost > 0.0 && prevGhost <= 0.0) log.line("  t=${f1(runT)} GHOST escape through the trunks gap=${f1(gap(s))}")
+        if (s.foGhost > 0.0 && prevGhost <= 0.0) log.line(ev() + "GHOST escape through the trunks gap=${f1(gap(s))}")
         prevGhost = s.foGhost
-        if (s.foKick >= 0.0 && prevKick < 0.0) log.line("  t=${f1(runT)} NEARLY CAUGHT gap=${f1(gap(s))}")
+        if (s.foKick >= 0.0 && prevKick < 0.0) log.line(ev() + "NEARLY CAUGHT gap=${f1(gap(s))}")
         prevKick = s.foKick
-        if (s.catches != prevCatches) { if (s.catches > prevCatches) log.line("  t=${f1(runT)} CAUGHT #${s.catches} (Boost orb) gap=${f1(gap(s))}"); prevCatches = s.catches }
-        if (prevIntro && !s.foIntro) log.line("  t=${f1(runT)} INTRO over, the orb is ahead (gap=${f1(gap(s))})")
+        if (s.catches != prevCatches) { if (s.catches > prevCatches) log.line(ev() + "CAUGHT #${s.catches} (Boost orb) gap=${f1(gap(s))}"); prevCatches = s.catches }
+        if (prevIntro && !s.foIntro) log.line(ev() + "INTRO over, the orb is ahead (gap=${f1(gap(s))})")
         prevIntro = s.foIntro
     }
 
@@ -110,7 +110,8 @@ class RunTrace(private val log: RunLog) {
         val tag = (if (s.foIntro) " intro" else "") + (if (toward > 0.5 && g < 30.0 && s.foGhost <= 0.0) " TOWARD" else "") +
             (if (ahead < -3.0) " BEHIND" else "") + (if (s.foPathN > 0) " esc" else "") + (if (s.foGhost > 0.0) (if (s.foGhostThrough) " ghost-through" else " ghost") else "") + (if (s.foLostT > 0.0) " far-wait" else "") + (s.powerUp?.let { " pu=${it.name}" } ?: "") + (if (s.foEpi == 1) " turn-off" else if (s.foEpi == 2) " turn-back" else "") + (if (s.foEpi != 0 && s.foEpiBig) " BIG" else "")
         return "t=${f1(runT)} d=${s.distance.roundToInt()} v=${f1(rv)} h=${deg(s.heading)} | gap=${f1(g)} ahead=${f1(ahead)} side=${f1(side)} brg=${deg(bearing)} " +
-            "ov=${f1(s.fov)}(x${"%.2f".format(if (rv > 0.0) s.fov / rv else 0.0)}) beh=${name(s.foBeh)} om=${"%+.2f".format(s.foOmega)} free=${f1(s.foFree)} hits=${s.hits}$tag"
+            "ov=${f1(s.fov)}(x${"%.2f".format(if (rv > 0.0) s.fov / rv else 0.0)}) beh=${name(s.foBeh)} om=${"%+.2f".format(s.foOmega)} free=${f1(s.foFree)} hits=${s.hits}$tag" +
+            " o=(${f1(s.fox)},${f1(s.foz)}) oh=${deg(s.foh)}"   // (the orb's own place and heading: a stretch of the log can be replayed from them)
     }
 
     private fun mine(s: Simulation): String {
@@ -132,6 +133,9 @@ class RunTrace(private val log: RunLog) {
         }
         return if (best > 5.0) "-" else "${f1(best)}/${deg(bear)}"
     }
+
+    /** The head of an event line: the run's own time and the wall-clock time ("  t=119,6 [22:08:31] "). */
+    private fun ev() = "  t=${f1(runT)} [${log.clock()}] "
 
     private fun gap(s: Simulation) = hypot(s.fox - s.x, s.foz - s.z)
     private fun name(b: Int) = when (b) { FOLLOW_WIND -> "WIND"; FOLLOW_DRIFT -> "DRIFT"; else -> "FLEE" }

@@ -329,3 +329,25 @@ trunks' depth pass still covered them. Now, **only while the Ghost is on**, `Gam
   1.6 s: the orbs fade away together with the see-through wood, never pop off;
 - 0 without the Ghost: no orb is ever seen through a trunk otherwise. Not in the day gate's mirrored world (`mirrorPass`).
 - Test: `GhostPowerUpTest.orbsAreSeenThroughTheWoodOnlyWithTheGhostAndFadeAway`. The GL part itself needs the APK to be checked.
+
+## 4.0.0: cornered with the runner a second away (the "beragadt" log)
+
+The log (Hard, 17.5 m/s, t = 119 s): a planned way out led the orb into a pocket between two trunks that touch (a 2 m and a 0.6 m trunk at 2.5 m
+from each other). The way ahead was blocked (`free` 0 m) and the orb slid along the bark (~10 m/s sideways and back, so the wedge check, which counts
+plain distance, saw it "moving"). The wedge check also needs a full window and tries a planned way first: for 0.5 s nothing happened, he closed from
+11 m to 2 m, ran into the trunk and the run ended with the 5th hit. A replay of the log (the world is deterministic: the runner's logged places, the
+orb started from its logged place) reproduced it.
+
+- **Cornered check, every step** (before the wedge check): way ahead blocked (`foFree` < `FOLLOW_BLOCKED`), getting on **away from him** slower than
+  half his pace (`FOLLOW_CRAWL_RATIO`) for 0.1 s+, and he reaches it within `FOLLOW_CORNER_TTC` 1.0 s → the dash at once (forced).
+- The cornered dash **turns to its line on the spot** (in the dash's glow): flying round to it at its turning rate it went on along the bark and was
+  pinned by the next trunk 1.4 m on (the replay).
+- With him within `FOLLOW_GHOST_REAIM_TTC` 0.9 s **and** the dash's best line blocked by bark within `FOLLOW_CORNER_LINE` 2.5 m (`ghostLineBlocked`), it
+  goes through the wood at once (only out of that bark, as any through-mode).
+- Replay of the log: the closest approach from the stuck moment 2.0 m → 6.1 m; a synthetic test of the same pocket (24 approach angles and distances):
+  never under 7.7 m. The 72-run sweep stays clean; the suite is green three times running.
+- Tests: `ghostDashGoesBetweenTrunksNotThroughThem` allows at least 15 through-steps (a few dashes are a small sample); the intro pass test allows
+  2.15 m (2.08–2.19 m in ~3 % of the random starts, where the drift to the end lane crosses his line; an attempt to widen it kinked the sideways
+  acceleration and was dropped); the tree store test tolerates the store being emptied during the calls (it depends on the tests before it).
+- The run log now carries the orb's own place and heading (`o=`, `oh=`) on every Follow line, so a stretch can be replayed exactly; and the build and the
+  date-time are always recorded (see docs/run-log.md).

@@ -83,4 +83,23 @@ class RunLogTest {
         assertTrue("about one a second: ${samples.size}", samples.size in 4..6)
         assertFalse("no orb columns outside Follow mode", log.text().contains("beh="))
     }
+
+    /** Every run says which build ran it and when: the header and the END line carry the build and the date-time, each event line the time of day, the saved file both. */
+    @Test fun buildAndDateTimeAreAlwaysRecorded() {
+        val log = RunLog().also { it.appInfo = "v4.0.0(935)" }
+        followRun(log, 8.0, endIt = true)
+        val lines = log.text().lines()
+        val dateTime = Regex("""\d{4}-\d\d-\d\d \d\d:\d\d:\d\d""")
+        assertTrue(lines.first(), lines.first().startsWith("=== RUN ") && dateTime.containsMatchIn(lines.first()) && lines.first().contains("v4.0.0(935)"))
+        val end = lines.first { it.startsWith("  END ") }
+        assertTrue(end, dateTime.containsMatchIn(end) && end.contains("v4.0.0(935)"))
+        val events = lines.filter { it.startsWith("  t=") }
+        assertTrue("there are events", events.isNotEmpty())
+        for (e in events) assertTrue(e, Regex("""^  t=\S+ \[\d\d:\d\d:\d\d\] """).containsMatchIn(e))
+        assertTrue("the orb's own place is on the Follow lines", lines.any { it.startsWith("t=") && it.contains(" o=(") && it.contains(" oh=") })
+        val saved = log.exportText()
+        assertTrue(saved.lines().first(), saved.startsWith("# ") && dateTime.containsMatchIn(saved.lines().first()) && saved.lines().first().contains("v4.0.0(935)"))
+        assertTrue(log.exportName(), Regex("""^woodland-run-log_v4\.0\.0-935_\d{4}-\d\d-\d\d_\d\d-\d\d\.txt$""").matches(log.exportName()))
+        assertEquals("build?", RunLog().build())
+    }
 }

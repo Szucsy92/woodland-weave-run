@@ -20,9 +20,17 @@ class RunLog(private val file: File? = null, private val maxChars: Int = 400_000
         try { if (file != null && file.exists()) sb.append(file.readText()) } catch (_: Exception) { /* a broken file starts a new diary */ }
     }
 
+    /** The wall-clock date and time, "2026-12-08 22:08:31": every run's header and END line carry it with the build, so a log tells which build did what when. */
+    fun stamp(): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+
+    /** The wall-clock time of day, "22:08:31": on every event line. */
+    fun clock(): String = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+
+    /** The build as the header shows it ("v4.0.0(935)"), or "build?" when the activity could not read it (the tests). */
+    fun build(): String = appInfo.ifBlank { "build?" }
+
     @Synchronized fun beginRun(header: String) {
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        sb.append("=== RUN ").append(stamp).append(' ').append(appInfo).append(' ').append(header).append('\n')
+        sb.append("=== RUN ").append(stamp()).append(' ').append(build()).append(' ').append(header).append('\n')
         trim()
     }
 
@@ -35,6 +43,15 @@ class RunLog(private val file: File? = null, private val maxChars: Int = 400_000
     }
 
     @Synchronized fun text(): String = sb.toString()
+
+    /** What "Save .txt" writes: a first line with when it was saved and by which build, then every run. */
+    @Synchronized fun exportText(): String = "# Woodland Weave Run - run log, saved ${stamp()} ${build()}, ${summary()}\n" + sb.toString()
+
+    /** The suggested name of the saved file: the build and the date-time in it ("woodland-run-log_v4.0.0-935_2026-12-08_22-10.txt"). */
+    fun exportName(): String {
+        val b = build().replace('(', '-').replace(")", "").replace(Regex("[^A-Za-z0-9._-]"), "")
+        return "woodland-run-log_${b}_${SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US).format(Date())}.txt"
+    }
 
     @Synchronized fun runs(): Int = RUN_MARK.let { m -> var n = 0; var i = sb.indexOf(m); while (i >= 0) { n++; i = sb.indexOf(m, i + m.length) }; n }
 
