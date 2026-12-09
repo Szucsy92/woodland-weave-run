@@ -601,7 +601,7 @@ class SimulationTest {
     }
 
     /**
-     * With the Boost orb the orb can be caught, counted, and only when he is near enough: (1) not caught from farther than FOLLOW_CATCH_REACH; (2) caught
+     * With the Boost orb the orb can be caught, counted, and only when he is near enough: (1) not caught from farther than FOLLOW_CATCH_GRAB; (2) caught
      * within reach (count 1, the glitch runs, the lens kicks); (3) not twice for the same catch; (4) it flees (its pace is not capped, he is not stuck to it);
      * (5) without the Boost orb it is never caught.
      */
@@ -612,6 +612,11 @@ class SimulationTest {
         val none = followAfterIntro(FOLLOW_CATCH_REACH - 0.5, null)
         stepSimulation(none, 0.0, 1.0 / 60)
         assertEquals("caught without the Boost orb", 0, none.catches)
+        // (4.0.4: a little more lenient - caught from FOLLOW_CATCH_GRAB, 3.5 m - but not from farther)
+        val grab = followAfterIntro(FOLLOW_CATCH_GRAB - 0.2, PowerUpType.BOOST); stepSimulation(grab, 0.0, 1.0 / 60)
+        assertEquals("not caught at ${FOLLOW_CATCH_GRAB - 0.2} m", 1, grab.catches)
+        val beyond = followAfterIntro(FOLLOW_CATCH_GRAB + 0.6, PowerUpType.BOOST); stepSimulation(beyond, 0.0, 1.0 / 60)
+        assertEquals("caught from ${FOLLOW_CATCH_GRAB + 0.6} m", 0, beyond.catches)
         val s = followAfterIntro(FOLLOW_CATCH_REACH - 0.5, PowerUpType.BOOST)
         stepSimulation(s, 0.0, 1.0 / 60)
         assertEquals(1, s.catches)

@@ -392,3 +392,16 @@ The top pace −5 % and a slower climb (`accel`: the metres per +1 m/s), the sta
 Hard reaches its top at ~640 m (was ~660 m); with the Boost (+30 %) 21.6 m/s (was 22.75). Why: at 17.5 m/s the Hard runs in the logs ended on 5 hits, and
 the orb, which must stay faster than him, had little room to find its way among the trunks. Tests: the levels' values; the straightness test's longest
 straight stretch 3 s (was 2.5 s: at the lower pace the same stretch of way takes longer, and the winding is 10 % less).
+
+## 4.0.4: a little more lenient near a catch (the run log of 9 Dec, 13:59)
+
+The playtest: near a catch it wound between the trunks and fled beautifully - too well: the catches came only with a crash, and it dashed (ghost) and
+bounced off the bark again and again. Loosened a little, the rest untouched:
+
+- **With the Boost on it is a bit easier to catch:** its pace cap `FOLLOW_BOOST_RATIO` 1.04 → 1.00 of his normal pace, and he has it from
+  `FOLLOW_CATCH_GRAB` 3.5 m (was 3.0).
+- **No dash then:** with the Boost on, armed, and him within `FOLLOW_CATCH_LET` 1.2 s, `startGhostEscape` does nothing: it lets itself be caught.
+- **Near a catch it likes the open** (in a flee too): the open-way taste (`FOLLOW_W_OPEN`) in full from `FOLLOW_CATCH` + 6 m inwards, and always with the
+  Boost on. Threading between the trunks with him close behind made him swerve into the trees and pocketed the orb.
+- A chase harness (40 starts per level, Boost on, 10 m behind, a bot steering straight at it): every one caught, 0.2–0.3 s sooner (Hard 1.5 → 1.3 s),
+  dashes 16 → 3. Without the Boost nothing changes: it cannot be run past (`followOrbCannotBeRunPast`), the 72-run sweep stays clean.

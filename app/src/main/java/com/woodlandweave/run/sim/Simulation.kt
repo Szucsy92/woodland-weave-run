@@ -154,7 +154,7 @@ const val FOLLOW_FAR_EASE = 0.10    // ...by this share of his pace (at 24 m it 
 const val FOLLOW_RETURN_FROM = 26.0 // ...and from this gap (m) on, nearing FOLLOW_FAIL, by this much more over 6 m: it comes back to him
 const val FOLLOW_RETURN_EASE = 0.08
 const val FOLLOW_CATCH = 7.4    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
-const val FOLLOW_BOOST_RATIO = 1.04   // while the runner has the Boost orb the Follow orb does not sprint away from him: its pace is at most this share of his normal pace (he is 35 % faster, so he can catch it)
+const val FOLLOW_BOOST_RATIO = 1.00   // while the runner has the Boost orb the Follow orb does not sprint away from him: its pace is at most this share of his normal pace (he is 30 % faster, so he can catch it; 4.0.4: 1.00, was 1.04 - a little easier to catch)
 const val FOLLOW_CATCH_FX = 0.25      // (was 0.5) a catch: the orb slides apart once in green and purple glitch and together again, for this long (s); it keeps pace with him meanwhile
 const val FOLLOW_CATCH_REARM = 12.0   // after a catch it can be caught again only once the gap has been this large (m)...
 const val FOLLOW_CATCH_RUN = 6.0      // ...and once it has formed again (the lens kicks then) it runs for its life for this long (s), the Boost cap off...
@@ -234,10 +234,12 @@ const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed
 const val FOLLOW_GHOST_TTC = 0.4     // a pocket is not left by a planned way when the runner needs less than this long (s) to reach the orb: it slips straight on (the run log: planned at 8.5 m, he ran past)
 const val FOLLOW_CORNER_LINE = 2.5   // ...and when even the dash's line runs into bark this near (m), it goes through the wood at once
 const val FOLLOW_GHOST_PAST_W = 30.0  // a dash heading that would let him run past it (see ghostHeading): its cost per share of his pace it falls short
+const val FOLLOW_CATCH_LET = 1.2    // (s) with the Boost on and him this near in time, no dash: it may be caught
 const val FOLLOW_CORNER_TTC = 1.0   // cornered (way ahead blocked, hardly getting on) with him this near in time (s): the dash at once
 const val FOLLOW_GHOST_REAIM_TTC = 0.9  // a dash pinned in the bark aims again only if he needs longer than this (s) to reach it; else it goes through the wood at once
 const val FOLLOW_GHOST_SWITCH = 0.35  // ...and a way already being flown turns into the same straight dash when he gets that near
-const val FOLLOW_CATCH_REACH = 3.0   // (m) he has caught it when the gap is this small
+const val FOLLOW_CATCH_REACH = 3.0   // (m) he is "at" it (the dash and pocket checks count from here)
+const val FOLLOW_CATCH_GRAB = 3.5    // (m) with the Boost orb he has caught it when the gap is this small (4.0.4: was the reach, 3.0 - a little more lenient)
 const val FOLLOW_GHOST_SWING = 0.7  // the dash heads at most this far (rad, ~40 deg) off the way it faces: before 1.2, which threw it 11 m sideways in the run log
 // The dash slips between two trunks that stand too close for its usual berth, never through the middle of one (the playtest: after a wedge it went
 // through a trunk, where it had been stuck it could have gone between two). Its centre stays this far outside the bark (m): the orb (0.46 wide)
@@ -1230,7 +1232,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // Caught: with the Boost orb in his hands, and near enough, he has it. Never for good: it slides apart in glitch (the renderer, foCaughtT), the lens
     // kicks, the count goes up, and the near-catch rule applies in full: it flees (a push of pace, FOLLOW_CATCH_RUN seconds without the Boost cap), and
     // it cannot be caught again before the gap has been FOLLOW_CATCH_REARM.
-    if (s.powerUp == PowerUpType.BOOST && s.foCatchArm && s.foCaughtT < 0.0 && gap < FOLLOW_CATCH_REACH) {
+    if (s.powerUp == PowerUpType.BOOST && s.foCatchArm && s.foCaughtT < 0.0 && gap < FOLLOW_CATCH_GRAB) {
         s.catches++
         s.foCaughtT = 0.0; s.foCatchArm = false   // the slide apart and together first; the lens kick and the run come when it has formed again
         // It takes his real pace at once (the jump is hidden by the glitch of the catch): before, it was still at 1.04 x his normal pace while he went
@@ -2211,7 +2213,11 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
     }
     var bestJ = -1e18; var bestOm = 0.0; var bestFree = len
     // the open taste: off in a flee, an escape (soft mode) and the intro; the berth is the margin wall widened by FOLLOW_OPEN_BERTH
-    val openW = if (soft || s.foBeh == FOLLOW_FLEE || s.foIntro) 0.0 else FOLLOW_W_OPEN * s.foOpenK
+    // (4.0.4: and near a catch - in a flee too - it likes the open in full: threading between the trunks with him close behind it made him swerve into
+    // the trees, and the orb itself was pocketed, dashed and bounced off the bark; with the Boost on, all the more: it is there to be caught)
+    val gapNow = hypot(s.fox - s.x, s.foz - s.z)
+    val nearK = if (orbCatchable(s) && s.foCatchArm) 1.0 else 1.0 - smooth01((gapNow - FOLLOW_CATCH) / 6.0)
+    val openW = if (soft || s.foIntro) 0.0 else FOLLOW_W_OPEN * max(if (s.foBeh == FOLLOW_FLEE) 0.0 else s.foOpenK, nearK)
     val ob2 = FOLLOW_OPEN_BERTH * FOLLOW_OPEN_BERTH
     // A turn episode is a deliberate swing off and back: the arcs are played on with a constant turn for the whole look (up to 34 m, 2-3 s), so every
     // turning arc ended far off "away" and that cost made the straight arc win: an episode of 0.4-0.6 rad/s was never flown (straights of 10-13 s).
@@ -2409,6 +2415,9 @@ private fun pocketAgain(s: Simulation, t: Double): Boolean {
 
 /** The last resort, which the rules ask for ("it always gets out"): for a moment the orb slips through trunks, straight away from the runner. */
 private fun startGhostEscape(s: Simulation, force: Boolean = false) {
+    // With the Boost orb in his hands and him a moment away it does not slip off through the wood: it lets itself be caught (4.0.4, the playtest: near
+    // a catch it dashed and bounced off the bark again and again, and the catches came only with a crash). It goes on its way meanwhile.
+    if (orbCatchable(s) && s.foCatchArm && s.foCaughtT < 0.0 && runnerTooNear(s, runnerPace(s) * BOOST_FAST, FOLLOW_CATCH_LET)) return
     // Just after a dash, another one is the last thing to try: a planned way out first (the run log: two dashes in a row, 7 s and ~100 m through the trees).
     // Not when he is about to reach it, though: then a planned way is what let him run into it (the test log: the rest replanned the way three
     // times in 0.5 s while he closed from 10 m to 0.4 m, it went past him and was lost behind him).
