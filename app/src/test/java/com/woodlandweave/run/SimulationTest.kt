@@ -571,7 +571,7 @@ class SimulationTest {
             for (i in 0 until 30) stepSimulation(s, 0.0, 1.0 / 60)
             return s.distance - d0
         }
-        assertEquals(1.35, metres(PowerUpType.BOOST) / metres(null), 0.02)
+        assertEquals(BOOST_FAST, metres(PowerUpType.BOOST) / metres(null), 0.02)
         assertEquals(1.0, metres(PowerUpType.GHOST) / metres(null), 0.02)
         val s = Simulation(); beginRun(s); s.distance = 300.0
         val plain = runnerPace(s)
@@ -687,7 +687,7 @@ class SimulationTest {
 
     /** The three levels: tree density, how fast the pace grows, and the top pace. */
     @Test fun levelsHaveTheirTreeDensityAndPace() {
-        for ((d, v) in listOf(Difficulty.EASY to doubleArrayOf(0.57, 155.0, 13.8, 8.8), Difficulty.NORMAL to doubleArrayOf(0.63, 120.0, 15.6, 9.4), Difficulty.HARD to doubleArrayOf(0.69, 90.0, 17.5, 10.2))) {   // (3.0.0 SpeedChange)
+        for ((d, v) in listOf(Difficulty.EASY to doubleArrayOf(0.57, 165.0, 13.2, 8.8), Difficulty.NORMAL to doubleArrayOf(0.63, 130.0, 14.8, 9.4), Difficulty.HARD to doubleArrayOf(0.69, 100.0, 16.6, 10.2))) {   // (4.0.3: top pace -5 %, a slower climb)
             assertEquals(v[0], levelOf(d).treeGap, eps); assertEquals(v[1], levelOf(d).accel, eps); assertEquals(v[2], levelOf(d).maxSpeed, eps); assertEquals(v[3], levelOf(d).startSpeed, eps)
         }
     }

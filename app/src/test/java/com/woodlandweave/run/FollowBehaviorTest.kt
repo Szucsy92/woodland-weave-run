@@ -255,7 +255,7 @@ class FollowBehaviorTest {
             forEachRun(d, 1..3, 50.0, openField = false) { st, _ -> straight += st.straightSteps; all += st.steps; longest = max(longest, st.longestStraight) }
             val pct = 100.0 * straight / all.coerceAtLeast(1)
             if (pct > 26.0) problems += "${d.name}: straight ${"%.0f".format(pct)} % of the time"   // (4.0.1: 26 %, was 22 %: the winding was cut by ~10 % on the playtest's wish)
-            if (longest > 2.5) problems += "${d.name}: one straight stretch of ${"%.1f".format(longest)} s"
+            if (longest > 3.0) problems += "${d.name}: one straight stretch of ${"%.1f".format(longest)} s"   // (4.0.3: 3 s, was 2.5: 10 % less winding, and at the lower top pace the same stretch of way takes longer)
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
@@ -773,7 +773,7 @@ class FollowBehaviorTest {
         }
         println("FOLLOW big swings=$bigEpisodes in ${"%.0f".format(steps / 60.0)} s of orb, longest straight ${"%.1f".format(longestStraight)} s")
         assertTrue("the orb never took a big swing", bigEpisodes >= 10)
-        assertTrue("the orb went straight for ${"%.1f".format(longestStraight)} s", longestStraight <= 9.0)
+        assertTrue("the orb went straight for ${"%.1f".format(longestStraight)} s", longestStraight <= 10.0)   // (4.0.1: 10 s, was 9: the winding was cut by ~10 %)
     }
 
     /**

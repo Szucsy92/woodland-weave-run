@@ -369,3 +369,26 @@ orb started from its logged place) reproduced it.
   the other spells it threads between the trunks as before. Off in a flee, an escape and the intro. The sequence is fixed per run (from its route phase).
 - **The cornered check also covers a planned way out that does not get it on** (`foPathN > 0`): the sweep had it crawl along a 27-point way while he came
   from 10 m to 3.6 m.
+
+## 4.0.2: Boost +30 %, a dash with him right behind
+
+- `BOOST_FAST` 1.35 → 1.30 (the playtest). Tests read the constant now (`SimulationTest` Boost distance, `TouchSteerTest`).
+- With the slower Boost the run-past test found a dash that started 3 m ahead of him (from an escape way) and turned to its line at its turning rate,
+  standing at the trunk it was facing for 0.3 s: he went past. Now **any** dash with him within `FOLLOW_GHOST_REAIM_TTC` turns to its line on the spot
+  and, if that line runs into bark within `FOLLOW_CORNER_LINE`, goes through the wood at once. `ghostHeading` also prices a heading that would not keep it
+  ahead of him along his way (`FOLLOW_GHOST_PAST_W`, from 10 m ahead on).
+- `theOrbSwingsBiggerAfterALongStraight`: 10 s (was 9 s), with the winding cut by 10 %.
+
+## 4.0.3: the levels' pace
+
+The top pace −5 % and a slower climb (`accel`: the metres per +1 m/s), the start paces kept:
+
+| Level | Start | Top (was) | accel (was) |
+|---|---|---|---|
+| Easy | 8.8 | 13.2 (13.8) | 165 (155) |
+| Normal | 9.4 | 14.8 (15.6) | 130 (120) |
+| Hard | 10.2 | 16.6 (17.5) | 100 (90) |
+
+Hard reaches its top at ~640 m (was ~660 m); with the Boost (+30 %) 21.6 m/s (was 22.75). Why: at 17.5 m/s the Hard runs in the logs ended on 5 hits, and
+the orb, which must stay faster than him, had little room to find its way among the trunks. Tests: the levels' values; the straightness test's longest
+straight stretch 3 s (was 2.5 s: at the lower pace the same stretch of way takes longer, and the winding is 10 % less).

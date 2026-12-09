@@ -107,7 +107,7 @@ fun ghostXray(ghostK: Double, powerUp: PowerUpType?, powerUpTime: Double): Doubl
     val left = if (powerUp == PowerUpType.GHOST) ((POWERUP_DURATION - powerUpTime) / POWERUP_DURATION).coerceIn(0.0, 1.0) else 0.0
     return ghostK.coerceAtMost(1.0) * (GHOST_XRAY_END_DIM + (1.0 - GHOST_XRAY_END_DIM) * left)
 }
-const val BOOST_FAST = 1.35    // the lemon-yellow Boost orb: +35 % on his pace (was +25 %, 1.25) (whatever it is at the moment) for POWERUP_DURATION, and the Follow orb's with him
+const val BOOST_FAST = 1.30    // the lemon-yellow Boost orb: +30 % on his pace (4.0.2; was 1.35, before that 1.25) (whatever it is at the moment) for POWERUP_DURATION, and the Follow orb's with him
 const val CLASSIC_TURN = 1.7   // Classic and Survive: how fast the heading turns at full steering (rad/s); there is no limit to the heading any more, he may go any way
 const val FREEZER_SLOW = 0.55   // the Freezer orb slows the runner to this share of his pace (and the Follow orb with him)
 const val POWERUP_GAP = 120.0
@@ -233,6 +233,7 @@ const val FOLLOW_BIG_PULL_CUT = 0.8    // while it swings, the pull back to "str
 const val FOLLOW_ESCAPE_PLAN_KEEP = 0.3   // the share of the route's low-passed turning wish that is kept when an escape ends: what built up in the pocket must not pull it back in
 const val FOLLOW_GHOST_TTC = 0.4     // a pocket is not left by a planned way when the runner needs less than this long (s) to reach the orb: it slips straight on (the run log: planned at 8.5 m, he ran past)
 const val FOLLOW_CORNER_LINE = 2.5   // ...and when even the dash's line runs into bark this near (m), it goes through the wood at once
+const val FOLLOW_GHOST_PAST_W = 30.0  // a dash heading that would let him run past it (see ghostHeading): its cost per share of his pace it falls short
 const val FOLLOW_CORNER_TTC = 1.0   // cornered (way ahead blocked, hardly getting on) with him this near in time (s): the dash at once
 const val FOLLOW_GHOST_REAIM_TTC = 0.9  // a dash pinned in the bark aims again only if he needs longer than this (s) to reach it; else it goes through the wood at once
 const val FOLLOW_GHOST_SWITCH = 0.35  // ...and a way already being flown turns into the same straight dash when he gets that near
@@ -422,9 +423,11 @@ const val WARP_EXIT_TIME = 1.4
 class Level(val treeGap: Double, val accel: Double, val maxSpeed: Double, val startSpeed: Double = BASE_SPEED)
 
 fun levelOf(d: Difficulty) = when (d) {
-    Difficulty.EASY -> Level(0.57, 155.0, 13.8, startSpeed = 8.8)
-    Difficulty.NORMAL -> Level(0.63, 120.0, 15.6, startSpeed = 9.4)
-    Difficulty.HARD -> Level(0.69, 90.0, 17.5, startSpeed = 10.2)
+    // (4.0.3: the top pace -5 % and a slower climb, the start paces kept: Easy 13.8 / 155, Normal 15.6 / 120, Hard 17.5 / 90 before - at 17.5 m/s, 22.75
+    // with the Boost, the Hard runs ended on 5 hits and the orb had little room to find a way)
+    Difficulty.EASY -> Level(0.57, 165.0, 13.2, startSpeed = 8.8)
+    Difficulty.NORMAL -> Level(0.63, 130.0, 14.8, startSpeed = 9.4)
+    Difficulty.HARD -> Level(0.69, 100.0, 16.6, startSpeed = 10.2)
 }
 
 const val BASE_SPEED = 9.4
@@ -1513,7 +1516,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.foh = s.foGhostH; s.foOmega = 0.0; s.foSnap = 0.0; s.foSnapV = 0.0
         // (with him this near there is no window to wait for: the replay of the log had the dash pinned at the very spot for another 0.3 s. When even
         // the dash's best line runs into bark within FOLLOW_CORNER_LINE m, it goes through the wood at once; only until it is out of that bark, as any through-mode)
-        if (runnerTooNear(s, runner, FOLLOW_GHOST_REAIM_TTC) && ghostLineBlocked(s, s.foGhostH)) { s.foGhostThrough = true; s.foGhostPinN = 2 }
+        if (!s.foGhostThrough && runnerTooNear(s, runner, FOLLOW_GHOST_REAIM_TTC) && ghostLineBlocked(s, s.foGhostH)) { s.foGhostThrough = true; s.foGhostPinN = 2 }
     }
     // Wedged between trunks: it has hardly moved although it is going at speed. It swings off the freest way (a wide choice, even back).
     s.foStuckT += dt
@@ -2429,6 +2432,13 @@ private fun startGhostEscape(s: Simulation, force: Boolean = false) {
     // (the wedge check starts afresh with the dash: before, its first window still held the slow going before the dash, it counted as pinned at once and
     // went through the wood for the whole dash; the run log of 07:49, at 980 m, through a trunk where it could have slipped between two)
     s.foGhostPinN = 0; s.foGhostOutT = 0.0; s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
+    // Any dash (not only a cornered one) with him a moment away: it turns to its line on the spot and, its line into bark right in front, goes through
+    // the wood at once (4.0.2: a dash from an escape way, 3 m ahead of him with the Boost, stood at the trunk for 0.3 s and he went past it)
+    // (and it turns to the dash's line on the spot: turning round to it at its rate it stood at the trunk it was facing)
+    if (runnerTooNear(s, runnerPace(s) * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0), FOLLOW_GHOST_REAIM_TTC)) {
+        s.foh = away; s.foOmega = 0.0; s.foSnap = 0.0; s.foSnapV = 0.0
+        if (ghostLineBlocked(s, away)) { s.foGhostThrough = true; s.foGhostPinN = 2 }
+    }
 }
 
 /** True when the line of a dash on [h] runs into the bark (the dash's own wall) within [FOLLOW_CORNER_LINE] m of the orb: it cannot slip out between the trunks. */
@@ -2455,11 +2465,19 @@ private fun ghostHeading(s: Simulation, lead: Double, awayBase: Double): Double 
     // 0.4 m, finer than the thinnest trunk, and from the orb's own place on, so a trunk right in front of it is seen.
     var away = awayBase; var bestCost = 1e9
     val trees = orbTrees(s, 20.0).filter { trunkStands(s, it) }
+    // With him right behind it, a dash off to the side lets him run past it (4.0.2, the run-past test with the Boost at +30 %: it dashed off 60 deg
+    // to his way, gaining 13 m/s on his way while he did 22.75, and he went by): a heading that does not keep it ahead of him along his way costs
+    // by how much it falls short, the more the nearer he is (gone from 10 m ahead on).
+    val rTrue = runnerPace(s) * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
+    val ahead0 = (s.fox - s.x) * -sin(s.heading) + (s.foz - s.z) * -cos(s.heading)
+    val pastK = if (s.foCaughtT >= 0.0 || ahead0 < 0.0) 0.0 else 1.0 - smooth01((ahead0 - 2.0) / 8.0)
+    val vDash = max(s.fov, rTrue)
     var k = -12
     while (k <= 12) {
         val h = awayBase + 0.075 * k
         if (abs(wrapPi(h - lead)) > FOLLOW_GHOST_SWING + 0.15) { k++; continue }   // never wider than the swing allows (the run log of 17:45: 70 deg off, 10 m to his side)
         var cost = 0.25 * abs(0.075 * k) / 0.15
+        if (pastK > 0.0) cost += FOLLOW_GHOST_PAST_W * pastK * max(0.0, 1.05 * rTrue - vDash * cos(wrapPi(h - s.heading))) / rTrue
         var d = 0.4
         while (d <= 16.0) {
             val px = s.fox - sin(h) * d; val pz = s.foz - cos(h) * d

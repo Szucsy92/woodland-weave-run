@@ -1,5 +1,6 @@
 package com.woodlandweave.run
 
+import com.woodlandweave.run.sim.BOOST_FAST
 import com.woodlandweave.run.input.TOUCH_DEADZONE
 import com.woodlandweave.run.input.TOUCH_FULL_DRAG_DP
 import com.woodlandweave.run.input.TOUCH_HOLD_BASE
@@ -97,12 +98,12 @@ class TouchSteerTest {
 
     @Test fun withTheBoostOrbTheSpringIsQuickerByTheSamePace() {
         val normal = TouchSteer(); val boosted = TouchSteer()
-        repeat(6) { normal.step(1.0, dt); boosted.step(1.0, dt, 1.35) }          // 0.1 s into a turn
-        val a = normal.step(1.0, dt); val b = boosted.step(1.0, dt, 1.35)
+        repeat(6) { normal.step(1.0, dt); boosted.step(1.0, dt, BOOST_FAST) }          // 0.1 s into a turn
+        val a = normal.step(1.0, dt); val b = boosted.step(1.0, dt, BOOST_FAST)
         assertTrue("quicker: $a vs $b", b > a + 0.03)
         var peak = 0.0
         val c = TouchSteer()
-        repeat(120) { peak = maxOf(peak, c.step(1.0, dt, 1.35)) }
+        repeat(120) { peak = maxOf(peak, c.step(1.0, dt, BOOST_FAST)) }
         assertTrue("still no overshoot: $peak", peak <= 1.0 + 1e-9)
     }
 
