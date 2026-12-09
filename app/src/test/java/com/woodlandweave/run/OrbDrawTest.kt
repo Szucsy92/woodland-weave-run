@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - OrbDrawTest.kt (unit test)
+ * Tests: the drawn orb's smoothing (a push out of a trunk is a round move, a teleport is not smoothed).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.sim.ORB_BODY_RADIUS

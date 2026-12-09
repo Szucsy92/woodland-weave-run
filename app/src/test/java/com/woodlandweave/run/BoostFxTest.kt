@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - BoostFxTest.kt (unit test)
+ * Tests: the Boost orb's screen effect (sharp circle in the middle, glitching edge, its envelope).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.gl.BOOST_FX_RAMP

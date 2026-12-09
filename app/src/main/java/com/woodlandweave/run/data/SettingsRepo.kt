@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - data/SettingsRepo.kt
+ * Settings and records kept in the DataStore: options, developer tuning sliders, best scores, the total of catches.
+ */
 package com.woodlandweave.run.data
 
 import android.content.Context

@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - audio/OrbDrone.kt
+ * The Follow orb's voice: a sub-bass drone synthesized into a seamless loop table, its loudness and pan following the
+ * orb's distance and bearing (pure logic tested by OrbDroneTest).
+ */
 package com.woodlandweave.run.audio
 
 import kotlin.math.PI

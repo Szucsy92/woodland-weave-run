@@ -1,9 +1,13 @@
+/*
+ * Woodland Weave Run - SimulationTest.kt (unit test)
+ * Tests: the deterministic world (hash, terrain, forest, secrets, gates, holes) and the run rules (hits, pause, power-ups,
+ * levels, Boost, catches, the Follow intro).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.sim.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI

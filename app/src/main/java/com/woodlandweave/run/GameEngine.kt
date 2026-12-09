@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - GameEngine.kt
+ * The game's heart on the Android side: the frame loop that steps the simulation, power-ups and their effects, the
+ * Survive sequence, the camera, the audio and haptic cues, the run log hooks and the UI state the Compose screens read.
+ */
 package com.woodlandweave.run
 
 import android.os.SystemClock

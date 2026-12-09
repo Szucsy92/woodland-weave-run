@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - RunLogTest.kt (unit test)
+ * Tests: the run diary and what is traced into it (lines, events, cap, build and date-time on every run).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.diag.RunLog
@@ -101,5 +105,7 @@ class RunLogTest {
         assertTrue(saved.lines().first(), saved.startsWith("# ") && dateTime.containsMatchIn(saved.lines().first()) && saved.lines().first().contains("v4.0.0(935)"))
         assertTrue(log.exportName(), Regex("""^woodland-run-log_v4\.0\.0-935_\d{4}-\d\d-\d\d_\d\d-\d\d\.txt$""").matches(log.exportName()))
         assertEquals("build?", RunLog().build())
+        // (4.0.5: the intro's lens kick as it passes him is named as such, not as a near catch)
+        assertTrue(log.text(), events.none { it.contains("NEARLY CAUGHT") && Regex("""^  t=[0-3],""").containsMatchIn(it) })
     }
 }

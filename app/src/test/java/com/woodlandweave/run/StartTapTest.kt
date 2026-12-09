@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - StartTapTest.kt (unit test)
+ * Tests: which taps on the menu start a run (beside the panel yes, above / below / the edges no).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.ui.startTapZone

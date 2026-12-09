@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - input/TiltSensor.kt
+ * Tilt steering: the gravity sensor read into a screen-right component (no gimbal flip), handed to the calibration.
+ */
 package com.woodlandweave.run.input
 
 import android.content.Context

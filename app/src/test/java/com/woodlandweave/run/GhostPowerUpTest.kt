@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - GhostPowerUpTest.kt (unit test)
+ * Tests: the Ghost power-up (through the trunks, not running out inside one) and the orbs' x-ray through the wood.
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.sim.*

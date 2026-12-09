@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - gl/GlassState.kt
+ * The glass panels of the UI: Compose publishes where they are (dp), the effect shader blurs, tints and shades the
+ * scene behind them (the web build's backdrop-filter).
+ */
 package com.woodlandweave.run.gl
 
 import java.util.concurrent.atomic.AtomicReferenceArray

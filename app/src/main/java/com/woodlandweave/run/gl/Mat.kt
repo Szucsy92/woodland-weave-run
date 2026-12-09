@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - gl/Mat.kt
+ * Column-major 4x4 matrix helpers that mirror three.js Euler composition (XYZ and YXZ orders).
+ */
 package com.woodlandweave.run.gl
 
 import kotlin.math.cos

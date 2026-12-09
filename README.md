@@ -42,30 +42,58 @@ one turn in. When you tap, it fades out in a blur through the whole awakening, g
 (beside it in landscape, under it in portrait). They are not hints. They are there to make you wonder.
 
 - **Déjà vu:** You swear you have stood on this very spot, yet the memory will not come, however hard you reach for it.
-- **Claustrophobia:** The sky is still up there somewhere, but the walls lean closer and every way out is the same wall.
-- **Paradox:** You can see it standing right there, and it could not possibly be.
-- **Fugue state:** You arrived running, and no one can tell you from where.
-- **Pareidolia:** The trunks have eyes tonight, and the forest looks back.
-- **Apophenia:** A message in the fog, a pattern in the bark, and not one of them meant for you.
-- **Liminal space:** A place made for passing through, that has quietly forgotten where it was going.
-- **Jamais vu:** Every tree is familiar, every word is known, and still none of it is yours.
-- **Uncanny valley:** Almost right is the worst kind of wrong.
 - **Ouroboros:** Follow it far enough and you find it was following you.
 - **Nyctophobia:** The dark is only the absence of light, so why does it feel like it is breathing?
-- **Hypnagogia:** Between waking and sleep, the trunks lean in and whisper in your own voice.
-- **Will-o'-the-wisp:** A small light that leads travellers on, and never once says where.
-- **Vertigo:** The ground is exactly where it always was; only you have forgotten how to trust it.
+- **Fugue state:** You arrived running, and no one can tell you from where.
+- **Zeno's paradox:** Half the way to the light, then half of what is left: by every count you never arrive. And yet.
+- **Sorites paradox:** One tree is not a forest, nor is one more. So at which tree, exactly, did you get lost?
+- **Apophenia:** A message in the fog, a pattern in the bark, and not one of them meant for you.
+- **Chesterton's fence:** A gate across the path in the middle of nowhere. Before you leap it, ask who built it, and why.
+- **Lethologica:** Your own name is right there, one step ahead, like the light that will not be caught.
+- **Liminal space:** A place made for passing through, that has quietly forgotten where it was going.
+- **Pareidolia:** The trunks have eyes tonight, and the forest looks back.
+- **Myth of Sisyphus:** The run never ends. The question is whether you would stop if it did.
+- **Mandela effect:** Everyone remembers the path bending left. The path insists it never did.
 - **Mirage:** It shines brightest exactly where nothing is.
-- **Anemoia:** You miss a forest you have never walked.
-- **Doppelgänger:** Something behind you keeps your pace, and perhaps your face.
+- **Hedonic treadmill:** Faster with every step, and the place you are running to moves away exactly as fast.
+- **Hypnagogia:** Between waking and sleep, the trunks lean in and whisper in your own voice.
+- **Ship of Theseus:** A little of you is left behind with every stride. At which step did the runner stop being you?
+- **Schrödinger's cat:** Until you turn round, the thing behind you is both there and not; so, will you turn?
+- **Jamais vu:** Every tree is familiar, every word is known, and still none of it is yours.
+- **Mise en abyme:** Inside the forest a smaller forest, and in it a runner who has just begun to wonder.
 - **Chronostasis:** One heartbeat lasts too long, in a world that has not noticed.
+- **Uncanny valley:** Almost right is the worst kind of wrong.
+- **Umwelt:** The fox, the owl and you run through the same wood, and not one of you lives in the same world.
+- **Doppelgänger:** Something behind you keeps your pace, and perhaps your face.
+- **Simulation hypothesis:** The trees are only drawn where you can see them. Then who is drawing you?
+- **Occam's razor:** The simplest answer is that nothing is chasing you. Why is that the hardest one to believe?
+- **Paradox:** You can see it standing right there, and it could not possibly be.
+- **Hiraeth:** A longing for home, for a home that you cannot return to, and that perhaps never was.
+- **Red Queen hypothesis:** Here it takes all the running you can do just to stay in the same place.
+- **Vertigo:** The ground is exactly where it always was; only you have forgotten how to trust it.
+- **Butterfly effect:** A leaf you brushed a mile back is the reason this trunk stands in your way now.
+- **Anemoia:** You miss a forest you have never walked.
+- **Will-o'-the-wisp:** A small light that leads travellers on, and never once says where.
+- **Claustrophobia:** The sky is still up there somewhere, but the walls lean closer and every way out is the same wall.
+- **Boltzmann brain:** What if the forest, and every memory of running through it, flickered into being a moment ago?
+- **Solipsism:** If the forest is only there where you look, who keeps the trees standing behind your back?
 
 *(In the code: `ui/Riddles.kt`, shown by `MenuRiddle` in `ui/ForestUi.kt`. The list above and the list in the code are the same; keep them in step.)*
 
 ---
 
+## Levels
+| Level | Start pace | Top pace | Climb (m per +1 m/s) | Tree density |
+|---|---|---|---|---|
+| Easy | 8.8 m/s | 13.2 m/s | 165 | 0.57 |
+| Normal | 9.4 m/s | 14.8 m/s | 130 | 0.63 |
+| Hard | 10.2 m/s | 16.6 m/s | 100 | 0.69 |
+
+Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen through the wood meanwhile), **Freezer** (slows him), **Shockwave**,
+**Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
+
 ## Technical notes
-Native Android, written in Kotlin.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 4.0.5); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The only network use is the in-app
 update check and download from this game's own GitHub releases.
@@ -98,14 +126,18 @@ system installer through a FileProvider (it sends you to the "install unknown ap
 ## Layout
 | Package | What it is |
 |---|---|
-| `sim` | Pure game logic (world generation, collisions, power-ups, gates, black holes, tilt calibration). No Android imports. |
+| `sim` | Pure game logic: levels, world generation, collisions, power-ups, gates, black holes, the Follow orb (intro, behaviours, pace, look-ahead, escapes, catches), the Survive orb, tilt calibration. No Android imports; sections are marked with `// ---- name ----` banners. |
 | `GameEngine` | Frame loop, power-ups, survive sequence, camera, UI state. |
 | `gl` | OpenGL ES 3.0 renderer: displaced terrain, wet normal-mapped bark and ground, instanced forest with crown LOD, fog, headlamp, glow sprites, black holes and wormhole relics; `PostFx` is the MSAA full-screen effect pass (blur, glitch, lens, frost, shockwave rings, wormhole, hue). |
 | `audio` | AudioTrack loop with live low-pass, stings, synthesized cues, haptics. The two forest loops are Ogg Vorbis, decoded once with MediaCodec into the same 44.1 kHz stereo PCM (the stings stay WAV). Loudness belongs to the system volume keys; the in-app Audio switch and the foreground decide whether a stream exists (the AudioTrack is released, not paused, when it must be silent). |
 | `data` | DataStore settings and best scores. |
 | `update` | The in-app updater. |
 | `input` | Gravity-sensor tilt steering (no gimbal flip). |
-| `ui` | Jetpack Compose menu, HUD, pause, settings in the original glass style; the riddles under the menu (`Riddles.kt`). |
+| `ui` | Jetpack Compose menu, HUD, pause, settings in the original glass style; the riddles under the menu (`Riddles.kt`); the element viewer's screen. |
+| `diag` | The run diary (developer settings): `RunLog` (the text, build + date-time on every run, the saved file) and `RunTrace` (what is written each frame). |
+| `gallery` | The element viewer (developer settings, bottom tab). |
+
+Every source file opens with a short header saying what it is and what it is for.
 
 ## Rendering notes
 - The game always asks for the full effect set (`Quality.HIGH`: filmic tone mapping, key-light shadows, light shafts, depth of
@@ -118,7 +150,23 @@ system installer through a FileProvider (it sends you to the "install unknown ap
   march (only while the camera has not moved) and the glass mip chain. A run is never held back.
 
 ## Tests
-`OrbDrawTest` pins the drawn orb (a push of 1 m out of a trunk's berth is a round move of ~0.15 s, a teleport is not smoothed).
-`RiddlesTest` pins the shape of the riddles (name, colon, short puzzle that does not give the name away) and the deck (all shown before any repeats).
-`SimulationTest` pins the deterministic world (hash, terrain, forest layout, secrets, gates, holes) and the run rules
-(tree hits, pause / exit, day-gate dive, power-up rate). `UpdaterTest` covers tag parsing, update selection and the trusted-URL rule.
+Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workflow does not run them):
+
+| Test | What it pins |
+|---|---|
+| `SimulationTest` | The deterministic world (hash, terrain, forest, secrets, gates, holes) and the run rules (hits, pause / exit, day-gate dive, power-up rate, levels, Boost, catches, the Follow intro). |
+| `FollowBehaviorTest` | The Follow orb in play on all levels with a steering bot: never lost, never run past, never in a trunk, keeps its distance, winds, escapes, dashes between trunks, the run off after a catch. |
+| `GhostPowerUpTest` | The Ghost power-up and the orbs' x-ray through the wood. |
+| `OrbDrawTest`, `OrbDroneTest` | The drawn orb's smoothing; the orb's drone. |
+| `RunLogTest` | The run diary (lines, events, cap, build and date-time). |
+| `BoostFxTest`, `FxSliderTest` | The Boost screen effect; the developer effect sliders. |
+| `MeshesTest`, `GalleryTest` | The trees' geometry; the element viewer. |
+| `RiddlesTest`, `RiddleLayoutTest`, `StartTapTest`, `TouchSteerTest` | The riddles and their place, the start tap, touch steering. |
+| `UpdaterTest` | Tag parsing, update selection and the trusted-URL rule. |
+
+## Docs
+- `docs/follow-orb.md`: the Follow orb, how it moves (current state first, then the history by version and log).
+- `docs/modes-and-powerups.md`: the modes and power-ups, catching the orb with the Boost.
+- `docs/run-log.md`: how to read a run log. `docs/changelog.md`: the versions.
+- `docs/survive.md`, `docs/trees.md`, `docs/performance.md`, `docs/element-viewer.md`.
+- `docs/follow-orb-motion-model/`, `docs/follow-orb-stuck-fix/`: older research models and notes (history only; the game no longer uses them).

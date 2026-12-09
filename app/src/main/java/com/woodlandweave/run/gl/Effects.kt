@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - gl/Effects.kt
+ * The uniform values of the full-screen effect pass (blur, glitch, frost, lens, shockwave, warp, flash, hue), eased
+ * by the engine and read by PostFx each frame.
+ */
 package com.woodlandweave.run.gl
 
 import com.woodlandweave.run.sim.*

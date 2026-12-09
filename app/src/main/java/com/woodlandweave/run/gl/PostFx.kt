@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - gl/PostFx.kt
+ * The full-screen effect pass (MSAA scene target): tone mapping, light shafts, depth of field, motion blur, bloom, the
+ * hit glitch, lens kick, frost, shockwave rings, wormhole, hue, the Boost frame and the glass panels; quality tiers.
+ */
 package com.woodlandweave.run.gl
 
 import com.woodlandweave.run.gallery.Gallery

@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - input/TouchSteer.kt
+ * Touch steering: where a finger holds the screen becomes a steering target (TouchSteerTest).
+ */
 package com.woodlandweave.run.input
 
 import kotlin.math.abs

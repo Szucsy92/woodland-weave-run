@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - TouchSteerTest.kt (unit test)
+ * Tests: touch steering (hold, release, the Boost pace).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.sim.BOOST_FAST

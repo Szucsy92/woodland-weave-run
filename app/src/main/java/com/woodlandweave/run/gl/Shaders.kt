@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - gl/Shaders.kt
+ * Every GLSL source of the game: ground, bark, crowns, orbs (ORB_FS), sprites, sky, black holes, the shadow and the
+ * post pass. Shared snippets (terrain height, fog) are spliced in as constants.
+ */
 package com.woodlandweave.run.gl
 
 object Shaders {

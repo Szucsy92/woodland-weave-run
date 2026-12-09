@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - OrbDroneTest.kt (unit test)
+ * Tests: the orb's drone (seamless loop, no clipping, the beat, loudness by distance, pan).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.audio.OrbDrone

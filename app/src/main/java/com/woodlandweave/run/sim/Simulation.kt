@@ -1,3 +1,10 @@
+/*
+ * Woodland Weave Run - sim/Simulation.kt
+ * Pure game logic, no Android imports (SimulationTest, FollowBehaviorTest, ...): levels and paces, the world (forest
+ * layout, terrain, secrets, gates, black holes), collisions, power-ups, the run step, the Follow orb (intro, behaviours,
+ * pace, look-ahead steering, escapes, catches), the Survive orb, tilt calibration and the day cycle. Sections are
+ * marked with '// ---- name ----' banners.
+ */
 package com.woodlandweave.run.sim
 
 import kotlin.math.PI
@@ -1170,6 +1177,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     }
 }
 
+// ---- Follow orb: lost, his pace ------------------------------------------------------------
 /**
  * Whether the Follow orb is lost (the run is over). Farther than [FOLLOW_FAIL] alone is not enough: a runner who is right after it (it is within
  * [FOLLOW_LOST_CONE] of his heading) gets [FOLLOW_LOST_GRACE] seconds, while the orb slows hard to let him close in (see the pace in stepFollowOrb):
@@ -1197,6 +1205,7 @@ fun runnerPace(s: Simulation): Double {
     return min(level.maxSpeed, level.startSpeed + s.distance / level.accel) * (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0)
 }
 
+// ---- Follow orb: the step (behaviour, pace, catch, steering, escapes, safety nets) ---------
 fun stepFollowOrb(s: Simulation, dt: Double) {
     val t = s.elapsed
     val runner = runnerPace(s)
@@ -1619,6 +1628,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     keepOrbOutOfTrunks(s)   // whatever happened above, it leaves this step outside every trunk
 }
 
+// ---- Follow orb: turn episodes and big swings ----------------------------------------------
 /**
  * The turn episode's wish (rad/s, added to the steering wish): phase 1 turns off the heading it had by a set amount, phase 2 turns back to exactly that
  * heading (never further, never to a "middle"), within [FOLLOW_EPI_BACK_MAX] s. It starts only in the open, never in a flee, an escape or soon after
@@ -1678,6 +1688,7 @@ private fun followTurnWish(s: Simulation, t: Double, step: Double, awayH: Double
     return -sign(off) * (if (s.foEpiBig) FOLLOW_BIG_RATE else FOLLOW_EPI_RATE) * min(1.0, 0.25 + abs(off) / 0.3)   // eases off as it nears the old heading
 }
 
+// ---- Follow orb: small helpers (easing curves, standing trunks) ----------------------------
 private fun restartLoopWindow(s: Simulation) { s.foLoopT = 0.0; s.foLoopX = s.fox; s.foLoopZ = s.foz; s.foLoopPath = 0.0 }
 
 /**
@@ -1695,6 +1706,7 @@ private fun smooth01(u: Double): Double { val c = u.coerceIn(0.0, 1.0); return c
 /** The quintic smootherstep: no speed and no acceleration at either end. */
 private fun smoother01(u: Double): Double { val c = u.coerceIn(0.0, 1.0); return c * c * c * (c * (c * 6 - 15) + 10) }
 
+// ---- Follow orb: the intro (behind him, past him, ahead) -----------------------------------
 /**
  * How far ahead of the runner the orb is, over the intro (u = 0..1 of FOLLOW_INTRO_TIME). The timeline is pinned by the constants:
  * FOLLOW_BEHIND behind at the start, 2 m behind at FOLLOW_BESIDE_FROM, 2 m ahead at FOLLOW_BESIDE_TO (a slow, steady pass: the visible part),
@@ -1771,6 +1783,7 @@ fun placeIntroOrb(s: Simulation, dt: Double = 1.0 / 60.0) {
     s.foh = h
 }
 
+// ---- The drawn orb: smoothing, kept out of the trunks --------------------------------------
 private const val ORB_DRAW_W = 16.0    // the drawn orb's natural frequency (rad/s): a push of 1 m is covered in ~0.15 s, critically damped (no overshoot, no jump in speed)
 private const val ORB_DRAW_SNAP = 3.5  // a jump of more than this (m: a teleport, a dash through the wood, a new run) is not smoothed
 
@@ -1833,6 +1846,7 @@ private fun keepDrawnOrbOutOfTrunks(s: Simulation) {
     if (moved) { s.foDrawRX = px - s.x; s.foDrawRZ = pz - s.z }
 }
 
+// ---- Follow orb: the intro's glide and nudge spring ----------------------------------------
 private const val INTRO_GLIDE_W = 9.0     // the glide's natural frequency (rad/s): a jump of the target is covered in ~0.4 s, with no jump in speed and no overshoot (2 / 9 = 0.22 s of lag)
 
 /** Moves the intro orb's give off its nominal pass ([foIntroGX]/[foIntroGZ], world axes) towards [tx]/[tz] as a critically damped spring. The first call starts it on the target. */
@@ -1880,6 +1894,7 @@ fun introNudgeSpring(s: Simulation, targetX: Double, targetZ: Double, dt: Double
     s.foIntroNudgeX += s.foIntroVX * h; s.foIntroNudgeZ += s.foIntroVZ * h
 }
 
+// ---- Survive orb: the rush past him --------------------------------------------------------
 private var surviveSideFlip = 1.0
 
 /** The side the Survive intro orb passes on: it alternates, right then left then right, from one run to the next (for as long as the app lives). */
@@ -1913,6 +1928,7 @@ fun placeSurviveOrb(s: Simulation, dt: Double) {
     if (!s.soKicked && ahead <= SURVIVE_ORB_SHOW) { s.soKicked = true; s.foKick = 0.0 }   // the lens kick and its sound (the engine plays them off foKick) as it comes into view
 }
 
+// ---- Orb visuals read by the renderer (catch glitch, ghost alpha) --------------------------
 /** 0..1 through a catch (the orb slid apart in glitch, see [FOLLOW_CATCH_FX]), or -1 when it has not just been caught. */
 fun orbCatchK(s: Simulation): Double = if (s.foCaughtT < 0.0) -1.0 else (s.foCaughtT / FOLLOW_CATCH_FX).coerceIn(0.0, 1.0)
 
@@ -1924,6 +1940,7 @@ fun orbGhostAlpha(s: Simulation): Double =
     if (s.foGhost <= 0.0) 0.0
     else min(smooth01((FOLLOW_GHOST_TIME - s.foGhost) / 0.25), smooth01(s.foGhost / 0.35))
 
+// ---- Follow orb: the intro's forecast and dodge --------------------------------------------
 /**
  * The sideways shift (m, along the runner's right) the Follow intro orb's whole coming path should get, so that it clears the trunks ahead. It is a
  * FORECAST, not a look at where the orb is: the orb's path over the next seconds is known (the pass in the runner's frame plus the runner's own pace),
@@ -2076,6 +2093,7 @@ private fun nudgeIntroOrb(s: Simulation, dir: Double = 1.0) {
     s.foz = baseZ + pushZ
 }
 
+// ---- Follow orb: queries (catchable, regaining, away) and the trunk walls ------------------
 /**
  * Whether the Follow orb (its sphere, halo and light) is drawn: not in the menu, and not before it has rushed into view during the intro. It is also
  * the orb of the Survive intro, while it passes.
@@ -2178,6 +2196,7 @@ private val LOOK_ARCS = doubleArrayOf(-1.0, -0.7, -0.45, -0.25, -0.1, 0.0, 0.1, 
 // (soft mode: two more gentle arcs, so that the gentlest way round a far trunk is really gentle: 0.04 x the turning rate is a bend of ~6 deg in 2 s)
 private val LOOK_ARCS_SOFT = doubleArrayOf(-1.0, -0.7, -0.45, -0.25, -0.12, -0.04, 0.0, 0.04, 0.12, 0.25, 0.45, 0.7, 1.0)
 
+// ---- Follow orb: the look-ahead (the arcs it may fly, scored) ------------------------------
 /**
  * The look-ahead: plays 11 arcs (turning rates from full left to full right, each reached with a lag) ahead of the orb, a few seconds long, and
  * picks the one that is free the longest of trunks, leads least back towards the runner ([awayH] is straight away from him), fits the route's
@@ -2277,6 +2296,7 @@ private fun orbLookAhead(s: Simulation, awayH: Double, wish: Double, cap: Double
     s.foBias = if (bestOm >= 0.0) 1.0 else -1.0   // (which way it was going round, for the slide round a trunk that is dead ahead)
 }
 
+// ---- Follow orb: escapes (planned way out, ghost dash) -------------------------------------
 /**
  * Plans a way out of a pocket of trunks, and sets it up to be followed ([followEscapePath]). The surroundings are put on a grid (every trunk's
  * clearance ellipse is a wall), and Dijkstra finds the cheapest way to every free cell; the way out is the cell on the rim of the window
@@ -2563,6 +2583,7 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     }
 }
 
+// ---- Follow orb: in the bark / pushed out of the trunks ------------------------------------
 /** Whether the orb's centre is in the bark (plus [FOLLOW_GHOST_SKIN]) of a standing trunk. */
 private fun orbInBark(s: Simulation): Boolean {
     for (tree in orbTrees(s, 3.0)) {

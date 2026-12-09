@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - FollowBehaviorTest.kt (unit test)
+ * Tests: the Follow orb in play on all levels with a steering bot: never lost, never run past, never in a trunk, keeps
+ * its distance, winds (straightness limits), escapes, dashes between trunks, the run off after a catch.
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.sim.*

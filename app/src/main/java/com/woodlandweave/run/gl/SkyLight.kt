@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - gl/SkyLight.kt
+ * One celestial light (sun or moon): its arc and on/off window through the day cycle (0 night .. .5 day .. 1 night).
+ */
 package com.woodlandweave.run.gl
 
 import kotlin.math.PI

@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - gl/PortalTarget.kt
+ * The second render target: the other world as the day gate's hole shows it (colour texture + depth renderbuffer).
+ */
 package com.woodlandweave.run.gl
 
 import android.opengl.GLES30 as GL

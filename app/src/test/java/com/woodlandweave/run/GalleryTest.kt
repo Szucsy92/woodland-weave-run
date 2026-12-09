@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - GalleryTest.kt (unit test)
+ * Tests: the element viewer (which elements, where the camera stands, which layers draw).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.gallery.Gallery

@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - MainActivity.kt
+ * The single Activity: owns the engine, the GL surface, the sensors (tilt), the in-app updater checks, the run-log
+ * save (Storage Access Framework) and the system-level behaviour (immersive mode, rotation, foreground / background).
+ */
 package com.woodlandweave.run
 
 import android.content.pm.ActivityInfo

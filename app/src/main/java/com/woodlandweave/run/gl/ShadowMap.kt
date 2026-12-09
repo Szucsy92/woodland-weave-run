@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - gl/ShadowMap.kt
+ * The moon's shadow cascades: depth-only targets fitted round the runner in light space, texel-snapped (no crawl).
+ */
 package com.woodlandweave.run.gl
 
 import android.opengl.GLES30 as GL

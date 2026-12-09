@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - ui/ForestUi.kt
+ * The Jetpack Compose UI in the original glass style: menu, HUD, pause, settings, developer settings, the riddle.
+ */
 package com.woodlandweave.run.ui
 
 import androidx.activity.compose.BackHandler

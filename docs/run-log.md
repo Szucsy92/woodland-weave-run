@@ -26,6 +26,7 @@ A Follow line (4 a second; other modes 1 a second, `t d v h hits`):
   + = to his left; `-` = none). While a trunk is that near the lines come every 0.1 s, so that his whole dodge is on record.
 - Tags at the end: `TOWARD` (the orb is heading back at him, within 30 m), `BEHIND` (more than 3 m behind him), `intro`, `esc` (escape path), `ghost` (slipping between trunks),
   `ghost-through` (pinned between touching trunks: through the wood), `far-wait` (past 34 m, the grace before the run ends; see docs/follow-orb.md). `pu=GHOST` (or `FREEZER`, `SHOCKWAVE`, `BOOST`): the power-up he has.
-- Events between the lines: behaviour changes, escape / ghost escape, near catches, hits, the end of the intro, the end of the run and why.
+- Events between the lines (each with the time of day): behaviour changes, escape / ghost escape, the lens kicks (`INTRO kick` as it passes him at the start,
+  `NEARLY CAUGHT`, `CATCH kick` as it runs off after a catch; since 4.0.5 named apart), catches, hits, the end of the intro, the end of the run and why.
 
 To read a video against it: the `t=` of the moment (the distance counter `d` is on the screen), then the lines just before: `brg`, `ahead`, `beh`, `om`.

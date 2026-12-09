@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - RiddlesTest.kt (unit test)
+ * Tests: the riddles' shape (name, colon, a puzzle that does not name itself) and the deck.
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.ui.RiddleDeck

@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - gl/GlUtil.kt
+ * Small OpenGL helpers: direct float buffers, shader compile / program link with readable errors, texture loading.
+ */
 package com.woodlandweave.run.gl
 
 import android.content.Context

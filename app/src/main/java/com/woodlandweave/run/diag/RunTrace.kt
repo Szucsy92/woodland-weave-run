@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - diag/RunTrace.kt
+ * What goes into the run diary each frame: the sample lines (Follow: gap, ahead, side, orb pace, behaviour, turning,
+ * free way, the orb's and his place) and the events (behaviour changes, escapes, dashes, kicks, catches, hits, the end).
+ */
 package com.woodlandweave.run.diag
 
 import com.woodlandweave.run.sim.*
@@ -86,7 +91,12 @@ class RunTrace(private val log: RunLog) {
         prevPath = s.foPathN
         if (s.foGhost > 0.0 && prevGhost <= 0.0) log.line(ev() + "GHOST escape through the trunks gap=${f1(gap(s))}")
         prevGhost = s.foGhost
-        if (s.foKick >= 0.0 && prevKick < 0.0) log.line(ev() + "NEARLY CAUGHT gap=${f1(gap(s))}")
+        // (the lens kick has three causes; 4.0.5 names them: the intro's hand-over, the run off after a catch, and a near catch)
+        if (s.foKick >= 0.0 && prevKick < 0.0) log.line(ev() + when {
+            s.foIntro || s.foAge < FOLLOW_INTRO_TIME + 0.5 -> "INTRO kick (it passes him) gap=${f1(gap(s))}"
+            s.foRunT > 0.0 -> "CATCH kick (it runs off) gap=${f1(gap(s))}"
+            else -> "NEARLY CAUGHT gap=${f1(gap(s))}"
+        })
         prevKick = s.foKick
         if (s.catches != prevCatches) { if (s.catches > prevCatches) log.line(ev() + "CAUGHT #${s.catches} (Boost orb) gap=${f1(gap(s))}"); prevCatches = s.catches }
         if (prevIntro && !s.foIntro) log.line(ev() + "INTRO over, the orb is ahead (gap=${f1(gap(s))})")

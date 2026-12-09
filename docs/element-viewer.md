@@ -1,7 +1,7 @@
 # Element viewer (developer settings, bottom tab) — 4 Dec
 
 Developer settings -> **Elements** (the last row) opens a full screen with nothing but the picture and the elements to pick at the bottom (Back or the corner cross closes it).
-Estimates: nothing was compiled or run on the device.
+Tested by `GalleryTest` (the elements, the camera, the layers); the picture itself is checked on the device.
 
 - **How it draws:** the game's own renderer and shaders, as the GameStudio repo's game view does. The renderer asks `Gallery.shows(layer)` at every layer (ground is always drawn;
   trees, tree shadows, orbs, gates, relics, day gates, black holes, lights, atmosphere); outside the viewer it is always true, so the game is unchanged.

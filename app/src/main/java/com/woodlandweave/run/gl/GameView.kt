@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - gl/GameView.kt
+ * The 3D surface (GLSurfaceView): buffer density, the 60 fps request on high-refresh screens, input forwarding.
+ */
 package com.woodlandweave.run.gl
 
 import android.content.Context

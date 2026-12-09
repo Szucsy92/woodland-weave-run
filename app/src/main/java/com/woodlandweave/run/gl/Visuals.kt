@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - gl/Visuals.kt
+ * One block per visual element (switch + numbers); each has its own batch and texture in GameRenderer, so changing one
+ * never touches another.
+ */
 package com.woodlandweave.run.gl
 
 /**

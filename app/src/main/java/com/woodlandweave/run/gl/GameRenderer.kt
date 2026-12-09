@@ -1,3 +1,9 @@
+/*
+ * Woodland Weave Run - gl/GameRenderer.kt
+ * The OpenGL ES 3.0 renderer: terrain, the instanced forest with crown LOD and ghost trunks, the orbs (glass spheres,
+ * halos, the Ghost x-ray), gates, black holes, relics, sprites and the day gate's other world; hands the frame to PostFx;
+ * the dynamic resolution scaler.
+ */
 package com.woodlandweave.run.gl
 
 import com.woodlandweave.run.gallery.Gallery

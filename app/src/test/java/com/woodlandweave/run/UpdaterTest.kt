@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - UpdaterTest.kt (unit test)
+ * Tests: the updater's tag parsing, update choice and trusted-URL rule.
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.update.*

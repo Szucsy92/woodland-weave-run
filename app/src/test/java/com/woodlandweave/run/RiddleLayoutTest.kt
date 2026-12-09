@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - RiddleLayoutTest.kt (unit test)
+ * Tests: where the menu riddle sits (beside the panel in landscape, under it in portrait).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.ui.riddleWidthDp

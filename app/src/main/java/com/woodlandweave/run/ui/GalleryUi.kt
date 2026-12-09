@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - ui/GalleryUi.kt
+ * The element viewer's screen (developer settings, bottom tab): the element chips and the back button.
+ */
 package com.woodlandweave.run.ui
 
 import androidx.compose.foundation.Canvas

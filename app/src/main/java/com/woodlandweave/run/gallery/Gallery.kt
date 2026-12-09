@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - gallery/Gallery.kt
+ * The element viewer (developer settings, bottom tab): which elements it shows, where the camera stands, what each
+ * layer of the renderer draws while one is chosen (GalleryTest).
+ */
 package com.woodlandweave.run.gallery
 
 import com.woodlandweave.run.sim.*

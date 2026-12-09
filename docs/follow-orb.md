@@ -3,6 +3,25 @@
 Everything is in `sim/Simulation.kt` (`stepFollowOrb` and the functions around it); the tests are `FollowBehaviorTest.kt` and `SimulationTest.kt`. The
 older notes and models are kept in `follow-orb-motion-model/` (history only). Run logs of real games (Hard level) tuned every number below.
 
+## Current state (4.0.5)
+
+What a run meets now, with the numbers that matter (all in `sim/Simulation.kt`, the Follow section between the `// ---- Follow orb: ...` banners):
+
+- **Intro** (3.3 s): from behind him, past him at ~2.4 m (`FOLLOW_PASS`), ahead to ≥7 m (`INTRO_LEAD_FWD_MIN`), a lens kick as it passes.
+- **Behaviours** by the gap: WIND (its cruise gap, winding), DRIFT, FLEE (near a catch, `FOLLOW_CATCH` 7.4 m and more at speed). Its pace follows the
+  gap within `FOLLOW_RATIO_MIN..MAX` of his pace, never a jump; far ahead it eases off and may brake at `FOLLOW_FAR_DEC`.
+- **Steering**: the look-ahead scores arcs (free way, away from him, the route plan, steadiness, comfort); turn episodes and big swings flown into the
+  goal in the open (`epiK`), a light weave between them (`FOLLOW_WEAVE`); the winding is 10 % below 4.0.0 (4.0.1).
+- **Open-way taste**: in 55 % of 5–10 s spells, and always near a catch, a way clear of the trunks is worth more (`FOLLOW_W_OPEN`).
+- **Escapes**: a planned way out of a pocket (soft walls), the ghost dash between trunks (through the wood only when pinned or, with him a moment away,
+  when its line is blocked); a cornered check every step (`FOLLOW_CORNER_TTC`); any dash with him that near turns to its line on the spot.
+- **Never run past, never lost**: the guard, the regain (fading out when far), the far-wait grace, the run off after a catch capped at 22 m.
+- **Catching** (Boost on): its pace at most his normal pace, caught from 3.5 m, no dash with him within 1.2 s; then the glitch, the kick, the run off.
+- **Ghost power-up**: the orbs are seen through the wood, fading with the effect (`ghostXray`).
+- **Run log**: build and date-time on every run, the orb's place on every line (replayable), kicks named apart.
+
+The sections below are the history, oldest first: why each part is the way it is.
+
 ## Goal
 A living light ahead of the runner: it winds and turns, plays, flees when he comes close, never comes at him or behind him on purpose, never wedges,
 and does not go through a trunk unless it is the last resort. Its speed is never a jerk.
@@ -61,7 +80,7 @@ sampled or written (`RunTrace.enabled`). The format is in `run-log.md`; it recor
 * Early, gentle dodge: the look-ahead arcs pay `FOLLOW_W_GENTLE` x (turn/cap)^2, so of the free arcs the gentlest wins: the dodge starts ~30 m ahead as a curve, with no quick zigzag.
 * Ghost: the dash heads at most `FOLLOW_GHOST_SWING` = 0.7 rad off the way it faces (was 1.2).
 * Intro: 3.9 s (was 3.3), the visible pass 1.25 s (was 0.85); its pace is 0.92 x his at the start and picks up (~1.06 x) towards the hand-over.
-* Tests: `followOrbIsRarelyStraightAndNeverForLong` (< 22 % straight, no stretch over 2.5 s), `followIntroStartsSlowAndPicksUp`. The limits are estimates; nothing was compiled or run here, so read the first test run and adjust them.
+* Tests: `followOrbIsRarelyStraightAndNeverForLong` (< 26 % straight, no stretch over 3 s since 4.0.3; it was 22 % and 2.5 s), `followIntroStartsSlowAndPicksUp`. The limits are estimates; nothing was compiled or run here, so read the first test run and adjust them.
 
 ## Log of 16:56 (3rd of December), the distance and his own style
 * Hard, 188 s: the closest the orb let him come was 1.2 m (the run ended on the 5th hit). Four spells under 7 m (6.7, 5.3, 7.1 and 1.2 m); in the last one it ran at 0.85-0.96 x his pace (top pace 15 m/s) for 4 s: the braking for bends and trunks ahead (up to 27 %) and the escape pace (0.92 x) add up, with no free way ahead (free = 0). The gap went 15 m -> 7.6 m -> 1.2 m, the ghost came at 4 m, too late.

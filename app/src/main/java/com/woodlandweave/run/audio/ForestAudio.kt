@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - audio/ForestAudio.kt
+ * The native audio engine (AudioTrack only): the forest loops (Ogg Vorbis decoded once with MediaCodec) with a live
+ * low-pass, the stings (WAV) and the synthesized cues. Streams exist only while sound is allowed and the app is in front.
+ */
 package com.woodlandweave.run.audio
 
 import android.content.Context

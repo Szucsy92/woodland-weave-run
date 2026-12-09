@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - update/Updater.kt
+ * The in-app updater: the latest GitHub release, the build-number compare, the trusted-URL rule (pure, UpdaterTest),
+ * the download and the hand-off to the system installer.
+ */
 package com.woodlandweave.run.update
 
 import android.app.Activity

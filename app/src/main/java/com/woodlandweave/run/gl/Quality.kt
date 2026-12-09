@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - gl/Quality.kt
+ * The graphics tiers: the game always asks for HIGH; LOW / MEDIUM are the automatic fallback for devices that cannot
+ * compile the shaders or allocate the targets.
+ */
 package com.woodlandweave.run.gl
 
 /**

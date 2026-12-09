@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - FxSliderTest.kt (unit test)
+ * Tests: the developer effect sliders' curve (off at the left end, the design at the centre, inverse mapping).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.ui.fxOffset

@@ -1,0 +1,14 @@
+# Changelog
+
+Versions since the 3.0.0 base (the `VERSION` file; the build number is the GitHub Actions run). Details: `docs/follow-orb.md`.
+
+| Version | What changed |
+|---|---|
+| 3.0.0 review | The orb on the faster levels: no run past in a dash at top pace, intro hands over ≥7 m ahead, big swings sooner, turn episodes flown, an open-stretch weave; the Ghost x-ray of the orbs; tests brought up to 3.0.0. |
+| 4.0.0 | Cornered with him a second away: the dash at once (the "beragadt" log). Run log: build + date-time on every run, the orb's own place on every line, the saved file's name. |
+| 4.0.1 | Never lost after a catch (the run off capped and braking in time, the regain sprint fades when far); winding −10 %; the open-way taste ("not into the trees every time"). |
+| 4.0.2 | Boost +30 % (was +35 %); any dash with him right behind turns to its line on the spot. |
+| 4.0.3 | The levels' top pace −5 %, a slower climb (Easy 13.2, Normal 14.8, Hard 16.6 m/s). |
+| 4.0.4 | A little more lenient near a catch: caught from 3.5 m, its Boost pace cap 1.00, no dash with him within 1.2 s, open ways near a catch. |
+| 4.0.5 | Clean-up: a header on every source file, section banners in `Simulation.kt`, the docs brought up to date (README levels, tests, docs index; this changelog); the run log names the three lens kicks apart. |
+| 4.0.6 | The riddles under the menu: 36 instead of 18 (18 more thought-provoking ones mixed in with the first ones: identity, infinity, perception, memory, cause). |

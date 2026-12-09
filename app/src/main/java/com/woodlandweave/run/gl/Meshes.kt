@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - gl/Meshes.kt
+ * The geometry of the forest and its things: trees (trunk, forks, lobed crowns, shadow bodies), ground tiles, spheres,
+ * gates, relics; built once on the CPU (MeshesTest).
+ */
 package com.woodlandweave.run.gl
 
 import android.opengl.GLES30 as GL

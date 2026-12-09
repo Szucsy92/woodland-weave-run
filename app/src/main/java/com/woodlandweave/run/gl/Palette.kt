@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - gl/Palette.kt
+ * The forest palette (from the web build's styles.css): every colour of the game, linear-space for lighting.
+ */
 package com.woodlandweave.run.gl
 
 import kotlin.math.pow

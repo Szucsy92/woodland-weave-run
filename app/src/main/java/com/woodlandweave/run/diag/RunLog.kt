@@ -1,3 +1,8 @@
+/*
+ * Woodland Weave Run - diag/RunLog.kt
+ * The run diary (developer settings): a capped text log of the runs, the build and the date-time on every run header,
+ * END line and saved file, and the suggested file name. Pure Kotlin (RunLogTest).
+ */
 package com.woodlandweave.run.diag
 
 import java.io.File

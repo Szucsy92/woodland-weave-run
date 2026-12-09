@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - MeshesTest.kt (unit test)
+ * Tests: the trees' geometry (forks hidden in the foliage left out, the rest unchanged).
+ */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.gl.Geo

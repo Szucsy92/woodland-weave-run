@@ -1,3 +1,7 @@
+/*
+ * Woodland Weave Run - audio/Haptics.kt
+ * A thin wrapper over the system vibrator: short pulses for hits and cues; never allowed to break the game.
+ */
 package com.woodlandweave.run.audio
 
 import android.content.Context
