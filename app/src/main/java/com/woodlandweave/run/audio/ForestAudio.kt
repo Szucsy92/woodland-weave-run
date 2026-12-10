@@ -1,14 +1,14 @@
 /*
  * Woodland Weave Run - audio/ForestAudio.kt
  * The native audio engine (AudioTrack only): the forest loops (Ogg Vorbis decoded once with MediaCodec) with a live
- * low-pass, the stings (WAV) and the synthesized cues. Streams exist only while sound is allowed and the app is in front.
+ * low-pass, the stings and the synthesized cues. FX and Music are switched apart (4.0.8); streams exist only while one of
+ * them is on and the app is in front.
  */
 package com.woodlandweave.run.audio
 
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaDataSource
@@ -55,7 +55,8 @@ class ForestAudio(private val context: Context) {
         const val RUN_HZ = 4000f
     }
 
-    @Volatile private var enabled = true
+    @Volatile private var enabled = true   // the sound effects (stings, cues, the orb's drone)
+    @Volatile private var music = true     // the forest music (the loops; 4.0.8: a switch of its own)
     @Volatile private var running = false
     @Volatile private var christmas = false
     @Volatile private var foreground = true
@@ -63,7 +64,6 @@ class ForestAudio(private val context: Context) {
     @Volatile private var dipUntilNs = 0L
     @Volatile private var dipEndedNs = 0L
     @Volatile private var released = false
-    @Volatile private var trackOpen = false
     @Volatile private var orbLevel = 0f   // the Follow orb's drone (OrbDrone): 0 = silent, 1 = as near as can be
     @Volatile private var orbPan = 0f     // -1 left .. 1 right
 
@@ -75,21 +75,12 @@ class ForestAudio(private val context: Context) {
     private val stings = java.util.concurrent.ConcurrentHashMap<Sting, ShortArray>()
     private val cues = java.util.concurrent.ConcurrentHashMap<Cue, ShortArray>()
     private var loop: LoopThread? = null
-    private val audioManager: AudioManager? by lazy { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
 
-    /**
-     * One line for the settings screen, so what the audio layer believes can be read at the moment something is heard:
-     * the music volume the system reports, the in-app switch, and whether an AudioTrack exists at all.
-     */
-    fun status(): String {
-        val am = audioManager
-        val vol = try { am?.getStreamVolume(AudioManager.STREAM_MUSIC) } catch (_: Exception) { null }
-        val max = try { am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } catch (_: Exception) { null }
-        return "Music volume ${vol ?: "?"}/${max ?: "?"} · app audio ${if (enabled) "on" else "off"} · stream ${if (trackOpen) "OPEN" else "closed"}"
-    }
-
-    /** Sound exists when the app switch is on and the activity is in front. The loudness (even zero) is the system's business. */
+    /** The sound effects exist when their switch is on and the activity is in front. The loudness (even zero) is the system's business. */
     private fun canPlay(): Boolean = enabled && foreground && !released
+
+    /** The loop stream (the forest music and the orb's drone) exists when either of the two switches is on and the activity is in front. */
+    private fun canStream(): Boolean = (enabled || music) && foreground && !released
 
     fun start() {
         Thread({
@@ -107,7 +98,7 @@ class ForestAudio(private val context: Context) {
         loop?.interrupt()
     }
 
-    fun setMode(enabled: Boolean, running: Boolean) { this.enabled = enabled; this.running = running }
+    fun setMode(enabled: Boolean, music: Boolean, running: Boolean) { this.enabled = enabled; this.music = music; this.running = running }
 
     /** Selects the actual music source from the same Christmas setting used by the renderer. */
     fun setChristmas(mode: ChristmasMode) {
@@ -184,7 +175,6 @@ class ForestAudio(private val context: Context) {
 
         /** Drops whatever is still buffered and frees the track, so nothing keeps the output open. */
         private fun close(track: AudioTrack) {
-            trackOpen = false
             try { track.pause(); track.flush() } catch (_: Exception) { }
             try { track.release() } catch (_: Exception) { }
         }
@@ -233,8 +223,8 @@ class ForestAudio(private val context: Context) {
                             selectedChristmas = requestedChristmas
                         }
                     }
-                    if (!canPlay()) {
-                        // Off or in the background: no AudioTrack exists at all.
+                    if (!canStream()) {
+                        // Both off or in the background: no AudioTrack exists at all.
                         track?.let { close(it) }; track = null
                         gain = 0f; lpL = 0f; lpR = 0f; droneLv = 0f
                         sleep(200)
@@ -244,11 +234,12 @@ class ForestAudio(private val context: Context) {
                     if (tr == null) {
                         tr = open()
                         if (tr == null) { sleep(500); continue }
-                        tr.play(); track = tr; trackOpen = true
+                        tr.play(); track = tr
                     }
                     val now = System.nanoTime()
                     val dipping = now < dipUntilNs
-                    val targetGain = if (running) (if (muffled) 0.26f else 0.45f) else 0.3f
+                    // (the music off: the loop fades out, the drone in the same stream goes on)
+                    val targetGain = if (!music) 0f else if (running) (if (muffled) 0.26f else 0.45f) else 0.3f
                     val stateHz = if (running) (if (muffled) MUFFLED_HZ else RUN_HZ) else MENU_HZ
                     val targetHz = if (dipping) MENU_HZ else stateHz
                     val hzTc = if (dipping) 0.03f else if (now - dipEndedNs < 1_500_000_000L) 0.18f else 0.65f
@@ -257,7 +248,7 @@ class ForestAudio(private val context: Context) {
                     val a = 1f - exp(-2f * PI.toFloat() * cutoff / RATE)
                     val fadeSrc = oldPcm
                     // The orb's drone follows its target smoothly (no zipper noise as the gap changes): ~0.3 s.
-                    droneLv += ((if (running) orbLevel else 0f) * OrbDrone.MAX_LEVEL - droneLv) * (1 - exp(-dt / 0.3f))
+                    droneLv += ((if (running && enabled) orbLevel else 0f) * OrbDrone.MAX_LEVEL - droneLv) * (1 - exp(-dt / 0.3f))
                     dronePan += (orbPan - dronePan) * (1 - exp(-dt / 0.3f))
                     // Placed in space: equal-power pan, and the far ear hears it a hair later (OrbDrone.lag): both read the same table, the far one a few samples behind.
                     val dl = droneLv * OrbDrone.leftGain(dronePan); val dr = droneLv * OrbDrone.rightGain(dronePan)

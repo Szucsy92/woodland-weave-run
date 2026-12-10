@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
 
         val actions = Actions(
             setSound = { v -> lifecycleScope.launch { repo.setSound(v) } },
+            setMusic = { v -> lifecycleScope.launch { repo.setMusic(v) } },
             setHaptics = { v -> lifecycleScope.launch { repo.setHaptics(v) } },
             setTreeSway = { v -> lifecycleScope.launch { repo.setTreeSway(v) } },
             setRunLog = { v -> lifecycleScope.launch { repo.setRunLog(v) } },
@@ -97,7 +98,6 @@ class MainActivity : ComponentActivity() {
             setTimeOfDay = { v -> lifecycleScope.launch { repo.setTimeOfDay(v) } },
             setFx = { k, v -> lifecycleScope.launch { repo.setFx(k, v) } },
             setDev = { k, v -> lifecycleScope.launch { repo.setDev(k, v) } },
-            audioStatus = { audio.status() },
             runLogInfo = { runLog.summary() },
             saveRunLog = { saveLog.launch(runLog.exportName()) },
             clearRunLog = { runLog.clear() },

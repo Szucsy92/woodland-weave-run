@@ -13,3 +13,4 @@ Versions since the 3.0.0 base (the `VERSION` file; the build number is the GitHu
 | 4.0.5 | Clean-up: a header on every source file, section banners in `Simulation.kt`, the docs brought up to date (README levels, tests, docs index; this changelog); the run log names the three lens kicks apart. |
 | 4.0.6 | The riddles under the menu: 36 instead of 18 (18 more thought-provoking ones mixed in with the first ones: identity, infinity, perception, memory, cause). |
 | 4.0.7 | The in-app update keeps its download: Update downloads and starts the install; a cancelled install keeps the file, and the app offers Install / Later again (back in the app, in the menu, at the next start) without downloading it anew. |
+| 4.0.8 | Settings > Audio: two switches, FX and Music (the forest loops apart from the sound effects and the orb's drone); the audio status caption is gone. |

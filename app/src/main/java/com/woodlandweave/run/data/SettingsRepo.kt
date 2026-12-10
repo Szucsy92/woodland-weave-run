@@ -44,7 +44,10 @@ data class DevTuning(
 )
 
 data class Settings(
+    /** The game's sound effects (stings, cues, the orb's drone). The key stays "sound": the one switch of before 4.0.8. */
     val sound: Boolean = true,
+    /** The forest music (the loops); off, the sound effects go on (4.0.8). */
+    val music: Boolean = true,
     val haptics: Boolean = true,
     /** The wind in the treetops (a vertex-shader sway). Off saves a little GPU time; hardly seen while running. */
     val treeSway: Boolean = true,
@@ -75,6 +78,7 @@ private val Context.store by preferencesDataStore("forest")
 class SettingsRepo(private val context: Context) {
     private object K {
         val sound = booleanPreferencesKey("sound")
+        val music = booleanPreferencesKey("music")
         val haptics = booleanPreferencesKey("haptics")
         val treeSway = booleanPreferencesKey("treeSway")
         val runLog = booleanPreferencesKey("run_log")
@@ -102,6 +106,7 @@ class SettingsRepo(private val context: Context) {
     val flow: Flow<Settings> = context.store.data.map { p ->
         Settings(
             sound = p[K.sound] ?: true,
+            music = p[K.music] ?: true,
             haptics = p[K.haptics] ?: true,
             treeSway = p[K.treeSway] ?: true,
             runLog = p[K.runLog] ?: false,
@@ -130,6 +135,7 @@ class SettingsRepo(private val context: Context) {
     }
 
     suspend fun setSound(v: Boolean) = context.store.edit { it[K.sound] = v }
+    suspend fun setMusic(v: Boolean) = context.store.edit { it[K.music] = v }
     suspend fun setHaptics(v: Boolean) = context.store.edit { it[K.haptics] = v }
     suspend fun setTreeSway(v: Boolean) = context.store.edit { it[K.treeSway] = v }
     suspend fun setRunLog(v: Boolean) = context.store.edit { it[K.runLog] = v }

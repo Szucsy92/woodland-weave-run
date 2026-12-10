@@ -93,7 +93,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 4.0.7); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 4.0.8); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The only network use is the in-app
 update check and download from this game's own GitHub releases.
@@ -132,7 +132,7 @@ than the kept one is downloaded; once installed (or older than the installed bui
 | `sim` | Pure game logic: levels, world generation, collisions, power-ups, gates, black holes, the Follow orb (intro, behaviours, pace, look-ahead, escapes, catches), the Survive orb, tilt calibration. No Android imports; sections are marked with `// ---- name ----` banners. |
 | `GameEngine` | Frame loop, power-ups, survive sequence, camera, UI state. |
 | `gl` | OpenGL ES 3.0 renderer: displaced terrain, wet normal-mapped bark and ground, instanced forest with crown LOD, fog, headlamp, glow sprites, black holes and wormhole relics; `PostFx` is the MSAA full-screen effect pass (blur, glitch, lens, frost, shockwave rings, wormhole, hue). |
-| `audio` | AudioTrack loop with live low-pass, stings, synthesized cues, haptics. The two forest loops are Ogg Vorbis, decoded once with MediaCodec into the same 44.1 kHz stereo PCM (the stings stay WAV). Loudness belongs to the system volume keys; the in-app Audio switch and the foreground decide whether a stream exists (the AudioTrack is released, not paused, when it must be silent). |
+| `audio` | AudioTrack loop with live low-pass, stings, synthesized cues, haptics. Two switches in Settings > Audio: **FX** (stings, cues, the orb's drone) and **Music** (the forest loops); with Music off the effects go on, so other music can play beside the game. The two forest loops are Ogg Vorbis, decoded once with MediaCodec into the same 44.1 kHz stereo PCM (the stings stay WAV). Loudness belongs to the system volume keys; the in-app Audio switch and the foreground decide whether a stream exists (the AudioTrack is released, not paused, when it must be silent). |
 | `data` | DataStore settings and best scores. |
 | `update` | The in-app updater. |
 | `input` | Gravity-sensor tilt steering (no gimbal flip). |

@@ -115,6 +115,7 @@ private val LocalGlass = staticCompositionLocalOf<GlassState?> { null }
 
 class Actions(
     val setSound: (Boolean) -> Unit,
+    val setMusic: (Boolean) -> Unit,
     val setHaptics: (Boolean) -> Unit,
     val setTreeSway: (Boolean) -> Unit,
     val setTouch: (Boolean) -> Unit,
@@ -126,7 +127,6 @@ class Actions(
     val setTimeOfDay: (Float) -> Unit,
     val setFx: (String, Float) -> Unit,
     val setDev: (String, Float) -> Unit,
-    val audioStatus: () -> String,
     val setRunLog: (Boolean) -> Unit,
     val runLogInfo: () -> String,
     val saveRunLog: () -> Unit,
@@ -888,9 +888,13 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
                 TimeOfDayRow(s, a)                  // Forest: the time-of-day slider and Auto
                 GraphicsBlock(s, a, onFxDrag)
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
-                // What the audio layer believes right now (system music volume, in-app switch, whether a stream exists).
-                val audioInfo by produceState("", a) { while (true) { value = a.audioStatus(); delay(500) } }
-                SettingRow("Audio", hint = audioInfo.ifEmpty { null }) { OnOff(s.sound, a.setSound) }
+                // Two switches (4.0.8): the sound effects and the forest music apart, so the game's sounds can stay while other music plays.
+                SettingRow("Audio") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Pill("FX", s.sound) { a.setSound(!s.sound) }
+                        Pill("Music", s.music) { a.setMusic(!s.music) }
+                    }
+                }
                 SettingRow("Haptics") { OnOff(s.haptics, a.setHaptics) }
                 VersionLine(onFiveTaps = { devOpen = true })
                 if (devOpen) DeveloperBlock(s, a)

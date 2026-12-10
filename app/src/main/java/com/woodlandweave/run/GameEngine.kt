@@ -163,7 +163,7 @@ class GameEngine(
         uiBest = next.best; uiLast = next.last
         uiBestSecrets = max(uiBestSecrets, next.bestSecrets)
         uiTotalCatches = max(uiTotalCatches, next.totalCatches)
-        audio.setMode(next.sound, inRun())
+        audio.setMode(next.sound, next.music, inRun())
         // Apply the seasonal soundtrack at the moment persisted settings arrive.
         // Do not rely on the simulation event loop to propagate a menu setting change.
         audio.setChristmas(next.christmas)
@@ -328,7 +328,7 @@ class GameEngine(
             previousPhase = s.phase
             onPhase(s.phase, floor(s.distance).toInt())
         }
-        audio.setMode(settings.sound, inRun())
+        audio.setMode(settings.sound, settings.music, inRun())
         if (s.impact > 0 && lastImpact <= 0) { buzz(65); audio.impactDip() }
         lastImpact = s.impact
 
@@ -655,7 +655,7 @@ class GameEngine(
         lampX = gFx + lx / ll * 6.0; lampZ = gFz + lz / ll * 6.0; lampY = groundHeight(lampX, lampZ) + 1.7; lampIntensity = 65.0
         Gallery.fogPush = max(0.0, gDist - 8.0).toFloat()
         lean = 0.0; menuLook = 0.0; redMix = 0.0; dieRef = 0.0
-        audio.setMode(settings.sound, true)
+        audio.setMode(settings.sound, settings.music, true)
         // the Follow orb has its drone from the start (as in a run): by the distance and the side it is on, with the surge at a tap
         var lv = 0f; var pan = 0f
         if (gFollow) {
