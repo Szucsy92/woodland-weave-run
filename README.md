@@ -120,11 +120,11 @@ The workflow does not run the unit tests (they stay in `app/src/test`; run them 
 On launch and when the app returns to the foreground (at most every ten minutes) it asks GitHub for the
 latest release. A newer build number in the tag shows "New update available!" in the menu with **Update** / **Later**.
 **Update** downloads it (only https URLs under `github.com/Szucsy92/woodland-weave-run/releases/download/`, the byte
-count checked, the file checked to be this app's APK of that build) and keeps it in the app's own files; then
-"Update downloaded. Install it now?" with **Install** / **Later**. **Install** hands it to the system installer through
-a FileProvider (via the "install unknown apps" screen the first time). **Later** keeps the file: the next start of
-the app offers Install / Later again without downloading it anew. Only a newer release than the kept one is
-downloaded; once installed (or older than the installed build) the kept file is deleted.
+count checked, the file checked to be this app's APK of that build), keeps it in the app's own files and starts the
+install at once through a FileProvider (via the "install unknown apps" screen the first time). If the install is
+cancelled the file stays: back in the app, every time the menu comes back and at every start it offers
+"Update downloaded. Install it now?" with **Install** / **Later**, without downloading it anew. Only a newer release
+than the kept one is downloaded; once installed (or older than the installed build) the kept file is deleted.
 
 ## Layout
 | Package | What it is |

@@ -1170,7 +1170,7 @@ private fun UpdateBanner(updates: UpdateController) {
     val pending by updates.pending.collectAsState()
     val ready by updates.ready.collectAsState()
     val event by updates.event.collectAsState()
-    // "Later" hides it until the next start of the app; a kept download is then offered again, not downloaded anew (4.0.7)
+    // "Later" hides it until the menu comes back (after a run) or the next start; a kept download is then offered again, not downloaded anew (4.0.7)
     var dismissed by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     LaunchedEffect(event) { event?.let { if (it.state != UpdateState.PROGRESS) downloading = false } }

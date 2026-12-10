@@ -1,8 +1,9 @@
 /*
  * Woodland Weave Run - update/Updater.kt
  * The in-app updater: the latest GitHub release, the build-number compare, the trusted-URL rule, the kept download
- * (pure, UpdaterTest), the download and the hand-off to the system installer. A downloaded update is kept until it is
- * installed: "Later" keeps it, and the next start offers Install / Later again without downloading it anew (4.0.7).
+ * (pure, UpdaterTest), the download and the hand-off to the system installer. The install starts as soon as the download is
+ * done; the file is kept until it is installed, so a cancelled install is offered again (Install / Later) on the way back,
+ * in the menu and at the next start, without downloading it anew (4.0.7).
  */
 package com.woodlandweave.run.update
 
@@ -205,6 +206,8 @@ class UpdateController(private val activity: Activity, private val scope: Corout
 
     /** Back from the "install unknown apps" screen: continue with the saved download. */
     fun resumePending() {
+        // back from a cancelled install: the banner asks again ("Update downloaded. Install it now?")
+        if (_event.value?.state == UpdateState.INSTALLING) _event.value = null
         val apk = pendingApk ?: return
         if (!mayInstall()) return
         pendingApk = null
@@ -212,8 +215,9 @@ class UpdateController(private val activity: Activity, private val scope: Corout
     }
 
     /**
-     * Downloads the release into the kept place and stops there: the banner then asks Install / Later. "Later" keeps the file,
-     * and the next start offers it again (restoreKept) instead of downloading it anew.
+     * Downloads the release into the kept place and starts the install at once. The file is kept until it is installed: when the
+     * install is cancelled, the banner asks Install / Later, and every later start (restoreKept) or return to the menu offers it
+     * again instead of downloading it anew.
      */
     private fun downloadAndKeep(info: UpdateInfo) {
         val url = info.apkUrl
@@ -275,6 +279,8 @@ class UpdateController(private val activity: Activity, private val scope: Corout
             _pending.value = null
             _ready.value = info.build
             notify(UpdateState.READY, 100)
+            // and the install starts at once, as before 4.0.7; cancelled, the file stays and is offered again (back in the app, the menu, the next start)
+            activity.runOnUiThread { installKept() }
         } catch (e: Exception) {
             part.delete()
             notify(UpdateState.ERROR, 0, e.message ?: "")
