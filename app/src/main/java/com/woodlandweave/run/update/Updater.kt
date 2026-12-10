@@ -1,7 +1,8 @@
 /*
  * Woodland Weave Run - update/Updater.kt
- * The in-app updater: the latest GitHub release, the build-number compare, the trusted-URL rule (pure, UpdaterTest),
- * the download and the hand-off to the system installer.
+ * The in-app updater: the latest GitHub release, the build-number compare, the trusted-URL rule, the kept download
+ * (pure, UpdaterTest), the download and the hand-off to the system installer. A downloaded update is kept until it is
+ * installed: "Later" keeps it, and the next start offers Install / Later again without downloading it anew (4.0.7).
  */
 package com.woodlandweave.run.update
 
@@ -64,11 +65,30 @@ fun isTrustedUpdateUrl(url: String?): Boolean {
     } catch (_: Exception) { false }
 }
 
-enum class UpdateState { PROGRESS, PERMISSION, INSTALLING, ERROR }
+/** The kept download's file name: the build is in it, so the next start knows what it holds without opening it. */
+fun keptApkName(build: Int) = "update-build$build.apk"
+
+/** The build of a kept download from its file name, or null when the name is not one of ours. */
+fun buildFromKeptName(name: String): Int? = Regex("^update-build(\\d+)\\.apk$").find(name)?.groupValues?.get(1)?.toIntOrNull()
+
+/**
+ * Which kept download to offer: the newest one that is still newer than the installed build (null: none). Every other kept file
+ * (installed by now, older, or not ours) is to be deleted - the second of the pair.
+ */
+fun pickKept(names: List<String>, current: Int): Pair<String?, List<String>> {
+    val best = names.filter { (buildFromKeptName(it) ?: 0) > current }.maxByOrNull { buildFromKeptName(it) ?: 0 }
+    return best to names.filter { it != best }
+}
+
+/** Whether a release still needs downloading next to a kept download: only when it is newer than what is kept. */
+fun needsDownload(remote: UpdateInfo?, keptBuild: Int?): Boolean = remote != null && (keptBuild == null || remote.build > keptBuild)
+
+enum class UpdateState { PROGRESS, READY, PERMISSION, INSTALLING, ERROR }
 data class UpdateEvent(val state: UpdateState, val percent: Int = 0, val message: String = "")
 
 fun describeUpdateEvent(e: UpdateEvent) = when (e.state) {
     UpdateState.PROGRESS -> "Downloading… ${e.percent}%"
+    UpdateState.READY -> "Update downloaded. Install it now?"
     UpdateState.PERMISSION -> "Allow installing from this app, then come back."
     UpdateState.INSTALLING -> "Downloaded. Confirm the install."
     UpdateState.ERROR -> "Update failed" + if (e.message.isNotEmpty()) ": ${e.message}" else "."
@@ -80,7 +100,13 @@ class UpdateController(private val activity: Activity, private val scope: Corout
     private val _event = MutableStateFlow<UpdateEvent?>(null)
     val event: StateFlow<UpdateEvent?> = _event
     private val _pending = MutableStateFlow<UpdateInfo?>(null)
+    /** A newer release to download (null: none, or it is already downloaded and kept). */
     val pending: StateFlow<UpdateInfo?> = _pending
+    private val _ready = MutableStateFlow<Int?>(null)
+    /** The build of a downloaded update kept on the device, waiting for Install (null: none). */
+    val ready: StateFlow<Int?> = _ready
+    /** Where downloads are kept: the app's own files (not the cache, which the system may empty). */
+    private val keptDir get() = File(activity.filesDir, "updates")
     private val downloading = AtomicBoolean(false)
     private var pendingApk: File? = null
     private var lastLook = 0L
@@ -102,21 +128,65 @@ class UpdateController(private val activity: Activity, private val scope: Corout
         } finally { conn.disconnect() }
     }
 
-    /** Quiet look on launch and when the app returns to the foreground, at most every ten minutes. */
+    /**
+     * The kept download, if there is one that is newer than the installed build and is a whole APK of this app; the rest of
+     * the kept files (installed by now, older, broken) are deleted. Needs no network.
+     */
+    fun restoreKept() {
+        if (downloading.get()) return   // (a download under way: its .part is not stale)
+        val dir = keptDir
+        val names = dir.list()?.toList() ?: emptyList()
+        val (best, stale) = pickKept(names, currentBuild())
+        for (n in stale) File(dir, n).delete()
+        File(activity.cacheDir, "updates").deleteRecursively()   // (the place of the downloads before 4.0.7)
+        var build = best?.let { buildFromKeptName(it) }
+        if (best != null && !isWholeApk(File(dir, best), build!!)) { File(dir, best).delete(); build = null }
+        _ready.value = build
+    }
+
+    /** The kept file is an APK of this app with the build its name says (a cut-off or foreign file is not). */
+    private fun isWholeApk(apk: File, build: Int): Boolean = try {
+        val info = activity.packageManager.getPackageArchiveInfo(apk.path, 0)
+        info != null && info.packageName == activity.packageName && PackageInfoCompat.getLongVersionCode(info).toInt() == build
+    } catch (_: Exception) { false }
+
+    /** Quiet look on launch and when the app returns to the foreground, at most every ten minutes. A kept download is offered at once. */
     fun lookQuietly() {
         val now = System.currentTimeMillis()
         if (now - lastLook < 10 * 60 * 1000) return
         lastLook = now
-        scope.launch { try { check()?.let { _pending.value = it } } catch (_: Exception) { } }
+        scope.launch {
+            withContext(Dispatchers.IO) { restoreKept() }   // (reading the kept APK's header is file work: off the main thread)
+            try {
+                val remote = check()
+                _pending.value = if (needsDownload(remote, _ready.value)) remote else null
+            } catch (_: Exception) { }
+        }
+    }
+
+    /** "Install" on a kept download: to the system installer (via the "install unknown apps" screen the first time). */
+    fun installKept() {
+        val build = _ready.value ?: return
+        val apk = File(keptDir, keptApkName(build))
+        if (!apk.exists()) { _ready.value = null; return }
+        if (!mayInstall()) {
+            pendingApk = apk
+            notify(UpdateState.PERMISSION, 100)
+            val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(settings)
+            return
+        }
+        try { launchInstall(apk) } catch (e: Exception) { notify(UpdateState.ERROR, 0, e.message ?: "") }
     }
 
     fun clearEvent() { _event.value = null }
 
-    fun download(url: String) {
-        if (!isTrustedUpdateUrl(url)) return
+    fun download(info: UpdateInfo) {
+        if (!isTrustedUpdateUrl(info.apkUrl)) return
         if (!downloading.compareAndSet(false, true)) return
         Thread {
-            try { downloadAndInstall(url) } finally { downloading.set(false) }
+            try { downloadAndKeep(info) } finally { downloading.set(false) }
         }.start()
     }
 
@@ -141,10 +211,15 @@ class UpdateController(private val activity: Activity, private val scope: Corout
         try { launchInstall(apk) } catch (e: Exception) { notify(UpdateState.ERROR, 0, e.message ?: "") }
     }
 
-    private fun downloadAndInstall(url: String) {
-        val dir = File(activity.cacheDir, "updates").also { it.mkdirs() }
-        val part = File(dir, "update.apk.part")
-        val apk = File(dir, "update.apk")
+    /**
+     * Downloads the release into the kept place and stops there: the banner then asks Install / Later. "Later" keeps the file,
+     * and the next start offers it again (restoreKept) instead of downloading it anew.
+     */
+    private fun downloadAndKeep(info: UpdateInfo) {
+        val url = info.apkUrl
+        val dir = keptDir.also { it.mkdirs() }
+        val part = File(dir, keptApkName(info.build) + ".part")
+        val apk = File(dir, keptApkName(info.build))
         try {
             notify(UpdateState.PROGRESS, 0)
             var current = url
@@ -194,17 +269,12 @@ class UpdateController(private val activity: Activity, private val scope: Corout
             if (total > 0 && done != total) throw Exception("incomplete download")
             if (apk.exists()) apk.delete()
             if (!part.renameTo(apk)) throw Exception("cannot save file")
-            if (!mayInstall()) {
-                pendingApk = apk
-                notify(UpdateState.PERMISSION, 100)
-                val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                activity.runOnUiThread { activity.startActivity(settings) }
-                return
-            }
-            activity.runOnUiThread {
-                try { launchInstall(apk) } catch (e: Exception) { notify(UpdateState.ERROR, 0, e.message ?: "") }
-            }
+            if (!isWholeApk(apk, info.build)) { apk.delete(); throw Exception("the download is not a whole update") }
+            // the older kept downloads go; this one waits for Install / Later
+            dir.list()?.filter { it != apk.name }?.forEach { File(dir, it).delete() }
+            _pending.value = null
+            _ready.value = info.build
+            notify(UpdateState.READY, 100)
         } catch (e: Exception) {
             part.delete()
             notify(UpdateState.ERROR, 0, e.message ?: "")

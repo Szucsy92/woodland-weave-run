@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (project.findProperty("ciVersionCode") as String?)?.toInt() ?: 1
-        versionName = (project.findProperty("ciVersionName") as String?) ?: "4.0.6"
+        versionName = (project.findProperty("ciVersionName") as String?) ?: "4.0.7"
     }
 
     // Release signing: credentials come only from environment variables (GitHub Actions secrets).

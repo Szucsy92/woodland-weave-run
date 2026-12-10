@@ -93,7 +93,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 4.0.5); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 4.0.7); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The only network use is the in-app
 update check and download from this game's own GitHub releases.
@@ -118,10 +118,13 @@ The workflow does not run the unit tests (they stay in `app/src/test`; run them 
 
 ## In-app update
 On launch and when the app returns to the foreground (at most every ten minutes) it asks GitHub for the
-latest release. A newer build number in the tag shows "New update available!" in the menu; Settings has a
-Check / Download row. The download only accepts https URLs under
-`github.com/Szucsy92/woodland-weave-run/releases/download/`, checks the byte count, then hands the APK to the
-system installer through a FileProvider (it sends you to the "install unknown apps" screen first if needed).
+latest release. A newer build number in the tag shows "New update available!" in the menu with **Update** / **Later**.
+**Update** downloads it (only https URLs under `github.com/Szucsy92/woodland-weave-run/releases/download/`, the byte
+count checked, the file checked to be this app's APK of that build) and keeps it in the app's own files; then
+"Update downloaded. Install it now?" with **Install** / **Later**. **Install** hands it to the system installer through
+a FileProvider (via the "install unknown apps" screen the first time). **Later** keeps the file: the next start of
+the app offers Install / Later again without downloading it anew. Only a newer release than the kept one is
+downloaded; once installed (or older than the installed build) the kept file is deleted.
 
 ## Layout
 | Package | What it is |
@@ -162,7 +165,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `BoostFxTest`, `FxSliderTest` | The Boost screen effect; the developer effect sliders. |
 | `MeshesTest`, `GalleryTest` | The trees' geometry; the element viewer. |
 | `RiddlesTest`, `RiddleLayoutTest`, `StartTapTest`, `TouchSteerTest` | The riddles and their place, the start tap, touch steering. |
-| `UpdaterTest` | Tag parsing, update selection and the trusted-URL rule. |
+| `UpdaterTest` | Tag parsing, update selection, the trusted-URL rule and the kept download (offered again, never downloaded twice, stale ones deleted). |
 
 ## Docs
 - `docs/follow-orb.md`: the Follow orb, how it moves (current state first, then the history by version and log).

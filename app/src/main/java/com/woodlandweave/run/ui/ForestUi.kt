@@ -1168,21 +1168,27 @@ private fun OnOff(value: Boolean, onChange: (Boolean) -> Unit) = Pill(if (value)
 @Composable
 private fun UpdateBanner(updates: UpdateController) {
     val pending by updates.pending.collectAsState()
+    val ready by updates.ready.collectAsState()
     val event by updates.event.collectAsState()
+    // "Later" hides it until the next start of the app; a kept download is then offered again, not downloaded anew (4.0.7)
     var dismissed by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     LaunchedEffect(event) { event?.let { if (it.state != UpdateState.PROGRESS) downloading = false } }
-    val info = pending ?: return
-    if (dismissed) return
+    if (dismissed || (pending == null && ready == null)) return
+    val text = when {
+        downloading -> event?.let { describeUpdateEvent(it) } ?: "Downloading…"
+        event != null && event?.state != UpdateState.READY -> describeUpdateEvent(event!!)
+        ready != null -> "Update downloaded. Install it now?"
+        else -> "New update available!"
+    }
     Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (downloading) (event?.let { describeUpdateEvent(it) } ?: "Downloading…") else (event?.let { describeUpdateEvent(it) } ?: "New update available!"),
-                color = TextC, fontSize = 12.sp, modifier = Modifier.weight(1f, fill = false),
-            )
+            Text(text, color = TextC, fontSize = 12.sp, modifier = Modifier.weight(1f, fill = false))
             if (!downloading) {
-                Pill("Update", on = true) { updates.clearEvent(); downloading = true; updates.download(info.apkUrl) }
-                Pill("Later", on = false) { dismissed = true }
+                val r = ready; val p = pending
+                if (r != null && p == null) Pill("Install", on = true) { updates.clearEvent(); updates.installKept() }
+                else if (p != null) Pill("Update", on = true) { updates.clearEvent(); downloading = true; updates.download(p) }
+                Pill("Later", on = false) { updates.clearEvent(); dismissed = true }
             }
         }
     }

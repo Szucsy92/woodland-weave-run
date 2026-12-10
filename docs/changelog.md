@@ -12,3 +12,4 @@ Versions since the 3.0.0 base (the `VERSION` file; the build number is the GitHu
 | 4.0.4 | A little more lenient near a catch: caught from 3.5 m, its Boost pace cap 1.00, no dash with him within 1.2 s, open ways near a catch. |
 | 4.0.5 | Clean-up: a header on every source file, section banners in `Simulation.kt`, the docs brought up to date (README levels, tests, docs index; this changelog); the run log names the three lens kicks apart. |
 | 4.0.6 | The riddles under the menu: 36 instead of 18 (18 more thought-provoking ones mixed in with the first ones: identity, infinity, perception, memory, cause). |
+| 4.0.7 | The in-app update keeps its download: Update downloads, then Install / Later; Later keeps the file and the next start offers it again without downloading it anew. |

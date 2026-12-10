@@ -1,6 +1,6 @@
 /*
  * Woodland Weave Run - UpdaterTest.kt (unit test)
- * Tests: the updater's tag parsing, update choice and trusted-URL rule.
+ * Tests: the updater's tag parsing, update choice, trusted-URL rule and the kept download.
  */
 package com.woodlandweave.run
 
@@ -39,5 +39,31 @@ class UpdaterTest {
         val r = parseRelease(json)
         assertEquals("v2.0.0-x-build9", r.tag)
         assertEquals("u2", pickUpdate(r, 1)?.apkUrl)
+    }
+
+    /** A downloaded update is kept until it is installed: its name carries the build, and the next start offers it again (4.0.7). */
+    @Test fun aKeptDownloadIsOfferedAgainAndStaleOnesGo() {
+        assertEquals("update-build12.apk", keptApkName(12))
+        assertEquals(12, buildFromKeptName(keptApkName(12)))
+        assertNull(buildFromKeptName("update-build12.apk.part"))
+        assertNull(buildFromKeptName("update.apk"))
+        // newer than the installed build: offered; the installed or older ones, a broken-off part and foreign files go
+        val (best, stale) = pickKept(listOf("update-build11.apk", "update-build13.apk", "update-build12.apk", "update-build14.apk.part", "x.txt"), 12)
+        assertEquals("update-build13.apk", best)
+        assertEquals(setOf("update-build11.apk", "update-build12.apk", "update-build14.apk.part", "x.txt"), stale.toSet())
+        // installed by now: nothing to offer, the file goes
+        val (none, gone) = pickKept(listOf("update-build13.apk"), 13)
+        assertNull(none); assertEquals(listOf("update-build13.apk"), gone)
+        assertEquals(null to emptyList<String>(), pickKept(emptyList(), 5))
+    }
+
+    /** With a kept download only a newer release is downloaded; the same build is not fetched again. */
+    @Test fun theSameBuildIsNotDownloadedTwice() {
+        val r13 = UpdateInfo(13, "n", apk.url)
+        assertFalse(needsDownload(r13, 13))
+        assertFalse(needsDownload(UpdateInfo(12, "n", apk.url), 13))
+        assertTrue(needsDownload(UpdateInfo(14, "n", apk.url), 13))
+        assertTrue(needsDownload(r13, null))
+        assertFalse(needsDownload(null, null))
     }
 }
