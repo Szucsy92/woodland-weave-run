@@ -869,7 +869,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
                 drawPortalSky(cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat(), vpMain)
                 holeMode = -1f
-                ground(); forest()
+                if (e.ghostK > 0) { ground(); forest() } else { forest(); ground() }
                 // The rest of the world too, so the mirror is complete: the landmarks, the black holes and spores, the contact shadows and every
                 // sprite batch (the lights strung on the trees, snow, pollen, glows, mist). The sprites were built once, for both views.
                 mirrorPass = true
@@ -913,7 +913,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
         if (portalOn) { GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, portal.tex); GL.glActiveTexture(GL.GL_TEXTURE0) }
         // Trunks and crowns first, so the ground is shaded only where it shows (ghost trees are blended, they need the ground under them).
-        ground(); forest()
+        if (e.ghostK > 0) { ground(); forest() } else { forest(); ground() }
         drawLandmarks(s, e)
         drawBlackHoles(s)
         drawWarpSpores(s)
