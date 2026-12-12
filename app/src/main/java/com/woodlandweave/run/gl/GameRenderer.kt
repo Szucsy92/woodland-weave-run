@@ -825,19 +825,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (box != null) {
                 holeX = pg.x.toFloat(); holeZ = pg.z.toFloat()
                 holeR = (Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.DayGate.HOLE_RIM).toFloat()
-                // Where the middle of the hole is on screen (the runner's own view), for the lens. It fades with distance, in the last
-                // metres, and when the middle leaves the picture (nothing is rendered out there to magnify).
-                val mx = pg.x.toFloat(); val my = gyP.toFloat(); val mz = pg.z.toFloat()
-                val mw = vp[3] * mx + vp[7] * my + vp[11] * mz + vp[15]
-                lensM = 0f
-                if (mw > .05f) {
-                    lensU = (vp[0] * mx + vp[4] * my + vp[8] * mz + vp[12]) / mw * .5f + .5f
-                    lensV = (vp[1] * mx + vp[5] * my + vp[9] * mz + vp[13]) / mw * .5f + .5f
-                    val d = hypot(pg.x - cam.ex, pg.z - cam.ez)
-                    val off = max(0f, max(abs(lensU - .5f), abs(lensV - .5f)) - .5f)
-                    lensM = (Visuals.GateRing.LENS_MAGNIFY * ((Visuals.DayGate.PORTAL_SEE - d) / 30.0).coerceIn(0.0, 1.0) *
-                        ((d - 1.0) / 3.0).coerceIn(0.0, 1.0)).toFloat() * (1f - off / .3f).coerceIn(0f, 1f)
-                }
+                // No lens on the membrane: the hole is a plain window onto the other world (lensM stays 0, so the shader's lensK is 1).
+                // The lens kick of the crossing itself stays (Effects.gateLens, in the effect pass).
                 // The other world is this world mirrored in the ground plane (x, y, z) -> (x, 2 gy - y, z), seen through the hole by the runner's own
                 // camera: the very same trees at the very same places hang there upside down (the ones a shockwave took are gone there too, as it
                 // is the same set of instances), under the sky of the other time of day. The mirror goes into the matrix, so nothing else changes.
@@ -869,7 +858,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
                 drawPortalSky(cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat(), vpMain)
                 holeMode = -1f
-                if (e.ghostK > 0) { ground(); forest() } else { forest(); ground() }
+                if (e.ghostK > 0) { ground(); forest() } else { forest(); ground(); GL.glUseProgram(litProg) }   // the code that follows (landmarks, black holes, spores) expects litProg bound, not the ground's
                 // The rest of the world too, so the mirror is complete: the landmarks, the black holes and spores, the contact shadows and every
                 // sprite batch (the lights strung on the trees, snow, pollen, glows, mist). The sprites were built once, for both views.
                 mirrorPass = true
@@ -913,7 +902,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
         if (portalOn) { GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, portal.tex); GL.glActiveTexture(GL.GL_TEXTURE0) }
         // Trunks and crowns first, so the ground is shaded only where it shows (ghost trees are blended, they need the ground under them).
-        if (e.ghostK > 0) { ground(); forest() } else { forest(); ground() }
+        if (e.ghostK > 0) { ground(); forest() } else { forest(); ground(); GL.glUseProgram(litProg) }   // the code that follows (landmarks, black holes, spores) expects litProg bound, not the ground's
         drawLandmarks(s, e)
         drawBlackHoles(s)
         drawWarpSpores(s)
