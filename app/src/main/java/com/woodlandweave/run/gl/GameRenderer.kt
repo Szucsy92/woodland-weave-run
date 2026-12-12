@@ -80,8 +80,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val MIN_DENSITY = 0.8f
         const val START_DENSITY = 1.5f
         const val TREE_SWAY = .15f
-        private const val CULL_MARGIN = 1f       // m around a tree's box: the wind moves it
-        private const val GROUND_AMP = .63f      // |groundHeight| never exceeds this
         /**
          * The shadow map is redrawn every N frames (1 = every frame). 2 halves the shadow pass (the map is world-fixed and stays consistent
          * with its own matrix between redraws) but makes the frame time alternate between a heavy and a light frame, which can read as
@@ -230,11 +228,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val portal = PortalTarget()      // the other world, seen through a day gate's hole
     private val vp2 = FloatArray(16); private var eyeY = 0f   // eyeY: the camera height the other world is drawn from (mirrored)
     private var skyProg = -1; private var emptyVao = 0; private val invVp = FloatArray(16)
-    private var meshEpoch = 0                // bumped when the tree meshes are swapped (their bounds change)
-    private val viewPlanes = FloatArray(20); private val mirrorPlanes = FloatArray(20); private val groundPlanes = FloatArray(20)
-    private val cullM = FloatArray(16); private val cullRefl = FloatArray(16)
-    private var mirrorInView = false         // the day gate's mirror world is drawn this frame: its trees must stay too
-    private val depthBuckets = Array(24) { ArrayList<Prop>(32) }
     private var cullBehind = true            // trees more than 12 m behind the camera are not drawn (not while the portal looks that way)
     private var lights = 1f; private var red = 0f
     private var encode = 1f
@@ -249,9 +242,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private class Prop(val id: String, val x: Double, val z: Double, val kinds: IntArray, val m: FloatArray) {
         /** When the shockwave starts to take this tree away (sim time); +infinity = never hit. Mirrored from Simulation.clearedAt by syncCleared(). */
         var clearedAt = Double.POSITIVE_INFINITY
-        val box = FloatArray(6)      // world bounds of the whole tree; valid while [boxEpoch] is the current mesh set
-        var boxEpoch = -1
-        var offScreen = false        // this frame: left out of the view only because it is outside it (it still casts its shadow)
     }
     private val cache = HashMap<String, Prop>()
     private var props: List<Prop> = emptyList()
@@ -666,14 +656,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         // The day gate whose hole is on screen (if any): its other world is rendered below, so the trees behind the camera must stay too.
         val pgate = portalGateFor(s, cam)
-        val holePx = pgate?.let { holeBox(it, groundHeight(it.x, it.z), (post.targetW * Visuals.DayGate.PORTAL_SCALE).toInt(), (post.targetH * Visuals.DayGate.PORTAL_SCALE).toInt()) }
-        cullBehind = holePx == null
-        mirrorInView = holePx != null
-        if (holePx != null && pgate != null) {
-            Matrix.setIdentityM(cullRefl, 0); cullRefl[5] = -1f; cullRefl[13] = (2 * groundHeight(pgate.x, pgate.z)).toFloat()
-            Matrix.multiplyMM(cullM, 0, vp, 0, cullRefl, 0)
-            frustumPlanes(cullM, mirrorPlanes)
-        }
+        cullBehind = pgate == null
         // Forest.
         if (!shadowActive) shadowValid = false
         val shadowDue = shadowActive && (!shadowValid || (++shadowTick % (if (pp.lite >= 3) SHADOW_EVERY + 1 else SHADOW_EVERY)) == 0)
@@ -765,7 +748,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             material(groundProg, Palette.ground, mode = 3, rough = .95f, maps = true, ns = .5f)
             bindMaps(floorTex, floorN, floorR)
             GL.glBindVertexArray(groundVao)
-            drawGroundChunks(gx.toFloat(), gz.toFloat())
+            GL.glDrawElements(GL.GL_TRIANGLES, groundIndexCount, GL.GL_UNSIGNED_SHORT, 0)
             GL.glBindVertexArray(0)
         }
         fun forest() {
@@ -821,7 +804,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (pg != null) {
             portal.resize((post.targetW * Visuals.DayGate.PORTAL_SCALE).toInt(), (post.targetH * Visuals.DayGate.PORTAL_SCALE).toInt(), post.linear)
             val gyP = groundHeight(pg.x, pg.z)
-            val box = if (portal.ok) holePx else null   // null: the hole is off screen, nothing to draw
+            val box = if (portal.ok) holeBox(pg, gyP, portal.w, portal.h) else null   // null: the hole is off screen, nothing to draw
             if (box != null) {
                 holeX = pg.x.toFloat(); holeZ = pg.z.toFloat()
                 holeR = (Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.DayGate.HOLE_RIM).toFloat()
@@ -869,7 +852,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
                 drawPortalSky(cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat(), vpMain)
                 holeMode = -1f
-                if (e.ghostK > 0) { ground(); forest() } else { forest(); ground() }
+                ground()
+                forest()
                 // The rest of the world too, so the mirror is complete: the landmarks, the black holes and spores, the contact shadows and every
                 // sprite batch (the lights strung on the trees, snow, pollen, glows, mist). The sprites were built once, for both views.
                 mirrorPass = true
@@ -912,8 +896,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glClearColor(clear[0], clear[1], clear[2], 1f)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
         if (portalOn) { GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, portal.tex); GL.glActiveTexture(GL.GL_TEXTURE0) }
-        // Trunks and crowns first, so the ground is shaded only where it shows (ghost trees are blended, they need the ground under them).
-        if (e.ghostK > 0) { ground(); forest() } else { forest(); ground() }
+        ground()
+
+        // Forest.
+        forest()
         drawLandmarks(s, e)
         drawBlackHoles(s)
         drawWarpSpores(s)
@@ -938,65 +924,22 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * The pixel box (x0, y0, x1, y1) of the target that the hole of [g] covers on the runner's screen, a few pixels wider; the whole target when
      * a point of the rim is behind the camera; null when the hole is not on screen at all. Uses the main camera's [vp].
      */
-    /** The ground chunks the current view ([vp]; the mirrored one in the mirror pass) can see, neighbours in one draw. */
-    private fun drawGroundChunks(ox: Float, oz: Float) {
-        frustumPlanes(vp, groundPlanes)
-        val c = Geo.GROUND_CHUNKS
-        val size = 200f / c
-        val per = groundIndexCount / (c * c)
-        var start = -1
-        for (i in 0..c * c) {
-            val visible = i < c * c && run {
-                val x = ox - 100f + (i % c) * size; val z = oz - 100f + (i / c) * size
-                boxInView(groundPlanes, x, -GROUND_AMP, z, x + size, GROUND_AMP, z + size)
-            }
-            if (visible && start < 0) start = i
-            if (!visible && start >= 0) {
-                GL.glDrawElements(GL.GL_TRIANGLES, (i - start) * per, GL.GL_UNSIGNED_SHORT, start * per * 2)
-                start = -1
-            }
-        }
-    }
-
     private fun holeBox(g: DayGate, gy: Double, w: Int, h: Int): IntArray? {
-        val r = (Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.DayGate.HOLE_RIM) * 1.02
-        // The height range of the ground inside the ring: the hole lies on it.
-        var lo = gy; var hi = gy
-        for (i in 0 until 16) for (f in doubleArrayOf(.5, 1.0)) {
-            val y = groundHeight(g.x + cos(i * PI / 8) * r * f, g.z + sin(i * PI / 8) * r * f)
-            lo = min(lo, y); hi = max(hi, y)
+        val r = Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.DayGate.HOLE_RIM
+        var x0 = Int.MAX_VALUE; var y0 = Int.MAX_VALUE; var x1 = Int.MIN_VALUE; var y1 = Int.MIN_VALUE
+        for (i in 0 until 32) {
+            val a = i * 2 * PI / 32
+            val wx = (g.x + cos(a) * r).toFloat(); val wz = (g.z + sin(a) * r).toFloat(); val wy = gy.toFloat()
+            val cw = vp[3] * wx + vp[7] * wy + vp[11] * wz + vp[15]
+            if (cw <= 0.05f) return intArrayOf(0, 0, w, h)
+            val nx = (vp[0] * wx + vp[4] * wy + vp[8] * wz + vp[12]) / cw
+            val ny = (vp[1] * wx + vp[5] * wy + vp[9] * wz + vp[13]) / cw
+            val px = ((nx * .5f + .5f) * w).toInt(); val py = ((ny * .5f + .5f) * h).toInt()
+            x0 = min(x0, px); x1 = max(x1, px); y0 = min(y0, py); y1 = max(y1, py)
         }
-        lo -= .15; hi += .15
-        // The flat prism round the hole in clip space; the part in front of the eye gives the box.
-        val n = 32
-        val pts = Array(2 * n) { i ->
-            val a = (i % n) * 2 * PI / n
-            val x = (g.x + cos(a) * r).toFloat(); val y = (if (i < n) lo else hi).toFloat(); val z = (g.z + sin(a) * r).toFloat()
-            floatArrayOf(vp[0] * x + vp[4] * y + vp[8] * z + vp[12], vp[1] * x + vp[5] * y + vp[9] * z + vp[13], vp[3] * x + vp[7] * y + vp[11] * z + vp[15])
-        }
-        var x0 = Float.MAX_VALUE; var y0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var y1 = -Float.MAX_VALUE
-        val near = .05f
-        fun take(x: Float, y: Float, cw: Float) {
-            val nx = x / cw; val ny = y / cw
-            x0 = min(x0, nx); x1 = max(x1, nx); y0 = min(y0, ny); y1 = max(y1, ny)
-        }
-        fun edge(a: FloatArray, b: FloatArray) {
-            if (a[2] >= near) take(a[0], a[1], a[2])
-            if (b[2] >= near) take(b[0], b[1], b[2])
-            if ((a[2] >= near) != (b[2] >= near)) {
-                val t = (near - a[2]) / (b[2] - a[2])
-                take(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, near)
-            }
-        }
-        for (i in 0 until n) {
-            val j = (i + 1) % n
-            edge(pts[i], pts[j]); edge(pts[n + i], pts[n + j]); edge(pts[i], pts[n + i])
-        }
-        if (x1 < -1f || x0 > 1f || y1 < -1f || y0 > 1f) return null   // behind or beside the view: nothing to draw
-        val pad = 8
-        val left = (((max(x0, -1f) * .5f + .5f) * w).toInt() - pad).coerceAtLeast(0); val bottom = (((max(y0, -1f) * .5f + .5f) * h).toInt() - pad).coerceAtLeast(0)
-        val right = (((min(x1, 1f) * .5f + .5f) * w).toInt() + pad).coerceAtMost(w); val top = (((min(y1, 1f) * .5f + .5f) * h).toInt() + pad).coerceAtMost(h)
-        return if (right > left && top > bottom) intArrayOf(left, bottom, right, top) else null
+        val pad = 8   // the lip, the ground's own bumps
+        x0 = (x0 - pad).coerceAtLeast(0); y0 = (y0 - pad).coerceAtLeast(0); x1 = (x1 + pad).coerceAtMost(w); y1 = (y1 + pad).coerceAtMost(h)
+        return if (x1 > x0 && y1 > y0) intArrayOf(x0, y0, x1, y1) else null
     }
 
     /** The other world's sky into the portal target (current palette = the other world's), seen from the runner's camera at ([ex], [ey], [ez]) with [mainVp]. */
@@ -1249,7 +1192,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** Low keeps the faceted web look; Medium and up get smooth, finely tessellated round shapes and shapely trees. */
     private fun rebuildTierMeshes(f: Features) {
-        meshEpoch++
         val flat = !f.smoothMeshes
         val old = (BODY_KINDS + CROWN_KINDS + CROWN_FAR_KINDS + intArrayOf(K_ROOT, K_BRANCH)).distinct().map { meshes[it] }
         val nearDetail = if (flat) CROWN_NEAR_SUBDIVISIONS else f.crownNearDetail
@@ -1620,71 +1562,20 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         b.position(counts[kind] * 16); b.put(src, off, 16); counts[kind]++
     }
 
-    /** The left, right, bottom, top and near planes of the view [m] (column-major), pointing inwards. */
-    private fun frustumPlanes(m: FloatArray, out: FloatArray) {
-        for (p in 0 until 5) {
-            val row = p / 2; val sign = if (p % 2 == 0) 1f else -1f
-            for (c in 0..3) out[p * 4 + c] = m[c * 4 + 3] + sign * m[c * 4 + row]
-        }
-    }
-
-    /** False only when the box lies wholly outside one of the planes. */
-    private fun boxInView(pl: FloatArray, x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float): Boolean {
-        for (p in 0 until 5) {
-            val a = pl[p * 4]; val b = pl[p * 4 + 1]; val c = pl[p * 4 + 2]
-            if (a * (if (a >= 0) x1 else x0) + b * (if (b >= 0) y1 else y0) + c * (if (c >= 0) z1 else z0) + pl[p * 4 + 3] < 0f) return false
-        }
-        return true
-    }
-
-    private fun treeInView(p: Prop): Boolean {
-        val box = p.box
-        if (p.boxEpoch != meshEpoch) {
-            box[0] = Float.MAX_VALUE; box[1] = Float.MAX_VALUE; box[2] = Float.MAX_VALUE
-            box[3] = -Float.MAX_VALUE; box[4] = -Float.MAX_VALUE; box[5] = -Float.MAX_VALUE
-            for (i in p.kinds.indices) {
-                val local = meshes[farCrownKind(p.kinds[i])].bounds
-                if (local[0] > local[3]) continue
-                val o = i * 16
-                for (corner in 0..7) {
-                    val x = local[if (corner and 1 == 0) 0 else 3]; val y = local[if (corner and 2 == 0) 1 else 4]; val z = local[if (corner and 4 == 0) 2 else 5]
-                    for (a in 0..2) {
-                        val v = p.m[o + a] * x + p.m[o + 4 + a] * y + p.m[o + 8 + a] * z + p.m[o + 12 + a]
-                        box[a] = min(box[a], v); box[a + 3] = max(box[a + 3], v)
-                    }
-                }
-            }
-            p.boxEpoch = meshEpoch
-        }
-        val r = CULL_MARGIN
-        if (boxInView(viewPlanes, box[0] - r, box[1] - r, box[2] - r, box[3] + r, box[4] + r, box[5] + r)) return true
-        return mirrorInView && boxInView(mirrorPlanes, box[0] - r, box[1] - r, box[2] - r, box[3] + r, box[4] + r, box[5] + r)
-    }
-
     private fun fillInstances(s: Simulation, cam: CameraPose, shadowDue: Boolean) {
         counts.fill(0)
         val fwx = cam.tx - cam.ex; val fwz = cam.tz - cam.ez
         val fl = hypot(fwx, fwz).coerceAtLeast(1e-6)
         val reach = FOG_END + 8 + Gallery.fogPush
-        frustumPlanes(vp, viewPlanes)
-        for (b in depthBuckets) b.clear()
         for (p in props) {
-            p.offScreen = false
             val dx = p.x - cam.ex; val dz = p.z - cam.ez
             val dist = sqrt(dx * dx + dz * dz)
             if (dist > reach) continue
             if (cullBehind && (dx * fwx + dz * fwz) / fl < -12) continue
             if (thinnedFar(p, dist, reach)) continue   // (low-end level 3: every other tree out in the fog edge is not drawn, its shadow stays below)
+            var dissolving = false; var k = 0.0
             val age = s.elapsed - p.clearedAt   // -infinity for a tree the shockwave never touched
             if (age >= SHOCKWAVE_DISSOLVE) continue
-            // A tree the wave is throwing about leaves its box, so it is always drawn.
-            if (age < 0 && !treeInView(p)) { p.offScreen = true; continue }
-            depthBuckets[(dist / reach * depthBuckets.size).toInt().coerceIn(0, depthBuckets.size - 1)].add(p)
-        }
-        // Near trees first: what they cover is rejected by the depth test before it is shaded.
-        for (bucket in depthBuckets) for (p in bucket) {
-            var dissolving = false; var k = 0.0
-            val age = s.elapsed - p.clearedAt
             if (age >= 0) { dissolving = true; k = min(1.0, age / SHOCKWAVE_DISSOLVE) }
             if (!dissolving) {
                 for (i in p.kinds.indices) {
@@ -1727,16 +1618,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val dx = p.x - cam.ex; val dz = p.z - cam.ez
                 val dist = sqrt(dx * dx + dz * dz)
                 if (pass == 1 && pp.lite >= 2 && thinBit(p) == 1) continue   // (low-end level 2: half the trees that only cast shadows from beyond the window; the same half every frame, so no shadow flickers)
-                val offScreen = pass == 0 && p.offScreen   // would be in the view's set but for the view itself: casts exactly as if it were
-                if (pass == 0 && !offScreen && dist <= reach && !thinnedFar(p, dist, reach) && (!cullBehind || (dx * fwx + dz * fwz) / fl >= -12)) continue   // already in the visible set
+                if (pass == 0 && dist <= reach && !thinnedFar(p, dist, reach) && (!cullBehind || (dx * fwx + dz * fwz) / fl >= -12)) continue   // already in the visible set
                 // A tree the shockwave has taken away casts no shadow from the window or the shadow ring either (a visible dissolving
                 // tree is in the visible set above, moved). One still standing, even if already marked for the wave, keeps its shadow.
-                if (s.elapsed >= p.clearedAt) continue
-                if (!offScreen) {
-                    if (dist > extraReach) continue
-                    if ((dx * lx + dz * lz) / (ll * dist.coerceAtLeast(1e-6)) < .2) continue   // only trees on the light's side matter
-                    if (abs(-dx * lz + dz * lx) / ll > sideMax) continue
-                }
+                if (dist > extraReach || s.elapsed >= p.clearedAt) continue
+                if ((dx * lx + dz * lz) / (ll * dist.coerceAtLeast(1e-6)) < .2) continue   // only trees on the light's side matter
+                if (abs(-dx * lz + dz * lx) / ll > sideMax) continue
                 for (i in p.kinds.indices) {
                     val kd = p.kinds[i]
                     if (kd == K_SHADOW || isCrownKind(kd)) continue   // foliage: see the world-fixed sun-gap field
