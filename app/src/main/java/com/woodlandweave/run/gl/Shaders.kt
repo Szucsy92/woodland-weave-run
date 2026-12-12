@@ -134,6 +134,7 @@ uniform float uTime;
 // Day gate: the real round hole in the ground. uHole = (x, z, radius, mode): mode > 0 shows the other world (uPortal, rendered from a second
 // camera with the same projection, so a screen-space lookup is perspective-correct), mode < 0 only cuts the hole (the pass that renders that world).
 uniform vec4 uHole; uniform vec2 uScreen; uniform sampler2D uPortal;
+uniform vec3 uHoleLens;   // the membrane's lens: the middle of the hole on screen (0..1) and the strength
 // The other world exists only below the ground plane: while it is drawn (uClip.x > 0) everything of it that would come up above the plane
 // (what is below uClip.y before it is mirrored) is dropped.
 uniform vec2 uClip;
@@ -264,7 +265,10 @@ void main() {
     float hd = length(vW.xz - uHole.xy);
     if (hd < uHole.z) {
       if (uHole.w < 0.0) discard;
-      vec3 pc = texture(uPortal, gl_FragCoord.xy / uScreen).rgb;
+      // The same lens as inside the survive gate, on the membrane itself: the middle is magnified and the effect dies out at the rim.
+      float rr2 = hd * hd / (uHole.z * uHole.z);
+      float lensK = 1.0 - uHoleLens.z * (1.0 - rr2) * (1.0 - rr2 * 0.35);
+      vec3 pc = texture(uPortal, uHoleLens.xy + (gl_FragCoord.xy / uScreen - uHoleLens.xy) * lensK).rgb;
       float deep = 1.0 - hd / uHole.z;                        // 0 at the rim, 1 in the middle: the deeper, the colder
       pc = mix(pc, pc * vec3(0.78, 0.84, 1.12), deep * 0.35);
       float lip = smoothstep(uHole.z - 0.3, uHole.z, hd);     // the lip of the hole is darker, as if it had depth ...

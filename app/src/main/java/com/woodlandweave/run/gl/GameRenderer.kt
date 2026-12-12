@@ -736,10 +736,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         // The hole of the day gate (x, z, radius): a real round cut in the ground. holeMode 0 = no hole, 1 = the hole shows the other world, -1 = cut only.
         var holeX = 0f; var holeZ = 0f; var holeR = 0f; var holeMode = 0f
+        var lensU = .5f; var lensV = .5f; var lensM = 0f
         fun ground() {
             // Ground: snapped to its own vertex lattice so the displaced terrain never shimmers.
             scene(groundProg)
             GL.glUniform4f(loc(groundProg, "uHole"), holeX, holeZ, holeR, holeMode)
+            GL.glUniform3f(loc(groundProg, "uHoleLens"), lensU, lensV, lensM)
             GL.glUniform2f(loc(groundProg, "uScreen"), post.targetW.toFloat(), post.targetH.toFloat())
             val gx = Math.round(s.x / GROUND_STEP) * GROUND_STEP; val gz = Math.round(s.z / GROUND_STEP) * GROUND_STEP
             GL.glUniform2f(loc(groundProg, "uOff"), gx, gz)
@@ -806,6 +808,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (box != null) {
                 holeX = pg.x.toFloat(); holeZ = pg.z.toFloat()
                 holeR = (Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.DayGate.HOLE_RIM).toFloat()
+                // Where the middle of the hole is on screen (the runner's own view), for the lens. It fades with distance, in the last
+                // metres, and when the middle leaves the picture (nothing is rendered out there to magnify).
+                val mx = pg.x.toFloat(); val my = gyP.toFloat(); val mz = pg.z.toFloat()
+                val mw = vp[3] * mx + vp[7] * my + vp[11] * mz + vp[15]
+                lensM = 0f
+                if (mw > .05f) {
+                    lensU = (vp[0] * mx + vp[4] * my + vp[8] * mz + vp[12]) / mw * .5f + .5f
+                    lensV = (vp[1] * mx + vp[5] * my + vp[9] * mz + vp[13]) / mw * .5f + .5f
+                    val d = hypot(pg.x - cam.ex, pg.z - cam.ez)
+                    val off = max(0f, max(abs(lensU - .5f), abs(lensV - .5f)) - .5f)
+                    lensM = (Visuals.GateRing.LENS_MAGNIFY * ((Visuals.DayGate.PORTAL_SEE - d) / 30.0).coerceIn(0.0, 1.0) *
+                        ((d - 1.0) / 3.0).coerceIn(0.0, 1.0)).toFloat() * (1f - off / .3f).coerceIn(0f, 1f)
+                }
                 // The other world is this world mirrored in the ground plane (x, y, z) -> (x, 2 gy - y, z), seen through the hole by the runner's own
                 // camera: the very same trees at the very same places hang there upside down (the ones a shockwave took are gone there too, as it
                 // is the same set of instances), under the sky of the other time of day. The mirror goes into the matrix, so nothing else changes.
