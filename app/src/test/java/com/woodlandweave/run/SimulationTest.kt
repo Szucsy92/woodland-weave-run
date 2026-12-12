@@ -279,17 +279,18 @@ class SimulationTest {
         assertEquals(-3.0 - 2.0, s.z, 1e-6)   // came out at the opposite point of the ring
     }
 
-    @Test fun dayGateOnlySwapsDayAndNight() {
+    @Test fun everyCrossingOfADayGateSwapsDayAndNight() {
         val s = Simulation()
         beginRun(s)
         s.mode = GameMode.FREEROAM
         s.phase = Phase.RUNNING
         val gate = DayGate(0.0, 0.0, 0.0, "d")
-        s.x = 0.0; s.z = 0.0
-        assertTrue(passDayGate(s, gate))
-        assertEquals(1, s.daySide)
+        assertTrue(!passDayGate(s, gate, 0.0, 0.5))    // near it
+        assertTrue(passDayGate(s, gate, 0.0, -0.1))    // through
+        assertTrue(!passDayGate(s, gate, 0.0, -0.5))
+        assertTrue(passDayGate(s, gate, 0.0, 0.1))     // and straight back
+        assertEquals(2, s.daySide)
         assertTrue(s.surviveTime < 0)
-        assertTrue(!passDayGate(s, gate))   // not twice without leaving it
     }
 
     @Test fun pauseFreezesTimeAndExitReturnsToMenu() {

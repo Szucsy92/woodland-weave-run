@@ -261,6 +261,8 @@ class GameEngine(
         trace.onStep(s, raw)
         handleEvents(raw)
         updateCamera(raw)
+        // Day gates are checked with the eye of this very frame: the time of day swaps exactly as the picture crosses the ring.
+        for (g in dayGates) if (passDayGate(s, g, camera.ex, camera.ez)) { buzz(30, 40, 30); audio.cue(Cue.END) }
         publish(force = false)
     }
 
@@ -349,7 +351,6 @@ class GameEngine(
         updateOrbs(raw)
 
         if (s.mode == GameMode.FREEROAM) {
-            for (g in dayGates) if (passDayGate(s, g)) { buzz(30, 40, 30); audio.cue(Cue.END) }   // day <-> night
             for (g in surviveGates) if (enterSurviveGate(s, g)) break
             for (sec in secrets) if (discoverSecret(s, sec)) onSecret()
         }

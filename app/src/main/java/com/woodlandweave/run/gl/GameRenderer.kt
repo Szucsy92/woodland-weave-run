@@ -202,7 +202,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val BLACK = floatArrayOf(0f, 0f, 0f)
     /** The gate lattice holds at most 8 gates around the runner (3x3 cells, the origin cell is empty): all rings go out in one instanced draw. */
     private val GATE_MAX = 8
-    private val PREVIEW_RED = .8f   // the red of the Survive world as a survive gate shows it (the engine's redMix at no threat)
+    private val EYE_GAP = .15        // m: how close to the eye the day gate's membrane may come
     private val gateBuf: FloatBuffer = GlUtil.floatBuffer(GATE_MAX * 16)
     private val surviveGateBuf: FloatBuffer = GlUtil.floatBuffer(GATE_MAX * 16)   // the flat rings (same torus mesh, at most Visuals.SurviveGate.MAX of them)
     private var dayMix = 0.0     // 0 = the time of day as set, 1 = the contrasting one the day gates switch to
@@ -228,12 +228,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var moonCol = Palette.moon; private var hemi = .85f; private var fogNear = 7f; private var moonI = 1f
     private val portal = PortalTarget()      // the other world, seen through a day gate's hole
     private val vp2 = FloatArray(16); private var eyeY = 0f   // eyeY: the camera height the other world is drawn from (mirrored)
-    private var skyProg = -1; private var emptyVao = 0; private val invVp = FloatArray(16)
+    private var diskProg = -1; private var emptyVao = 0
+    private val dayPortal = PortalTarget()
     private var cullBehind = true            // trees more than 12 m behind the camera are not drawn (not while the portal looks that way)
     private var lights = 1f; private var red = 0f
     private var encode = 1f
     private var camFwdX = 0f; private var camFwdY = 0f; private var camFwdZ = -1f
     private var dayLevel = -1.0
+    private var dayCyc = -1.0   // eased time of day, without Survive's night
+    private var nightK = 0.0    // 0..1: how far the sun / moon have moved to Survive's night
     private var cyc = -1.0   // eased position in the day cycle (0 night, .25 dawn, .5 day, .75 dusk)
     private var lampDay = 1f
 
@@ -249,7 +252,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var builtVersion = -1
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        portal.release(); skyProg = -1; emptyVao = 0
+        portal.release(); dayPortal.release(); diskProg = -1; emptyVao = 0
         // The lit shader needs the tier defines (LOCAL_LIGHT_COUNT, Q_ENV, Q_SHADOW); start on the LOW tier.
         feat = Features(Quality.LOW); appliedQuality = null
         val startDefs = feat.litDefines()
@@ -461,6 +464,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * The day cycle's look at position [c] (0 night, .25 dawn, .5 day, .75 dusk): dayLevel, fog, sky, ground colour, hemisphere light, fog
      * start and the key light. Called for the world the runner is in, and again for the other world the day gate's hole shows.
      */
+    private fun wrapCycle(c: Double) = ((c % 1.0) + 1.0) % 1.0
+
+    /** [c] moved towards midnight by [nightK]: from late morning on forwards (the sun sets in the west), before that back the short way. */
+    private fun atSurviveNight(c: Double): Double {
+        val k = nightK * nightK * (3.0 - 2.0 * nightK)
+        return wrapCycle(c + (if (c >= .4) 1.0 - c else -c) * k)
+    }
+
     private fun computeSky(c: Double) {
         dayLevel = .5 - .5 * cos(2.0 * PI * c)   // 0 at night, .5 at dawn and dusk, 1 at day
         val k = dayLevel.toFloat()
@@ -551,11 +562,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val wantQ = Quality.values()[minOf(e.settings.quality.ordinal, qualityCap.ordinal)]
         if (appliedQuality != wantQ) applyQuality(wantQ)
 
-        // The survive gate's sky program and second target are made here, once, before the first gate comes near: compiling and allocating them
+        // The day gate's disk program and the second targets are made here, once, before the first gate comes near: compiling and allocating them
         // in the middle of a run would be a hitch.
-        if (Visuals.SurviveGate.ON && skyProg == -1) {
-            skyProg = GlUtil.programOrNull(Shaders.PORTAL_SKY_VS, Shaders.PORTAL_SKY_FS)
+        if (diskProg == -1) {
+            diskProg = GlUtil.programOrNull(Shaders.GATE_DISK_VS, Shaders.GATE_DISK_FS)
+            val v = IntArray(1); GL.glGenVertexArrays(1, v, 0); emptyVao = v[0]
             portal.resize((post.targetW * Visuals.SurviveGate.PORTAL_SCALE).toInt(), (post.targetH * Visuals.SurviveGate.PORTAL_SCALE).toInt(), post.linear)
+            dayPortal.resize(post.targetW, post.targetH, post.linear)
         }
 
         // Day cycle: fog, moon light and hemisphere drift towards day colours, and towards blood near the pursuer.
@@ -572,12 +585,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val sideChanged = s.daySide != lastDaySide
         lastDaySide = s.daySide
         val target = baseCyc + dayMix * dayDelta
-        if (cyc < 0 || sideChanged) cyc = ((target % 1.0) + 1.0) % 1.0
+        if (dayCyc < 0 || sideChanged) dayCyc = wrapCycle(target)
         else {
             // Ease towards the target the short way round the cycle: a slider drag or a mode switch glides, Auto just follows the clock.
-            var d = target - cyc; d -= Math.rint(d)
-            cyc = (((cyc + d * min(1.0, dt * 14.0)) % 1.0) + 1.0) % 1.0
+            var d = target - dayCyc; d -= Math.rint(d)
+            dayCyc = wrapCycle(dayCyc + d * min(1.0, dt * 14.0))
         }
+        // Survive is always at night: the sun sets and the moon takes its place while the intro runs (and back again on the way out), no cut.
+        val nightGoal = if (surviveOn(s) && s.surviveTime >= 0) 1.0 else 0.0
+        if (s.pause == PauseState.NONE) {
+            val step = dt / (LIGHTS_DIE + DARK_PAUSE)
+            nightK = if (nightGoal > nightK) min(nightGoal, nightK + step) else max(nightGoal, nightK - step)
+        }
+        cyc = atSurviveNight(dayCyc)
         red = e.redMix.toFloat()
         computeSky(cyc)
         val k = dayLevel.toFloat()
@@ -771,9 +791,77 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glDisable(GL.GL_CULL_FACE)
         }
 
-        buildSprites(s, e)   // (before the portal pass: the other world shows the very same lights, snow and glows)
+        // Everything of the world beyond ground and forest, the same for the two portal passes: landmarks, black holes and spores, contact
+        // shadows and every sprite batch.
+        fun restOfWorld(mirror: Boolean) {
+            mirrorPass = true
+            drawLandmarks(s, e)
+            mirrorPass = false
+            drawBlackHoles(s)
+            drawWarpSpores(s)
+            if (!feat.shadows && Gallery.shows("shadows")) {
+                GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
+                bindMaps(glowTex, glowTex, glowTex)
+                material(litProg, BLACK, alpha = .6f, mode = 1)
+                meshes[K_SHADOW].draw(bufs[K_SHADOW], counts[K_SHADOW])
+                GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
+            }
+            beginSprites(mirror)
+            for (b in spriteBatches) drawSprites(b)
+        }
+        // Binds [t] and clears the [box] of it to the current world's backdrop (only those pixels are ever looked at, so the pass costs what they cover).
+        fun openTarget(t: PortalTarget, box: IntArray) {
+            GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GL.GL_TEXTURE_2D, 0)   // never sample what is drawn into
+            GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, 0); GL.glActiveTexture(GL.GL_TEXTURE0)
+            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, t.fbo)
+            GL.glViewport(0, 0, t.w, t.h)
+            GL.glEnable(GL.GL_SCISSOR_TEST); GL.glScissor(box[0], box[1], box[2] - box[0], box[3] - box[1])
+            GL.glColorMask(true, true, true, true); GL.glDepthMask(true)
+            GL.glEnable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND)
+            val pc = if (post.linear) fog else Palette.encodeSrgb(fog)
+            GL.glClearColor(pc[0], pc[1], pc[2], 1f)
+            GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
+        }
 
-        // ---- The survive gate: the other world is drawn into its own target, then seen through the hole in the ground ----
+        // ---- The day gate: the world beyond the upright ring in the other time of day ----
+        var dayGate: DayGate? = null; var dayShift = 0.0; var dayDirX = 0.0; var dayDirZ = 0.0
+        val dg = portalDayGateFor(s, cam)
+        if (dg != null && diskProg > 0) {
+            dayPortal.resize(post.targetW, post.targetH, post.linear)
+            val box = if (dayPortal.ok) diskBox(dg, dayPortal.w, dayPortal.h) else null
+            if (box != null) {
+                dayGate = dg
+                // The direction through the ring, away from the eye. The membrane (and the cut) stays at least EYE_GAP ahead of the eye, so the
+                // near plane never slices it open in the last step before the crossing.
+                val side = (cam.ex - dg.x) * sin(dg.angle) + (cam.ez - dg.z) * cos(dg.angle)
+                val dir = if (side > 0) -1.0 else 1.0
+                dayDirX = dir * sin(dg.angle); dayDirZ = dir * cos(dg.angle)
+                dayShift = max(0.0, EYE_GAP - abs(side))
+                // An oblique near plane in the gate's plane: only what lies beyond the ring goes into the target (matrix row 3 = plane - row 4).
+                val vpMain = vp.copyOf()
+                val pd = (-(dayDirX * dg.x + dayDirZ * dg.z) - dayShift).toFloat()
+                val plane = floatArrayOf(dayDirX.toFloat(), 0f, dayDirZ.toFloat(), pd)
+                for (i in 0 until 4) vp[i * 4 + 2] = plane[i] * .8f - vp[i * 4 + 3]
+                val wasShadow = shadowActive; shadowActive = false   // (the shadow map belongs to this side's light)
+                val wasLamp = lampDay
+                computeSky(atSurviveNight(wrapCycle(baseCyc + (1.0 - dayMix) * dayDelta)))
+                if (feat.rank >= 1) lampDay = 1f - .2f * dayLevel.toFloat()
+                buildSprites(s, e)   // (their strength goes by the time of day too)
+                openTarget(dayPortal, box)
+                holeMode = 0f
+                ground()
+                forest()
+                restOfWorld(false)
+                GL.glDisable(GL.GL_SCISSOR_TEST)
+                shadowActive = wasShadow; lampDay = wasLamp
+                System.arraycopy(vpMain, 0, vp, 0, 16)
+                computeSky(cyc)
+            }
+        }
+
+        buildSprites(s, e)   // (before the mirror pass: the other side shows the very same lights, snow and glows)
+
+        // ---- The survive gate: this very world, upside down, seen through the hole in the ground ----
         var portalOn = false
         val pg = pgate
         if (pg != null) {
@@ -783,66 +871,26 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (box != null) {
                 holeX = pg.x.toFloat(); holeZ = pg.z.toFloat()
                 holeR = (Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.SurviveGate.HOLE_RIM).toFloat()
-                // The other world is this world mirrored in the ground plane (x, y, z) -> (x, 2 gy - y, z), seen through the hole by the runner's own
-                // camera: the very same trees at the very same places hang there upside down (the ones a shockwave took are gone there too, as it
-                // is the same set of instances), under the sky of the other time of day. The mirror goes into the matrix, so nothing else changes.
+                // The same world mirrored in the ground plane (x, y, z) -> (x, 2 gy - y, z), seen through the hole by the runner's own camera:
+                // the same trees, light, shadows and time. The mirror goes into the matrix, so nothing else changes.
                 val refl = FloatArray(16); Matrix.setIdentityM(refl, 0); refl[5] = -1f; refl[13] = (2 * gyP).toFloat()
                 Matrix.multiplyMM(vp2, 0, vp, 0, refl, 0)
-
-                // Swap the camera and the palette for this pass, draw, and put everything back.
-                val vpMain = vp.copyOf(); val fwdX = camFwdX; val fwdY = camFwdY; val fwdZ = camFwdZ
+                val vpMain = vp.copyOf(); val fwdY = camFwdY
                 System.arraycopy(vp2, 0, vp, 0, 16)
                 camFwdY = -camFwdY                       // the camera as the mirrored world sees it: the same position and look, mirrored
                 eyeY = (2 * gyP - cam.ey).toFloat()
                 clipOn = 1f; clipY = gyP.toFloat()
                 GL.glFrontFace(GL.GL_CW)                 // a mirror turns the triangles' winding over
-                val wasShadow = shadowActive; shadowActive = false
-                // The other side: the Survive world (lights out, red glow), or from inside Survive the normal one.
-                val intoSurvive = s.surviveTime < 0
-                val wasRed = red; val wasLights = lights; val wasRedI = redI; val wasFloodI = floodI
-                val previewRed = if (intoSurvive) PREVIEW_RED else 0f
-                red = previewRed; lights = if (intoSurvive) 0f else 1f
-                redI = previewRed * 95f; floodI = previewRed * 2.6f
-                computeSky(cyc)
-                GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, 0); GL.glActiveTexture(GL.GL_TEXTURE0)   // never sample what is drawn into
-                GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, portal.fbo)
-                GL.glViewport(0, 0, portal.w, portal.h)
-                // Only the pixels of the hole are ever looked at, so only that box of the target is drawn (and cleared): the hole is full
-                // sharpness and the pass costs what the hole covers on screen.
-                GL.glEnable(GL.GL_SCISSOR_TEST); GL.glScissor(box[0], box[1], box[2] - box[0], box[3] - box[1])
-                GL.glColorMask(true, true, true, true); GL.glDepthMask(true)
-                GL.glEnable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND)
-                val pc = Palette.mix(fog, sky, .5f).let { if (post.linear) it else Palette.encodeSrgb(it) }
-                GL.glClearColor(pc[0], pc[1], pc[2], 1f)
-                GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
-                drawPortalSky(cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat(), vpMain)
+                openTarget(portal, box)
                 holeMode = -1f
                 ground()
                 forest()
-                // The rest of the world too, so the mirror is complete: the landmarks, the black holes and spores, the contact shadows and every
-                // sprite batch (the lights strung on the trees, snow, pollen, glows, mist). The sprites were built once, for both views.
-                mirrorPass = true
-                drawLandmarks(s, e)
-                mirrorPass = false
-                drawBlackHoles(s)
-                drawWarpSpores(s)
-                if (!feat.shadows && Gallery.shows("shadows")) {
-                    GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
-                    bindMaps(glowTex, glowTex, glowTex)
-                    material(litProg, BLACK, alpha = .6f, mode = 1)
-                    meshes[K_SHADOW].draw(bufs[K_SHADOW], counts[K_SHADOW])
-                    GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
-                }
-                beginSprites(mirror = true)
-                for (b in spriteBatches) if (!(intoSurvive && b === bForestLights)) drawSprites(b)   // (the forest lights are dead over there)
+                restOfWorld(true)
                 GL.glDisable(GL.GL_SCISSOR_TEST)
                 GL.glFrontFace(GL.GL_CCW); clipOn = 0f
-                shadowActive = wasShadow
                 System.arraycopy(vpMain, 0, vp, 0, 16)
-                camFwdX = fwdX; camFwdY = fwdY; camFwdZ = fwdZ
-                eyeX = cam.ex.toFloat(); eyeY = cam.ey.toFloat(); eyeZ = cam.ez.toFloat()
-                red = wasRed; lights = wasLights; redI = wasRedI; floodI = wasFloodI
-                computeSky(cyc)
+                camFwdY = fwdY
+                eyeY = cam.ey.toFloat()
                 holeMode = 1f
                 portalOn = true
             }
@@ -863,6 +911,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
         if (portalOn) { GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, portal.tex); GL.glActiveTexture(GL.GL_TEXTURE0) }
         ground()
+        // The membrane goes in before the forest: trunks in front draw over it, what is behind it stays hidden.
+        dayGate?.let { drawGateDisk(it, dayDirX * dayShift, dayDirZ * dayShift) }
 
         // Forest.
         forest()
@@ -908,29 +958,51 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         return if (x1 > x0 && y1 > y0) intArrayOf(x0, y0, x1, y1) else null
     }
 
-    /** The other world's sky into the portal target (current palette = the other world's), seen from the runner's camera at ([ex], [ey], [ez]) with [mainVp]. */
-    private fun drawPortalSky(ex: Float, ey: Float, ez: Float, mainVp: FloatArray) {
-        if (skyProg == -1) skyProg = GlUtil.programOrNull(Shaders.PORTAL_SKY_VS, Shaders.PORTAL_SKY_FS)
-        if (skyProg <= 0) return   // the clear colour stays: a flat sky
-        if (emptyVao == 0) { val v = IntArray(1); GL.glGenVertexArrays(1, v, 0); emptyVao = v[0] }
-        Matrix.invertM(invVp, 0, mainVp, 0)   // the runner's own view: the sky is looked at through the hole, and mirrored in the shader
-        GL.glDisable(GL.GL_CULL_FACE)
-        fun enc(c: FloatArray) = if (post.linear) c else Palette.encodeSrgb(c)
-        val hor = enc(fog); val zen = enc(sky)
-        val lc = enc(FloatArray(3) { (moonCol[it] * moonI * .5f).coerceIn(0f, 1f) })
-        GL.glUseProgram(skyProg)
-        GL.glUniformMatrix4fv(loc(skyProg, "uInvVp"), 1, false, invVp, 0)
-        GL.glUniform3f(loc(skyProg, "uEye"), ex, ey, ez)
-        GL.glUniform3f(loc(skyProg, "uHorizon"), hor[0], hor[1], hor[2])
-        GL.glUniform3f(loc(skyProg, "uZenith"), zen[0], zen[1], zen[2])
-        GL.glUniform3f(loc(skyProg, "uLight"), moonDirV[0], moonDirV[1], moonDirV[2])
-        GL.glUniform3f(loc(skyProg, "uLightCol"), lc[0], lc[1], lc[2])
-        GL.glUniform1f(loc(skyProg, "uNight"), (1.0 - dayLevel).toFloat().coerceIn(0f, 1f))
-        GL.glDisable(GL.GL_DEPTH_TEST); GL.glDepthMask(false)
+    /** The nearest day gate on screen and close enough for its other side to be drawn, or null (never in Survive, where it is always night). */
+    private fun portalDayGateFor(s: Simulation, cam: CameraPose): DayGate? {
+        if (!Visuals.GateRing.ON || s.mode != GameMode.FREEROAM || s.warp >= 0 || surviveOn(s) || !Gallery.shows("daygates")) return null
+        return engine.dayGates.filter { hypot(it.x - cam.ex, it.z - cam.ez) < Visuals.GateRing.PORTAL_SEE }
+            .sortedBy { hypot(it.x - cam.ex, it.z - cam.ez) }
+            .firstOrNull { diskBox(it, post.targetW, post.targetH) != null }   // the nearest one that is on screen
+    }
+
+    /** The pixel box of the day gate's membrane on screen; the whole target when it reaches behind the camera; null when it is not on screen. */
+    private fun diskBox(g: DayGate, w: Int, h: Int): IntArray? {
+        val r = Visuals.GateRing.RADIUS
+        val cy = gateCentreY(g)
+        var x0 = Int.MAX_VALUE; var y0 = Int.MAX_VALUE; var x1 = Int.MIN_VALUE; var y1 = Int.MIN_VALUE
+        var behind = 0
+        for (i in 0 until 32) {
+            val a = i * 2 * PI / 32
+            val wx = (g.x + cos(g.angle) * cos(a) * r).toFloat(); val wz = (g.z - sin(g.angle) * cos(a) * r).toFloat(); val wy = (cy + sin(a) * r).toFloat()
+            val cw = vp[3] * wx + vp[7] * wy + vp[11] * wz + vp[15]
+            if (cw <= 0.05f) { behind++; continue }
+            val nx = (vp[0] * wx + vp[4] * wy + vp[8] * wz + vp[12]) / cw
+            val ny = (vp[1] * wx + vp[5] * wy + vp[9] * wz + vp[13]) / cw
+            val px = ((nx.coerceIn(-2f, 2f) * .5f + .5f) * w).toInt(); val py = ((ny.coerceIn(-2f, 2f) * .5f + .5f) * h).toInt()
+            x0 = min(x0, px); x1 = max(x1, px); y0 = min(y0, py); y1 = max(y1, py)
+        }
+        if (behind == 32) return null
+        if (behind > 0) return intArrayOf(0, 0, w, h)
+        x0 = (x0 - 4).coerceAtLeast(0); y0 = (y0 - 4).coerceAtLeast(0); x1 = (x1 + 4).coerceAtMost(w); y1 = (y1 + 4).coerceAtMost(h)
+        return if (x1 > x0 && y1 > y0) intArrayOf(x0, y0, x1, y1) else null
+    }
+
+    /** The day gate's membrane: the disk inside the ring, filled from [dayPortal] ([ox], [oz]: the nudge ahead of an eye that is right at it). */
+    private fun drawGateDisk(g: DayGate, ox: Double, oz: Double) {
+        GL.glUseProgram(diskProg)
+        GL.glUniformMatrix4fv(loc(diskProg, "uVP"), 1, false, vp, 0)
+        GL.glUniform3f(loc(diskProg, "uCentre"), (g.x + ox).toFloat(), gateCentreY(g).toFloat(), (g.z + oz).toFloat())
+        GL.glUniform3f(loc(diskProg, "uSide"), cos(g.angle).toFloat(), 0f, (-sin(g.angle)).toFloat())
+        GL.glUniform1f(loc(diskProg, "uRadius"), Visuals.GateRing.RADIUS.toFloat())
+        GL.glUniform2f(loc(diskProg, "uScreen"), post.targetW.toFloat(), post.targetH.toFloat())
+        GL.glUniform1i(loc(diskProg, "uPortal"), 0)
+        GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GL.GL_TEXTURE_2D, dayPortal.tex)
+        GL.glDisable(GL.GL_CULL_FACE); GL.glDisable(GL.GL_BLEND)
         GL.glBindVertexArray(emptyVao)
-        GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
+        GL.glDrawArrays(GL.GL_TRIANGLE_FAN, 0, 66)
         GL.glBindVertexArray(0)
-        GL.glEnable(GL.GL_DEPTH_TEST); GL.glDepthMask(true)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
     }
 
     /** The survive gate near and in front of the camera whose hole is drawn (the other world is rendered for it), or null. */

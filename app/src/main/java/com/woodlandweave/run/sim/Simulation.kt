@@ -388,10 +388,9 @@ const val SECRET_CLEARING = 6.0
 
 const val SURVIVE_GATE_CELL = 400        // one cell of the gate lattice, in metres
 const val SURVIVE_GATE_CHANCE = 0.48     // the chance that a cell holds a gate: 3 / km² (400 m cells)
-const val DAYGATE_HALF = 3.6
-const val DAYGATE_DEPTH = 0.9
+const val DAYGATE_HALF = 3.4          // inside the ring at eye height
+const val DAYGATE_DEPTH = 1.5         // the band round the plane in which the side of the eye is watched
 const val DAYGATE_CLEARING = 6.5
-const val DAYGATE_REARM = 9.0
 const val GATE_KICK_TIME = 1.6   // the lens kick when a gate is passed (into or out of Survive)
 
 const val DAYGATE_CELL = 320         // one cell of the day-gate lattice, in metres
@@ -644,19 +643,23 @@ private fun stepDive(s: Simulation, dt: Double) {
     }
 }
 
-fun passDayGate(s: Simulation, gate: DayGate): Boolean {
+/** Passing a day gate: [x], [z] (the eye) went from one side of the ring's plane to the other, inside the ring. Every crossing swaps day and night. */
+fun passDayGate(s: Simulation, gate: DayGate, x: Double = s.x, z: Double = s.z): Boolean {
     if (s.mode != GameMode.FREEROAM || s.phase != Phase.RUNNING) return false
-    val dx = s.x - gate.x; val dz = s.z - gate.z
-    if (s.lastDayGate == gate.id) {
-        if (hypot(dx, dz) > DAYGATE_REARM) s.lastDayGate = ""
-        return false
-    }
+    val dx = x - gate.x; val dz = z - gate.z
     val lateral = dx * cos(gate.angle) - dz * sin(gate.angle)
     val normal = dx * sin(gate.angle) + dz * cos(gate.angle)
-    if (abs(lateral) > DAYGATE_HALF || abs(normal) > DAYGATE_DEPTH) return false
-    s.lastDayGate = gate.id
+    if (abs(lateral) > DAYGATE_HALF || abs(normal) > DAYGATE_DEPTH) {
+        if (s.nearDayGate == gate.id) s.nearDayGate = ""
+        return false
+    }
+    val side = if (normal >= 0) 1 else -1
+    if (s.nearDayGate != gate.id) { s.nearDayGate = gate.id; s.nearDaySide = side; return false }
+    if (side == s.nearDaySide) return false
+    s.nearDaySide = side
+    if (surviveOn(s)) return false   // in Survive it is always night: the gate is only a ring there
     s.gateKick = 0.0
-    s.daySide += 1   // day and night swap
+    s.daySide += 1
     return true
 }
 
@@ -816,7 +819,7 @@ class Simulation {
     var mode = GameMode.CLASSIC; var powerUp: PowerUpType? = null; var powerUpTime = 0.0; var waveSpeed = BASE_SPEED
     var threat = 0.0
     val cleared = LinkedHashSet<String>(); val clearedAt = HashMap<String, Double>()
-    var surviveTime = -1.0; var lastDayGate = ""; val found = ArrayList<String>()
+    var surviveTime = -1.0; var nearDayGate = ""; var nearDaySide = 0; val found = ArrayList<String>()
     val foundAt = HashMap<String, Double>()   // when (s.elapsed) each relic of this run was found
     var gateKick = -1.0   // seconds since the gate was passed; < 0 when idle
     var warp = -1.0; var warpOut = -1.0; var warpHole = ""; var warpFrom = Point(0.0, 0.0)
@@ -880,7 +883,7 @@ class Simulation {
         pause = PauseState.NONE; pauseTime = 0.0
         this.mode = mode; powerUp = null; powerUpTime = 0.0; waveSpeed = BASE_SPEED
         threat = 0.0; cleared.clear(); clearedAt.clear()
-        surviveTime = -1.0; lastDayGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
+        surviveTime = -1.0; nearDayGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0)
         universe = 0; universeAt = 0.0
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0

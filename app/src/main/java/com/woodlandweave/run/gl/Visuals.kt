@@ -102,6 +102,7 @@ object Visuals {
         /** Lens distortion inside the ring, done by the effect pass in screen space. */
         const val LENS = true
         const val LENS_MAGNIFY = .45   // how much the middle is magnified (0 = none)
+        const val PORTAL_SEE = 90.0    // the other time of day shows in the ring of the nearest day gate this near (m)
         const val LENS_FADE_NEAR = 6.0 // the lens fades out over the last metres, so it does not fill the screen when you step through
     }
 
