@@ -630,7 +630,8 @@ private fun stepDive(s: Simulation, dt: Double) {
     s.x = s.diveX0 + (s.diveX1 - s.diveX0) * e; s.z = s.diveZ0 + (s.diveZ1 - s.diveZ0) * e
     if (!s.diveFlipped && u >= 0.5) {
         s.diveFlipped = true
-        s.daySide += 1                 // the other world is the world now
+        // The other world is the world now. In Survive (it starts at night) the gate has its own day / night, so the time outside is untouched.
+        if (surviveOn(s)) s.surviveDay = !s.surviveDay else s.daySide += 1
         s.heading = s.diveH0 + PI      // the movement vector turns by exactly 180 degrees; nothing else turns
         s.diveKick = 0.0               // the elastic fisheye kick (the lens only: no flash, no colour split), at the moment of passing
     }
@@ -652,7 +653,8 @@ fun passGate(s: Simulation, gate: Gate): Boolean {
     if (abs(lateral) > GATE_HALF || abs(normal) > GATE_DEPTH) return false
     s.lastGate = gate.id
     s.gateKick = 0.0
-    s.surviveTime = if (s.surviveTime >= 0) -1.0 else 0.0
+    if (s.surviveTime >= 0) s.surviveTime = -1.0
+    else { s.surviveTime = 0.0; s.surviveDay = false; s.soSide = nextSurviveSide(); s.soKicked = false }   // (with its own red-orb intro every time)
     return true
 }
 
@@ -812,7 +814,7 @@ class Simulation {
     var mode = GameMode.CLASSIC; var powerUp: PowerUpType? = null; var powerUpTime = 0.0; var waveSpeed = BASE_SPEED
     var threat = 0.0
     val cleared = LinkedHashSet<String>(); val clearedAt = HashMap<String, Double>()
-    var surviveTime = -1.0; var lastGate = ""; val found = ArrayList<String>()
+    var surviveTime = -1.0; var surviveDay = false; var lastGate = ""; val found = ArrayList<String>()
     val foundAt = HashMap<String, Double>()   // when (s.elapsed) each relic of this run was found
     var gateKick = -1.0   // seconds since the gate was passed; < 0 when idle
     var warp = -1.0; var warpOut = -1.0; var warpHole = ""; var warpFrom = Point(0.0, 0.0)
@@ -876,7 +878,7 @@ class Simulation {
         pause = PauseState.NONE; pauseTime = 0.0
         this.mode = mode; powerUp = null; powerUpTime = 0.0; waveSpeed = BASE_SPEED
         threat = 0.0; cleared.clear(); clearedAt.clear()
-        surviveTime = -1.0; lastGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
+        surviveTime = -1.0; surviveDay = false; lastGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0)
         universe = 0; universeAt = 0.0
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0

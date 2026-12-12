@@ -233,6 +233,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var encode = 1f
     private var camFwdX = 0f; private var camFwdY = 0f; private var camFwdZ = -1f
     private var dayLevel = -1.0
+    private var dayCyc = -1.0   // eased time of day, without Survive's own
+    private var nightK = 0.0    // 0..1: how far the sun / moon have moved to Survive's time
     private var cyc = -1.0   // eased position in the day cycle (0 night, .25 dawn, .5 day, .75 dusk)
     private var lampDay = 1f
 
@@ -460,6 +462,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * The day cycle's look at position [c] (0 night, .25 dawn, .5 day, .75 dusk): dayLevel, fog, sky, ground colour, hemisphere light, fog
      * start and the key light. Called for the world the runner is in, and again for the other world the day gate's hole shows.
      */
+    private fun wrapCycle(c: Double) = ((c % 1.0) + 1.0) % 1.0
+
+    /**
+     * [c] moved towards Survive's own time by [nightK]. Its night is midnight: from late morning on forwards (the sun sets in the west),
+     * before that back the short way. Its [day] (after a day gate) is the set time when that is bright, otherwise noon.
+     */
+    private fun atSurviveTime(c: Double, base: Double, day: Boolean): Double {
+        val k = nightK * nightK * (3.0 - 2.0 * nightK)
+        val d = if (!day) (if (c >= .4) 1.0 - c else -c)
+        else ((if (cos(2.0 * PI * base) < -.5) base else .5) - c).let { it - Math.rint(it) }
+        return wrapCycle(c + d * k)
+    }
+
     private fun computeSky(c: Double) {
         dayLevel = .5 - .5 * cos(2.0 * PI * c)   // 0 at night, .5 at dawn and dusk, 1 at day
         val k = dayLevel.toFloat()
@@ -572,12 +587,20 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val sideChanged = s.daySide != lastDaySide
         lastDaySide = s.daySide
         val target = baseCyc + dayMix * dayDelta
-        if (cyc < 0 || sideChanged) cyc = ((target % 1.0) + 1.0) % 1.0
+        if (dayCyc < 0 || sideChanged) dayCyc = wrapCycle(target)
         else {
             // Ease towards the target the short way round the cycle: a slider drag or a mode switch glides, Auto just follows the clock.
-            var d = target - cyc; d -= Math.rint(d)
-            cyc = (((cyc + d * min(1.0, dt * 14.0)) % 1.0) + 1.0) % 1.0
+            var d = target - dayCyc; d -= Math.rint(d)
+            dayCyc = wrapCycle(dayCyc + d * min(1.0, dt * 14.0))
         }
+        // Survive starts at night (a day gate there can bring the day): the sun sets and the moon takes its place while the intro runs
+        // (and back again on the way out), no cut.
+        val nightGoal = if (surviveOn(s) && s.surviveTime >= 0) 1.0 else 0.0
+        if (s.pause == PauseState.NONE) {
+            val step = dt / (LIGHTS_DIE + DARK_PAUSE)
+            nightK = if (nightGoal > nightK) min(nightGoal, nightK + step) else max(nightGoal, nightK - step)
+        }
+        cyc = atSurviveTime(dayCyc, baseCyc, s.surviveDay)
         red = e.redMix.toFloat()
         computeSky(cyc)
         val k = dayLevel.toFloat()
@@ -797,7 +820,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 clipOn = 1f; clipY = gyP.toFloat()
                 GL.glFrontFace(GL.GL_CW)                 // a mirror turns the triangles' winding over
                 val wasShadow = shadowActive; shadowActive = false
-                computeSky(cyc + (1.0 - 2.0 * dayMix) * dayDelta)   // the other time of day: where the day gate leads, or back where it came from
+                // The other time of day: where the day gate leads, or back where it came from (in Survive: its own day or night).
+                val inSurvive = surviveOn(s) && s.surviveTime >= 0
+                computeSky(if (inSurvive) atSurviveTime(dayCyc, baseCyc, !s.surviveDay)
+                    else atSurviveTime(wrapCycle(baseCyc + (1.0 - dayMix) * dayDelta), baseCyc, s.surviveDay))
                 GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, 0); GL.glActiveTexture(GL.GL_TEXTURE0)   // never sample what is drawn into
                 GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, portal.fbo)
                 GL.glViewport(0, 0, portal.w, portal.h)

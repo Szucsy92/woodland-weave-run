@@ -278,6 +278,20 @@ class SimulationTest {
         assertEquals(-3.0 - 2.0, s.z, 1e-6)   // came out at the opposite point of the ring
     }
 
+    @Test fun aDayGateInSurviveBringsItsOwnDay() {
+        val s = Simulation()
+        beginRun(s)
+        s.mode = GameMode.FREEROAM
+        s.phase = Phase.RUNNING
+        s.surviveTime = 5.0
+        val gate = DayGate(0.0, 0.0, "d")
+        s.x = 0.0; s.z = 1.0; s.heading = PI
+        assertTrue(enterDayGate(s, gate))
+        repeat(60) { stepSimulation(s, 0.0, 1.0 / 60) }
+        assertTrue(s.surviveDay)
+        assertEquals(0, s.daySide)   // the time outside Survive is untouched
+    }
+
     @Test fun pauseFreezesTimeAndExitReturnsToMenu() {
         val s = Simulation()
         beginRun(s)
