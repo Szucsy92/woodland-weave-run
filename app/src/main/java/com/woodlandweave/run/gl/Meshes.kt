@@ -1069,6 +1069,8 @@ object Geo {
     }
 
     /** 113 x 113 lattice over 200 m; the vertex shader lifts it with groundHeight(). */
+    const val GROUND_CHUNKS = 8   // per side; 112 quads / 8 = 14 quads, 25 m each
+
     fun groundGrid(): Pair<FloatArray, ShortArray> {
         // 113 x 113 vertices retain smooth height displacement while halving ground triangles.
         val n = 112
@@ -1079,7 +1081,9 @@ object Geo {
         }
         val idx = ShortArray(n * n * 6)
         var k = 0
-        for (j in 0 until n) for (i in 0 until n) {
+        // Chunk after chunk (row by row), so that a chunk out of sight can be left out: the same triangles, only in another order.
+        val q = n / GROUND_CHUNKS
+        for (cj in 0 until GROUND_CHUNKS) for (ci in 0 until GROUND_CHUNKS) for (j in cj * q until (cj + 1) * q) for (i in ci * q until (ci + 1) * q) {
             val a = j * (n + 1) + i; val b = a + 1; val c = a + n + 1; val d = c + 1
             idx[k++] = a.toShort(); idx[k++] = c.toShort(); idx[k++] = b.toShort()
             idx[k++] = b.toShort(); idx[k++] = c.toShort(); idx[k++] = d.toShort()
@@ -1094,6 +1098,15 @@ class Mesh(data: MeshData, private val instanceCapacity: Int) {
     private val instVbo = IntArray(1)
     private val vbo = IntArray(2)
     private val indexCount = data.idx.size
+
+    /** The local bounding box of the geometry: x0, y0, z0, x1, y1, z1. */
+    val bounds = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE).also { b ->
+        for (i in 0 until data.vertexCount) for (a in 0..2) {
+            val v = data.pos[i * 3 + a]
+            if (v < b[a]) b[a] = v
+            if (v > b[a + 3]) b[a + 3] = v
+        }
+    }
 
     init {
         GL.glGenVertexArrays(1, vao, 0)
