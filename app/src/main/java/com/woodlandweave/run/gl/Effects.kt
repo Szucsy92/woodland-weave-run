@@ -122,13 +122,13 @@ class EffectsModel {
             lens += gateSpring(s.warp, out.aspect)
             flash += max(0.0, 1 - s.warp / .3) * .6
         }
-        // Passing a survive gate (in or out): the same elastic fisheye as the black hole / a pickup, a damped spring.
+        // Passing a day gate: the same elastic fisheye as the black hole / a pickup, a damped spring.
         // Its size is the one the gate's own lens defines (GateRing.LENS_MAGNIFY = the zoom at the centre of the ring), as a springy
         // damped oscillation, and it skips the 25% reduction of the other kicks.
         val aspect = out.aspect
         var gateLens = 0.0
-        // A day gate: only this lens, at the moment of the cut (the world switches over): full zoom exactly then, and it springs back from there.
-        if (s.diveKick >= 0 && s.diveKick < GATE_KICK_TIME) gateLens += gateSpring(s.diveKick, aspect) * Visuals.DayGate.LENS_GAIN
+        // A survive gate: only this lens, at the moment of the cut (the world switches over): full zoom exactly then, and it springs back from there.
+        if (s.diveKick >= 0 && s.diveKick < GATE_KICK_TIME) gateLens += gateSpring(s.diveKick, aspect) * Visuals.SurviveGate.LENS_GAIN
         if (s.gateKick >= 0 && s.gateKick < GATE_KICK_TIME) {
             gateLens += gateSpring(s.gateKick, aspect)
             flash += max(0.0, 1 - s.gateKick / .25) * .25

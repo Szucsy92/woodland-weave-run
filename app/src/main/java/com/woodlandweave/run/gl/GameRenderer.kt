@@ -1,7 +1,7 @@
 /*
  * Woodland Weave Run - gl/GameRenderer.kt
  * The OpenGL ES 3.0 renderer: terrain, the instanced forest with crown LOD and ghost trunks, the orbs (glass spheres,
- * halos, the Ghost x-ray), gates, black holes, relics, sprites and the day gate's other world; hands the frame to PostFx;
+ * halos, the Ghost x-ray), gates, black holes, relics, sprites and the survive gate's other world; hands the frame to PostFx;
  * the dynamic resolution scaler.
  */
 package com.woodlandweave.run.gl
@@ -170,7 +170,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val bMist = Sprites(8, { mistTex }, false, true)
     private val bOrbHalo = Sprites(16, { orbHaloTex }, true, true)
     // Same texture, additive, no fog: a black hole's halo and sparks, the relics' glow and the gates' glow are ONE batch (one draw).
-    private val bHoleGlow = Sprites(64 + Visuals.Relic.MAX * (1 + Visuals.Relic.FAIRY_COUNT) + Visuals.GateRing.GLOW_MAX * Visuals.GateRing.GLOW_COUNT + Visuals.DayGate.MAX * Visuals.DayGate.GLOW_COUNT, { holeGlowTex }, true, false)
+    private val bHoleGlow = Sprites(64 + Visuals.Relic.MAX * (1 + Visuals.Relic.FAIRY_COUNT) + Visuals.GateRing.GLOW_MAX * Visuals.GateRing.GLOW_COUNT + Visuals.SurviveGate.MAX * Visuals.SurviveGate.GLOW_COUNT, { holeGlowTex }, true, false)
     private val bRelicGlow = bHoleGlow
     private val bGateGlow = bHoleGlow
     private val bWarpSpores = Sprites(1600, { warpSporeTex }, true, false)     // the dots of the warp
@@ -202,9 +202,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val BLACK = floatArrayOf(0f, 0f, 0f)
     /** The gate lattice holds at most 8 gates around the runner (3x3 cells, the origin cell is empty): all rings go out in one instanced draw. */
     private val GATE_MAX = 8
+    private val PREVIEW_RED = .8f   // the red of the Survive world as a survive gate shows it (the engine's redMix at no threat)
     private val gateBuf: FloatBuffer = GlUtil.floatBuffer(GATE_MAX * 16)
-    private val dayGateBuf: FloatBuffer = GlUtil.floatBuffer(GATE_MAX * 16)   // the flat rings (same torus mesh, at most Visuals.DayGate.MAX of them)
-    private var dayMix = 0.0     // 0 = the time of day as set, 1 = the contrasting one the day gates lead to
+    private val surviveGateBuf: FloatBuffer = GlUtil.floatBuffer(GATE_MAX * 16)   // the flat rings (same torus mesh, at most Visuals.SurviveGate.MAX of them)
+    private var dayMix = 0.0     // 0 = the time of day as set, 1 = the contrasting one the day gates switch to
     private var lastDaySide = 0  // the day side of the last frame: a change snaps the time of day over at once
     private var dayDelta = 0.0   // from the set time of day to the contrasting one, the short way round the cycle
     private val forestLightColors = arrayOf(Palette.green, Palette.purple, Palette.lavender, Palette.purple, Palette.lavender)
@@ -392,8 +393,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val holes = if (free) holesAround(s.x, s.z, s.universe) else emptyList()
         fun open(x: Double, z: Double) = !free ||
             (engine.secrets.all { hypot(x - it.x, z - it.z) > SECRET_CLEARING } &&
-                engine.gates.all { hypot(x - it.x, z - it.z) > GATE_CLEARING } &&
                 engine.dayGates.all { hypot(x - it.x, z - it.z) > DAYGATE_CLEARING } &&
+                engine.surviveGates.all { hypot(x - it.x, z - it.z) > SURVIVE_GATE_CLEARING } &&
                 holes.all { hypot(x - it.x, z - it.z) > HOLE_CLEARING })
         for (t in treesAround(cx, cz, levelOf(s.difficulty).treeGap, SHADOW_RADIUS, skipInner = RADIUS)) {
             if (abs(floor(t.x / CELL).toInt() - cx) <= RADIUS && abs(floor(t.z / CELL).toInt() - cz) <= RADIUS) continue   // inside the window: already a real tree (or removed on purpose)
@@ -550,24 +551,23 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val wantQ = Quality.values()[minOf(e.settings.quality.ordinal, qualityCap.ordinal)]
         if (appliedQuality != wantQ) applyQuality(wantQ)
 
-        // The day gate's sky program and second target are made here, once, before the first gate comes near: compiling and allocating them
+        // The survive gate's sky program and second target are made here, once, before the first gate comes near: compiling and allocating them
         // in the middle of a run would be a hitch.
-        if (Visuals.DayGate.ON && skyProg == -1) {
+        if (Visuals.SurviveGate.ON && skyProg == -1) {
             skyProg = GlUtil.programOrNull(Shaders.PORTAL_SKY_VS, Shaders.PORTAL_SKY_FS)
-            portal.resize((post.targetW * Visuals.DayGate.PORTAL_SCALE).toInt(), (post.targetH * Visuals.DayGate.PORTAL_SCALE).toInt(), post.linear)
+            portal.resize((post.targetW * Visuals.SurviveGate.PORTAL_SCALE).toInt(), (post.targetH * Visuals.SurviveGate.PORTAL_SCALE).toInt(), post.linear)
         }
 
         // Day cycle: fog, moon light and hemisphere drift towards day colours, and towards blood near the pursuer.
         val hours = clockHours()
-        // Each pass through a day gate swaps the time of day for a strongly contrasting one (dark <-> bright, in Auto the opposite hour), and the
+        // Each pass through a day gate (the upright one) swaps the time of day for a strongly contrasting one (dark <-> bright, in Auto the opposite hour), and the
         // next pass swaps it back; it glides over about a second.
         val baseCyc = timeOfDayFor(e.settings.mood, e.settings.timeOfDay.toDouble(), hours)
         var dd = (contrastingDay(baseCyc) - baseCyc) % 1.0
         if (dd > .5) dd -= 1.0 else if (dd <= -.5) dd += 1.0
         dayDelta = dd
         val mixGoal = if (s.daySide % 2 == 1) 1.0 else 0.0
-        // The time of day switches over in one go, at the moment the world does (the middle of the fall, under the flash): the hole has shown
-        // the other time of day all along, so the far side is already like that when it becomes this side. Nothing glides after the crossing.
+        // The time of day switches over in one go, at the moment the runner passes the day gate (under its lens kick and short flash).
         dayMix = mixGoal
         val sideChanged = s.daySide != lastDaySide
         lastDaySide = s.daySide
@@ -631,7 +631,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         updateLocalLights(s, e, cam)
 
-        // The day gate whose hole is on screen (if any): its other world is rendered below, so the trees behind the camera must stay too.
+        // The survive gate whose hole is on screen (if any): its other world is rendered below, so the trees behind the camera must stay too.
         val pgate = portalGateFor(s, cam)
         cullBehind = pgate == null
         // Forest.
@@ -653,8 +653,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val behindX = sin(s.heading); val behindZ = cos(s.heading)
         val gy = groundHeight(s.x, s.z)
         val lying = s.phase == Phase.FALLING || s.phase == Phase.FALLEN
-        val redI = (e.redMix * (if (lying) 140.0 else 95 + s.threat * 90)).toFloat()
-        val floodI = (e.redMix * (if (lying) 3.2 else 2.6 + s.threat * 2.2)).toFloat()
+        var redI = (e.redMix * (if (lying) 140.0 else 95 + s.threat * 90)).toFloat()
+        var floodI = (e.redMix * (if (lying) 3.2 else 2.6 + s.threat * 2.2)).toFloat()
         var fdx = (behindX * 50).toFloat(); var fdy = 8f; var fdz = (behindZ * 50).toFloat()
         val fl = sqrt(fdx * fdx + fdy * fdy + fdz * fdz); fdx /= fl; fdy /= fl; fdz /= fl
 
@@ -711,7 +711,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
 
 
-        // The hole of the day gate (x, z, radius): a real round cut in the ground. holeMode 0 = no hole, 1 = the hole shows the other world, -1 = cut only.
+        // The hole of the survive gate (x, z, radius): a real round cut in the ground. holeMode 0 = no hole, 1 = the hole shows the other world, -1 = cut only.
         var holeX = 0f; var holeZ = 0f; var holeR = 0f; var holeMode = 0f
         fun ground() {
             // Ground: snapped to its own vertex lattice so the displaced terrain never shimmers.
@@ -773,16 +773,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         buildSprites(s, e)   // (before the portal pass: the other world shows the very same lights, snow and glows)
 
-        // ---- The day gate: the other world is drawn into its own target, then seen through the hole in the ground ----
+        // ---- The survive gate: the other world is drawn into its own target, then seen through the hole in the ground ----
         var portalOn = false
         val pg = pgate
         if (pg != null) {
-            portal.resize((post.targetW * Visuals.DayGate.PORTAL_SCALE).toInt(), (post.targetH * Visuals.DayGate.PORTAL_SCALE).toInt(), post.linear)
+            portal.resize((post.targetW * Visuals.SurviveGate.PORTAL_SCALE).toInt(), (post.targetH * Visuals.SurviveGate.PORTAL_SCALE).toInt(), post.linear)
             val gyP = groundHeight(pg.x, pg.z)
             val box = if (portal.ok) holeBox(pg, gyP, portal.w, portal.h) else null   // null: the hole is off screen, nothing to draw
             if (box != null) {
                 holeX = pg.x.toFloat(); holeZ = pg.z.toFloat()
-                holeR = (Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.DayGate.HOLE_RIM).toFloat()
+                holeR = (Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.SurviveGate.HOLE_RIM).toFloat()
                 // The other world is this world mirrored in the ground plane (x, y, z) -> (x, 2 gy - y, z), seen through the hole by the runner's own
                 // camera: the very same trees at the very same places hang there upside down (the ones a shockwave took are gone there too, as it
                 // is the same set of instances), under the sky of the other time of day. The mirror goes into the matrix, so nothing else changes.
@@ -797,7 +797,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 clipOn = 1f; clipY = gyP.toFloat()
                 GL.glFrontFace(GL.GL_CW)                 // a mirror turns the triangles' winding over
                 val wasShadow = shadowActive; shadowActive = false
-                computeSky(cyc + (1.0 - 2.0 * dayMix) * dayDelta)   // the other time of day: where the day gate leads, or back where it came from
+                // The other side: the Survive world (lights out, red glow), or from inside Survive the normal one.
+                val intoSurvive = s.surviveTime < 0
+                val wasRed = red; val wasLights = lights; val wasRedI = redI; val wasFloodI = floodI
+                val previewRed = if (intoSurvive) PREVIEW_RED else 0f
+                red = previewRed; lights = if (intoSurvive) 0f else 1f
+                redI = previewRed * 95f; floodI = previewRed * 2.6f
+                computeSky(cyc)
                 GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, 0); GL.glActiveTexture(GL.GL_TEXTURE0)   // never sample what is drawn into
                 GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, portal.fbo)
                 GL.glViewport(0, 0, portal.w, portal.h)
@@ -828,13 +834,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                     GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
                 }
                 beginSprites(mirror = true)
-                for (b in spriteBatches) drawSprites(b)
+                for (b in spriteBatches) if (!(intoSurvive && b === bForestLights)) drawSprites(b)   // (the forest lights are dead over there)
                 GL.glDisable(GL.GL_SCISSOR_TEST)
                 GL.glFrontFace(GL.GL_CCW); clipOn = 0f
                 shadowActive = wasShadow
                 System.arraycopy(vpMain, 0, vp, 0, 16)
                 camFwdX = fwdX; camFwdY = fwdY; camFwdZ = fwdZ
                 eyeX = cam.ex.toFloat(); eyeY = cam.ey.toFloat(); eyeZ = cam.ez.toFloat()
+                red = wasRed; lights = wasLights; redI = wasRedI; floodI = wasFloodI
                 computeSky(cyc)
                 holeMode = 1f
                 portalOn = true
@@ -883,8 +890,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * The pixel box (x0, y0, x1, y1) of the target that the hole of [g] covers on the runner's screen, a few pixels wider; the whole target when
      * a point of the rim is behind the camera; null when the hole is not on screen at all. Uses the main camera's [vp].
      */
-    private fun holeBox(g: DayGate, gy: Double, w: Int, h: Int): IntArray? {
-        val r = Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.DayGate.HOLE_RIM
+    private fun holeBox(g: SurviveGate, gy: Double, w: Int, h: Int): IntArray? {
+        val r = Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.SurviveGate.HOLE_RIM
         var x0 = Int.MAX_VALUE; var y0 = Int.MAX_VALUE; var x1 = Int.MIN_VALUE; var y1 = Int.MIN_VALUE
         for (i in 0 until 32) {
             val a = i * 2 * PI / 32
@@ -926,12 +933,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glEnable(GL.GL_DEPTH_TEST); GL.glDepthMask(true)
     }
 
-    /** The day gate near and in front of the camera whose hole is drawn (the other world is rendered for it), or null. */
-    private fun portalGateFor(s: Simulation, cam: CameraPose): DayGate? {
-        if (!Visuals.DayGate.ON || s.mode != GameMode.FREEROAM || s.warp >= 0) return null
+    /** The survive gate near and in front of the camera whose hole is drawn (the other world is rendered for it), or null. */
+    private fun portalGateFor(s: Simulation, cam: CameraPose): SurviveGate? {
+        if (!Visuals.SurviveGate.ON || s.mode != GameMode.FREEROAM || s.warp >= 0) return null
         val fx = cam.tx - cam.ex; val fz = cam.tz - cam.ez; val fl = hypot(fx, fz).coerceAtLeast(1e-6)
-        var best: DayGate? = null; var bestD = Visuals.DayGate.PORTAL_SEE
-        for (g in engine.dayGates) {
+        var best: SurviveGate? = null; var bestD = Visuals.SurviveGate.PORTAL_SEE
+        for (g in engine.surviveGates) {
             val dx = g.x - cam.ex; val dz = g.z - cam.ez
             val d = hypot(dx, dz)
             // Looking down into the hole the gate is hardly "in front": keep it while the runner is near, otherwise it has to be ahead.
@@ -1271,22 +1278,22 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (Gallery.shows("relics")) drawRelics(s, e)
         // The gates exist (and work) in Freeroam; each one is shown as a plain ring.
         if (!Visuals.GateRing.ON || s.mode != GameMode.FREEROAM) return
-        material(litProg, Palette.ember, mode = 2, fogOn = 0f)   // no fog on the ring itself: it must stay visible in the mist
+        material(litProg, Palette.portal, mode = 2, fogOn = 0f)   // no fog on the ring itself: it must stay visible in the mist
         val k = Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R   // torusA is built with radius TORUS_R; scale it to the drawn ring
         var n = 0
-        for (g in e.gates) {
+        for (g in e.dayGates) {
             if (n >= GATE_MAX) break
             place(parent, g.x, groundHeight(g.x, g.z), g.z, 0.0, g.angle, 0.0)
             // The torus already lies in the local XY plane, so with no tilt it stands upright (the runner goes through it along the
-            // gate's normal, as in passGate). Its lowest point (tube included) floats GateRing.GAP above the ground.
+            // gate's normal, as in passDayGate). Its lowest point (tube included) floats GateRing.GAP above the ground.
             Mat.compose(tmpL, 0, 0.0, Visuals.GateRing.RADIUS + Visuals.GateRing.TORUS_TUBE * k + Visuals.GateRing.GAP, 0.0, 0.0, 0.0, 0.0, Mat.XYZ, k, k, k)
             Matrix.multiplyMM(tmpM, 0, parent, 0, tmpL, 0)
             gateBuf.position(n * 16); gateBuf.put(tmpM, 0, 16)
             n++
         }
         gateBuf.position(0)
-        if (Gallery.shows("gates")) torusA.draw(gateBuf, n)   // one draw for every gate (draw() ignores n == 0)
-        if (Gallery.shows("daygates")) drawDayGates(e)
+        if (Gallery.shows("daygates")) torusA.draw(gateBuf, n)   // one draw for every gate (draw() ignores n == 0)
+        if (Gallery.shows("survivegates")) drawSurviveGates(e)
     }
 
     /** How far a picked-up power-up is into its fade-out: 0 while it is still there, 1 once it is gone (the engine keeps it .25 s). */
@@ -1619,8 +1626,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (Visuals.OrbHalo.ON && Gallery.shows("orbs")) buildOrbHalos(e)
         if (Visuals.Mist.ON && Gallery.shows("atmos")) buildMist(s, t)
         if (Visuals.BlackHole.GLOW && Gallery.shows("holes")) buildBlackHoleGlow(s, t)
-        if (Visuals.GateRing.ON && Visuals.GateRing.GLOW && Gallery.shows("gates")) buildGateGlow(s, e, t)
-        if (Visuals.DayGate.ON && Gallery.shows("daygates")) buildDayGateGlow(s, e, t)
+        if (Visuals.GateRing.ON && Visuals.GateRing.GLOW && Gallery.shows("daygates")) buildGateGlow(s, e, t)
+        if (Visuals.SurviveGate.ON && Gallery.shows("survivegates")) buildSurviveGateGlow(s, e, t)
         if (Visuals.Relic.ON && Gallery.shows("relics")) buildRelicSprites(s, e, t)
     }
 
@@ -1757,30 +1764,30 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
     }
 
-    /** The day gates: the same torus as the survive gate, lying flat on the ground (turned a quarter turn about x), in its own colour. */
-    private fun drawDayGates(e: GameEngine) {
-        if (!Visuals.DayGate.ON) return
-        material(litProg, Palette.portal, mode = 2, fogOn = 0f)
+    /** The survive gates: the same torus as the day gate, lying flat on the ground (turned a quarter turn about x), in its own colour. */
+    private fun drawSurviveGates(e: GameEngine) {
+        if (!Visuals.SurviveGate.ON) return
+        material(litProg, Palette.ember, mode = 2, fogOn = 0f)
         val k = Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R
         var n = 0
-        for (g in e.dayGates) {
-            if (n >= Visuals.DayGate.MAX) break
+        for (g in e.surviveGates) {
+            if (n >= Visuals.SurviveGate.MAX) break
             place(parent, g.x, groundHeight(g.x, g.z), g.z)
             Mat.compose(tmpL, 0, 0.0, Visuals.GateRing.TORUS_TUBE * k + Visuals.GateRing.GAP, 0.0, PI / 2, 0.0, 0.0, Mat.XYZ, k, k, k)
             Matrix.multiplyMM(tmpM, 0, parent, 0, tmpL, 0)
-            dayGateBuf.position(n * 16); dayGateBuf.put(tmpM, 0, 16)
+            surviveGateBuf.position(n * 16); surviveGateBuf.put(tmpM, 0, 16)
             n++
         }
-        dayGateBuf.position(0)
-        torusA.draw(dayGateBuf, n)
+        surviveGateBuf.position(0)
+        torusA.draw(surviveGateBuf, n)
     }
 
     /** A necklace of glow sprites around each flat ring, so it can be seen from far away in the mist. */
-    private fun buildDayGateGlow(s: Simulation, e: GameEngine, t: Double) {
+    private fun buildSurviveGateGlow(s: Simulation, e: GameEngine, t: Double) {
         if (s.mode != GameMode.FREEROAM || s.warp >= 0) return
-        val v = Visuals.DayGate
+        val v = Visuals.SurviveGate
         var n = 0
-        for (g in e.dayGates) {
+        for (g in e.surviveGates) {
             if (n >= v.MAX) break
             val dist = hypot(g.x - s.x, g.z - s.z)
             if (dist >= v.SEE) continue
@@ -1788,14 +1795,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val a = v.GLOW_ALPHA * (1.0 + sin(t * 1.3 + n * 1.9) * v.GLOW_PULSE) * ((v.SEE - dist) / 40.0).coerceIn(0.0, 1.0)
             for (i in 0 until v.GLOW_COUNT) {
                 val th = i * 2 * PI / v.GLOW_COUNT
-                bGateGlow.add(g.x + cos(th) * Visuals.GateRing.RADIUS, cy, g.z + sin(th) * Visuals.GateRing.RADIUS, v.GLOW_SIZE, v.GLOW_SIZE, Palette.portal, a)
+                bGateGlow.add(g.x + cos(th) * Visuals.GateRing.RADIUS, cy, g.z + sin(th) * Visuals.GateRing.RADIUS, v.GLOW_SIZE, v.GLOW_SIZE, Palette.ember, a)
             }
             n++
         }
     }
 
     /** Where the centre of a gate's ring is: the ring's lowest point floats GAP above the ground. */
-    private fun gateCentreY(g: Gate): Double {
+    private fun gateCentreY(g: DayGate): Double {
         val k = Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R
         return groundHeight(g.x, g.z) + Visuals.GateRing.RADIUS + Visuals.GateRing.TORUS_TUBE * k + Visuals.GateRing.GAP
     }
@@ -1805,17 +1812,17 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (s.mode != GameMode.FREEROAM || s.warp >= 0) return
         val v = Visuals.GateRing
         var n = 0
-        for (g in e.gates) {
+        for (g in e.dayGates) {
             if (n >= v.GLOW_MAX) break
             val dist = hypot(g.x - s.x, g.z - s.z)
             if (dist >= v.SEE) continue
             val cy = gateCentreY(g)
             val a = v.GLOW_ALPHA * (1.0 + sin(t * 1.3 + n * 1.9) * v.GLOW_PULSE) * ((v.SEE - dist) / 40.0).coerceIn(0.0, 1.0)
-            val lx = cos(g.angle); val lz = -sin(g.angle)      // the ring's sideways axis (the same one passGate uses)
+            val lx = cos(g.angle); val lz = -sin(g.angle)      // the ring's sideways axis (the same one passDayGate uses)
             for (i in 0 until v.GLOW_COUNT) {
                 val th = i * 2 * PI / v.GLOW_COUNT
                 val rx = cos(th) * v.RADIUS; val ry = sin(th) * v.RADIUS
-                bGateGlow.add(g.x + lx * rx, cy + ry, g.z + lz * rx, v.GLOW_SIZE, v.GLOW_SIZE, Palette.ember, a)
+                bGateGlow.add(g.x + lx * rx, cy + ry, g.z + lz * rx, v.GLOW_SIZE, v.GLOW_SIZE, Palette.portal, a)
             }
             n++
         }
@@ -1828,8 +1835,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun gateScreen(s: Simulation, cam: CameraPose): FloatArray? {
         val v = Visuals.GateRing
         if (!v.ON || !v.LENS || s.mode != GameMode.FREEROAM || s.warp >= 0) return null
-        var best: Gate? = null; var bestD = v.SEE
-        for (g in engine.gates) {
+        var best: DayGate? = null; var bestD = v.SEE
+        for (g in engine.dayGates) {
             val d = hypot(g.x - cam.ex, g.z - cam.ez)
             if (d < bestD) { best = g; bestD = d }
         }

@@ -21,15 +21,15 @@ class GalleryTest {
 
     @Test fun everythingIsShownOutsideTheViewer() {
         Gallery.item = null
-        for (layer in listOf("trees", "orbs", "gates", "relics", "daygates", "holes", "lights", "atmos", "shadows")) assertTrue(layer, Gallery.shows(layer))
+        for (layer in listOf("trees", "orbs", "daygates", "relics", "survivegates", "holes", "lights", "atmos", "shadows")) assertTrue(layer, Gallery.shows(layer))
     }
 
     @Test fun anElementShowsOnlyItsOwnLayers() {
         try {
-            Gallery.item = Gallery.byId("gate")
-            assertTrue(Gallery.shows("gates")); assertTrue(Gallery.shows("trees")); assertTrue(!Gallery.shows("orbs")); assertTrue(!Gallery.shows("holes"))   // (the forest round it stays, as in the GameStudio game view)
+            Gallery.item = Gallery.byId("daygate")
+            assertTrue(Gallery.shows("daygates")); assertTrue(Gallery.shows("trees")); assertTrue(!Gallery.shows("orbs")); assertTrue(!Gallery.shows("holes"))   // (the forest round it stays, as in the GameStudio game view)
             Gallery.item = Gallery.byId("orb-boost")
-            assertTrue(Gallery.shows("orbs")); assertTrue(!Gallery.shows("gates"))
+            assertTrue(Gallery.shows("orbs")); assertTrue(!Gallery.shows("daygates"))
         } finally { Gallery.item = null }
     }
 

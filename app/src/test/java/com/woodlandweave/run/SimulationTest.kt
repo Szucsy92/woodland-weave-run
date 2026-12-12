@@ -229,8 +229,8 @@ class SimulationTest {
         assertEquals(84.49853179266177, sec.z, 1e-9)
 
         // The gate lattice is much sparser now: look for any gate in a wide area instead of one fixed cell.
-        val g = (-6..6).flatMap { i -> (-6..6).flatMap { j -> gatesAround(i * GATE_CELL + 1.0, j * GATE_CELL + 1.0) } }.first()
-        assertTrue(g.angle >= 0.0 && g.angle < PI)
+        val g = (-6..6).flatMap { i -> (-6..6).flatMap { j -> surviveGatesAround(i * SURVIVE_GATE_CELL + 1.0, j * SURVIVE_GATE_CELL + 1.0) } }.first()
+        assertTrue(g.id.startsWith("s"))
 
         assertEquals(1.3403078351030844, universeHue(1), 1e-12)
         assertNull(placePowerUp(10.0, -20.0, 1, 150, 0.3))
@@ -263,19 +263,33 @@ class SimulationTest {
         } finally { Tuning.powerUps = before }
     }
 
-    @Test fun dayGateDiveRunsOnceAndFlipsTheWorld() {
+    @Test fun surviveGateDiveRunsOnceAndEntersSurvive() {
         val s = Simulation()
         beginRun(s)
         s.mode = GameMode.FREEROAM
         s.phase = Phase.RUNNING
-        val gate = DayGate(0.0, -3.0, "d")
+        val gate = SurviveGate(0.0, -3.0, "d")
         s.x = 0.0; s.z = -3.0 + 2.0   // inside the trigger radius
-        assertTrue(enterDayGate(s, gate))
+        assertTrue(enterSurviveGate(s, gate))
         var guard = 0
         while (s.dive >= 0 && guard++ < 200) stepSimulation(s, 0.0, 0.02)
         assertEquals(-1.0, s.dive, 0.0)   // the fall is over
-        assertEquals(1, s.daySide)        // the world flipped exactly once
+        assertTrue(s.surviveTime >= 0)    // in Survive now
+        assertEquals(0, s.daySide)        // day and night untouched
         assertEquals(-3.0 - 2.0, s.z, 1e-6)   // came out at the opposite point of the ring
+    }
+
+    @Test fun dayGateOnlySwapsDayAndNight() {
+        val s = Simulation()
+        beginRun(s)
+        s.mode = GameMode.FREEROAM
+        s.phase = Phase.RUNNING
+        val gate = DayGate(0.0, 0.0, 0.0, "d")
+        s.x = 0.0; s.z = 0.0
+        assertTrue(passDayGate(s, gate))
+        assertEquals(1, s.daySide)
+        assertTrue(s.surviveTime < 0)
+        assertTrue(!passDayGate(s, gate))   // not twice without leaving it
     }
 
     @Test fun pauseFreezesTimeAndExitReturnsToMenu() {

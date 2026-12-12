@@ -84,7 +84,7 @@ object Visuals {
      */
     object GateRing {
         const val ON = true
-        /** Radius of the drawn ring in metres (the pass-through test still uses GATE_HALF). */
+        /** Radius of the drawn ring in metres (the pass-through test still uses DAYGATE_HALF). */
         const val RADIUS = 4.5
         const val GAP = 0.05           // lowest point of the tube above the ground, in metres: the ring just clears the ground
         const val TORUS_R = 2.4        // radius of the torusA mesh; the ring is scaled to RADIUS / TORUS_R
@@ -106,20 +106,20 @@ object Visuals {
     }
 
     /**
-     * The day gate: the same ring as the survive gate, but lying flat on the ground. Through it the other side of the day shows up
-     * side down (in the effect pass); reaching it, the runner falls in and comes out on the far side in the other time of day.
+     * The survive gate: the same ring as the day gate, but lying flat on the ground. Through it the Survive world shows up upside
+     * down (from inside Survive, the normal one); reaching it, the runner falls in and comes out on the far side over there.
      */
-    object DayGate {
+    object SurviveGate {
         const val ON = true
         const val SEE = 130.0
-        const val MAX = 4              // day gates drawn at once
+        const val MAX = 4              // survive gates drawn at once
         const val GLOW_COUNT = 22
         const val GLOW_SIZE = 3.2
         const val GLOW_ALPHA = .5
         const val GLOW_PULSE = .15
         /** The hole is a real round cut in the ground; the other world is rendered for it into a second target while a gate is this near (m). */
         const val PORTAL_SEE = 75.0
-        /** The lens kick of the cut (the moment the world switches over) as a multiple of the survive gate's: at the cut the picture is a smooth sky, so it needs more to be seen. */
+        /** The lens kick of the cut (the moment the world switches over) as a multiple of the day gate's: at the cut the picture is a smooth sky, so it needs more to be seen. */
         const val LENS_GAIN = 2.4
         const val PORTAL_SCALE = 1.0f   // the second target's size relative to the scene target: the same, so the hole is pixel for pixel the scene's own sharpness
         const val HOLE_RIM = 0.6       // the cut is this many tube radii inside the ring's middle line

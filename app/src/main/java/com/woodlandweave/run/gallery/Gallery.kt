@@ -42,7 +42,7 @@ class GalleryItem(
 object Gallery {
     val items: List<GalleryItem> = listOf(
         // (where the camera stands: as the GameStudio game view frames each element)
-        GalleryItem("forest", "Forest", "forest", setOf("trees", "shadows", "orbs", "gates", "relics", "daygates", "holes", "lights", "atmos"), GameMode.FREEROAM, 24.0, 0.32, 4.0),
+        GalleryItem("forest", "Forest", "forest", setOf("trees", "shadows", "orbs", "daygates", "relics", "survivegates", "holes", "lights", "atmos"), GameMode.FREEROAM, 24.0, 0.32, 4.0),
         GalleryItem("oak", "Oak", "tree0", setOf("trees", "shadows"), GameMode.FREEROAM, 32.0, 0.06, 10.0),
         GalleryItem("pine", "Pine", "tree1", setOf("trees", "shadows"), GameMode.FREEROAM, 32.0, 0.06, 10.0),
         GalleryItem("ancient", "Ancient", "tree2", setOf("trees", "shadows"), GameMode.FREEROAM, 36.8, 0.06, 11.5),
@@ -51,8 +51,8 @@ object Gallery {
         GalleryItem("orb-ghost", "Ghost", "orb-ghost", setOf("trees", "shadows", "orbs"), GameMode.FREEROAM, 3.6, 0.12, 1.2, PowerUpType.GHOST),
         GalleryItem("orb-shock", "Shockwave", "orb-shock", setOf("trees", "shadows", "orbs"), GameMode.FREEROAM, 3.6, 0.12, 1.2, PowerUpType.SHOCKWAVE),
         GalleryItem("follow", "Follow orb", "follow", setOf("trees", "shadows", "orbs"), GameMode.FOLLOW, 4.2, 0.12, 1.2),
-        GalleryItem("gate", "Gate", "gate", setOf("trees", "shadows", "gates"), GameMode.FREEROAM, 15.0, 0.10, 4.6),
-        GalleryItem("daygate", "Day gate", "daygate", setOf("trees", "shadows", "daygates"), GameMode.FREEROAM, 15.0, 0.62, 0.5),
+        GalleryItem("survivegate", "Survive gate", "survivegate", setOf("trees", "shadows", "survivegates"), GameMode.FREEROAM, 15.0, 0.62, 0.5),
+        GalleryItem("daygate", "Day gate", "daygate", setOf("trees", "shadows", "daygates"), GameMode.FREEROAM, 15.0, 0.10, 4.6),
         GalleryItem("relic-spiral", "Spore spiral", "relic-spiral", setOf("trees", "shadows", "relics"), GameMode.FREEROAM, 12.0, 0.30, 1.5),
         GalleryItem("relic-ring", "Fairy ring", "relic-ring", setOf("trees", "shadows", "relics"), GameMode.FREEROAM, 12.0, 0.30, 1.5),
         GalleryItem("hole", "Black hole", "hole", setOf("trees", "shadows", "holes"), GameMode.FREEROAM, 24.0, 0.12, 1.6),
@@ -86,8 +86,8 @@ object Gallery {
             return null
         }
         return when (id) {
-            "gate" -> rings(GATE_CELL.toDouble(), 12) { x, z -> gatesAround(x, z).minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z, it.angle) } }
-            "daygate" -> rings(80.0, 40) { x, z -> dayGatesAround(x, z).minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z) } }
+            "daygate" -> rings(80.0, 40) { x, z -> dayGatesAround(x, z).minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z, it.angle) } }
+            "survivegate" -> rings(SURVIVE_GATE_CELL.toDouble(), 12) { x, z -> surviveGatesAround(x, z).minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z) } }
             "relic-spiral" -> rings(SECRET_CELL.toDouble(), 20) { x, z -> secretsAround(x, z).filter { it.type == SecretType.SPIRAL }.minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z) } }
             "relic-ring" -> rings(SECRET_CELL.toDouble(), 20) { x, z -> secretsAround(x, z).filter { it.type == SecretType.RING }.minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z) } }
             "hole" -> rings(HOLE_CELL.toDouble(), 14) { x, z -> holesAround(x, z, 0).minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z) } }

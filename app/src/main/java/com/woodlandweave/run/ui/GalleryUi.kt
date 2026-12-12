@@ -136,10 +136,10 @@ private fun DrawScope.glyphOf(id: String, s: Float) {
             drawPath(trail, Red.copy(alpha = .45f), style = Stroke(width = s * .05f))
             orb(Red, s * .20f, Offset(s * .70f, s * .40f))
         }
-        "gate" -> { drawOval(Ember, Offset(s * .22f, s * .08f), Size(s * .56f, s * .84f), style = Stroke(width = s * .08f)); drawLine(Ember.copy(alpha = .4f), Offset(s * .1f, s * .94f), Offset(s * .9f, s * .94f), s * .03f) }
-        "daygate" -> {
-            drawOval(Portal.copy(alpha = .25f), Offset(s * .10f, s * .38f), Size(s * .80f, s * .34f))
-            drawOval(Portal, Offset(s * .10f, s * .38f), Size(s * .80f, s * .34f), style = Stroke(width = s * .07f))
+        "daygate" -> { drawOval(Portal, Offset(s * .22f, s * .08f), Size(s * .56f, s * .84f), style = Stroke(width = s * .08f)); drawLine(Portal.copy(alpha = .4f), Offset(s * .1f, s * .94f), Offset(s * .9f, s * .94f), s * .03f) }
+        "survivegate" -> {
+            drawOval(Ember.copy(alpha = .25f), Offset(s * .10f, s * .38f), Size(s * .80f, s * .34f))
+            drawOval(Ember, Offset(s * .10f, s * .38f), Size(s * .80f, s * .34f), style = Stroke(width = s * .07f))
         }
         "relic-spiral" -> {
             for (i in 0 until 26) {

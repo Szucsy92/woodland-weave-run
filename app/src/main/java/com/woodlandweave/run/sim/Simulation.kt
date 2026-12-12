@@ -83,10 +83,10 @@ class NearTrees(private val reach: Double, private val slack: Double) {
 }
 class PowerUp(var x: Double, var z: Double, val type: PowerUpType, val id: String)
 class Secret(val x: Double, val z: Double, val type: SecretType, val id: String)
-class Gate(val x: Double, val z: Double, val angle: Double, val id: String)
+class DayGate(val x: Double, val z: Double, val angle: Double, val id: String)
 class BlackHole(val x: Double, val z: Double, val id: String)
-/** A ring lying flat on the ground: dive in head first, come out on the far side upright, in the other time of day. */
-class DayGate(val x: Double, val z: Double, val id: String)
+/** A ring lying flat on the ground: dive in head first, come out on the far side upright, in (or back out of) Survive. */
+class SurviveGate(val x: Double, val z: Double, val id: String)
 class Spore(
     val x: Double,
     val z: Double,
@@ -386,20 +386,20 @@ const val SPIRAL_SHARE = 0.55    // the rest are fairy rings
 const val SECRET_REACH = 6.0     // found as soon as the runner is within 6 m of the relic (not at its centre)
 const val SECRET_CLEARING = 6.0
 
-const val GATE_CELL = 400        // one cell of the gate lattice, in metres
-const val GATE_CHANCE = 0.48     // the chance that a cell holds a gate: 3 / km² (400 m cells)
-const val GATE_HALF = 3.6
-const val GATE_DEPTH = 0.9
-const val GATE_CLEARING = 6.5
-const val GATE_REARM = 9.0
+const val SURVIVE_GATE_CELL = 400        // one cell of the gate lattice, in metres
+const val SURVIVE_GATE_CHANCE = 0.48     // the chance that a cell holds a gate: 3 / km² (400 m cells)
+const val DAYGATE_HALF = 3.6
+const val DAYGATE_DEPTH = 0.9
+const val DAYGATE_CLEARING = 6.5
+const val DAYGATE_REARM = 9.0
 const val GATE_KICK_TIME = 1.6   // the lens kick when a gate is passed (into or out of Survive)
 
 const val DAYGATE_CELL = 320         // one cell of the day-gate lattice, in metres
 const val DAYGATE_CHANCE = 0.512     // the chance that a cell holds a day gate: 5 / km² (320 m cells)
-const val DAYGATE_TRIGGER = 4.1      // the dive starts as soon as the runner is this close to the middle (at the ring itself)
-const val DAYGATE_CLEARING = 14.0    // no trees within this of the middle: room on both sides of the ring
-const val DAYGATE_REARM = 12.0       // the same gate works again after the runner has been this far from it
-const val DAYGATE_TIME = 0.75        // the whole fall through the ring, in seconds (the world switches half way)
+const val SURVIVE_GATE_TRIGGER = 4.1      // the dive starts as soon as the runner is this close to the middle (at the ring itself)
+const val SURVIVE_GATE_CLEARING = 14.0    // no trees within this of the middle: room on both sides of the ring
+const val SURVIVE_GATE_REARM = 12.0       // the same gate works again after the runner has been this far from it
+const val SURVIVE_DIVE_TIME = 0.75        // the whole fall through the ring, in seconds (the world switches half way)
 
 /**
  * Developer tuning: how often each thing turns up, as a multiplier of the built-in rate (1.0 = as designed, 0 = never).
@@ -559,22 +559,24 @@ fun discoverSecret(s: Simulation, secret: Secret): Boolean {
     return true
 }
 
-fun gatesAround(x: Double, z: Double): List<Gate> {
-    val cx = fl(x / GATE_CELL); val cz = fl(z / GATE_CELL)
-    val out = ArrayList<Gate>()
+/** Survive gates lie flat on the ground. */
+fun surviveGatesAround(x: Double, z: Double): List<SurviveGate> {
+    val cx = fl(x / SURVIVE_GATE_CELL); val cz = fl(z / SURVIVE_GATE_CELL)
+    val out = ArrayList<SurviveGate>()
     for (i in -1..1) for (j in -1..1) {
         val gx = cx + i; val gz = cz + j
         if (gx == 0 && gz == 0) continue
-        if (hash(gx, gz, 500) > GATE_CHANCE * Tuning.surviveGates) continue
-        out += Gate(
-            gx * GATE_CELL + 15 + hash(gx, gz, 501) * (GATE_CELL - 30),
-            gz * GATE_CELL + 15 + hash(gx, gz, 502) * (GATE_CELL - 30),
-            hash(gx, gz, 503) * PI, "g$gx:$gz",
+        if (hash(gx, gz, 500) > SURVIVE_GATE_CHANCE * Tuning.surviveGates) continue
+        out += SurviveGate(
+            gx * SURVIVE_GATE_CELL + 15 + hash(gx, gz, 501) * (SURVIVE_GATE_CELL - 30),
+            gz * SURVIVE_GATE_CELL + 15 + hash(gx, gz, 502) * (SURVIVE_GATE_CELL - 30),
+            "s$gx:$gz",
         )
     }
     return out
 }
 
+/** Day gates stand upright: the runner passes through them. */
 fun dayGatesAround(x: Double, z: Double): List<DayGate> {
     // The rate: the chance of a cell holding a gate. Above 1 (every cell has one) the cells shrink instead, so the gates keep getting denser.
     val rate = DAYGATE_CHANCE * Tuning.dayGates
@@ -582,7 +584,7 @@ fun dayGatesAround(x: Double, z: Double): List<DayGate> {
     val cell = if (rate > 1.0) DAYGATE_CELL / sqrt(rate) else DAYGATE_CELL.toDouble()
     val margin = min(20.0, cell * 0.1)
     val cx = fl(x / cell); val cz = fl(z / cell)
-    val upright = gatesAround(x, z)
+    val flat = surviveGatesAround(x, z)
     val out = ArrayList<DayGate>()
     for (i in -1..1) for (j in -1..1) {
         val gx = cx + i; val gz = cz + j
@@ -590,23 +592,23 @@ fun dayGatesAround(x: Double, z: Double): List<DayGate> {
         if (hash(gx, gz, 520) > chance) continue
         val px = gx * cell + margin + hash(gx, gz, 521) * (cell - 2 * margin)
         val pz = gz * cell + margin + hash(gx, gz, 522) * (cell - 2 * margin)
-        if (upright.any { hypot(px - it.x, pz - it.z) < 40.0 }) continue   // never on top of a survive gate
-        out += DayGate(px, pz, "d$gx:$gz")
+        if (flat.any { hypot(px - it.x, pz - it.z) < 40.0 }) continue   // never on top of a survive gate
+        out += DayGate(px, pz, hash(gx, gz, 523) * PI, "d$gx:$gz")
     }
     return out
 }
 
 /** Reaching the ring starts the dive: the runner falls forward into the middle and comes out on the far edge, facing back. */
-fun enterDayGate(s: Simulation, gate: DayGate): Boolean {
+fun enterSurviveGate(s: Simulation, gate: SurviveGate): Boolean {
     if (s.mode != GameMode.FREEROAM || s.phase != Phase.RUNNING || s.dive >= 0 || s.warp >= 0) return false
     val dx = s.x - gate.x; val dz = s.z - gate.z
     val d = hypot(dx, dz)
-    if (s.lastDayGate == gate.id) {
-        if (d > DAYGATE_REARM) s.lastDayGate = ""
+    if (s.lastSurviveGate == gate.id) {
+        if (d > SURVIVE_GATE_REARM) s.lastSurviveGate = ""
         return false
     }
-    if (d > DAYGATE_TRIGGER) return false
-    s.lastDayGate = gate.id
+    if (d > SURVIVE_GATE_TRIGGER) return false
+    s.lastSurviveGate = gate.id
     s.dive = 0.0; s.diveFlipped = false
     s.diveX0 = s.x; s.diveZ0 = s.z
     s.diveX1 = 2 * gate.x - s.x; s.diveZ1 = 2 * gate.z - s.z   // straight through the middle to the opposite point of the ring
@@ -624,13 +626,15 @@ private fun stepDive(s: Simulation, dt: Double) {
     s.dive += dt
     // The lens kick runs in real time for the same GATE_KICK_TIME as everywhere else (this step replaces the normal one, which advances it).
     if (s.diveKick >= 0) { s.diveKick += dt; if (s.diveKick >= GATE_KICK_TIME) s.diveKick = -1.0 }
-    val u = min(1.0, s.dive / DAYGATE_TIME)
+    val u = min(1.0, s.dive / SURVIVE_DIVE_TIME)
     // One smooth move from the edge, through the middle of the ring (at u = .5, where the speed is highest: no stop in the middle), to the far edge.
     val e = smooth(u)
     s.x = s.diveX0 + (s.diveX1 - s.diveX0) * e; s.z = s.diveZ0 + (s.diveZ1 - s.diveZ0) * e
     if (!s.diveFlipped && u >= 0.5) {
         s.diveFlipped = true
-        s.daySide += 1                 // the other world is the world now
+        // The other world is the world now: into Survive, or back out of it.
+        if (s.surviveTime >= 0) s.surviveTime = -1.0
+        else { s.surviveTime = 0.0; s.soSide = nextSurviveSide(); s.soKicked = false }   // (with its own red-orb intro every time)
         s.heading = s.diveH0 + PI      // the movement vector turns by exactly 180 degrees; nothing else turns
         s.diveKick = 0.0               // the elastic fisheye kick (the lens only: no flash, no colour split), at the moment of passing
     }
@@ -640,19 +644,19 @@ private fun stepDive(s: Simulation, dt: Double) {
     }
 }
 
-fun passGate(s: Simulation, gate: Gate): Boolean {
+fun passDayGate(s: Simulation, gate: DayGate): Boolean {
     if (s.mode != GameMode.FREEROAM || s.phase != Phase.RUNNING) return false
     val dx = s.x - gate.x; val dz = s.z - gate.z
-    if (s.lastGate == gate.id) {
-        if (hypot(dx, dz) > GATE_REARM) s.lastGate = ""
+    if (s.lastDayGate == gate.id) {
+        if (hypot(dx, dz) > DAYGATE_REARM) s.lastDayGate = ""
         return false
     }
     val lateral = dx * cos(gate.angle) - dz * sin(gate.angle)
     val normal = dx * sin(gate.angle) + dz * cos(gate.angle)
-    if (abs(lateral) > GATE_HALF || abs(normal) > GATE_DEPTH) return false
-    s.lastGate = gate.id
+    if (abs(lateral) > DAYGATE_HALF || abs(normal) > DAYGATE_DEPTH) return false
+    s.lastDayGate = gate.id
     s.gateKick = 0.0
-    s.surviveTime = if (s.surviveTime >= 0) -1.0 else 0.0
+    s.daySide += 1   // day and night swap
     return true
 }
 
@@ -812,7 +816,7 @@ class Simulation {
     var mode = GameMode.CLASSIC; var powerUp: PowerUpType? = null; var powerUpTime = 0.0; var waveSpeed = BASE_SPEED
     var threat = 0.0
     val cleared = LinkedHashSet<String>(); val clearedAt = HashMap<String, Double>()
-    var surviveTime = -1.0; var lastGate = ""; val found = ArrayList<String>()
+    var surviveTime = -1.0; var lastDayGate = ""; val found = ArrayList<String>()
     val foundAt = HashMap<String, Double>()   // when (s.elapsed) each relic of this run was found
     var gateKick = -1.0   // seconds since the gate was passed; < 0 when idle
     var warp = -1.0; var warpOut = -1.0; var warpHole = ""; var warpFrom = Point(0.0, 0.0)
@@ -862,9 +866,9 @@ class Simulation {
     var foPinN = 0               // wedge-check windows in a row in which it has not got anywhere at all
     var foSlowWin = 0.0          // how long (s, whole wedge-check windows) it has really got on at less than that (held back by a trunk, whatever its pace)
     var foPlan = 0; var foPhase = 0.0   // the route the orb takes this run, and where in its waves it starts (kept over a reset: beginRun picks the next)
-    // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
+    // Survive gates: [dive] is the seconds into the fall through the ring (< 0 when idle). Day gates: [daySide] counts the passes (each flips day and night).
     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
-    var dive = -1.0; var diveFlipped = false; var daySide = 0; var lastDayGate = ""
+    var dive = -1.0; var diveFlipped = false; var daySide = 0; var lastSurviveGate = ""
     var diveX0 = 0.0; var diveZ0 = 0.0; var diveX1 = 0.0; var diveZ1 = 0.0; var diveH0 = 0.0
 
     /** Resets every field to its start-of-run value, keeping the given difficulty / mode / elapsed time. */
@@ -876,7 +880,7 @@ class Simulation {
         pause = PauseState.NONE; pauseTime = 0.0
         this.mode = mode; powerUp = null; powerUpTime = 0.0; waveSpeed = BASE_SPEED
         threat = 0.0; cleared.clear(); clearedAt.clear()
-        surviveTime = -1.0; lastGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
+        surviveTime = -1.0; lastDayGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0)
         universe = 0; universeAt = 0.0
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
@@ -891,7 +895,7 @@ class Simulation {
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
         foOpenK = 0.0; foOpenWant = 0.0; foOpenT = 0.0; foOpenN = 0
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
-        dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
+        dive = -1.0; diveFlipped = false; daySide = 0; lastSurviveGate = ""; diveKick = -1.0
     }
 }
 

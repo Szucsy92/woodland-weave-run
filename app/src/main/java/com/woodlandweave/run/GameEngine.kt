@@ -108,8 +108,8 @@ class GameEngine(
     /** Lattice centre (cell indices) the current trees were generated around; written before worldVersion is bumped. */
     @Volatile var worldCx = 0; @Volatile var worldCz = 0
     var secrets: List<Secret> = emptyList(); private set
-    var gates: List<Gate> = emptyList(); private set
     var dayGates: List<DayGate> = emptyList(); private set
+    var surviveGates: List<SurviveGate> = emptyList(); private set
     val orbs = ArrayList<Orb>()
     val spores = ArrayList<Spore>(FOREST_POLLEN_COUNT)
     var redMix = 0.0; private set
@@ -276,16 +276,16 @@ class GameEngine(
         var trees = treesAround(cx, cz, level.treeGap)
         if (s.mode == GameMode.FREEROAM) {
             secrets = secretsAround(s.x, s.z)
-            gates = gatesAround(s.x, s.z)
             dayGates = dayGatesAround(s.x, s.z)
+            surviveGates = surviveGatesAround(s.x, s.z)
             val holes = holesAround(s.x, s.z, s.universe)
             fun open(x: Double, z: Double) =
                 secrets.all { hypot(x - it.x, z - it.z) > SECRET_CLEARING } &&
-                    gates.all { hypot(x - it.x, z - it.z) > GATE_CLEARING } &&
                     dayGates.all { hypot(x - it.x, z - it.z) > DAYGATE_CLEARING } &&
+                    surviveGates.all { hypot(x - it.x, z - it.z) > SURVIVE_GATE_CLEARING } &&
                     holes.all { hypot(x - it.x, z - it.z) > HOLE_CLEARING }
             trees = trees.filter { open(it.x, it.z) }
-        } else { secrets = emptyList(); gates = emptyList(); dayGates = emptyList() }
+        } else { secrets = emptyList(); dayGates = emptyList(); surviveGates = emptyList() }
         if (Gallery.active) trees = galleryScene(trees)
         s.trees = trees
         worldCx = cx; worldCz = cz
@@ -349,11 +349,11 @@ class GameEngine(
         updateOrbs(raw)
 
         if (s.mode == GameMode.FREEROAM) {
-            for (g in gates) if (passGate(s, g)) { buzz(30, 40, 30); audio.cue(if (s.surviveTime >= 0) Cue.GHOST else Cue.END) }   // in / out of Survive
-            for (g in dayGates) if (enterDayGate(s, g)) break
+            for (g in dayGates) if (passDayGate(s, g)) { buzz(30, 40, 30); audio.cue(Cue.END) }   // day <-> night
+            for (g in surviveGates) if (enterSurviveGate(s, g)) break
             for (sec in secrets) if (discoverSecret(s, sec)) onSecret()
         }
-        if (s.dive >= 0 && lastDive < 0) { buzz(40, 30, 60, 30, 80); audio.cue(Cue.GHOST) }   // into the day gate
+        if (s.dive >= 0 && lastDive < 0) { buzz(40, 30, 60, 30, 80); audio.cue(Cue.GHOST) }   // into the survive gate
         if (s.dive < 0 && lastDive >= 0) audio.cue(Cue.END)                                   // out of it
         lastDive = s.dive
         if (s.foKick >= 0 && lastFoKick < 0) { buzz(40, 30, 60); audio.cue(Cue.ORB) }   // Follow: the orb comes into view / was nearly caught: the lens kick, with the reverbed pickup sound
@@ -539,8 +539,8 @@ class GameEngine(
                 buzz(40, 30, 60)
             }
             item.id.startsWith("relic") -> { audio.cue(Cue.SECRET); buzz(30, 50, 30) }
-            item.id == "gate" -> { audio.cue(Cue.RING); buzz(30, 40, 30) }
-            item.id == "daygate" || item.id == "hole" -> { audio.cue(Cue.GHOST); buzz(40, 30, 60) }
+            item.id == "daygate" -> { audio.cue(Cue.RING); buzz(30, 40, 30) }
+            item.id == "survivegate" || item.id == "hole" -> { audio.cue(Cue.GHOST); buzz(40, 30, 60) }
         }
     }
 
@@ -549,8 +549,8 @@ class GameEngine(
         val item = Gallery.item ?: return trees
         if (item.id != "forest" && item.id != "follow") {
             secrets = secrets.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
-            gates = gates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
             dayGates = dayGates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
+            surviveGates = surviveGates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
         }
         // the forest stays round every element; only a small clearing round it (see galleryClearing) and, as the camera turns, what would stand in
         // the picture (galleryView) are taken away, as the GameStudio game view does
@@ -569,7 +569,7 @@ class GameEngine(
         item.power != null -> 4.0
         item.id == "oak" || item.id == "pine" || item.id == "ancient" -> GALLERY_CLEAR
         item.id == "hole" -> 12.0
-        item.id == "gate" || item.id == "daygate" -> 8.0
+        item.id == "daygate" || item.id == "survivegate" -> 8.0
         else -> 7.0   // the relics
     }
 
@@ -700,9 +700,9 @@ class GameEngine(
         val canLook = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
         val lookTarget = if (canLook) steering * .5 else 0.0
         menuLook += (lookTarget - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
-        // Day gate: the runner falls face first into the hole, the world switches at the middle, and he comes up out of the ground and stands.
+        // Survive gate: the runner falls face first into the hole, the world switches at the middle, and he comes up out of the ground and stands.
         // The camera only pitches (down into the hole, then up at the new sky, then level): it never rolls and never swings round.
-        val dive = if (s.dive >= 0) min(1.0, s.dive / DAYGATE_TIME) else -1.0
+        val dive = if (s.dive >= 0) min(1.0, s.dive / SURVIVE_DIVE_TIME) else -1.0
         val vh = s.heading + menuLook
         if (s.mode == GameMode.FOLLOW && running && !s.foIntro) {     // the glow only starts once the orb has rushed past
             var d = kotlin.math.atan2(-(s.fox - c.ex), -(s.foz - c.ez)) - vh

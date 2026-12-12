@@ -1,13 +1,13 @@
 /*
  * Woodland Weave Run - gl/PortalTarget.kt
- * The second render target: the other world as the day gate's hole shows it (colour texture + depth renderbuffer).
+ * The second render target: the other world as the survive gate's hole shows it (colour texture + depth renderbuffer).
  */
 package com.woodlandweave.run.gl
 
 import android.opengl.GLES30 as GL
 
 /**
- * The second render target: the other world, as the day gate's hole shows it. It holds one colour texture (the same format and colour
+ * The second render target: the other world, as the survive gate's hole shows it. It holds one colour texture (the same format and colour
  * encoding as the scene target, so the ground shader can copy a pixel of it straight into the frame) and a depth renderbuffer.
  */
 class PortalTarget {

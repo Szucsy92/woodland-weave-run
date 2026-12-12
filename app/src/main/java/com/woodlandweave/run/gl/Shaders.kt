@@ -131,7 +131,7 @@ uniform vec2 uTreeFade;   // radial distances: trees are fully solid up to x and
 
 uniform sampler2D uTex, uNorm, uRoughTex;
 uniform float uTime;
-// Day gate: the real round hole in the ground. uHole = (x, z, radius, mode): mode > 0 shows the other world (uPortal, rendered from a second
+// Survive gate: the real round hole in the ground. uHole = (x, z, radius, mode): mode > 0 shows the other world (uPortal, rendered from a second
 // camera with the same projection, so a screen-space lookup is perspective-correct), mode < 0 only cuts the hole (the pass that renders that world).
 uniform vec4 uHole; uniform vec2 uScreen; uniform sampler2D uPortal;
 // The other world exists only below the ground plane: while it is drawn (uClip.x > 0) everything of it that would come up above the plane
@@ -266,10 +266,10 @@ void main() {
       if (uHole.w < 0.0) discard;
       vec3 pc = texture(uPortal, gl_FragCoord.xy / uScreen).rgb;
       float deep = 1.0 - hd / uHole.z;                        // 0 at the rim, 1 in the middle: the deeper, the colder
-      pc = mix(pc, pc * vec3(0.78, 0.84, 1.12), deep * 0.35);
+      pc = mix(pc, pc * vec3(1.10, 0.82, 0.80), deep * 0.35);
       float lip = smoothstep(uHole.z - 0.3, uHole.z, hd);     // the lip of the hole is darker, as if it had depth ...
       float glow = smoothstep(uHole.z - 0.6, uHole.z - 0.08, hd) * (1.0 - smoothstep(uHole.z - 0.08, uHole.z, hd));   // ... with a soft glow just inside it
-      o = vec4(pc * (1.0 - 0.45 * lip) + vec3(0.42, 0.34, 0.80) * glow * 0.35, 1.0);
+      o = vec4(pc * (1.0 - 0.45 * lip) + vec3(0.80, 0.12, 0.06) * glow * 0.35, 1.0);
       return;
     }
   }
@@ -706,7 +706,7 @@ uniform float uBoostFx;   // the Boost orb's effect, 0..1: a sharp circle in the
 uniform float uSrcSrgb;
 uniform float uSharpen;
 uniform vec4 hole;
-uniform vec4 gate;     // the survive gate: screen centre, radius, strength
+uniform vec4 gate;     // the day gate: screen centre, radius, strength
 uniform float gateSx;  // horizontal squash of the ring seen at an angle
 uniform float reach[RINGS];
 uniform vec2 resolution;
@@ -1057,7 +1057,7 @@ void main() {
     q = src; d = vec2(q.x / asp, q.y);
     hring = exp(-pow((rh - rs * 1.15) / (rs * 0.3), 2.0)) * hole.w;
   }
-  // Lens inside the survive gate: the middle of the ring is magnified, and the effect dies out smoothly at the ring itself,
+  // Lens inside the day gate: the middle of the ring is magnified, and the effect dies out smoothly at the ring itself,
   // so nothing outside the ring moves and there is no seam.
   if (gate.w > 0.001) {
     vec2 gq = (gate.xy - 0.5) * vec2(asp, 1.0);
