@@ -46,8 +46,12 @@ jobs:
       - name: Gradle gyorsítótár
         uses: actions/cache@v4
         with:
-          path: ~/.gradle/wrapper/dists
-          key: gradle-dist-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          # the Gradle distribution and the downloaded libraries: a later build does not ask the repositories again
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+          key: gradle-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts') }}
+          restore-keys: gradle-
 
       - name: Android APK és AAB
         run: |
