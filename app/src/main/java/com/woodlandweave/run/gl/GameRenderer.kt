@@ -466,10 +466,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      */
     private fun wrapCycle(c: Double) = ((c % 1.0) + 1.0) % 1.0
 
-    /** [c] moved towards midnight by [nightK]: from late morning on forwards (the sun sets in the west), before that back the short way. */
-    private fun atSurviveNight(c: Double): Double {
+    /**
+     * [c] moved towards Survive's own time by [nightK]. Its night is midnight: from late morning on forwards (the sun sets in the west),
+     * before that back the short way. Its [day] (after a day gate) is the set time when that is bright, otherwise noon.
+     */
+    private fun atSurviveTime(c: Double, base: Double, day: Boolean): Double {
         val k = nightK * nightK * (3.0 - 2.0 * nightK)
-        return wrapCycle(c + (if (c >= .4) 1.0 - c else -c) * k)
+        val d = if (!day) (if (c >= .4) 1.0 - c else -c)
+        else ((if (cos(2.0 * PI * base) < -.5) base else .5) - c).let { it - Math.rint(it) }
+        return wrapCycle(c + d * k)
     }
 
     private fun computeSky(c: Double) {
@@ -591,13 +596,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             var d = target - dayCyc; d -= Math.rint(d)
             dayCyc = wrapCycle(dayCyc + d * min(1.0, dt * 14.0))
         }
-        // Survive is always at night: the sun sets and the moon takes its place while the intro runs (and back again on the way out), no cut.
+        // Survive starts at night (a day gate there can bring the day): the sun sets and the moon takes its place while the intro runs (and back again on the way out), no cut.
         val nightGoal = if (surviveOn(s) && s.surviveTime >= 0) 1.0 else 0.0
         if (s.pause == PauseState.NONE) {
             val step = dt / (LIGHTS_DIE + DARK_PAUSE)
             nightK = if (nightGoal > nightK) min(nightGoal, nightK + step) else max(nightGoal, nightK - step)
         }
-        cyc = atSurviveNight(dayCyc)
+        cyc = atSurviveTime(dayCyc, baseCyc, s.surviveDay)
         red = e.redMix.toFloat()
         computeSky(cyc)
         val k = dayLevel.toFloat()
@@ -844,7 +849,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 for (i in 0 until 4) vp[i * 4 + 2] = plane[i] * .8f - vp[i * 4 + 3]
                 val wasShadow = shadowActive; shadowActive = false   // (the shadow map belongs to this side's light)
                 val wasLamp = lampDay
-                computeSky(atSurviveNight(wrapCycle(baseCyc + (1.0 - dayMix) * dayDelta)))
+                val inSurvive = surviveOn(s) && s.surviveTime >= 0
+                computeSky(if (inSurvive) atSurviveTime(dayCyc, baseCyc, !s.surviveDay)
+                    else atSurviveTime(wrapCycle(baseCyc + (1.0 - dayMix) * dayDelta), baseCyc, s.surviveDay))
                 if (feat.rank >= 1) lampDay = 1f - .2f * dayLevel.toFloat()
                 buildSprites(s, e)   // (their strength goes by the time of day too)
                 openTarget(dayPortal, box)
@@ -958,9 +965,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         return if (x1 > x0 && y1 > y0) intArrayOf(x0, y0, x1, y1) else null
     }
 
-    /** The nearest day gate on screen and close enough for its other side to be drawn, or null (never in Survive, where it is always night). */
+    /** The nearest day gate on screen and close enough for its other side to be drawn, or null. */
     private fun portalDayGateFor(s: Simulation, cam: CameraPose): DayGate? {
-        if (!Visuals.GateRing.ON || s.mode != GameMode.FREEROAM || s.warp >= 0 || surviveOn(s) || !Gallery.shows("daygates")) return null
+        if (!Visuals.GateRing.ON || s.mode != GameMode.FREEROAM || s.warp >= 0 || !Gallery.shows("daygates")) return null
         return engine.dayGates.filter { hypot(it.x - cam.ex, it.z - cam.ez) < Visuals.GateRing.PORTAL_SEE }
             .sortedBy { hypot(it.x - cam.ex, it.z - cam.ez) }
             .firstOrNull { diskBox(it, post.targetW, post.targetH) != null }   // the nearest one that is on screen

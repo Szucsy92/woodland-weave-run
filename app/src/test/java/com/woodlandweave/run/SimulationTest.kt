@@ -293,6 +293,19 @@ class SimulationTest {
         assertTrue(s.surviveTime < 0)
     }
 
+    @Test fun aDayGateInSurviveBringsItsOwnDay() {
+        val s = Simulation()
+        beginRun(s)
+        s.mode = GameMode.FREEROAM
+        s.phase = Phase.RUNNING
+        s.surviveTime = 5.0
+        val gate = DayGate(0.0, 0.0, 0.0, "d")
+        passDayGate(s, gate, 0.0, 0.5)
+        assertTrue(passDayGate(s, gate, 0.0, -0.1))
+        assertTrue(s.surviveDay)
+        assertEquals(0, s.daySide)   // the time outside Survive is untouched
+    }
+
     @Test fun pauseFreezesTimeAndExitReturnsToMenu() {
         val s = Simulation()
         beginRun(s)

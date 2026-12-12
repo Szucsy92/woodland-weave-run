@@ -633,7 +633,7 @@ private fun stepDive(s: Simulation, dt: Double) {
         s.diveFlipped = true
         // The other world is the world now: into Survive, or back out of it.
         if (s.surviveTime >= 0) s.surviveTime = -1.0
-        else { s.surviveTime = 0.0; s.soSide = nextSurviveSide(); s.soKicked = false }   // (with its own red-orb intro every time)
+        else { s.surviveTime = 0.0; s.surviveDay = false; s.soSide = nextSurviveSide(); s.soKicked = false }   // (with its own red-orb intro every time)
         s.heading = s.diveH0 + PI      // the movement vector turns by exactly 180 degrees; nothing else turns
         s.diveKick = 0.0               // the elastic fisheye kick (the lens only: no flash, no colour split), at the moment of passing
     }
@@ -657,9 +657,9 @@ fun passDayGate(s: Simulation, gate: DayGate, x: Double = s.x, z: Double = s.z):
     if (s.nearDayGate != gate.id) { s.nearDayGate = gate.id; s.nearDaySide = side; return false }
     if (side == s.nearDaySide) return false
     s.nearDaySide = side
-    if (surviveOn(s)) return false   // in Survive it is always night: the gate is only a ring there
     s.gateKick = 0.0
-    s.daySide += 1
+    // In Survive (it starts at night) the gate has its own day / night, so the time outside is untouched when he leaves.
+    if (surviveOn(s)) s.surviveDay = !s.surviveDay else s.daySide += 1
     return true
 }
 
@@ -819,7 +819,7 @@ class Simulation {
     var mode = GameMode.CLASSIC; var powerUp: PowerUpType? = null; var powerUpTime = 0.0; var waveSpeed = BASE_SPEED
     var threat = 0.0
     val cleared = LinkedHashSet<String>(); val clearedAt = HashMap<String, Double>()
-    var surviveTime = -1.0; var nearDayGate = ""; var nearDaySide = 0; val found = ArrayList<String>()
+    var surviveTime = -1.0; var nearDayGate = ""; var nearDaySide = 0; var surviveDay = false; val found = ArrayList<String>()
     val foundAt = HashMap<String, Double>()   // when (s.elapsed) each relic of this run was found
     var gateKick = -1.0   // seconds since the gate was passed; < 0 when idle
     var warp = -1.0; var warpOut = -1.0; var warpHole = ""; var warpFrom = Point(0.0, 0.0)
@@ -883,7 +883,7 @@ class Simulation {
         pause = PauseState.NONE; pauseTime = 0.0
         this.mode = mode; powerUp = null; powerUpTime = 0.0; waveSpeed = BASE_SPEED
         threat = 0.0; cleared.clear(); clearedAt.clear()
-        surviveTime = -1.0; nearDayGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
+        surviveTime = -1.0; surviveDay = false; nearDayGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0)
         universe = 0; universeAt = 0.0
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
