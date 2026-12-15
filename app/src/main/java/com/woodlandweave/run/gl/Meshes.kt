@@ -1069,8 +1069,6 @@ object Geo {
     }
 
     /** 113 x 113 lattice over 200 m; the vertex shader lifts it with groundHeight(). */
-    const val GROUND_CHUNKS = 8   // per side; 112 quads / 8 = 14 quads, 25 m each
-
     fun groundGrid(): Pair<FloatArray, ShortArray> {
         // 113 x 113 vertices retain smooth height displacement while halving ground triangles.
         val n = 112
@@ -1081,9 +1079,7 @@ object Geo {
         }
         val idx = ShortArray(n * n * 6)
         var k = 0
-        // Chunk after chunk (row by row), so that a chunk out of sight can be left out: the same triangles, only in another order.
-        val q = n / GROUND_CHUNKS
-        for (cj in 0 until GROUND_CHUNKS) for (ci in 0 until GROUND_CHUNKS) for (j in cj * q until (cj + 1) * q) for (i in ci * q until (ci + 1) * q) {
+        for (j in 0 until n) for (i in 0 until n) {
             val a = j * (n + 1) + i; val b = a + 1; val c = a + n + 1; val d = c + 1
             idx[k++] = a.toShort(); idx[k++] = c.toShort(); idx[k++] = b.toShort()
             idx[k++] = b.toShort(); idx[k++] = c.toShort(); idx[k++] = d.toShort()

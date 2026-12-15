@@ -1,6 +1,7 @@
 /*
  * Woodland Weave Run - gl/GlUtil.kt
- * Small OpenGL helpers: direct float buffers, shader compile / program link with readable errors, texture loading.
+ * Small OpenGL helpers: direct float buffers, shader compile / program link with readable errors, the linked programs kept
+ * on disk (program binaries: no compile hitch from the second start on), texture loading.
  */
 package com.woodlandweave.run.gl
 
@@ -31,15 +32,74 @@ object GlUtil {
         return id
     }
 
+    /**
+     * Where linked programs are kept (the renderer sets it to a folder of the app's cache). null: none kept. The driver's own
+     * binary is stored with the GPU and driver in its key, so a driver update (or another device) compiles anew (4.0.9).
+     */
+    @Volatile var binaryDir: java.io.File? = null
+    private var deviceTag: String? = null
+
     fun program(vs: String, fs: String): Int {
+        val key = binaryDir?.let { programKey(vs, fs) }
+        if (key != null) loadProgram(key)?.let { return it }
         val p = GL.glCreateProgram()
         GL.glAttachShader(p, shader(GL.GL_VERTEX_SHADER, vs))
         GL.glAttachShader(p, shader(GL.GL_FRAGMENT_SHADER, fs))
+        if (key != null) GL.glProgramParameteri(p, GL.GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL.GL_TRUE)
         GL.glLinkProgram(p)
         val ok = IntArray(1)
         GL.glGetProgramiv(p, GL.GL_LINK_STATUS, ok, 0)
         check(ok[0] != 0) { "Program link failed: " + GL.glGetProgramInfoLog(p) }
+        if (key != null) saveProgram(p, key)
         return p
+    }
+
+    /** The file name of a program: its sources, the GPU and the driver (GL_RENDERER, GL_VERSION) hashed. */
+    private fun programKey(vs: String, fs: String): String {
+        val tag = deviceTag ?: (GL.glGetString(GL.GL_RENDERER).orEmpty() + "|" + GL.glGetString(GL.GL_VERSION).orEmpty()).also { deviceTag = it }
+        val md = java.security.MessageDigest.getInstance("SHA-1")
+        for (part in arrayOf(tag, vs, fs)) { md.update(part.toByteArray(Charsets.UTF_8)); md.update(0) }
+        return md.digest().joinToString("") { "%02x".format(it) } + ".bin"
+    }
+
+    /** A kept program, or null (none, or the driver refuses it: it is then deleted and compiled anew). */
+    private fun loadProgram(key: String): Int? {
+        val f = java.io.File(binaryDir ?: return null, key)
+        if (!f.exists()) return null
+        return try {
+            val bytes = f.readBytes()
+            if (bytes.size < 8) { f.delete(); return null }
+            val bb = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder())
+            val format = bb.getInt(0)
+            val data = ByteBuffer.allocateDirect(bytes.size - 4).order(ByteOrder.nativeOrder())
+            data.put(bytes, 4, bytes.size - 4); data.position(0)
+            while (GL.glGetError() != GL.GL_NO_ERROR) { /* drop stale errors */ }
+            val p = GL.glCreateProgram()
+            GL.glProgramBinary(p, format, data, bytes.size - 4)
+            val ok = IntArray(1)
+            GL.glGetProgramiv(p, GL.GL_LINK_STATUS, ok, 0)
+            if (ok[0] != 0 && GL.glGetError() == GL.GL_NO_ERROR) p else { GL.glDeleteProgram(p); f.delete(); null }
+        } catch (_: Throwable) { f.delete(); null }
+    }
+
+    private fun saveProgram(p: Int, key: String) {
+        try {
+            val len = IntArray(1)
+            GL.glGetProgramiv(p, GL.GL_PROGRAM_BINARY_LENGTH, len, 0)
+            if (len[0] <= 0) return
+            val data = ByteBuffer.allocateDirect(len[0]).order(ByteOrder.nativeOrder())
+            val got = IntArray(1); val format = IntArray(1)
+            GL.glGetProgramBinary(p, len[0], got, 0, format, 0, data)
+            if (got[0] <= 0) return
+            val out = ByteArray(4 + got[0])
+            ByteBuffer.wrap(out).order(ByteOrder.nativeOrder()).putInt(0, format[0])
+            data.position(0); data.get(out, 4, got[0])
+            val dir = binaryDir ?: return
+            dir.mkdirs()
+            val tmp = java.io.File(dir, "$key.tmp")
+            tmp.writeBytes(out)
+            tmp.renameTo(java.io.File(dir, key))
+        } catch (_: Throwable) { }   // (only a cache: the program works either way)
     }
 
     /** Like [program] but returns 0 instead of throwing, so an optional quality feature can fail without taking the game down. */

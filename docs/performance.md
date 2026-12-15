@@ -2,6 +2,15 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 4.0.9: olcsóbb, ugyanaz a kép
+
+- **Csak a látható fák** (a 4.0.8 utáni munka): a képen kívüli fák kimaradnak a rajzolásból (fánként egy dobozos ellenőrzés, a doboz csak a fa-hálók cseréjekor számolódik újra), árnyékot továbbra is vetnek; a közeli fák kerülnek előre (a takart lomb ki sem színeződik); előbb az erdő, aztán a talaj (a talaj csak ott árnyalódik, ahol kilátszik; Ghost alatt a régi sorrend).
+- **Shader-mentés** (`GlUtil.binaryDir`): a lefordított programok a cache-be kerülnek (a kulcsban a forrás, a GPU és a driver), a második indítástól nincs fordítási akadás. Driver-frissítés után újrafordít; 300 fájl fölött a mappa ürül.
+- **CPU-tipp** (`HintApi31`, Android 12+): a rendszer tudja, mennyi idő jut egy képkockára és mennyi kellett, így időben emeli az órajelet (kevesebb hirtelen lassú képkocka, kevesebb melegedés).
+- **Egyenletes 30 fps** (`Scaler.steady30`): ha a legkisebb felbontáson, a legkönnyebb szinten (lite 4) is lassú, a futás 30 fps-en áll (a képernyő is 30 Hz-et kap), ami simább, mint a 40 és 55 közt ugráló kép. 2 percenként megpróbálja a 60-at; ha nem megy, a következő próbáig kétszer annyit vár (legfeljebb 8 percet). A szimuláció 30 fps-en ugyanúgy viselkedik (72 menetes ellenőrzés).
+- **Kisebb képformátum** (`PostFx.setPacked`): könnyített eszközön (lite 2-től) a jelenet R11F_G11F_B10F formátumban (4 bájt/minta az RGBA16F 8 bájtja helyett: fele memória-forgalom); a bloom-lánc mindig így. Ahol az eszköz nem tud ebbe rajzolni, marad az RGBA16F.
+- **Szemétmentes kapu**: a nappali kapu lyukának számítása (`holeBox`) nem foglal memóriát képkockánként. A használaton kívüli talaj-darabolás kódja törölve.
+
 - **4.0.x (Follow orb):** az új ellenőrzések (sarokba szorulás, a nyílt út preferálása, a kitörés vonala) csak törzsek közelében vagy újratervezéskor futnak, a kitörés irányának keresése csak egy kitörés indulásakor; nincs új képkockánkénti foglalás, és nincs új render-menet, kivéve a Ghost átlátszást (az orbok és fényük még egyszer kirajzolva, csak amíg a Ghost tart).
 
 - **Intró-előrejelzés** (`introForecastLead`): csak a futó előrejelzett pályájától 16 m-en belüli törzseket vizsgálja (`INTRO_FC_REACH`), és minden második előrejelzési lépést (0,2 s). Kb. 3-5x kevesebb számítás képkockánként az intró alatt, ugyanaz az eredmény (az orb két lépés között a törzs szélességénél jóval kevesebbet mozog).

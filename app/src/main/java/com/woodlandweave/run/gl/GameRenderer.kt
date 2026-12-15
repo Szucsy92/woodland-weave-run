@@ -8,6 +8,7 @@ package com.woodlandweave.run.gl
 
 import com.woodlandweave.run.gallery.Gallery
 import android.content.Context
+import android.os.Build
 import android.opengl.GLES30 as GL
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
@@ -48,6 +49,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // A still menu or pause screen is drawn at 30 fps (see onDrawFrame): "still" = the glass panels have not moved for this long (s).
         const val IDLE_AFTER_S = 0.35
         const val IDLE_FRAME_NS = 33_333_333L
+        const val FRAME_NS = 16_666_667L
+        private const val HOLE_N = 32   // the points round the day gate's hole (holeBox)
         const val MAX_PROPS = (SHADOW_RADIUS * 2 + 1) * (SHADOW_RADIUS * 2 + 1)
         const val GROUND_STEP = 200f / 112f
         const val K_TRUNK = 0; const val K_SHADOW = 1; const val K_ROOT = 2; const val K_BRANCH = 3
@@ -81,7 +84,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val START_DENSITY = 1.5f
         const val TREE_SWAY = .15f
         private const val CULL_MARGIN = 1f       // m around a tree's box: the wind moves it
-        private const val GROUND_AMP = .63f      // |groundHeight| never exceeds this
         /**
          * The shadow map is redrawn every N frames (1 = every frame). 2 halves the shadow pass (the map is world-fixed and stays consistent
          * with its own matrix between redraws) but makes the frame time alternate between a heavy and a light frame, which can read as
@@ -219,6 +221,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var lastNs = 0L
     /** True while the menu / pause screen is still and drawn at 30 fps. */
     private var idleCap = false
+    private var frameCap30 = false   // the frames are held at 30 fps now (an idle menu, or a run on a device that cannot keep 60)
     private var glassStill = 0.0
     private val glassSig = FloatArray(GlassState.SLOTS * 5)
     /** Told (on the GL thread) when the 30 fps hold starts or ends, so the view can ask the display for the same rate. */
@@ -231,7 +234,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val vp2 = FloatArray(16); private var eyeY = 0f   // eyeY: the camera height the other world is drawn from (mirrored)
     private var skyProg = -1; private var emptyVao = 0; private val invVp = FloatArray(16)
     private var meshEpoch = 0                // bumped when the tree meshes are swapped (their bounds change)
-    private val viewPlanes = FloatArray(20); private val mirrorPlanes = FloatArray(20); private val groundPlanes = FloatArray(20)
+    private val viewPlanes = FloatArray(20); private val mirrorPlanes = FloatArray(20)
     private val cullM = FloatArray(16); private val cullRefl = FloatArray(16)
     private var mirrorInView = false         // the day gate's mirror world is drawn this frame: its trees must stay too
     private val depthBuckets = Array(24) { ArrayList<Prop>(32) }
@@ -261,6 +264,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         portal.release(); skyProg = -1; emptyVao = 0
+        GlUtil.binaryDir = java.io.File(context.cacheDir, "programs")   // linked programs kept: no shader-compile hitch from the second start on (4.0.9)
+        // (sources change with every update, so old programs pile up: past 300 files the folder is emptied and refilled)
+        GlUtil.binaryDir?.listFiles()?.let { if (it.size > 300) it.forEach { f -> f.delete() } }
+        startHint()
         // The lit shader needs the tier defines (LOCAL_LIGHT_COUNT, Q_ENV, Q_SHADOW); start on the LOW tier.
         feat = Features(Quality.LOW); appliedQuality = null
         val startDefs = feat.litDefines()
@@ -350,8 +357,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // stood still for a moment, the frames are paced to 30 fps (the render thread waits out the rest of the interval); the moment anything
         // moves (a panel animates, the run starts) the full rate is back. A run is never held back.
         val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S
-        if (idle != idleCap) { idleCap = idle; onIdleChanged?.invoke(idle) }
-        if (idle && lastNs != 0L) {
+        if (idle != idleCap) idleCap = idle
+        // The same 30 fps pacing holds a run on a device that cannot keep 60 even at its lightest (see Scaler.steady30): an even 30
+        // looks smoother than a frame rate jumping between 40 and 55 (4.0.9). The screen is asked for 30 Hz too (GameView).
+        val at30 = idle || scaler.steady30
+        if (at30 != frameCap30) { frameCap30 = at30; onIdleChanged?.invoke(at30) }
+        if (at30 && lastNs != 0L) {
             val wait = lastNs + IDLE_FRAME_NS - System.nanoTime()
             if (wait > 2_000_000L) java.util.concurrent.locks.LockSupport.parkNanos(wait - 1_000_000L)
         }
@@ -360,6 +371,24 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         lastNs = now
         engine.frame(dt)
         draw(dt)
+        reportWork(System.nanoTime() - now, if (at30) IDLE_FRAME_NS else FRAME_NS)
+    }
+
+    // ---- the CPU hint (Android 12+: ADPF) -------------------------------------------------------
+    // The system is told how long a frame may take and how long it took, so it raises the clocks before a frame is late
+    // rather than after (fewer sudden slow frames, less heat from over-clocking). It changes nothing on screen (4.0.9).
+    private var hint: Any? = null   // (PerformanceHintManager.Session, kept as Any: the class exists from Android 12 only)
+
+    private fun startHint() {
+        if (Build.VERSION.SDK_INT < 31) return
+        try { HintApi31.close(hint) } catch (_: Throwable) { }
+        hint = try { HintApi31.open(context, FRAME_NS) } catch (_: Throwable) { null }
+    }
+
+    private fun reportWork(ns: Long, target: Long) {
+        val h = hint ?: return
+        if (Build.VERSION.SDK_INT < 31) return
+        try { HintApi31.report(h, ns.coerceAtLeast(1L), target) } catch (_: Throwable) { hint = null }
     }
 
     // ---- uniform helpers ----
@@ -642,8 +671,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         // At the held 30 fps every frame looks "slow" to the scaler (it measures against 60): it must not take that for load and cut the resolution.
         if (!idleCap && scaler.tick(dt)) post.setScale(scaler.density / surfaceDensity)
-        PerfStatus.eased = pp.lite > 0 || scaler.density < scaler.topDensity - 0.01f
+        PerfStatus.eased = pp.lite > 0 || scaler.density < scaler.topDensity - 0.01f || scaler.steady30
         post.setMsaa(if (pp.lite >= 4) 1 else 2)   // (lite 4: the multisampled target goes too, the biggest single cost on a weak GPU)
+        post.setPacked(pp.lite >= 2)   // (from lite 2, eased devices only: the scene in a 4-byte HDR format, half the memory traffic of RGBA16F)
         encode = if (post.linear) 0f else 1f
         camFwdX = -view[2]; camFwdY = -view[6]; camFwdZ = -view[10]
         System.arraycopy(vp, 0, pp.vp, 0, 16); System.arraycopy(proj, 0, pp.proj, 0, 16)
@@ -927,23 +957,27 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * The pixel box (x0, y0, x1, y1) of the target that the hole of [g] covers on the runner's screen, a few pixels wider; the whole target when
      * a point of the rim is behind the camera; null when the hole is not on screen at all. Uses the main camera's [vp].
      */
-    /** The ground chunks the current view ([vp]; the mirrored one in the mirror pass) can see, neighbours in one draw. */
-    private fun drawGroundChunks(ox: Float, oz: Float) {
-        frustumPlanes(vp, groundPlanes)
-        val c = Geo.GROUND_CHUNKS
-        val size = 200f / c
-        val per = groundIndexCount / (c * c)
-        var start = -1
-        for (i in 0..c * c) {
-            val visible = i < c * c && run {
-                val x = ox - 100f + (i % c) * size; val z = oz - 100f + (i / c) * size
-                boxInView(groundPlanes, x, -GROUND_AMP, z, x + size, GROUND_AMP, z + size)
-            }
-            if (visible && start < 0) start = i
-            if (!visible && start >= 0) {
-                GL.glDrawElements(GL.GL_TRIANGLES, (i - start) * per, GL.GL_UNSIGNED_SHORT, start * per * 2)
-                start = -1
-            }
+
+    // holeBox's scratch (4.0.9: it built ~80 small arrays and closures every frame a day gate was in view; now none)
+    private val holePts = FloatArray(2 * HOLE_N * 3)
+    private val holeAcc = FloatArray(4)    // x0, y0, x1, y1 in normalized device coordinates
+    private val holeOut = IntArray(4)      // the result: valid until the next call (it is used within the frame only)
+
+    private fun holeTake(x: Float, y: Float, cw: Float) {
+        val nx = x / cw; val ny = y / cw
+        if (nx < holeAcc[0]) holeAcc[0] = nx; if (nx > holeAcc[2]) holeAcc[2] = nx
+        if (ny < holeAcc[1]) holeAcc[1] = ny; if (ny > holeAcc[3]) holeAcc[3] = ny
+    }
+
+    /** One edge of the prism (points [a] and [b] in [holePts]): its ends in front of the eye, and where it crosses the near plane. */
+    private fun holeEdge(a: Int, b: Int) {
+        val p = holePts; val near = .05f
+        val aw = p[a * 3 + 2]; val bw = p[b * 3 + 2]
+        if (aw >= near) holeTake(p[a * 3], p[a * 3 + 1], aw)
+        if (bw >= near) holeTake(p[b * 3], p[b * 3 + 1], bw)
+        if ((aw >= near) != (bw >= near)) {
+            val t = (near - aw) / (bw - aw)
+            holeTake(p[a * 3] + (p[b * 3] - p[a * 3]) * t, p[a * 3 + 1] + (p[b * 3 + 1] - p[a * 3 + 1]) * t, near)
         }
     }
 
@@ -951,41 +985,34 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val r = (Visuals.GateRing.RADIUS - Visuals.GateRing.TORUS_TUBE * (Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R) * Visuals.DayGate.HOLE_RIM) * 1.02
         // The height range of the ground inside the ring: the hole lies on it.
         var lo = gy; var hi = gy
-        for (i in 0 until 16) for (f in doubleArrayOf(.5, 1.0)) {
+        for (i in 0 until 16) for (half in 0..1) {
+            val f = if (half == 0) .5 else 1.0
             val y = groundHeight(g.x + cos(i * PI / 8) * r * f, g.z + sin(i * PI / 8) * r * f)
             lo = min(lo, y); hi = max(hi, y)
         }
         lo -= .15; hi += .15
         // The flat prism round the hole in clip space; the part in front of the eye gives the box.
-        val n = 32
-        val pts = Array(2 * n) { i ->
+        val n = HOLE_N
+        for (i in 0 until 2 * n) {
             val a = (i % n) * 2 * PI / n
             val x = (g.x + cos(a) * r).toFloat(); val y = (if (i < n) lo else hi).toFloat(); val z = (g.z + sin(a) * r).toFloat()
-            floatArrayOf(vp[0] * x + vp[4] * y + vp[8] * z + vp[12], vp[1] * x + vp[5] * y + vp[9] * z + vp[13], vp[3] * x + vp[7] * y + vp[11] * z + vp[15])
+            holePts[i * 3] = vp[0] * x + vp[4] * y + vp[8] * z + vp[12]
+            holePts[i * 3 + 1] = vp[1] * x + vp[5] * y + vp[9] * z + vp[13]
+            holePts[i * 3 + 2] = vp[3] * x + vp[7] * y + vp[11] * z + vp[15]
         }
-        var x0 = Float.MAX_VALUE; var y0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var y1 = -Float.MAX_VALUE
-        val near = .05f
-        fun take(x: Float, y: Float, cw: Float) {
-            val nx = x / cw; val ny = y / cw
-            x0 = min(x0, nx); x1 = max(x1, nx); y0 = min(y0, ny); y1 = max(y1, ny)
-        }
-        fun edge(a: FloatArray, b: FloatArray) {
-            if (a[2] >= near) take(a[0], a[1], a[2])
-            if (b[2] >= near) take(b[0], b[1], b[2])
-            if ((a[2] >= near) != (b[2] >= near)) {
-                val t = (near - a[2]) / (b[2] - a[2])
-                take(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, near)
-            }
-        }
+        holeAcc[0] = Float.MAX_VALUE; holeAcc[1] = Float.MAX_VALUE; holeAcc[2] = -Float.MAX_VALUE; holeAcc[3] = -Float.MAX_VALUE
         for (i in 0 until n) {
             val j = (i + 1) % n
-            edge(pts[i], pts[j]); edge(pts[n + i], pts[n + j]); edge(pts[i], pts[n + i])
+            holeEdge(i, j); holeEdge(n + i, n + j); holeEdge(i, n + i)
         }
+        val x0 = holeAcc[0]; val y0 = holeAcc[1]; val x1 = holeAcc[2]; val y1 = holeAcc[3]
         if (x1 < -1f || x0 > 1f || y1 < -1f || y0 > 1f) return null   // behind or beside the view: nothing to draw
         val pad = 8
         val left = (((max(x0, -1f) * .5f + .5f) * w).toInt() - pad).coerceAtLeast(0); val bottom = (((max(y0, -1f) * .5f + .5f) * h).toInt() - pad).coerceAtLeast(0)
         val right = (((min(x1, 1f) * .5f + .5f) * w).toInt() + pad).coerceAtMost(w); val top = (((min(y1, 1f) * .5f + .5f) * h).toInt() + pad).coerceAtMost(h)
-        return if (right > left && top > bottom) intArrayOf(left, bottom, right, top) else null
+        if (right <= left || top <= bottom) return null
+        holeOut[0] = left; holeOut[1] = bottom; holeOut[2] = right; holeOut[3] = top
+        return holeOut
     }
 
     /** The other world's sky into the portal target (current palette = the other world's), seen from the runner's camera at ([ex], [ey], [ez]) with [mainVp]. */
@@ -2298,13 +2325,29 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         private var ceiling = density
         private var ceilingHold = if (density < topDensity) 120.0 else 0.0
 
+        /**
+         * At its lightest (lowest resolution, lite 4) and still too slow for 60: the run is held at an even 30 fps (4.0.9). Every
+         * [probeEvery] s it tries 60 again; slow again within a few seconds, it goes back to 30 and waits twice as long (up to 8 min).
+         */
+        var steady30 = prefs.getBoolean("steady30", false); private set
+        private var probeEvery = 120.0
+        private var probeIn = if (steady30) 120.0 else 0.0
+        private var probeWatch = 0.0   // after a probe: the seconds in which a slow-down counts as "the probe failed"
+
         /** @return true when [density] changed. */
         fun tick(dt: Double): Boolean {
             if (!started) { started = true; pp.lite = if (savedLite >= 0) savedLite.coerceIn(0, 4) else if (weak) 2 else 0 }
             val d = dt.coerceIn(0.002, 0.25)
             avg += (d - avg) * 0.1
-            if (saveIn >= 0) { saveIn -= d; if (saveIn < 0) prefs.edit().putFloat("density", density).putInt("lite", pp.lite).apply() }
-            if (settle > 0) { settle -= d; avg = 1.0 / 60; return false }
+            if (saveIn >= 0) { saveIn -= d; if (saveIn < 0) prefs.edit().putFloat("density", density).putInt("lite", pp.lite).putBoolean("steady30", steady30).apply() }
+            if (settle > 0) { settle -= d; avg = if (steady30) 1.0 / 30 else 1.0 / 60; return false }
+            if (steady30) {
+                // Held at 30: nothing else changes (the resolution and the effects stay where they are) until the next try at 60.
+                probeIn -= d
+                if (probeIn <= 0) { steady30 = false; settle = 1.0; probeWatch = 5.0; slowFor = 0.0; fastFor = 0.0; changed() }
+                return false
+            }
+            if (probeWatch > 0) probeWatch -= d
             cooldown = max(0.0, cooldown - d)
             if (ceilingHold > 0) { ceilingHold -= d; if (ceilingHold <= 0) ceiling = maxDensity }
             val budget = 1.0 / 60
@@ -2323,6 +2366,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (slowFor > 1.5 && density <= minDensity + 0.01f && pp.lite < 4) {
                 pp.lite++; changed()
                 slowFor = 0.0; avg = budget
+                return false
+            }
+            // Lightest of all and still slow: an even 30 fps (a failed try at 60 waits twice as long before the next one).
+            if (slowFor > 2.0 && density <= minDensity + 0.01f && pp.lite >= 4) {
+                probeEvery = if (probeWatch > 0) min(480.0, probeEvery * 2) else 120.0
+                steady30 = true; probeIn = probeEvery; probeWatch = 0.0; settle = 1.0; slowFor = 0.0; changed()
                 return false
             }
             val cap = minOf(maxDensity, ceiling)

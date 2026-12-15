@@ -177,6 +177,23 @@ class PostFx {
         rebuild()
     }
 
+    /**
+     * The scene target in R11F_G11F_B10F (4 bytes a sample) instead of RGBA16F (8): half the memory traffic of the biggest target.
+     * The same HDR range, a little less precision in smooth gradients, so only for an eased device (lite 2+, see GameRenderer).
+     * A device that cannot render to it keeps RGBA16F ([packedOk] goes false for good). Rebuilds the targets once when it changes (4.0.9).
+     */
+    var packed = false; private set
+    private var packedOk = true
+    fun setPacked(on: Boolean) {
+        val v = on && packedOk
+        if (v == packed) return
+        packed = v
+        rebuild()
+    }
+
+    /** The bloom chain's format: always the packed one where it works (a blurred glow: its precision is never seen; 4.0.9). */
+    private val bloomFmt get() = if (packedOk) GL.GL_R11F_G11F_B10F else GL.GL_RGBA16F
+
     fun setScale(s: Float) {
         val c = s.coerceIn(0.4f, 1f)
         if (kotlin.math.abs(c - scale) < 0.01f) return
@@ -191,6 +208,7 @@ class PostFx {
             destroyTargets()
             val wantDepth = effective.needsDepth && depthSupported
             var ok = hdrAllowed && build(true, wantDepth)
+            if (!ok && hdrAllowed && packed) { destroyTargets(); packed = false; packedOk = false; ok = build(true, wantDepth) }   // (no packed target here)
             if (ok) linear = true
             if (!ok && wantDepth) {
                 destroyTargets()
@@ -238,7 +256,7 @@ class PostFx {
         // 2x MSAA retains clean silhouettes while halving the multisample colour/depth
         // traffic versus 4x. Resolution scaling handles the remaining low-end pressure.
         val samples = min(msaa, maxSamples[0]).coerceAtLeast(1)
-        val fmt = if (hdr) GL.GL_RGBA16F else GL.GL_RGBA8
+        val fmt = if (!hdr) GL.GL_RGBA8 else if (packed) GL.GL_R11F_G11F_B10F else GL.GL_RGBA16F
         val ids = IntArray(2)
         GL.glGenRenderbuffers(2, ids, 0)
         colorRb = ids[0]; depthRb = ids[1]
@@ -357,7 +375,14 @@ class PostFx {
             var ok = true
             for (i in 0 until n) {
                 bloomW[i] = max(2, w shr (i + 1)); bloomH[i] = max(2, h shr (i + 1))
-                if (!smallTex(GL.GL_RGBA16F, bloomW[i], bloomH[i], bloomFbo, bloomTex, i)) ok = false
+                var good = smallTex(bloomFmt, bloomW[i], bloomH[i], bloomFbo, bloomTex, i)
+                if (!good && packedOk) {
+                    // (no packed target here: this level again in RGBA16F, and every later one)
+                    GL.glDeleteFramebuffers(1, bloomFbo, i); GL.glDeleteTextures(1, bloomTex, i)
+                    packedOk = false
+                    good = smallTex(bloomFmt, bloomW[i], bloomH[i], bloomFbo, bloomTex, i)
+                }
+                if (!good) ok = false
             }
             if (!ok) { bloomDownProg = 0; bloomUpProg = 0 }
         }
