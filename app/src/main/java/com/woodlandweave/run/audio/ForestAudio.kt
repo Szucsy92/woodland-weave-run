@@ -61,8 +61,8 @@ class ForestAudio(private val context: Context) {
     @Volatile private var christmas = false
     @Volatile private var foreground = true
     @Volatile private var muffled = false
-    @Volatile private var dipUntilNs = 0L
-    @Volatile private var dipEndedNs = 0L
+    @Volatile private var hitNs = Long.MIN_VALUE / 2       // the last hit on a trunk (Daze), and the one before it, so a second hit
+    @Volatile private var hitBeforeNs = Long.MIN_VALUE / 2 // never cuts the first one's curve short
     @Volatile private var released = false
     @Volatile private var orbLevel = 0f   // the Follow orb's drone (OrbDrone): 0 = silent, 1 = as near as can be
     @Volatile private var orbPan = 0f     // -1 left .. 1 right
@@ -117,12 +117,14 @@ class ForestAudio(private val context: Context) {
     fun onForeground() { foreground = true }
     fun onBackground() { foreground = false }
 
-    /** 500 ms dip matching the impact glitch: instantly muffled, then back. */
+    /** A hit on a trunk: the music goes dull and comes back along curves, with a little reverb, as if he were dazed (Daze, 4.1.9). */
     fun impactDip() {
-        val now = System.nanoTime()
-        dipUntilNs = now + 500_000_000L
-        dipEndedNs = dipUntilNs
+        hitBeforeNs = hitNs
+        hitNs = System.nanoTime()
     }
+
+    /** How dazed the sound is at [ns] (0..1): the deeper of the last two hits' curves. */
+    private fun dazeAt(ns: Long): Double = max(Daze.envelope((ns - hitNs) / 1e9), Daze.envelope((ns - hitBeforeNs) / 1e9))
 
     fun play(sting: Sting) {
         val data = stings[sting] ?: return
@@ -203,6 +205,11 @@ class ForestAudio(private val context: Context) {
             var dronePos = 0
             var droneLv = 0f
             var dronePan = 0f
+            // the daze of a hit (Daze): its depth at the start of the chunk, and the reverb, run while it rings and a little after
+            val verb = DazeReverb()
+            var dazeK = 0.0
+            var verbOn = false
+            val chunkNs = (chunkFrames * 1_000_000_000L) / RATE
             try {
                 while (!released && !isInterrupted) {
                     // The setting can change while the app is running; reload the source at the next audio chunk.
@@ -226,7 +233,7 @@ class ForestAudio(private val context: Context) {
                     if (!canStream()) {
                         // Both off or in the background: no AudioTrack exists at all.
                         track?.let { close(it) }; track = null
-                        gain = 0f; lpL = 0f; lpR = 0f; droneLv = 0f
+                        gain = 0f; lpL = 0f; lpR = 0f; droneLv = 0f; verbOn = false
                         sleep(200)
                         continue
                     }
@@ -237,15 +244,24 @@ class ForestAudio(private val context: Context) {
                         tr.play(); track = tr
                     }
                     val now = System.nanoTime()
-                    val dipping = now < dipUntilNs
                     // (the music off: the loop fades out, the drone in the same stream goes on)
                     val targetGain = if (!music) 0f else if (running) (if (muffled) 0.26f else 0.45f) else 0.3f
                     val stateHz = if (running) (if (muffled) MUFFLED_HZ else RUN_HZ) else MENU_HZ
-                    val targetHz = if (dipping) MENU_HZ else stateHz
-                    val hzTc = if (dipping) 0.03f else if (now - dipEndedNs < 1_500_000_000L) 0.18f else 0.65f
                     gain += (targetGain - gain) * (1 - exp(-dt / 0.8f))
-                    cutoff += (targetHz - cutoff) * (1 - exp(-dt / hzTc))
-                    val a = 1f - exp(-2f * PI.toFloat() * cutoff / RATE)
+                    cutoff += (stateHz - cutoff) * (1 - exp(-dt / 0.65f))
+                    // The daze: its depth at the end of this chunk; the cutoff, the reverb's share and the level glide to it sample by sample
+                    // from where the last chunk left them, so not one step is heard (4.1.9).
+                    val k0 = dazeK
+                    val k1 = dazeAt(now + chunkNs)
+                    dazeK = k1
+                    val a0 = Daze.onePole(Daze.cutoff(cutoff, MENU_HZ, k0), RATE)
+                    val aStep = (Daze.onePole(Daze.cutoff(cutoff, MENU_HZ, k1), RATE) - a0) / chunkFrames
+                    val wet0 = (Daze.WET * k0).toFloat(); val wetStep = ((Daze.WET * k1).toFloat() - wet0) / chunkFrames
+                    val lv0 = (1.0 - (1.0 - Daze.LEVEL) * k0).toFloat(); val lvStep = ((1.0 - (1.0 - Daze.LEVEL) * k1).toFloat() - lv0) / chunkFrames
+                    val ringing = k0 > 0.0 || k1 > 0.0 || now - hitNs < ((Daze.LENGTH + 2.0) * 1e9).toLong()
+                    if (ringing && !verbOn) verb.clear()   // (a fresh start: nothing stale in the delays)
+                    verbOn = ringing
+                    var a = a0; var wet = wet0; var lv = lv0
                     val fadeSrc = oldPcm
                     // The orb's drone follows its target smoothly (no zipper noise as the gap changes): ~0.3 s.
                     droneLv += ((if (running && enabled) orbLevel else 0f) * OrbDrone.MAX_LEVEL - droneLv) * (1 - exp(-dt / 0.3f))
@@ -270,6 +286,12 @@ class ForestAudio(private val context: Context) {
                             fadeDone++
                         }
                         lpL += a * (l - lpL); lpR += a * (r - lpR)
+                        var mL = lpL * gain; var mR = lpR * gain
+                        if (verbOn) {
+                            verb.process(mL, mR)
+                            mL = mL * lv + verb.outL * wet; mR = mR * lv + verb.outR * wet
+                        }
+                        a += aStep; wet += wetStep; lv += lvStep
                         var dvL = 0f; var dvR = 0f
                         if (droning) {
                             dvL = drone[pl].toFloat() * dl; dvR = if (pr == pl && dr == dl) dvL else drone[pr].toFloat() * dr   // (straight ahead: one read, one limiter)
@@ -278,8 +300,8 @@ class ForestAudio(private val context: Context) {
                             if (++dronePos >= drone.size) dronePos = 0
                         }
                         val sL = soft(dvL); val sR = if (dvR == dvL) sL else soft(dvR)
-                        out[i * 2] = (lpL * gain + sL).toInt().coerceIn(-32768, 32767).toShort()
-                        out[i * 2 + 1] = (lpR * gain + sR).toInt().coerceIn(-32768, 32767).toShort()
+                        out[i * 2] = (mL + sL).toInt().coerceIn(-32768, 32767).toShort()
+                        out[i * 2 + 1] = (mR + sR).toInt().coerceIn(-32768, 32767).toShort()
                         if (++pos >= frames) pos = 0
                     }
                     if (fadeSrc != null && fadeDone >= fadeTotal) oldPcm = null
