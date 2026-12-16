@@ -278,7 +278,7 @@ class GameEngine(
             secrets = secretsAround(s.x, s.z)
             gates = gatesAround(s.x, s.z)
             dayGates = dayGatesAround(s.x, s.z)
-            val holes = portalsAround(s.x, s.z)   // (entries and exits; the same in every universe: nothing pops up at a hole)
+            val holes = holesAround(s.x, s.z)   // (the same in every universe: nothing pops up at a hole)
             fun open(x: Double, z: Double) =
                 secrets.all { hypot(x - it.x, z - it.z) > SECRET_CLEARING } &&
                     gates.all { hypot(x - it.x, z - it.z) > GATE_CLEARING } &&
