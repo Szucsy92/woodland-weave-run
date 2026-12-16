@@ -966,16 +966,23 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
     }
 }
 
-/** An occurrence slider: 0% = never, 100% = as designed, up to [max] (300% unless given). */
+/**
+ * An occurrence slider: 0% = never, 100% = as designed, up to [max] (300% unless given). The thumb is placed on a scale of its own
+ * (4.1.2): 0-100% on the first third of the track and 100%-[max] on the rest, so every slider's 100% sits in one line, whatever its
+ * top (the Day gates' 1000% put their 100% far left of the others). The values themselves are unchanged.
+ */
 @Composable
 private fun DevSlider(label: String, value: Float, max: Float = 300f, onChange: (Float) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val v = (drag ?: value).coerceIn(0f, max)
+    val third = 1f / 3f
+    fun toPos(x: Float) = if (x <= 100f) x / 100f * third else third + (x - 100f) / (max - 100f) * (1f - third)
+    fun toValue(p: Float) = if (p <= third) p / third * 100f else 100f + (p - third) / (1f - third) * (max - 100f)
     Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = TextC, fontSize = 11.sp, modifier = Modifier.width(96.dp))
         Slider(
-            value = v, onValueChange = { drag = it; onChange(it) }, onValueChangeFinished = { drag = null },
-            valueRange = 0f..max, modifier = Modifier.weight(1f),
+            value = toPos(v), onValueChange = { val x = toValue(it).coerceIn(0f, max); drag = x; onChange(x) }, onValueChangeFinished = { drag = null },
+            valueRange = 0f..1f, modifier = Modifier.weight(1f),
             colors = SliderDefaults.colors(thumbColor = TextC, activeTrackColor = TextC, inactiveTrackColor = Edge),
         )
         Text("${v.toInt()}%", color = Muted, fontSize = 10.sp, modifier = Modifier.width(40.dp), textAlign = TextAlign.End)
