@@ -84,7 +84,7 @@ class NearTrees(private val reach: Double, private val slack: Double) {
 class PowerUp(var x: Double, var z: Double, val type: PowerUpType, val id: String)
 class Secret(val x: Double, val z: Double, val type: SecretType, val id: String)
 class Gate(val x: Double, val z: Double, val angle: Double, val id: String)
-/** A black hole: an entry ([exit] false) leads to its exit hole ([exit] true) 170-280 m away; the pair is the same in every universe (4.1.0). */
+/** A black hole: an entry ([exit] false) leads to its exit hole ([exit] true) 90-130 m away; the pair is the same in every universe (4.1.0). */
 class BlackHole(val x: Double, val z: Double, val id: String, val exit: Boolean = false)
 /** A ring lying flat on the ground: dive in head first, come out on the far side upright, in the other time of day. */
 class DayGate(val x: Double, val z: Double, val id: String)
@@ -425,7 +425,9 @@ const val HOLE_RADIUS = 2.2
 const val HOLE_HEIGHT = 2.6
 const val HOLE_CORE = 2.3
 const val HOLE_CLEARING = 10.0
-const val WARP_DURATION = 10.0
+const val WARP_DURATION = 10.0   // (s) about how long a black hole lasts (he runs to its exit at his pace: 6-17 s)
+const val WARP_LONGEST = 30.0    // (s) never longer
+const val WARP_ARRIVE = 1.5     // (m) there
 const val WARP_FADE_IN = 0.7
 const val WARP_FADE_OUT = 1.0
 const val WARP_EXIT_TIME = 1.4
@@ -702,12 +704,12 @@ fun holeExitsAround(x: Double, z: Double): List<BlackHole> {
 fun portalsAround(x: Double, z: Double): List<BlackHole> = holesAround(x, z) + holeExitsAround(x, z)
 
 /**
- * Where a hole comes out: 170-280 m off in a direction of its own, and never close to another entry (it is turned on until it is
+ * Where a hole comes out: 90-130 m off in a direction of its own, and never close to another entry (it is turned on until it is
  * clear of them by 25 m), so coming out never pulls him straight into a next hole.
  */
 fun holeExit(hole: BlackHole): Point {
     var angle = hash(fl(hole.x), fl(hole.z), 703) * PI * 2
-    val distance = 170 + hash(fl(hole.x), fl(hole.z), 704) * 110
+    val distance = 90 + hash(fl(hole.x), fl(hole.z), 704) * 40
     for (k in 0 until 9) {
         val x = hole.x + cos(angle) * distance; val z = hole.z + sin(angle) * distance
         if (k == 8 || holesAround(x, z).none { hypot(it.x - x, it.z - z) < 25.0 }) return Point(x, z)
@@ -719,8 +721,8 @@ fun holeExit(hole: BlackHole): Point {
 private fun smooth(t: Double) = t * t * (3 - 2 * t)
 
 fun warpEnvelope(s: Simulation): Double {
-    if (s.warp < 0 || s.warp >= WARP_DURATION) return 0.0
-    return smooth(min(1.0, s.warp / WARP_FADE_IN)) * smooth(min(1.0, (WARP_DURATION - s.warp) / WARP_FADE_OUT))
+    if (s.warp < 0 || s.warp >= s.warpEnd) return 0.0
+    return smooth(min(1.0, s.warp / WARP_FADE_IN)) * smooth(min(1.0, (s.warpEnd - s.warp) / WARP_FADE_OUT))
 }
 
 fun enterHole(s: Simulation, hole: BlackHole): Boolean {
@@ -730,35 +732,36 @@ fun enterHole(s: Simulation, hole: BlackHole): Boolean {
     s.warpHole = hole.id
     s.warpFrom = Point(hole.x, hole.z)
     s.warpTo = holeExit(hole)
-    s.warpV0 = runnerPace(s)
+    s.warpEnd = WARP_DURATION
     s.warpAim = wrapPi(s.heading - atan2(-(holeExit(hole).x - s.x), -(holeExit(hole).z - s.z))).coerceIn(-WARP_AIM_MAX, WARP_AIM_MAX)   // (from his own way, as far as it goes)
     s.warpOut = -1.0
     return true
 }
 
 /**
- * One substep in a black hole (4.1.4): as before 4.1.0 it tosses him left and right (the same swirl) and he can steer (at half his
- * turning rate), through the wood, no hits; both turn him off the line to the exit hole by up to WARP_AIM_MAX, an angle that closes
- * in the last 3.5 s, and he runs at the pace that gets him there by the end, so he comes out at the exit hole and nothing jumps.
- * [t] is the time in the hole at the end of this substep.
+ * One substep in a black hole (4.1.4, 4.1.5): he runs at his own pace, as before 4.1.0 (Boost and Freezer too, the same +-20 % pulse), and
+ * it tosses him left and right (the same swirl); he can steer (at half his turning rate). Both turn him off the line to the exit hole by up
+ * to WARP_AIM_MAX, an angle that closes over his last 60 m, so he comes out at the exit hole; the hole lasts as long as that takes, and
+ * [Simulation.warpEnd] (when he will be there, for the fade out) is kept up to date. [t] is the time in the hole at the end of this substep.
  */
 private fun stepWarpWay(s: Simulation, t: Double, sub: Double, steering: Double, turnRate: Double) {
     val chaos = warpEnvelope(s)
     val swirl = chaos * (sin(t * 2.1) * cos(t * 0.73 + 1.3) * 0.7 + sin(t * 5.3) * 0.25)              // the swirl (as before)
-    val late = smooth(((t - (WARP_DURATION - 3.5)) / 2.5).coerceIn(0.0, 1.0))
-    val most = WARP_AIM_MAX * (1.0 - late)
-    s.warpAim = (s.warpAim + (swirl - steering * turnRate * WARP_STEER) * sub).coerceIn(-most, most)
     val ex = s.warpTo.x - s.x; val ez = s.warpTo.z - s.z
     val left = hypot(ex, ez)
+    val most = WARP_AIM_MAX * smooth(((left - 12.0) / 60.0).coerceIn(0.0, 1.0))
+    s.warpAim = (s.warpAim + (swirl - steering * turnRate * WARP_STEER) * sub).coerceIn(-most, most)
     if (left > 0.5) {
         val want = atan2(-ex, -ez) + s.warpAim
         s.heading += wrapPi(want - s.heading).coerceIn(-WARP_TURN * sub, WARP_TURN * sub)
     }
-    val timeLeft = max(0.25, WARP_DURATION - t)
-    val speed = (left / timeLeft / max(0.5, cos(s.warpAim))).coerceIn(0.8 * s.warpV0, 3.0 * s.warpV0) * (1 + chaos * 0.2 * sin(t * 3.1))
+    val pace = runnerPace(s) * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
+    val speed = pace * (1 + chaos * 0.2 * sin(t * 3.1))
     s.x += -sin(s.heading) * speed * sub; s.z += -cos(s.heading) * speed * sub
     s.distance += speed * sub
     s.stride += strideMultiplier(speed) * STRIDE_RATE * sub
+    val rest = hypot(s.warpTo.x - s.x, s.warpTo.z - s.z)
+    s.warpEnd = if (rest < WARP_ARRIVE || (left < 8.0 && rest > left)) t else t + rest / (pace * (0.6 + 0.4 * cos(s.warpAim)))
 }
 
 fun exitWarp(s: Simulation) {
@@ -854,7 +857,7 @@ class Simulation {
     // the black hole: the time in it (-1: none), the exit flash, the hole's id, where he went in and where he comes out, and his pace as it
     // took him (stepWarpWay never carries him slower than near it)
     var warp = -1.0; var warpOut = -1.0; var warpHole = ""; var warpFrom = Point(0.0, 0.0); var warpTo = Point(0.0, 0.0)
-    var warpV0 = 0.0; var warpAim = 0.0
+    var warpEnd = WARP_DURATION; var warpAim = 0.0
     var universe = 0; var universeAt = 0.0
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
@@ -917,7 +920,7 @@ class Simulation {
         threat = 0.0; cleared.clear(); clearedAt.clear()
         surviveTime = -1.0; surviveDay = false; lastGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0); warpTo = Point(0.0, 0.0)
-        warpV0 = 0.0; warpAim = 0.0
+        warpEnd = WARP_DURATION; warpAim = 0.0
         universe = 0; universeAt = 0.0
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
@@ -1137,7 +1140,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     }
     if (s.warp >= 0 && s.phase == Phase.RUNNING) {
         s.warp += dt
-        if (s.warp >= WARP_DURATION) exitWarp(s)
+        if (s.warp >= s.warpEnd || s.warp >= WARP_LONGEST) exitWarp(s)
     }
     if (s.diveKick >= 0) { s.diveKick += dt; if (s.diveKick >= GATE_KICK_TIME) s.diveKick = -1.0 }
     if (s.gateKick >= 0) {

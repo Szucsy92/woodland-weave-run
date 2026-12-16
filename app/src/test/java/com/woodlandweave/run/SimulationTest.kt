@@ -781,7 +781,7 @@ class SimulationTest {
         for (gx in -5..5) for (gz in -5..5) for (h in holesAround(gx * HOLE_CELL + 110.0, gz * HOLE_CELL + 110.0).filter { it.id == "h$gx:$gz" }) {
             val e = holeExit(h)
             val d = hypot(e.x - h.x, e.z - h.z)
-            assertTrue("${h.id}: its exit is $d m off", d in 169.0..281.0)
+            assertTrue("${h.id}: its exit is $d m off", d in 89.0..131.0)
             for (o in holesAround(e.x, e.z)) assertTrue("${h.id}: its exit is next to ${o.id}", hypot(o.x - e.x, o.z - e.z) >= 25.0)
             assertTrue("${h.id}: its exit is not among the exit holes", holeExitsAround(e.x, e.z).any { it.exit && it.x == e.x && it.z == e.z })
             val s = Simulation(); s.reset(Difficulty.NORMAL, GameMode.FREEROAM, Phase.MENU); beginRun(s); s.phase = Phase.RUNNING
@@ -792,7 +792,7 @@ class SimulationTest {
             // go in the exit flash), no jump before it
             var px = s.x; var pz = s.z; var lastIn = 1e9; val dt = 1.0 / 60
             val steer = if (pairs % 2 == 0) 1.0 else -1.0
-            for (i in 0 until (60 * (WARP_DURATION + 0.5)).toInt()) {
+            for (i in 0 until (60 * (WARP_LONGEST + 0.5)).toInt()) {
                 stepSimulation(s, steer, dt)
                 if (s.warp >= 0) {
                     assertTrue("${h.id}: a jump of ${hypot(s.x - px, s.z - pz)} m", hypot(s.x - px, s.z - pz) < 1.2)
@@ -819,7 +819,7 @@ class SimulationTest {
             }
             forest()
             assertTrue(enterHole(f, h))
-            for (i in 0 until (60 * (WARP_DURATION + 0.5)).toInt()) { forest(); stepSimulation(f, 0.0, 1.0 / 60); if (f.warp < 0) break }
+            for (i in 0 until (60 * (WARP_LONGEST + 0.5)).toInt()) { forest(); stepSimulation(f, 0.0, 1.0 / 60); if (f.warp < 0) break }
             assertEquals("${h.id}: a trunk in the hole counted as a hit", 0, f.hits)
             assertTrue("${h.id}: came out ${hypot(f.x - e.x, f.z - e.z)} m off its exit among trees", hypot(f.x - e.x, f.z - e.z) < HOLE_CLEARING - 2.0)
             pairs++
