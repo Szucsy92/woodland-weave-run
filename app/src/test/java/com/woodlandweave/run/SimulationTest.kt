@@ -7,10 +7,15 @@ package com.woodlandweave.run
 
 import com.woodlandweave.run.sim.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.floor
 import kotlin.math.hypot
 
 /** Pins the deterministic world math (hash, terrain, forest layout, secrets, gates, holes) and the run rules. */
@@ -217,10 +222,9 @@ class SimulationTest {
     }
 
     @Test fun specialWorldsAreStable() {
-        val h = holesAround(300.0, 300.0, 0)[0]
-        assertEquals("h0:2", h.id)
-        assertEquals(175.44222553503752, h.x, 1e-9)
-        assertEquals(535.10270401605, h.z, 1e-9)
+        val h = holesAround(100.0, -300.0).first { it.id == "h0:-2" }   // (4.1.1: half as many entries, each with its exit hole)
+        assertEquals(77.62008726192175, h.x, 1e-9)
+        assertEquals(-317.87601817466225, h.z, 1e-9)
 
         val sec = secretsAround(100.0, 100.0)[0]   // the relic lattice is much sparser now
         assertEquals("s1:0", sec.id)   // (the relic lattice moved with the sparser placement; the values are today's)
@@ -232,7 +236,7 @@ class SimulationTest {
         val g = (-6..6).flatMap { i -> (-6..6).flatMap { j -> gatesAround(i * GATE_CELL + 1.0, j * GATE_CELL + 1.0) } }.first()
         assertTrue(g.angle >= 0.0 && g.angle < PI)
 
-        assertEquals(1.3403078351030844, universeHue(1), 1e-12)
+        assertEquals(0.23956923711569264, universeHue(1), 1e-12)   // (4.1.0: a mild hue, 13-24 degrees)
         assertNull(placePowerUp(10.0, -20.0, 1, 150, 0.3))
     }
 
@@ -764,5 +768,60 @@ class SimulationTest {
         }
         assertTrue("the intro orb is on its way", seen)
         assertTrue("its lens kick came", s.soKicked)
+    }
+
+    /**
+     * Black holes (4.1.0): the pair entry / exit is the same in every universe, the exit is never near another entry, the hue of a
+     * universe is mild; going in, he is carried smoothly to the exit hole (no jump, never spinning) and comes out there, and an
+     * exit hole cannot be entered.
+     */
+    @Test fun aBlackHoleCarriesHimToItsExitHole() {
+        for (u in 1..20) assertTrue("universe $u hue ${universeHue(u)}", abs(universeHue(u)) in 0.22..0.42)
+        var pairs = 0
+        for (gx in -5..5) for (gz in -5..5) for (h in holesAround(gx * HOLE_CELL + 110.0, gz * HOLE_CELL + 110.0).filter { it.id == "h$gx:$gz" }) {
+            val e = holeExit(h)
+            val d = hypot(e.x - h.x, e.z - h.z)
+            assertTrue("${h.id}: its exit is $d m off", d in 169.0..281.0)
+            for (o in holesAround(e.x, e.z)) assertTrue("${h.id}: its exit is next to ${o.id}", hypot(o.x - e.x, o.z - e.z) >= 25.0)
+            assertTrue("${h.id}: its exit is not among the exit holes", holeExitsAround(e.x, e.z).any { it.exit && it.x == e.x && it.z == e.z })
+            val s = Simulation(); s.reset(Difficulty.NORMAL, GameMode.FREEROAM, Phase.MENU); beginRun(s); s.phase = Phase.RUNNING
+            s.trees = emptyList(); s.distance = 300.0
+            s.heading = 0.7 * pairs; s.x = h.x + sin(s.heading); s.z = h.z + cos(s.heading)
+            assertTrue(enterHole(s, h))
+            var px = s.x; var pz = s.z; var ph = s.heading; val dt = 1.0 / 60
+            for (i in 0 until (60 * (WARP_DURATION + 0.5)).toInt()) {
+                stepSimulation(s, 1.0, dt)   // (steering is ignored in the hole)
+                assertTrue("${h.id}: a jump of ${hypot(s.x - px, s.z - pz)} m", hypot(s.x - px, s.z - pz) < 1.0)
+                var dh = s.heading - ph; while (dh > PI) dh -= 2 * PI; while (dh < -PI) dh += 2 * PI
+                if (s.warp >= 0) assertTrue("${h.id}: turned ${abs(dh) / dt} rad/s", abs(dh) <= WARP_TURN * dt + 1e-9)
+                px = s.x; pz = s.z; ph = s.heading
+                if (s.warp < 0) break
+            }
+            assertTrue("${h.id}: still in the hole", s.warp < 0)
+            assertEquals(1, s.universe)
+            assertTrue("${h.id}: came out ${hypot(s.x - e.x, s.z - e.z)} m off its exit", hypot(s.x - e.x, s.z - e.z) < 1.0)
+            assertFalse("an exit hole was entered", enterHole(s, BlackHole(e.x, e.z, h.id + ">", exit = true)))
+            // (4.1.1) in the forest: a trunk stops him and he slides off it, but it is no hit, and he still comes out at the exit hole
+            val f = Simulation(); f.reset(Difficulty.HARD, GameMode.FREEROAM, Phase.MENU); beginRun(f); f.phase = Phase.RUNNING
+            f.distance = 600.0; f.heading = 0.7 * pairs; f.x = h.x + sin(f.heading); f.z = h.z + cos(f.heading)
+            var kx = Int.MIN_VALUE; var kz = Int.MIN_VALUE
+            fun forest() {
+                val cx = floor(f.x / CELL).toInt(); val cz = floor(f.z / CELL).toInt()
+                if (cx == kx && cz == kz) return
+                kx = cx; kz = cz
+                val ps = portalsAround(f.x, f.z)
+                f.trees = treesAround(cx, cz, levelOf(f.difficulty).treeGap).filter { t -> ps.all { hypot(t.x - it.x, t.z - it.z) > HOLE_CLEARING } }
+            }
+            forest()
+            assertTrue(enterHole(f, h))
+            for (i in 0 until (60 * (WARP_DURATION + 0.5)).toInt()) { forest(); stepSimulation(f, 0.0, 1.0 / 60); if (f.warp < 0) break }
+            assertEquals("${h.id}: a trunk in the hole counted as a hit", 0, f.hits)
+            assertTrue("${h.id}: came out ${hypot(f.x - e.x, f.z - e.z)} m off its exit among trees", hypot(f.x - e.x, f.z - e.z) < HOLE_CLEARING - 2.0)
+            pairs++
+        }
+        assertTrue("no black hole in the area: $pairs", pairs >= 5)
+        // the holes do not depend on the universe: the same list in every one (the forest's clearings with them)
+        val a = portalsAround(500.0, -300.0).map { it.id }
+        assertTrue(a.isNotEmpty())
     }
 }

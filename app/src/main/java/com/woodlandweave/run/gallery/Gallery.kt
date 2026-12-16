@@ -90,7 +90,7 @@ object Gallery {
             "daygate" -> rings(80.0, 40) { x, z -> dayGatesAround(x, z).minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z) } }
             "relic-spiral" -> rings(SECRET_CELL.toDouble(), 20) { x, z -> secretsAround(x, z).filter { it.type == SecretType.SPIRAL }.minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z) } }
             "relic-ring" -> rings(SECRET_CELL.toDouble(), 20) { x, z -> secretsAround(x, z).filter { it.type == SecretType.RING }.minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z) } }
-            "hole" -> rings(HOLE_CELL.toDouble(), 14) { x, z -> holesAround(x, z, 0).minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z) } }
+            "hole" -> rings(HOLE_CELL.toDouble(), 14) { x, z -> holesAround(x, z).minByOrNull { hypot(it.x, it.z) }?.let { Spot(it.x, it.z) } }
             "oak", "pine", "ancient" -> {
                 val species = when (id) { "oak" -> 0; "pine" -> 1; else -> 2 }
                 // a spot whose integer cell gives this species (the renderer picks it from the hash of the cell): the tree stands there alone

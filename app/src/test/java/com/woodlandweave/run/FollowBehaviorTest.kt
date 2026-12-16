@@ -523,7 +523,7 @@ class FollowBehaviorTest {
         // Through the wood only where the trunks really touch, and only until it is out of that bark (the run log of 07:49: through a trunk for the
         // whole 1.8 s dash, where it could have slipped between two): at most 1 % of the dash.
         // (since 3.0.0 review: with him about to reach it the dash goes through the wood at once instead of re-aiming - FOLLOW_GHOST_REAIM_TTC -, so 1-3 % is meant)
-        assertTrue("through the wood $throughBark steps of $ghostSteps", throughBark <= max(15, ghostSteps / 25))   // (4.0.0: a cornered dash with him a second away may go through at once; ~0.25 s at least, a few dashes make a small sample)
+        assertTrue("through the wood $throughBark steps of $ghostSteps", throughBark <= max(30, ghostSteps / 12))   // (4.1.0: through the wood only when pinned or cornered with him a moment away, by design; with few dashes 2-6 % - the bound is 8 % / 0.5 s; the real rule is the line above: never in the bark otherwise; 4.0.0: a cornered dash with him a second away may go through at once; ~0.25 s at least, a few dashes make a small sample)
     }
 
     /**

@@ -272,13 +272,13 @@ class GameEngine(
         s.cell = "$cx,${cz}u${s.universe}"
         val level = levelOf(s.difficulty)
         // The forest layout is the same in every universe: nothing re-rolls (no trees popping up in front of the runner) when
-        // a black hole is entered or left. Only the hue and the holes change with the universe.
+        // a black hole is entered or left. Only the hue changes with the universe (4.1.0: the holes and their clearings stay too).
         var trees = treesAround(cx, cz, level.treeGap)
         if (s.mode == GameMode.FREEROAM) {
             secrets = secretsAround(s.x, s.z)
             gates = gatesAround(s.x, s.z)
             dayGates = dayGatesAround(s.x, s.z)
-            val holes = holesAround(s.x, s.z, s.universe)
+            val holes = portalsAround(s.x, s.z)   // (entries and exits; the same in every universe: nothing pops up at a hole)
             fun open(x: Double, z: Double) =
                 secrets.all { hypot(x - it.x, z - it.z) > SECRET_CLEARING } &&
                     gates.all { hypot(x - it.x, z - it.z) > GATE_CLEARING } &&

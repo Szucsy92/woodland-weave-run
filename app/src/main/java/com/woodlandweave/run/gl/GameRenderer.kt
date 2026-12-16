@@ -430,7 +430,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val ring = ArrayList<Prop>()
         val cx = engine.worldCx; val cz = engine.worldCz
         val free = s.mode == GameMode.FREEROAM
-        val holes = if (free) holesAround(s.x, s.z, s.universe) else emptyList()
+        val holes = if (free) portalsAround(s.x, s.z) else emptyList()
         fun open(x: Double, z: Double) = !free ||
             (engine.secrets.all { hypot(x - it.x, z - it.z) > SECRET_CLEARING } &&
                 engine.gates.all { hypot(x - it.x, z - it.z) > GATE_CLEARING } &&
@@ -668,6 +668,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         effectState.aspect = aspectRatio.toDouble()
         effects.update(s, dt, effectState, { holeScreen(it, cam) }, { gateScreen(it, cam) })
+        hueNow = effectState.hue   // (keepHue: the orbs are drawn with this taken out)
 
         // At the held 30 fps every frame looks "slow" to the scaler (it measures against 60): it must not take that for load and cut the resolution.
         if (!idleCap && scaler.tick(dt)) post.setScale(scaler.density / surfaceDensity)
@@ -1058,7 +1059,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun holeScreen(s: Simulation, cam: CameraPose): FloatArray? {
         if (s.mode != GameMode.FREEROAM || s.warp >= 0) return null
         var best: BlackHole? = null; var bestD = 90.0
-        for (h in holesAround(s.x, s.z, s.universe)) {
+        for (h in portalsAround(s.x, s.z)) {
             val d = hypot(h.x - cam.ex, h.z - cam.ez)
             if (d < bestD) { best = h; bestD = d }
         }
@@ -1349,6 +1350,25 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         bindMaps(barkTex, barkN, barkR)
     }
 
+    // ---- the orbs keep their colours in another universe -------------------------------------
+    // The universe's hue is a rotation of the whole picture in the effect pass (Shaders: hue). The orbs' colours are rotated the
+    // other way before they are drawn, so they come out as they are: a power-up is known by its colour in every universe (4.1.0).
+    private var hueNow = 0.0
+    private val hueKept = java.util.IdentityHashMap<FloatArray, FloatArray>()
+
+    /** [c] turned by minus the universe's hue (the same Rodrigues rotation about the grey axis as the shader's), or [c] itself at 0. */
+    private fun keepHue(c: FloatArray): FloatArray {
+        val h = hueNow
+        if (abs(h) < 1e-4) return c
+        val o = hueKept.getOrPut(c) { FloatArray(3) }
+        val ch = cos(-h).toFloat(); val sh = sin(-h).toFloat(); val k = 0.57735026f
+        val d = k * (c[0] + c[1] + c[2]) * (1f - ch)
+        o[0] = c[0] * ch + k * (c[2] - c[1]) * sh + k * d   // cross(k, c) = k * (c.z - c.y, c.x - c.z, c.y - c.x)
+        o[1] = c[1] * ch + k * (c[0] - c[2]) * sh + k * d
+        o[2] = c[2] * ch + k * (c[1] - c[0]) * sh + k * d
+        return o
+    }
+
     private fun orbColor(t: PowerUpType) = when (t) { PowerUpType.FREEZER -> Palette.freezer; PowerUpType.GHOST -> Palette.ghost; PowerUpType.SHOCKWAVE -> Palette.shock; PowerUpType.BOOST -> Palette.boost }
     /**
      * Reads every orb colour once a frame, drawn or not. The colours are read live (GameStudio sees a number as live only if the game reads it every frame;
@@ -1373,7 +1393,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (flow && Gallery.shows("orbs")) drawFlowOrbs(e)
         if (Visuals.OrbSphere.ON && !flow) for (o in e.orbs) {
             if (o.taken != null) continue
-            val col = orbColor(o.p.type)
+            val col = keepHue(orbColor(o.p.type))
             val py = groundHeight(o.p.x, o.p.z) + Visuals.OrbSphere.HEIGHT
             // A translucent glass-like sphere: alpha blending, no depth write, front faces only.
             GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
@@ -1466,7 +1486,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (o in e.orbs) {
             val k = pickupK(sim, o)
             if (k >= 1.0) continue
-            u3(p, "uColor", orbColor(o.p.type)); u3(p, "uVeil", orbVeil(o.p.type))
+            u3(p, "uColor", keepHue(orbColor(o.p.type))); u3(p, "uVeil", keepHue(orbVeil(o.p.type)))
             // Picked up: it swells and fades over the quarter second the engine keeps it (it used to vanish at once).
             u1(p, "uFade", (1.0 - k).let { it * it }.toFloat() * fadeMul)
             val py = groundHeight(o.p.x, o.p.z) + Visuals.OrbSphere.HEIGHT
@@ -1478,7 +1498,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val py = followOrbY(sim)
             val ck = orbCatchK(sim)
             if (ck < 0.0) {
-                u3(p, "uColor", Palette.followOrb); u3(p, "uVeil", Palette.followVeil)
+                u3(p, "uColor", keepHue(Palette.followOrb)); u3(p, "uVeil", keepHue(Palette.followVeil))
                 u1(p, "uInk", 1f)   // black ink flows in the red glass as well as the ripples
                 place(parent, sim.foDrawX, py, sim.foDrawZ, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
                 uploadOne(orbMesh(sim.foDrawX, py, sim.foDrawZ), parent)
@@ -1493,7 +1513,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                     val ox = sim.foDrawX + rx * off; val oz = sim.foDrawZ + rz * off
                     // (a caught orb slides apart into a ghost-coloured and a shock-coloured half, each with that orb's ripples)
                     val ripple = if (spread < .08) Palette.followVeil else if (i == 0) Palette.ghostVeil else Palette.shockVeil
-                    u3(p, "uColor", if (spread < .08) Palette.followOrb else if (i == 0) Palette.ghost else Palette.shock); u3(p, "uVeil", ripple)
+                    u3(p, "uColor", keepHue(if (spread < .08) Palette.followOrb else if (i == 0) Palette.ghost else Palette.shock)); u3(p, "uVeil", keepHue(ripple))
                     u1(p, "uFade", (1.0 - .35 * spread).toFloat() * fadeMul)
                     u1(p, "uInk", if (spread < .08) 1f else 0f)   // (the red orb keeps its ink until it has slid apart into the green and purple halves)
                     place(parent, ox, py, oz, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE)
@@ -1508,11 +1528,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** The black holes: a plain black body and a tilted accretion veil (three faint glows turning slowly), exactly as before. */
     private fun drawBlackHoles(s: Simulation) {
-        if (s.mode != GameMode.FREEROAM || s.warp >= 0 || !Gallery.shows("holes")) return
+        if (s.mode != GameMode.FREEROAM || !Gallery.shows("holes")) return
         val t = s.elapsed
         var i = 0
-        for (h in holesAround(s.x, s.z, s.universe)) {
-            if (hypot(h.x - s.x, h.z - s.z) >= HOLE_SEE) continue
+        // entries and exits; in the hole too (4.1.0): the exit hole he is carried to is drawn the whole way, however far
+        for (h in portalsAround(s.x, s.z)) {
+            if (hypot(h.x - s.x, h.z - s.z) >= HOLE_SEE && !(s.warp >= 0 && h.exit && h.x == s.warpTo.x && h.z == s.warpTo.z)) continue
             if (i >= Visuals.BlackHole.MAX_VISIBLE) break
             val y = groundHeight(h.x, h.z) + HOLE_HEIGHT + sin(t * .6 + i) * Visuals.BlackHole.BOB
             if (Visuals.BlackHole.BODY) {
@@ -2210,7 +2231,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (o in e.orbs) {
             if (o.taken != null) continue
             val py = groundHeight(o.p.x, o.p.z) + v.HEIGHT
-            bOrbHalo.add(o.p.x, py, o.p.z, v.SIZE, v.SIZE, orbColor(o.p.type), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), v.HEIGHT)
+            bOrbHalo.add(o.p.x, py, o.p.z, v.SIZE, v.SIZE, keepHue(orbColor(o.p.type)), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), v.HEIGHT)
         }
         val fs = e.sim
         if (followOrbShown(fs)) {
@@ -2219,10 +2240,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val ga = orbGhostAlpha(fs)   // its last-resort slip through the trunks (see startGhostEscape): the halo swells and brightens, so it reads as an effect, not a glitch
             val spread = orbCatchSpread(fs)
             val hide = 1.0 - 0.85 * spread   // while it is slid apart its own halo is nearly out
-            bOrbHalo.add(fs.foDrawX, py, fs.foDrawZ, v.SIZE * (1.0 + 0.6 * ga), v.SIZE * (1.0 + 0.6 * ga), Palette.followOrb, v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (1.0 + 0.5 * ga) * hide, v.HEIGHT)
+            bOrbHalo.add(fs.foDrawX, py, fs.foDrawZ, v.SIZE * (1.0 + 0.6 * ga), v.SIZE * (1.0 + 0.6 * ga), keepHue(Palette.followOrb), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (1.0 + 0.5 * ga) * hide, v.HEIGHT)
             if (ck >= 0.0) for (i in 0 until 2) {   // and a green and a purple glow, sliding apart and back with it
                 val off = (if (i == 0) -1.0 else 1.0) * Visuals.OrbSphere.SIZE * spread
-                bOrbHalo.add(fs.foDrawX + cos(fs.heading) * off, py, fs.foDrawZ - sin(fs.heading) * off, v.SIZE * .8, v.SIZE * .8, if (i == 0) Palette.ghost else Palette.shock, v.ALPHA * spread * .8, v.HEIGHT)
+                bOrbHalo.add(fs.foDrawX + cos(fs.heading) * off, py, fs.foDrawZ - sin(fs.heading) * off, v.SIZE * .8, v.SIZE * .8, keepHue(if (i == 0) Palette.ghost else Palette.shock), v.ALPHA * spread * .8, v.HEIGHT)
             }
         }
     }
@@ -2231,9 +2252,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun buildBlackHoleGlow(s: Simulation, t: Double) {
         if (s.mode != GameMode.FREEROAM) return
         var hi = 0
-        for (h in holesAround(s.x, s.z, s.universe)) {
-            if (hypot(h.x - s.x, h.z - s.z) >= HOLE_SEE) continue
-            if (hi >= Visuals.BlackHole.MAX_VISIBLE || s.warp >= 0) break
+        for (h in portalsAround(s.x, s.z)) {
+            if (hypot(h.x - s.x, h.z - s.z) >= HOLE_SEE && !(s.warp >= 0 && h.exit && h.x == s.warpTo.x && h.z == s.warpTo.z)) continue
+            if (hi >= Visuals.BlackHole.MAX_VISIBLE) break
             val hy = groundHeight(h.x, h.z) + HOLE_HEIGHT + sin(t * .6 + hi) * Visuals.BlackHole.BOB
             bHoleGlow.add(h.x, hy, h.z, 22.0, 22.0, Palette.purple, .3)
             for (k in 0 until 9) {
