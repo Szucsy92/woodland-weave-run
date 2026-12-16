@@ -172,8 +172,9 @@ class GameEngine(
         audio.setChristmas(next.christmas)
         // Developer rates: applied at once, and the gates / holes / relics around the runner are generated again with them.
         val d = next.dev
-        // the Follow orb's colour (developer settings): drawn with it from the next frame, nothing else is generated again
+        // the Follow orb's colour (developer settings), and the Survive pursuer's light with it: from the next frame, nothing else is generated again
         Palette.setFollowOrb(OrbColour.rgb(d.followColour / 100f))
+        Palette.setPursuer(if (d.followColour == OrbColour.DEFAULT) null else OrbColour.rgb(d.followColour / 100f))   // (Survive: its light from behind too, 4.2.1)
         if (d.copy(followColour = 0f) != prev.dev.copy(followColour = 0f)) {
             Tuning.freezer = d.freezer / 100.0; Tuning.ghost = d.ghost / 100.0; Tuning.shockwave = d.shockwave / 100.0; Tuning.boost = d.boost / 100.0
             Tuning.dayGates = d.dayGates / 100.0; Tuning.surviveGates = d.surviveGates / 100.0

@@ -118,7 +118,7 @@ precision highp float;
 precision highp sampler2DShadow;
 //DEFINES
 in vec3 vN; in vec3 vW; in vec2 vUv; in float vLY;
-uniform vec3 uColor, uEmissive, uFog, uCam, uFwd, uSky, uGroundC, uMoonDir, uMoon, uLampPos, uLampCol, uRedPos, uRedCol, uFloodDir, uFloodCol;
+uniform vec3 uColor, uEmissive, uFog, uCam, uFwd, uSky, uGroundC, uMoonDir, uMoon, uLampPos, uLampCol, uRedPos, uRedCol, uFloodDir, uFloodCol, uRedRim;
 uniform vec4 uLocalPos[4]; // xyz = light position, w = intensity
 uniform vec4 uOcc[30];      // trunks that can block a light: xz, radius (6 per light; slots 0..3 pickups, 4 the lamp)
 uniform float uLodBias;
@@ -349,19 +349,19 @@ void main() {
     float near = 1. - smoothstep(4., 14., dist);
     float rim = pow(1. - abs(dot(n, v)), 3.);
     vec3 tint = mix(vec3(.18, .55, .35), vec3(.42, .26, .62), smoothstep(-.3, .3, sin(vLY * .35)));
-    emissive += mix(tint, vec3(.95, .12, .06), uRed) * rim * near * .22 * smoothstep(.6, 2., vLY) * mix(uLights, .8, uRed);
+    emissive += mix(tint, uRedRim, uRed) * rim * near * .22 * smoothstep(.6, 2., vLY) * mix(uLights, .8, uRed);
   } else if (uMode == 5) {
     // Purple-green shards of light catching the leaf undersides.
     float under = 1.0 - smoothstep(-.75, .15, n.y);
     float shard = .55 + .45 * sin(vW.x * .8 + sin(vW.z * .6) * 2.2) * sin(vW.z * .7 - sin(vW.x * .5) * 1.8);
     vec3 glowTint = mix(vec3(.16, .5, .3), vec3(.42, .25, .62), .5 + .5 * sin(vW.x * .23 + vW.z * .31));
-    emissive += mix(glowTint, vec3(.95, .12, .06), uRed) * under * shard * .3 * mix(uLights, .8, uRed);
+    emissive += mix(glowTint, uRedRim, uRed) * under * shard * .3 * mix(uLights, .8, uRed);
   } else if (uMode == 6) {
     // Bushes: a soft silhouette rim so undergrowth reads against the dark floor.
     float prim = pow(1. - abs(dot(n, v)), 2.4);
     float pfar = smoothstep(3., 9., dist) * (1. - smoothstep(26., 40., dist));
     vec3 pTint = mix(vec3(.2, .55, .34), vec3(.5, .32, .7), .5 + .5 * sin(vW.x * .27 + vW.z * .19));
-    emissive += mix(pTint, vec3(.95, .12, .06), uRed) * prim * (.18 + .3 * pfar) * mix(uLights, .8, uRed);
+    emissive += mix(pTint, uRedRim, uRed) * prim * (.18 + .3 * pfar) * mix(uLights, .8, uRed);
   }
   // Christmas: snow on everything that faces up (the whole ground, the tops of the crowns, bushes and branches).
   if (uSnow > 0.001 && (uMode == 3 || uMode == 4 || uMode == 5 || uMode == 6)) {

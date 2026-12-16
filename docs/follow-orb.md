@@ -65,6 +65,8 @@ Settings -> tap the version five times -> Developer settings -> **Follow orb / C
 blue, purple, pink) back to red at 90 %, then on to pure white. Beside it a small lit orb shows the result live while dragging; the game
 draws the orb (its glass, halo and light) with it from the next frame (`Palette.setFollowOrb`, read live). Its ripples (lemon) and black ink
 stay. Kept as `dev2_followcolour` (0-100 %); "Reset to default" sets it back to red.
+Survive follows it (4.2.1): the light the pursuer throws from behind (and its flood, the ground's tint, the rim it lights on the
+trunks and the motes once it is there) takes the same colour (`Palette.setPursuer`); at the default they are their own reds, as before.
 
 ## Run log (developer settings)
 Off by default. Settings -> tap the version five times -> Developer settings -> **Run log** On; then *Save .txt* / *Clear*. While it is off nothing is

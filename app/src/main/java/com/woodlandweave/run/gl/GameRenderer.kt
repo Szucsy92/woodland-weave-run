@@ -774,7 +774,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             u3(p, "uRedCol", Palette.pursuer); u1(p, "uRedI", redI)
             u3(p, "uFloodDir", fdx, fdy, fdz)
             u3(p, "uFloodCol", Palette.pursuer[0] * floodI, Palette.pursuer[1] * floodI, Palette.pursuer[2] * floodI)
-            u1(p, "uLights", lights); u1(p, "uRed", red)
+            u1(p, "uLights", lights); u1(p, "uRed", red); u3(p, "uRedRim", Palette.pursuerRim)
             GL.glUniform1i(loc(p, "uTex"), 0); GL.glUniform1i(loc(p, "uNorm"), 1); GL.glUniform1i(loc(p, "uRoughTex"), 2)
             GL.glUniform2f(loc(p, "uClip"), clipOn, clipY)
             GL.glUniform1i(loc(p, "uPortal"), 6)   // its own unit, like the shadow map: samplers must never share one
@@ -2210,7 +2210,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val flutter = sin(t * v.FLUTTER_SPEED + sp.phase)
             val bob = flutter * v.BOB
             val pulse = 1.0 - v.PULSE + v.PULSE * flutter
-            val color = if (ember) Palette.ember
+            val color = if (ember) Palette.pursuerMotes
                 else if (sp.strength > v.WARM_STRENGTH) Palette.pollenWarm else Palette.pollen
             val fade = sp.strength * pulse * nearFade * farFade
             val py = sp.groundY + sp.h + bob
@@ -2221,7 +2221,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // Day: additive light barely shows on a bright background, so each mote also gets a
             // small alpha-blended amber core that is strongest by day and stays faintly lit at night.
             val coreSize = v.CORE_SIZE_BASE + sp.strength * v.CORE_SIZE_GAIN
-            val coreColor = if (ember) Palette.ember else Palette.pollenDay
+            val coreColor = if (ember) Palette.pursuerMotes else Palette.pollenDay
             bPollenCore.add(sp.x, py, sp.z, coreSize, coreSize, coreColor, fade * (v.CORE_ALPHA_NIGHT + v.CORE_ALPHA_DAY * dayLevel), sp.h + bob)
         }
     }
