@@ -137,7 +137,7 @@ class EffectsModel {
         if (s.foKick >= 0 && s.foKick < GATE_KICK_TIME) lens += gateSpring(s.foKick, out.aspect)
         if (s.warpOut >= 0) {
             lens += if (s.warpOut < GATE_KICK_TIME) gateSpring(s.warpOut, out.aspect) else 0.0
-            flash += exp(-s.warpOut * 3.4) * min(1.0, (WARP_EXIT_TIME - s.warpOut) / .5) * .9
+            flash += exp(-s.warpOut * 3.4) * min(1.0, max(0.0, WARP_EXIT_TIME - s.warpOut) / .5) * .9
         }
         val warp = warpEnvelope(s)
 

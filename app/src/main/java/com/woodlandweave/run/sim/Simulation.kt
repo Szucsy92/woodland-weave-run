@@ -427,7 +427,7 @@ const val HOLE_CORE = 2.3
 const val HOLE_CLEARING = 10.0
 const val WARP_DURATION = 10.0   // (s) how long a black hole lasts
 const val WARP_FADE_IN = 0.7
-const val WARP_FADE_OUT = 2.0   // (s) the swirl lets go over the last 2 s: he sees where he will come out and can steer (4.1.7)
+const val WARP_FADE_OUT = 1.0
 const val WARP_EXIT_TIME = 1.4
 const val WARP_EXIT_LONGEST = 5.0   // (s) the exit flash (through the wood) lasts on while a trunk is round him, at most this long
 

@@ -115,6 +115,7 @@ class GameEngine(
     var redMix = 0.0; private set
     var dieRef = 0.0; private set
     var ghostK = 0.0; private set
+    private var holeK = 0.0   // 1 in a black hole and its exit flash: his eye goes through the trunks as he does (eased back after it)
     var lampX = 0.0; var lampY = 0.0; var lampZ = 0.0; var lampIntensity = 53.0; private set
     var lean = 0.0; private set
     var menuLook = 0.0; private set
@@ -324,7 +325,7 @@ class GameEngine(
             if (s.phase == Phase.AWAKENING || s.phase == Phase.MENU) {
                 orbs.clear(); lastOrbSpawn = 0.0; lastRing = -1
             }
-            if (s.phase == Phase.AWAKENING) { dieRef = 0.0; ghostK = 0.0 }
+            if (s.phase == Phase.AWAKENING) { dieRef = 0.0; ghostK = 0.0; holeK = 0.0 }
             previousPhase = s.phase
             onPhase(s.phase, floor(s.distance).toInt())
         }
@@ -424,6 +425,9 @@ class GameEngine(
         val ghostTarget = if (s.powerUp == PowerUpType.GHOST) smootherstep(ghostLeft, 0.0, 1.6) else 0.0
         ghostK += (ghostTarget - ghostK) * min(1.0, raw * (if (ghostTarget > ghostK) 7.0 else 5.0))
         if (ghostK < .01) ghostK = 0.0
+        val holeTarget = if (s.warp >= 0 || s.warpOut >= 0) 1.0 else 0.0
+        holeK += (holeTarget - holeK) * min(1.0, raw * (if (holeTarget > holeK) 12.0 else 5.0))
+        if (holeK < .01) holeK = 0.0
     }
 
     // ---- UI event hooks -------------------------------------------------------------------
@@ -478,7 +482,7 @@ class GameEngine(
         val s = sim
         if (id == null) {
             Gallery.item = null; Gallery.fogPush = 0f
-            orbs.clear(); gFollow = false; gFlee = null; gSingle = null; ghostK = 0.0
+            orbs.clear(); gFollow = false; gFlee = null; gSingle = null; ghostK = 0.0; holeK = 0.0
             audio.setOrb(0f, 0f)
             activePower = null; leavingPower = null; lastRing = -1
             s.reset(s.difficulty, settings.mode, Phase.MENU)
@@ -488,7 +492,7 @@ class GameEngine(
         }
         val item = Gallery.byId(id) ?: return@post
         Gallery.item = item
-        orbs.clear(); gFollow = false; gFlee = null; gSingle = null; gBurstT = -1.0; ghostK = 0.0
+        orbs.clear(); gFollow = false; gFlee = null; gSingle = null; gBurstT = -1.0; ghostK = 0.0; holeK = 0.0
         activePower = null; leavingPower = null; lastRing = -1   // a power-up tapped on the element before goes with it
         s.reset(s.difficulty, item.mode, Phase.RUNNING)
         previousPhase = Phase.RUNNING
@@ -695,8 +699,10 @@ class GameEngine(
         c.ey = groundHeight(s.x, s.z) + 1.6 - fall * 1.28 + bob
         c.ez = s.z + fall * .65 + stepZ + cos(s.heading) * fallBack * fall
         // With the Ghost orb he goes through the trunks, and so does his eye (the push out of the bark threw the view aside: "it bounces me off"); the push
-        // comes back as the effect fades (ghostK), so there is no jump when it runs out.
-        if (!lying && s.phase != Phase.MENU) keepEyeOutOfTrunks(c, s, if (s.powerUp == PowerUpType.GHOST) 0.0 else 1.0 - ghostK)
+        // comes back as the effect fades (ghostK), so there is no jump when it runs out. The same in a black hole and its exit flash (holeK, 4.1.8:
+        // the push threw his view aside at every trunk he went through there, so it looked as if the trees bounced him off).
+        val inHole = s.warp >= 0 || s.warpOut >= 0
+        if (!lying && s.phase != Phase.MENU) keepEyeOutOfTrunks(c, s, if (s.powerUp == PowerUpType.GHOST || inHole) 0.0 else (1.0 - ghostK) * (1.0 - holeK))
         val canLook = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
         val lookTarget = if (canLook) steering * .5 else 0.0
         menuLook += (lookTarget - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
