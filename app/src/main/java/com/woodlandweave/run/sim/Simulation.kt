@@ -429,8 +429,9 @@ const val WARP_DURATION = 10.0
 const val WARP_FADE_IN = 0.7
 const val WARP_FADE_OUT = 1.0
 const val WARP_EXIT_TIME = 1.4
-const val WARP_PULL = 3.0   // (1/s) how hard the black hole pulls him back onto its way when a trunk has held him off it
-const val WARP_TURN = 1.6   // (rad/s) the most he turns while the black hole carries him (stepWarpWay)
+const val WARP_STEER = 0.5        // in a black hole his steering works at this share (stepWarpWay)
+const val WARP_AIM_MAX = 0.7      // (rad) how far off the line to the exit hole the swirl and his steering can turn him (closing at the end)
+const val WARP_TURN = 2.5         // (rad/s) how fast he turns in the hole
 
 class Level(val treeGap: Double, val accel: Double, val maxSpeed: Double, val startSpeed: Double = BASE_SPEED)
 
@@ -664,11 +665,11 @@ fun passGate(s: Simulation, gate: Gate): Boolean {
 // ---- universes, black holes -------------------------------------------------------------------
 
 /**
- * The colour of a universe: a rotation of the hue, noticeable but mild (13-24 degrees, the sign by turns), so the forest is still itself
- * (4.1.0: it was 50-310 degrees, a whole other colour world). The orbs are drawn with the rotation taken out (GameRenderer.keepHue):
+ * The colour of a universe: a rotation of the hue, clearly another light but still the same forest: 34-63 degrees, the sign by turns
+ * (4.1.3: between the 50-310 degrees of before 4.1.0, a whole other colour world, and 4.1.0's 13-24, which did not show). The orbs are drawn with the rotation taken out (GameRenderer.keepHue):
  * the power-ups keep their own colours.
  */
-fun universeHue(universe: Int) = if (universe <= 0) 0.0 else (if (universe % 2 == 1) 1.0 else -1.0) * (0.22 + hash(universe, 3, 810) * 0.2)
+fun universeHue(universe: Int) = if (universe <= 0) 0.0 else (if (universe % 2 == 1) 1.0 else -1.0) * (0.6 + hash(universe, 3, 810) * 0.5)
 
 /** The entry hole of lattice cell ([gx], [gz]), or null. The holes are the same in every universe (4.1.0). */
 private fun holeAt(gx: Int, gz: Int): BlackHole? {
@@ -729,110 +730,40 @@ fun enterHole(s: Simulation, hole: BlackHole): Boolean {
     s.warpHole = hole.id
     s.warpFrom = Point(hole.x, hole.z)
     s.warpTo = holeExit(hole)
-    s.warpX0 = s.x; s.warpZ0 = s.z; s.warpH0 = s.heading
-    s.warpSlide = 0.0; s.warpStuck = 0.0; s.warpLag = 0.0; s.warpThrough = false
     s.warpV0 = runnerPace(s)
+    s.warpAim = wrapPi(s.heading - atan2(-(holeExit(hole).x - s.x), -(holeExit(hole).z - s.z))).coerceIn(-WARP_AIM_MAX, WARP_AIM_MAX)   // (from his own way, as far as it goes)
     s.warpOut = -1.0
     return true
 }
 
-/** The way through a black hole at time [t] of it: a smooth curve (cubic Hermite) from where he went in to the exit hole, with a slow sway. */
-private fun warpWayAt(s: Simulation, t: Double, out: DoubleArray) {
-    val T = WARP_DURATION
-    val u = (t / T).coerceIn(0.0, 1.0)
-    val ex = s.warpTo.x - s.warpX0; val ez = s.warpTo.z - s.warpZ0
-    val len = max(1.0, hypot(ex, ez))
-    val v = s.warpV0
-    // the way he was running (a third of his pace's worth: with the exit behind him a full one swung the way round in a loop)
-    val m0x = -sin(s.warpH0) * v * T * 0.3; val m0z = -cos(s.warpH0) * v * T * 0.3
-    val m1x = ex / len * v * T; val m1z = ez / len * v * T                        // straight on out of the exit hole
-    val u2 = u * u; val u3 = u2 * u
-    val h10 = u3 - 2 * u2 + u; val h01 = -2 * u3 + 3 * u2; val h11 = u3 - u2
-    val sway = sin(PI * u) * sin(PI * u) * 5.0 * sin(t * 1.3)                    // up to 5 m to the side and back, nothing at either hole
-    out[0] = s.warpX0 + h10 * m0x + h01 * ex + h11 * m1x + (ez / len) * sway
-    out[1] = s.warpZ0 + h10 * m0z + h01 * ez + h11 * m1z - (ex / len) * sway
-}
-
-private val warpA = DoubleArray(2)
-private val warpB = DoubleArray(2)
-
 /**
- * One substep in a black hole (4.1.0, 4.1.1): instead of 10 s of tossing about and then a jump to somewhere else, the pull carries
- * him through the forest to the exit hole, which he sees ahead the whole time. He is pulled along the way ([warpWayAt]: its own
- * speed, plus a pull back onto it of WARP_PULL per second), but he runs in the forest like anywhere else: a trunk stops him and he
- * slides off it as usual (collide), only it is not a hit. He turns towards where he goes at most WARP_TURN rad/s. [t] is the time
- * in the hole at the end of this substep.
+ * One substep in a black hole (4.1.4): as before 4.1.0 it tosses him left and right (the same swirl) and he can steer (at half his
+ * turning rate), through the wood, no hits; both turn him off the line to the exit hole by up to WARP_AIM_MAX, an angle that closes
+ * in the last 3.5 s, and he runs at the pace that gets him there by the end, so he comes out at the exit hole and nothing jumps.
+ * [t] is the time in the hole at the end of this substep.
  */
-private fun stepWarpWay(s: Simulation, t: Double, sub: Double) {
-    warpWayAt(s, t, warpA); warpWayAt(s, max(0.0, t - sub), warpB)
-    val wayVx = (warpA[0] - warpB[0]) / sub; val wayVz = (warpA[1] - warpB[1]) / sub
-    var vx = wayVx + (warpA[0] - s.x) * WARP_PULL; var vz = wayVz + (warpA[1] - s.z) * WARP_PULL
-    val cap = 1.6 * max(s.warpV0, hypot(wayVx, wayVz))
-    val sp = hypot(vx, vz)
-    if (sp > cap) { vx *= cap / sp; vz *= cap / sp }
-    s.pushX *= exp(-7 * sub); s.pushZ *= exp(-7 * sub)
-    // Held far off the way for a second (a pocket between trunks that touch: no sliding gets him out), the pull takes him through the
-    // wood until he is back near the way; only then (no hit either way)
-    val lag = hypot(warpA[0] - s.x, warpA[1] - s.z)
-    if (s.warpThrough) { if (lag < 3.0) s.warpThrough = false }
-    else {
-        val late = t > WARP_DURATION - 2.0   // (in the last 2 s sooner: he must come out at the exit hole, not 20 m off it in the trees)
-        s.warpLag = if (lag > (if (late) 3.0 else 10.0)) s.warpLag + sub else 0.0
-        if (s.warpLag > (if (late) 0.3 else 1.0)) { s.warpThrough = true; s.warpLag = 0.0 }
+private fun stepWarpWay(s: Simulation, t: Double, sub: Double, steering: Double, turnRate: Double) {
+    val chaos = warpEnvelope(s)
+    val swirl = chaos * (sin(t * 2.1) * cos(t * 0.73 + 1.3) * 0.7 + sin(t * 5.3) * 0.25)              // the swirl (as before)
+    val late = smooth(((t - (WARP_DURATION - 3.5)) / 2.5).coerceIn(0.0, 1.0))
+    val most = WARP_AIM_MAX * (1.0 - late)
+    s.warpAim = (s.warpAim + (swirl - steering * turnRate * WARP_STEER) * sub).coerceIn(-most, most)
+    val ex = s.warpTo.x - s.x; val ez = s.warpTo.z - s.z
+    val left = hypot(ex, ez)
+    if (left > 0.5) {
+        val want = atan2(-ex, -ez) + s.warpAim
+        s.heading += wrapPi(want - s.heading).coerceIn(-WARP_TURN * sub, WARP_TURN * sub)
     }
-    if (s.warpThrough) {
-        s.x += vx * sub; s.z += vz * sub
-        s.heading += (wrapPi(atan2(-vx, -vz) - s.heading)).coerceIn(-WARP_TURN * sub, WARP_TURN * sub)
-        val m = hypot(vx, vz) * sub
-        s.distance += m; s.stride += strideMultiplier(m / sub) * STRIDE_RATE * sub
-        return
-    }
-    // Against a trunk he slides round it, the way the pull would take him (never into it, and never standing still behind it: with the
-    // way straight through the trunk he goes round on the side he first took - warpSlide)
-    var touching = false
-    for (tree in s.nearRunner.get(s, s.x, s.z)) {
-        if (s.cleared.contains(tree.id)) continue
-        val (rx, rz) = tree.collisionRadii
-        val ox = s.x - tree.x; val oz = s.z - tree.z
-        val e2 = (ox / rx) * (ox / rx) + (oz / rz) * (oz / rz)
-        if (e2 > 1.21) continue
-        val on = hypot(ox, oz).coerceAtLeast(1e-6); val nx = ox / on; val nz = oz / on
-        val vn = vx * nx + vz * nz
-        if (vn >= 0.0) continue
-        touching = true
-        val spd = hypot(vx, vz)
-        vx -= vn * nx; vz -= vn * nz                                  // the part into the trunk goes
-        val tx = -nz; val tz = nx                                     // along the bark
-        val vt = vx * tx + vz * tz
-        if (s.warpSlide == 0.0) s.warpSlide = if (vt != 0.0) sign(vt) else 1.0
-        if (abs(vt) < 0.5 * spd) { vx = tx * s.warpSlide * 0.8 * spd; vz = tz * s.warpSlide * 0.8 * spd }
-    }
-    if (!touching) { s.warpSlide = 0.0; s.warpStuck = 0.0 }
-    val px = s.x; val pz = s.z
-    s.x += (vx + s.pushX) * sub; s.z += (vz + s.pushZ) * sub
-    val near = s.nearRunner.get(s, s.x, s.z)
-    for (k in near.indices) {
-        val tree = near[k]
-        collide(s, tree)   // the usual slide off the bark (no hit in the hole)
-        // and all the way out of it: the pull is stronger than his own pace, and the usual small step out let it drag him through the wood
-        if (s.cleared.contains(tree.id)) continue
-        val (rx, rz) = tree.collisionRadii
-        val ox = s.x - tree.x; val oz = s.z - tree.z
-        val e2 = (ox / rx) * (ox / rx) + (oz / rz) * (oz / rz)
-        if (e2 < 1.0 && e2 > 1e-9) { val k2 = 1.0 / sqrt(e2); s.x = tree.x + ox * k2; s.z = tree.z + oz * k2 }
-    }
-    val dx = s.x - px; val dz = s.z - pz
-    val moved = hypot(dx, dz)
-    // wedged (between two trunks, sliding gets him nowhere): after 0.4 s round the other way
-    if (touching && moved < 0.25 * s.warpV0 * sub) { s.warpStuck += sub; if (s.warpStuck > 0.4) { s.warpSlide = -s.warpSlide; s.warpStuck = 0.0 } }
-    // (where the way bends sharply, or nearly stands, the view swings, never spins)
-    if (moved > 1e-4) s.heading += (wrapPi(atan2(-dx, -dz) - s.heading)).coerceIn(-WARP_TURN * sub, WARP_TURN * sub)
-    s.distance += moved
-    s.stride += strideMultiplier(moved / sub) * STRIDE_RATE * sub
+    val timeLeft = max(0.25, WARP_DURATION - t)
+    val speed = (left / timeLeft / max(0.5, cos(s.warpAim))).coerceIn(0.8 * s.warpV0, 3.0 * s.warpV0) * (1 + chaos * 0.2 * sin(t * 3.1))
+    s.x += -sin(s.heading) * speed * sub; s.z += -cos(s.heading) * speed * sub
+    s.distance += speed * sub
+    s.stride += strideMultiplier(speed) * STRIDE_RATE * sub
 }
 
 fun exitWarp(s: Simulation) {
-    // he is at the exit hole (stepWarpWay; a trunk may have held him a little off it): out on the way he was carried, where he is - nothing jumps
+    // he is at the exit hole (stepWarpWay draws him there); the last few metres, if any, go in the exit flash (the forest round it is cleared)
+    if (hypot(s.x - s.warpTo.x, s.z - s.warpTo.z) < 15.0) { s.x = s.warpTo.x; s.z = s.warpTo.z }
     s.warp = -1.0
     s.warpOut = 0.0
     s.universe += 1
@@ -920,10 +851,10 @@ class Simulation {
     var surviveTime = -1.0; var surviveDay = false; var lastGate = ""; val found = ArrayList<String>()
     val foundAt = HashMap<String, Double>()   // when (s.elapsed) each relic of this run was found
     var gateKick = -1.0   // seconds since the gate was passed; < 0 when idle
-    // the black hole: the time in it (-1: none), the exit flash, the hole's id, where he went in and where he comes out, and the start of the
-    // way through (where he was and how he ran as the pull took him: the way is a smooth curve from there to the exit hole)
+    // the black hole: the time in it (-1: none), the exit flash, the hole's id, where he went in and where he comes out, and his pace as it
+    // took him (stepWarpWay never carries him slower than near it)
     var warp = -1.0; var warpOut = -1.0; var warpHole = ""; var warpFrom = Point(0.0, 0.0); var warpTo = Point(0.0, 0.0)
-    var warpX0 = 0.0; var warpZ0 = 0.0; var warpH0 = 0.0; var warpV0 = 0.0; var warpSlide = 0.0; var warpStuck = 0.0; var warpLag = 0.0; var warpThrough = false
+    var warpV0 = 0.0; var warpAim = 0.0
     var universe = 0; var universeAt = 0.0
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
@@ -986,7 +917,7 @@ class Simulation {
         threat = 0.0; cleared.clear(); clearedAt.clear()
         surviveTime = -1.0; surviveDay = false; lastGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0); warpTo = Point(0.0, 0.0)
-        warpX0 = 0.0; warpZ0 = 0.0; warpH0 = 0.0; warpV0 = 0.0; warpSlide = 0.0; warpStuck = 0.0; warpLag = 0.0; warpThrough = false
+        warpV0 = 0.0; warpAim = 0.0
         universe = 0; universeAt = 0.0
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
@@ -1071,8 +1002,7 @@ fun runnerInsideTrunk(s: Simulation): Boolean {
 
 fun collide(s: Simulation, tree: Tree): Boolean {
     if (s.phase != Phase.RUNNING) return false
-    if (s.powerUp == PowerUpType.GHOST) return false
-    val inHole = s.warp >= 0 || s.warpOut >= 0   // in a black hole (and its exit flash) a trunk still stops him, but it is not a hit (4.1.1)
+    if (s.powerUp == PowerUpType.GHOST || s.warp >= 0 || s.warpOut >= 0) return false   // no hits inside the hole or in its exit flash: he goes through the wood
     if (s.cleared.contains(tree.id)) return false
     val dx = s.x - tree.x; val dz = s.z - tree.z
     val (radiusX, radiusZ) = tree.collisionRadii
@@ -1100,7 +1030,7 @@ fun collide(s: Simulation, tree: Tree): Boolean {
     val impulse = 1.25
     s.pushX += rightX * side * impulse
     s.pushZ += rightZ * side * impulse
-    if (inHole || s.cooldown > 0 || s.lastTree == tree.id) return false
+    if (s.cooldown > 0 || s.lastTree == tree.id) return false
     s.hits++
     s.cooldown = 0.9
     s.lastTree = tree.id
@@ -1257,8 +1187,8 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     if (count <= 0) return
     val sub = dt / count
     if (s.powerUp == PowerUpType.SHOCKWAVE) sweepShockwave(s)
-    // in a black hole: carried along the way to the exit hole, no steering; a trunk stops him but is no hit (stepWarpWay); the clock runs above
-    if (s.warp >= 0) for (i in 0 until count) { if (s.phase == Phase.RUNNING) stepWarpWay(s, s.warp - dt + (i + 1) * sub, sub) }
+    // in a black hole: tossed about, steering against it, drawn to the exit hole, through the wood (stepWarpWay); the clock runs above
+    if (s.warp >= 0) for (i in 0 until count) { if (s.phase == Phase.RUNNING) stepWarpWay(s, s.warp - dt + (i + 1) * sub, sub, steering, turnRate) }
     else for (i in 0 until count) {
         if (s.phase != Phase.RUNNING) break
         val speed = min(level.maxSpeed, level.startSpeed + s.distance / level.accel) *

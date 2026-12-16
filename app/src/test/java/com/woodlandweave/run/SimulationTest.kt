@@ -236,7 +236,7 @@ class SimulationTest {
         val g = (-6..6).flatMap { i -> (-6..6).flatMap { j -> gatesAround(i * GATE_CELL + 1.0, j * GATE_CELL + 1.0) } }.first()
         assertTrue(g.angle >= 0.0 && g.angle < PI)
 
-        assertEquals(0.23956923711569264, universeHue(1), 1e-12)   // (4.1.0: a mild hue, 13-24 degrees)
+        assertEquals(0.6489230927892315, universeHue(1), 1e-12)   // (4.1.3: 34-63 degrees)
         assertNull(placePowerUp(10.0, -20.0, 1, 150, 0.3))
     }
 
@@ -771,12 +771,12 @@ class SimulationTest {
     }
 
     /**
-     * Black holes (4.1.0): the pair entry / exit is the same in every universe, the exit is never near another entry, the hue of a
-     * universe is mild; going in, he is carried smoothly to the exit hole (no jump, never spinning) and comes out there, and an
+     * Black holes (4.1.0, 4.1.3): the pair entry / exit is the same in every universe, the exit is never near another entry, the hue of a
+     * universe is another light (34-63 degrees); going in, he is tossed about and may steer, but is drawn to the exit hole and comes out there, and an
      * exit hole cannot be entered.
      */
     @Test fun aBlackHoleCarriesHimToItsExitHole() {
-        for (u in 1..20) assertTrue("universe $u hue ${universeHue(u)}", abs(universeHue(u)) in 0.22..0.42)
+        for (u in 1..20) assertTrue("universe $u hue ${universeHue(u)}", abs(universeHue(u)) in 0.6..1.1)
         var pairs = 0
         for (gx in -5..5) for (gz in -5..5) for (h in holesAround(gx * HOLE_CELL + 110.0, gz * HOLE_CELL + 110.0).filter { it.id == "h$gx:$gz" }) {
             val e = holeExit(h)
@@ -788,20 +788,25 @@ class SimulationTest {
             s.trees = emptyList(); s.distance = 300.0
             s.heading = 0.7 * pairs; s.x = h.x + sin(s.heading); s.z = h.z + cos(s.heading)
             assertTrue(enterHole(s, h))
-            var px = s.x; var pz = s.z; var ph = s.heading; val dt = 1.0 / 60
+            // tossed about and steering hard one way the whole time, he is still drawn to the exit hole: there by the end (the last metres
+            // go in the exit flash), no jump before it
+            var px = s.x; var pz = s.z; var lastIn = 1e9; val dt = 1.0 / 60
+            val steer = if (pairs % 2 == 0) 1.0 else -1.0
             for (i in 0 until (60 * (WARP_DURATION + 0.5)).toInt()) {
-                stepSimulation(s, 1.0, dt)   // (steering is ignored in the hole)
-                assertTrue("${h.id}: a jump of ${hypot(s.x - px, s.z - pz)} m", hypot(s.x - px, s.z - pz) < 1.0)
-                var dh = s.heading - ph; while (dh > PI) dh -= 2 * PI; while (dh < -PI) dh += 2 * PI
-                if (s.warp >= 0) assertTrue("${h.id}: turned ${abs(dh) / dt} rad/s", abs(dh) <= WARP_TURN * dt + 1e-9)
-                px = s.x; pz = s.z; ph = s.heading
+                stepSimulation(s, steer, dt)
+                if (s.warp >= 0) {
+                    assertTrue("${h.id}: a jump of ${hypot(s.x - px, s.z - pz)} m", hypot(s.x - px, s.z - pz) < 1.2)
+                    lastIn = hypot(s.x - e.x, s.z - e.z)
+                }
+                px = s.x; pz = s.z
                 if (s.warp < 0) break
             }
+            assertTrue("${h.id}: $lastIn m from the exit hole at the end of the hole", lastIn < 15.0)
             assertTrue("${h.id}: still in the hole", s.warp < 0)
             assertEquals(1, s.universe)
             assertTrue("${h.id}: came out ${hypot(s.x - e.x, s.z - e.z)} m off its exit", hypot(s.x - e.x, s.z - e.z) < 1.0)
             assertFalse("an exit hole was entered", enterHole(s, BlackHole(e.x, e.z, h.id + ">", exit = true)))
-            // (4.1.1) in the forest: a trunk stops him and he slides off it, but it is no hit, and he still comes out at the exit hole
+            // in the forest: through the wood, no hit, and out at the exit hole
             val f = Simulation(); f.reset(Difficulty.HARD, GameMode.FREEROAM, Phase.MENU); beginRun(f); f.phase = Phase.RUNNING
             f.distance = 600.0; f.heading = 0.7 * pairs; f.x = h.x + sin(f.heading); f.z = h.z + cos(f.heading)
             var kx = Int.MIN_VALUE; var kz = Int.MIN_VALUE

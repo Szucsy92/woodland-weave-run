@@ -148,7 +148,7 @@ class EffectsModel {
         if (gate != null) { out.gate[0] = gate[0]; out.gate[1] = gate[1]; out.gate[2] = gate[2]; out.gate[3] = gate[3]; out.gateSx = gate[4] }
         else { out.gate[0] = .5f; out.gate[1] = .5f; out.gate[2] = .1f; out.gate[3] = 0f; out.gateSx = 1f }
 
-        val hueTarget = universeHue(s.universe) + warp * sin(clock * 1.4) * .2   // (4.1.0: the sway in the hole .2, was .7: a whole other colour)
+        val hueTarget = universeHue(s.universe) + warp * sin(clock * 1.4) * .7   // (the colour sway in the hole, as before 4.1.0)
         hueNow += (hueTarget - hueNow) * min(1.0, delta * 1.8)
 
         val shock = s.powerUp == PowerUpType.SHOCKWAVE

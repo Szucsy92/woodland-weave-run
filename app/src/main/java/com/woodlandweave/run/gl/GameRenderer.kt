@@ -50,7 +50,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val IDLE_AFTER_S = 0.35
         const val IDLE_FRAME_NS = 33_333_333L
         const val FRAME_NS = 16_666_667L
-        private const val HOLE_N = 32   // the points round the day gate's hole (holeBox)
+        private const val HOLE_N = 32
+        private const val HOLE_EXIT_HIDE = 7.0   // (m) an exit hole closer than this is not drawn: he has just come out of it   // the points round the day gate's hole (holeBox)
         const val MAX_PROPS = (SHADOW_RADIUS * 2 + 1) * (SHADOW_RADIUS * 2 + 1)
         const val GROUND_STEP = 200f / 112f
         const val K_TRUNK = 0; const val K_SHADOW = 1; const val K_ROOT = 2; const val K_BRANCH = 3
@@ -1059,7 +1060,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun holeScreen(s: Simulation, cam: CameraPose): FloatArray? {
         if (s.mode != GameMode.FREEROAM || s.warp >= 0) return null
         var best: BlackHole? = null; var bestD = 90.0
-        for (h in portalsAround(s.x, s.z)) {
+        for (h in holesAround(s.x, s.z)) {   // (the lens pull only round an entry; an exit pulls nothing)
             val d = hypot(h.x - cam.ex, h.z - cam.ez)
             if (d < bestD) { best = h; bestD = d }
         }
@@ -1528,12 +1529,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** The black holes: a plain black body and a tilted accretion veil (three faint glows turning slowly), exactly as before. */
     private fun drawBlackHoles(s: Simulation) {
-        if (s.mode != GameMode.FREEROAM || !Gallery.shows("holes")) return
+        if (s.mode != GameMode.FREEROAM || s.warp >= 0 || !Gallery.shows("holes")) return   // (in the hole: none drawn, as before 4.1.0)
         val t = s.elapsed
         var i = 0
-        // entries and exits; in the hole too (4.1.0): the exit hole he is carried to is drawn the whole way, however far
+        // entries and exits (4.1.0); the exit he has just come out of is left out until he is clear of it (he stands in its black body)
         for (h in portalsAround(s.x, s.z)) {
-            if (hypot(h.x - s.x, h.z - s.z) >= HOLE_SEE && !(s.warp >= 0 && h.exit && h.x == s.warpTo.x && h.z == s.warpTo.z)) continue
+            val d = hypot(h.x - s.x, h.z - s.z)
+            if (d >= HOLE_SEE || (h.exit && d < HOLE_EXIT_HIDE)) continue
             if (i >= Visuals.BlackHole.MAX_VISIBLE) break
             val y = groundHeight(h.x, h.z) + HOLE_HEIGHT + sin(t * .6 + i) * Visuals.BlackHole.BOB
             if (Visuals.BlackHole.BODY) {
@@ -2253,8 +2255,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (s.mode != GameMode.FREEROAM) return
         var hi = 0
         for (h in portalsAround(s.x, s.z)) {
-            if (hypot(h.x - s.x, h.z - s.z) >= HOLE_SEE && !(s.warp >= 0 && h.exit && h.x == s.warpTo.x && h.z == s.warpTo.z)) continue
-            if (hi >= Visuals.BlackHole.MAX_VISIBLE) break
+            val d = hypot(h.x - s.x, h.z - s.z)
+            if (d >= HOLE_SEE || (h.exit && d < HOLE_EXIT_HIDE)) continue
+            if (hi >= Visuals.BlackHole.MAX_VISIBLE || s.warp >= 0) break
             val hy = groundHeight(h.x, h.z) + HOLE_HEIGHT + sin(t * .6 + hi) * Visuals.BlackHole.BOB
             bHoleGlow.add(h.x, hy, h.z, 22.0, 22.0, Palette.purple, .3)
             for (k in 0 until 9) {

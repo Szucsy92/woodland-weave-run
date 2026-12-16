@@ -27,7 +27,7 @@ bright orb you chase has a mind of its own: it weaves round the trunks, flees wh
 - **Classic:** run, dodge the trunks, see how far you get. *(Claustrophobia: the sky is still up there somewhere, but the walls lean closer.)*
 - **Follow:** a living light runs ahead of you through the trees. Keep it in sight, and see what it does when you get close. *(Ouroboros: follow it far enough and you find it was following you.)*
 - **Survive:** the lights die, and something comes for you in the dark. Keep running. *(Doppelgänger: something behind you keeps your pace, and perhaps your face.)*
-- **Free roam:** no rules; wander, and find the secrets, gates and black holes the forest keeps. A black hole comes in pairs: run into the entry and the pull carries you through the forest, in about 10 s, to its exit hole 170–280 m off, which you see ahead the whole way (a trunk still stops you and you slide off it, but it is no hit), and you run on out of it into the next universe (a mildly different hue; the power-ups keep their colours). *(Paradox: you can see it standing right there, and it could not possibly be.)*
+- **Free roam:** no rules; wander, and find the secrets, gates and black holes the forest keeps. A black hole comes in pairs: run into the entry and for about 10 s it tosses you left and right (you can steer against it a little), through the trees, while it draws you to its exit hole 170–280 m off, and you run on out of it into the next universe (another light: the hue turned 34-63 degrees; the power-ups keep their colours). *(Paradox: you can see it standing right there, and it could not possibly be.)*
 
 It runs fully native and offline, and adapts its effects to your phone, so it stays smooth on a modest one.
 
@@ -93,7 +93,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 4.1.2); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 4.1.4); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The only network use is the in-app
 update check and download from this game's own GitHub releases.
