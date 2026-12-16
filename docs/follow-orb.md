@@ -59,6 +59,13 @@ plane (0.1 m) never cuts it open.
 Not while he has the Ghost orb: then the eye goes through the trunk with him (the push threw the view aside and read as a bounce); the push fades back
 in with the effect (`ghostK`), so there is no jump when it runs out.
 
+## Its colour (developer settings, 4.2.0)
+Settings -> tap the version five times -> Developer settings -> **Follow orb / Colour**: one slider over the colour scale itself
+(`ui/OrbColour.kt`): from the orb's own red (0xff1a10, the left end and the default) round the whole wheel (orange, yellow, green, cyan,
+blue, purple, pink) back to red at 90 %, then on to pure white. Beside it a small lit orb shows the result live while dragging; the game
+draws the orb (its glass, halo and light) with it from the next frame (`Palette.setFollowOrb`, read live). Its ripples (lemon) and black ink
+stay. Kept as `dev2_followcolour` (0-100 %); "Reset to default" sets it back to red.
+
 ## Run log (developer settings)
 Off by default. Settings -> tap the version five times -> Developer settings -> **Run log** On; then *Save .txt* / *Clear*. While it is off nothing is
 sampled or written (`RunTrace.enabled`). The format is in `run-log.md`; it records the orb and the runner's own way (`me`, `w`, `tr`).

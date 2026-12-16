@@ -31,7 +31,10 @@ private fun fxIn(v: Float?): Float = min(v ?: FX_NEUTRAL, FX_MAX)
 /** The built-in occurrence of the day gates, in percent (like every other rate: 100 = as designed). */
 const val DEFAULT_DAY_GATES = 100f
 
-/** Developer tab: how often each thing occurs, in percent of the built-in rate (100 = as designed, 0 = never). */
+/**
+ * Developer tab: how often each thing occurs, in percent of the built-in rate (100 = as designed, 0 = never), and the Follow orb's colour
+ * ([followColour]: where it is on the colour scale, 0..100 %, see ui.OrbColour; 0 = its own red).
+ */
 data class DevTuning(
     val freezer: Float = 100f,
     val ghost: Float = 100f,
@@ -41,6 +44,7 @@ data class DevTuning(
     val surviveGates: Float = 100f,
     val blackHoles: Float = 100f,
     val secrets: Float = 100f,
+    val followColour: Float = 0f,
 )
 
 data class Settings(
@@ -126,6 +130,7 @@ class SettingsRepo(private val context: Context) {
                 freezer = p[devKey("freezer")] ?: 100f, ghost = p[devKey("ghost")] ?: 100f,
                 shockwave = p[devKey("shockwave")] ?: 100f, boost = p[devKey("boost")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
                 blackHoles = p[devKey("blackholes")] ?: 100f, secrets = p[devKey("secrets")] ?: 100f,
+                followColour = (p[devKey("followcolour")] ?: 0f).coerceIn(0f, 100f),
             ),
             best = p[K.best] ?: 0,
             last = p[K.last] ?: 0,

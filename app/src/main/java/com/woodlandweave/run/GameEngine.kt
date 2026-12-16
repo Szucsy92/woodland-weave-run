@@ -18,6 +18,8 @@ import com.woodlandweave.run.data.SettingsRepo
 import com.woodlandweave.run.diag.RunLog
 import com.woodlandweave.run.diag.RunTrace
 import com.woodlandweave.run.gl.GlassState
+import com.woodlandweave.run.gl.Palette
+import com.woodlandweave.run.ui.OrbColour
 import com.woodlandweave.run.input.TouchHold
 import com.woodlandweave.run.input.TouchSteer
 import com.woodlandweave.run.input.touchTarget
@@ -170,7 +172,9 @@ class GameEngine(
         audio.setChristmas(next.christmas)
         // Developer rates: applied at once, and the gates / holes / relics around the runner are generated again with them.
         val d = next.dev
-        if (d != prev.dev) {
+        // the Follow orb's colour (developer settings): drawn with it from the next frame, nothing else is generated again
+        Palette.setFollowOrb(OrbColour.rgb(d.followColour / 100f))
+        if (d.copy(followColour = 0f) != prev.dev.copy(followColour = 0f)) {
             Tuning.freezer = d.freezer / 100.0; Tuning.ghost = d.ghost / 100.0; Tuning.shockwave = d.shockwave / 100.0; Tuning.boost = d.boost / 100.0
             Tuning.dayGates = d.dayGates / 100.0; Tuning.surviveGates = d.surviveGates / 100.0
             Tuning.blackHoles = d.blackHoles / 100.0; Tuning.secrets = d.secrets / 100.0

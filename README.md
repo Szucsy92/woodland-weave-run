@@ -93,7 +93,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 4.1.9); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 4.2.0); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The only network use is the in-app
 update check and download from this game's own GitHub releases.
@@ -160,7 +160,8 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `SimulationTest` | The deterministic world (hash, terrain, forest, secrets, gates, holes) and the run rules (hits, pause / exit, day-gate dive, power-up rate, levels, Boost, catches, the Follow intro). |
 | `FollowBehaviorTest` | The Follow orb in play on all levels with a steering bot: never lost, never run past, never in a trunk, keeps its distance, winds, escapes, dashes between trunks, the run off after a catch. |
 | `GhostPowerUpTest` | The Ghost power-up and the orbs' x-ray through the wood. |
-| `OrbDrawTest`, `OrbDroneTest` | The drawn orb's smoothing; the orb's drone. |
+| `OrbDrawTest`, `OrbDroneTest`, `OrbColourTest` | The drawn orb's smoothing; the orb's drone; its colour scale (developer settings). |
+| `DazeTest` | The dazed sound of a hit: the curves, the reverb, no click. |
 | `RunLogTest` | The run diary (lines, events, cap, build and date-time). |
 | `BoostFxTest`, `FxSliderTest` | The Boost screen effect; the developer effect sliders. |
 | `MeshesTest`, `GalleryTest` | The trees' geometry; the element viewer. |
