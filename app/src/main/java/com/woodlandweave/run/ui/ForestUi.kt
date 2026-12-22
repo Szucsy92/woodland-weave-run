@@ -79,7 +79,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.woodlandweave.run.GameEngine
 import com.woodlandweave.run.UiState
+import com.woodlandweave.run.RaceHud
 import com.woodlandweave.run.data.DEFAULT_DAY_GATES
+import com.woodlandweave.run.data.DEFAULT_RACE_FOG
+import com.woodlandweave.run.data.DEFAULT_FOREST_FOG
 import com.woodlandweave.run.data.Settings
 import com.woodlandweave.run.gl.FX_MAX
 import com.woodlandweave.run.gl.FX_MIN
@@ -91,7 +94,14 @@ import com.woodlandweave.run.input.TOUCH_ANCHOR_SLACK
 import com.woodlandweave.run.input.TOUCH_FULL_DRAG_DP
 import com.woodlandweave.run.input.TouchFinger
 import com.woodlandweave.run.input.TouchHold
+import com.woodlandweave.run.net.FriendUi
+import com.woodlandweave.run.net.NetUi
+import com.woodlandweave.run.net.RaceNet
+import com.woodlandweave.run.net.RaceRules
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import com.woodlandweave.run.sim.*
+import com.woodlandweave.run.world.CourseCatalog
 import com.woodlandweave.run.update.UpdateController
 import com.woodlandweave.run.update.UpdateState
 import com.woodlandweave.run.update.describeUpdateEvent
@@ -117,6 +127,9 @@ class Actions(
     val setSound: (Boolean) -> Unit,
     val setMusic: (Boolean) -> Unit,
     val setHaptics: (Boolean) -> Unit,
+    val setRaceTimeOfDay: (Float) -> Unit,
+    val setOrbColour: (Int) -> Unit,
+    val setCameraView: (CameraView) -> Unit,
     val setTreeSway: (Boolean) -> Unit,
     val setTouch: (Boolean) -> Unit,
     val setAnyOrientation: (Boolean) -> Unit,
@@ -141,6 +154,9 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
     val ui by engine.ui.collectAsState()
     val density = LocalDensity.current.density
     var settingsOpen by remember { mutableStateOf(false) }
+    var multiOpen by remember { mutableStateOf(false) }
+    val net = engine.net
+    val netUi by (net?.ui ?: NoNet).collectAsState()
     var fxDrag by remember { mutableStateOf<FxDrag?>(null) }
     val settingsNow by rememberUpdatedState(settingsOpen)
     val uiNow by rememberUpdatedState(ui)
@@ -154,6 +170,8 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
         when {
             ui.gallery != null -> engine.galleryOpen(null)
             settingsOpen -> settingsOpen = false
+            multiOpen -> multiOpen = false
+            running && ui.race?.net == true -> engine.exitToMenu()
             running && ui.pause == PauseState.NONE -> engine.pause()
             paused -> engine.resume()
             else -> actions.finish()
@@ -180,7 +198,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                         // A run starts only from a real tap beside the panel: not from the strip above or below it, nor the screen edges (the status bar,
                         // the navigation bar and the back gesture live there), and not from a swipe or a long press.
                         val dp = density
-                        val inStartZone = startTapZone(down.position.x, down.position.y, size.width.toFloat(), size.height.toFloat(), dp)
+                        val inStartZone = startTapZone(down.position.x, down.position.y, size.width.toFloat(), size.height.toFloat(), dp, uiNow.settings.mode.pod)
                         val downAt = down.uptimeMillis
                         var slop = false
                         var upAt = downAt
@@ -193,7 +211,10 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                                 engine.touch = (-dx / 90f).coerceIn(-1f, 1f).toDouble()
                             } else if (uiNow.pause == PauseState.NONE) {
                                 val f = fingers.values.lastOrNull()
-                                engine.touchHold = f?.let { TouchHold(it.side, it.dragDp(dp), it.since) }
+                                // in the pod race the side a finger is on is the pedal (right: accelerator, left: brake), not a lean: it only steers by its drag
+                                engine.touchHold = f?.let { TouchHold(if (engine.sim.mode.pod) 0 else it.side, it.dragDp(dp), it.since) }
+                                engine.throttle = fingers.values.any { it.side > 0 }
+                                engine.brake = fingers.values.any { it.side < 0 }
                             }
                         }
                         touchDown(down)
@@ -214,6 +235,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                             apply(c.position.x)
                         }
                         engine.touchHold = null
+                        engine.throttle = false; engine.brake = false
                         engine.touch = 0.0
                         if (look && inStartZone && !slop && upAt - downAt <= 450L && !moved && uiNow.phase.let { it == Phase.MENU || it == Phase.FALLEN } && uiNow.pause == PauseState.NONE && !settingsNow) engine.start()
                     }
@@ -225,17 +247,22 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             if (power != null) PowerFrame(power, active = ui.power != null)
 
             // (the settings panel reaches up to where the HUD is: with it open the HUD is not shown, so the two never overlap)
-            if (!inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING)) Hud(ui)
-            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW) OrbCompass(engine)
-            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE) PauseButton(hits = ui.hits, onClick = engine::pause)
-            val panel = when { inGallery -> null; settingsOpen -> PanelKind.SETTINGS; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
+            if (!inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING)) { val r = ui.race; if (r != null) RaceHudView(r) else Hud(ui) }
+            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW && ui.race == null) OrbCompass(engine)
+            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true) PauseButton(hits = ui.hits, onClick = engine::pause)
+            // (a race with friends: no pause; the back button leaves it)
+            if (!inGallery && running && ui.race?.net == true) LeaveButton(onClick = engine::exitToMenu)
+            val panel = when { inGallery -> null; settingsOpen -> PanelKind.SETTINGS; menu && multiOpen && net != null -> PanelKind.MULTI; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
             PanelHost(
                 panel, ui, actions, updates, fxDrag, { fxDrag = it },
-                onSettings = { settingsOpen = true }, onCloseSettings = { settingsOpen = false },
+                onSettings = { settingsOpen = true }, onCloseSettings = { settingsOpen = false; multiOpen = false },
+                net = net, netUi = netUi, onMulti = { multiOpen = true }, onCourse = engine::showCourse,
                 onResume = engine::resume, onExit = { settingsOpen = false; engine.exitToMenu() },
             )
-            // The riddle in the bottom left corner: only while the menu is what the player sees (not in the settings, not in the gallery).
-            MenuRiddle(show = menu && !settingsOpen && !inGallery, starting = ui.phase == Phase.AWAKENING)
+            // The riddle in the bottom left corner: only while the menu is what the player sees (not in the settings, not in the gallery, and not beside the Racer's wide panel).
+            MenuRiddle(show = menu && !settingsOpen && !inGallery && !s.mode.pod && ui.race == null, starting = ui.phase == Phase.AWAKENING)
+            // an invite from a friend, and the moment a race with friends starts: over everything but a running race
+            if (net != null && !inGallery && !running) { InviteCard(netUi, net); StartsIn(netUi) }
             FxReadout(fxDrag)
             ui.gallery?.let { GalleryOverlay(engine, it) { engine.galleryOpen(null) } }
         }
@@ -245,11 +272,12 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
 
 /**
  * Where a tap may start a run: beside the centred panel (so not the strip above and below it), clear of the screen edges (back gesture) and of the top and
- * bottom 15% (status bar, navigation bar, their swipes). [density] converts the dp margins.
+ * bottom 15% (status bar, navigation bar, their swipes). [density] converts the dp margins. In the [racer]'s menu the panel is nearly as wide as the screen:
+ * there a tap anywhere between those margins starts the race (a button or a swipe on the panel has taken its own touch already).
  */
-internal fun startTapZone(x: Float, y: Float, w: Float, h: Float, density: Float): Boolean {
+internal fun startTapZone(x: Float, y: Float, w: Float, h: Float, density: Float, racer: Boolean = false): Boolean {
     val centre = w / 2f; val halfPanel = (176f + 14f) * density; val edge = 24f * density
-    return (x < centre - halfPanel || x > centre + halfPanel) && x > edge && x < w - edge && y > h * 0.15f && y < h * 0.85f
+    return (racer || x < centre - halfPanel || x > centre + halfPanel) && x > edge && x < w - edge && y > h * 0.15f && y < h * 0.85f
 }
 
 // ---- glass pieces ------------------------------------------------------------------------------
@@ -309,7 +337,10 @@ private fun FxReadout(drag: FxDrag?) {
 /** What the player is dragging in the graphics fine-tuning right now. */
 private data class FxDrag(val label: String, val value: Float)
 
-private enum class PanelKind { MENU, PAUSE, SETTINGS }
+private enum class PanelKind { MENU, PAUSE, SETTINGS, MULTI }
+
+/** (no multiplayer: an empty state to show) */
+private val NoNet = kotlinx.coroutines.flow.MutableStateFlow(NetUi())
 
 /**
  * One card for the menu, the pause menu and the settings. Switching between them morphs the card (its size glides to
@@ -319,6 +350,7 @@ private enum class PanelKind { MENU, PAUSE, SETTINGS }
 private fun PanelHost(
     kind: PanelKind?, ui: UiState, a: Actions, updates: UpdateController, fxDrag: FxDrag?, onFxDrag: (FxDrag?) -> Unit,
     onSettings: () -> Unit, onCloseSettings: () -> Unit, onResume: () -> Unit, onExit: () -> Unit,
+    net: RaceNet?, netUi: NetUi, onMulti: () -> Unit, onCourse: (Int) -> Unit,
 ) {
     val ease = CubicBezierEasing(.25f, .1f, .25f, 1f)
     val arrive = remember { Animatable(0f) }
@@ -333,13 +365,13 @@ private fun PanelHost(
     val dim by animateFloatAsState(if (fxDrag != null && kind == PanelKind.SETTINGS) .07f else 1f, tween(if (fxDrag != null) 140 else 380, easing = FastOutSlowInEasing), label = "dim")
     Box(
         Modifier.fillMaxSize().safeDrawingPadding().padding(18.dp)
-            .then(if (kind == PanelKind.SETTINGS) Modifier.clickable(indication = null, interactionSource = noRipple, onClick = onCloseSettings) else Modifier),
+            .then(if (kind == PanelKind.SETTINGS || kind == PanelKind.MULTI) Modifier.clickable(indication = null, interactionSource = noRipple, onClick = onCloseSettings) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Glass(
             arrive.value * dim,
             // Taps inside the settings must not reach the "tap outside to close" layer.
-            if (target == PanelKind.SETTINGS) Modifier.clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {} else Modifier,
+            if (target == PanelKind.SETTINGS || target == PanelKind.MULTI) Modifier.clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {} else Modifier,
         ) {
             AnimatedContent(
                 targetState = target,
@@ -352,7 +384,8 @@ private fun PanelHost(
                 val blurRadius by transition.animateDp(label = "blur", transitionSpec = { tween(320) }) { if (it == EnterExitState.Visible) 0.dp else 14.dp }
                 Box(Modifier.blur(blurRadius, BlurredEdgeTreatment.Unbounded)) {
                     when (k) {
-                        PanelKind.MENU -> MenuContent(ui, a, updates, onSettings)
+                        PanelKind.MENU -> MenuContent(ui, a, updates, onSettings, onMulti = if (net != null) onMulti else null, onCourse = onCourse)
+                        PanelKind.MULTI -> if (net != null) MultiContent(netUi, net, ui.settings.difficulty, ui.settings.mode == GameMode.RIDE, onCloseSettings)
                         PanelKind.PAUSE -> PauseContent(onResume, onSettings, onExit)
                         PanelKind.SETTINGS -> SettingsContent(ui, a, onCloseSettings, onFxDrag)
                     }
@@ -655,9 +688,10 @@ private fun DrawScope.frameGlow(c: Color, d: Float) {
 }
 
 @Composable
-private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit) {
+private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit, onMulti: (() -> Unit)?, onCourse: (Int) -> Unit) {
     val s = ui.settings
-    // Wide enough for the four game modes side by side (it was 264.dp for three).
+    if (s.mode.pod) { RacerContent(ui, a, updates, onSettings, onMulti, onCourse); return }   // the Racer tab: Weave Racer's own menu
+    // As wide as it was for four: the fifth tab still has 67 dp, and the riddle and the tap zone beside the panel keep their room.
     Column(Modifier.widthIn(max = 344.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Title(if (ui.phase == Phase.FALLEN) "tap and run again!" else "tap and run!") }
@@ -670,8 +704,8 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
         }
         UpdateBanner(updates)
         Spacer(Modifier.height(12.dp))
-        // The four game modes live here, right where a run starts.
-        Seg(listOf(GameMode.CLASSIC to "Classic", GameMode.SURVIVE to "Survive", GameMode.FOLLOW to "Follow", GameMode.FREEROAM to "Freeroam"), s.mode, a.setMode, fill = true)
+        // The game modes live here, right where a run starts; the last tab opens the Racer.
+        ModeTabs(s.mode, a.setMode)
         // One line about the mode picked: a new player cannot tell from the name alone what it is.
         Text(
             when (s.mode) {
@@ -679,13 +713,238 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
                 GameMode.SURVIVE -> "The lights die. Something comes for you in the dark."
                 GameMode.FOLLOW -> "A living light runs ahead. Keep it in sight."
                 GameMode.FREEROAM -> "No rules. Wander and find what the forest hides."
+                else -> ""
             },
             color = Muted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
         )
-        // The difficulty sits right under the modes: three buttons as wide as the four above (3/4 of the row), centred beneath them.
+        // The difficulty sits right under the modes: 3/4 of the row, centred beneath them.
         Spacer(Modifier.height(8.dp))
         Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 0.75f)
+    }
+}
+
+/** The tabs of the menu: the four running modes and the Racer. */
+@Composable
+private fun ModeTabs(mode: GameMode, onPick: (GameMode) -> Unit) = Seg(
+    listOf(GameMode.CLASSIC to "Classic", GameMode.SURVIVE to "Survive", GameMode.FOLLOW to "Follow", GameMode.FREEROAM to "Freeroam", GameMode.RACE to "Racer"),
+    if (mode.pod) GameMode.RACE else mode, onPick, fill = true,
+)
+
+/** The Racer tab: the whole menu of Weave Racer (the results, the difficulty, the multiplayer, the course cards), under the same tabs. */
+@Composable
+private fun RacerContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit, onMulti: (() -> Unit)?, onCourse: (Int) -> Unit) {
+    val s = ui.settings
+    // two columns, so it all fits the landscape screen with no scrolling
+    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // the title, the tabs and the settings in one row (a landscape phone has little height); one under the other where it is narrow
+        val title = if (ui.phase == Phase.FALLEN) "tap and race again!" else "tap and race!"
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 560.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Title(title) }
+                Box(Modifier.width(336.dp)) { ModeTabs(s.mode, a.setMode) }
+                IconBtn("⚙", onSettings)
+            } else Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Title(title) }
+                    IconBtn("⚙", onSettings)
+                }
+                Spacer(Modifier.height(6.dp))
+                ModeTabs(s.mode, a.setMode)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                val rh = ui.race
+                // after a race: where everyone came in; else the last race, the record and the fastest lap
+                if (rh != null && rh.finished && rh.board.size > 1) ResultBoard(rh.board)
+                else if (rh != null) {
+                    val last = if (rh.finished) rh.finishTime else if (s.raceLastMs > 0) s.raceLastMs / 1000.0 else -1.0
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TimeScore("Last", last, Modifier.weight(1f))
+                        TimeScore("Record", rh.recordTime, Modifier.weight(1f))
+                        if (rh.laps > 1) TimeScore("Best lap", rh.recordLap, Modifier.weight(1f))
+                    }
+                }
+                UpdateBanner(updates)
+                Spacer(Modifier.height(8.dp))
+                Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 1f)
+                Text(
+                    "Swipe to choose a course. Three computer orbs race against you. Tap anywhere else to start.",
+                    color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
+                )
+                if (onMulti != null) Pill("Multiplayer  ›", on = true, onClick = onMulti)
+            }
+            CourseCarousel(Modifier.weight(1.15f), onCourse)   // the courses as cards: the one on show is raced
+        }
+    }
+}
+
+/** The result of a race: the places, the names, the times (or "racing…" / "out"). */
+@Composable
+private fun ResultBoard(board: List<Standing>) {
+    Column(Modifier.fillMaxWidth()) {
+        for (b in board) Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${b.place}.", color = Muted, fontSize = 13.sp, modifier = Modifier.width(26.dp))
+            Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(podColour(b.colour)))
+            Text(b.name, color = if (b.me) TextC else Muted, fontSize = 13.sp, fontWeight = if (b.me) FontWeight.Medium else FontWeight.Normal,
+                modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 1)
+            Text(if (b.out) "out" else if (b.finishTime < 0) "racing…" else raceClock(b.finishTime), color = TextC, fontSize = 13.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"))
+        }
+    }
+}
+
+/** An orb's colour on screen (0 until 5: ui.OrbChoice). */
+private fun podColour(k: Int): Color = Color(0xFF000000.toInt() or OrbChoice.rgb(k.mod(OrbChoice.COUNT)))
+
+/** The five colours an orb can have, as round swatches: the chosen one has a bright ring. */
+@Composable
+private fun OrbPicker(selected: Int, onPick: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (i in 0 until OrbChoice.COUNT) {
+            val on = i == selected
+            Box(
+                Modifier.size(30.dp).clip(RoundedCornerShape(15.dp)).background(podColour(i))
+                    .border(if (on) 2.dp else 1.dp, if (on) TextC else Edge, RoundedCornerShape(15.dp))
+                    .clickable { onPick(i) },
+            )
+        }
+    }
+}
+
+/** A one-line text field in the card's style. */
+@Composable
+private fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(modifier.heightIn(min = 34.dp).clip(shape).background(Color(0x14FFFFFF)).border(1.dp, Edge, shape).padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart) {
+        if (value.isEmpty()) Text(hint, color = Muted.copy(alpha = .6f), fontSize = 12.sp, maxLines = 1)
+        BasicTextField(value, onChange, singleLine = true, textStyle = TextStyle(color = TextC, fontSize = 12.sp), cursorBrush = SolidColor(TextC),
+            modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/**
+ * The multiplayer: your name, your link to share, adding a friend (paste their link or message), your friends (a green dot: online
+ * now), and an invite to the ones you tick, with the difficulty of the menu. While you host: who said yes or no, and Start / Cancel;
+ * having said yes: waiting for the host's start.
+ */
+@Composable
+private fun MultiContent(n: NetUi, net: RaceNet, difficulty: Difficulty, ride: Boolean, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var name by remember { mutableStateOf(n.name) }
+    var paste by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.widthIn(max = 344.dp).fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Title("multiplayer") }
+            IconBtn("✕", onClose)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Field(name, { name = it.take(20); net.setName(it) }, "Your name", Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Pill("Share my link", on = false) {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, net.shareMessage())
+                context.startActivity(android.content.Intent.createChooser(send, "Send your Racer link"))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Field(paste, { paste = it }, "Paste a friend's link or message", Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Pill("Add", on = false, enabled = paste.isNotBlank()) {
+                hint = if (net.addFriend(paste)) null else "There is no Weave Racer link or code in that"
+                if (hint == null) paste = ""
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (n.friends.isEmpty()) Text("No friends yet: send them your link, or add theirs.", color = Muted, fontSize = 11.sp)
+        Column(Modifier.heightIn(max = 150.dp).verticalScroll(rememberScrollState())) {
+            for (f in n.friends) FriendRow(f, f.code in picked, { picked = if (f.code in picked) picked - f.code else picked + f.code }) {
+                net.removeFriend(f.code); picked = picked - f.code
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        val host = n.hosting
+        when {
+            host != null -> {
+                Text("Invited: ${host.invited.joinToString()}", color = Muted, fontSize = 11.sp)
+                Text("Yes: ${host.accepted.joinToString().ifEmpty { "—" }}   No: ${host.declined.joinToString().ifEmpty { "—" }}", color = TextC, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Start now", on = true, enabled = host.canStart) { net.startRace() }
+                    Pill("Cancel", on = false) { net.cancel() }
+                }
+            }
+            n.waiting != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(n.waiting, color = TextC, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Pill("Cancel", on = false) { net.cancel() }
+            }
+            else -> Pill("${if (ride) "Ride together" else "Challenge"}${if (picked.isNotEmpty()) " (${picked.size})" else ""}  ·  ${difficulty.name.lowercase().replaceFirstChar { it.uppercase() }}", on = true, enabled = picked.isNotEmpty()) {
+                val track = CourseCatalog.norm(CoursePick.index)   // (the course on the card)
+                net.challenge(n.friends.filter { it.code in picked }.map { it.code }, RaceRules(CourseCatalog.specs[track].laps, difficulty.ordinal, if (ride) 0 else 1, track))
+            }
+        }
+        (hint ?: n.message)?.let { Text(it, color = Color(0xFFEAFF40), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }
+    }
+}
+
+/** One friend: online dot, name, ticked for the next invite, and a small cross to remove them. */
+@Composable
+private fun FriendRow(f: FriendUi, picked: Boolean, onPick: () -> Unit, onRemove: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (picked) Lit else Color.Transparent).clickable(onClick = onPick)
+        .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(if (f.online) Color(0xFF7DFF6A) else Color(0x55FFFFFF)))
+        Text(f.name, color = TextC, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1)
+        Text(if (picked) "✓" else "", color = TextC, fontSize = 13.sp, modifier = Modifier.width(20.dp))
+        Text("✕", color = Muted, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onRemove).padding(6.dp))
+    }
+}
+
+/** A friend's invite: who, and the race; Accept / Decline. */
+@Composable
+private fun InviteCard(n: NetUi, net: RaceNet) {
+    val v = n.incoming ?: return
+    val shape = RoundedCornerShape(10.dp)
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 344.dp).clip(shape).background(Color(0xE60E1420)).border(1.dp, ChipEdge, shape).padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            val diff = listOf("Easy", "Normal", "Hard").getOrElse(v.rules.difficulty) { "" }
+            Text(if (v.rules.course == 0) "${v.fromName} wants to ride with you" else "${v.fromName} challenges you", color = TextC, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(if (v.rules.course == 0) "a free ride together · $diff" else CourseCatalog.specs[CourseCatalog.norm(v.rules.track)].let { c -> "${c.name} · ${if (c.laps > 1) "${c.laps} laps" else "one long run"} · $diff" }, color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill("Accept", on = true) { net.answer(true) }
+                Pill("Decline", on = false) { net.answer(false) }
+            }
+        }
+    }
+}
+
+/** The race with friends is set: the seconds to its start, big in the middle. */
+@Composable
+private fun StartsIn(n: NetUi) {
+    val at = n.startsInMs ?: return
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(at) { while (true) { now = System.currentTimeMillis(); delay(100) } }
+    val left = ((at - now) / 1000.0).coerceAtLeast(0.0)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text("Race with friends starts in ${kotlin.math.ceil(left).toInt()}", color = TextC, fontSize = 22.sp, fontWeight = FontWeight.Light,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xB30E0E14)).padding(horizontal = 18.dp, vertical = 10.dp))
+    }
+}
+
+/** In a race with friends: a small "leave" in the corner where the pause button would be (a race with friends cannot be paused). */
+@Composable
+private fun LeaveButton(onClick: () -> Unit) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 12.dp, top = 6.dp)) {
+        Text("✕ leave", color = Muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.TopStart).alpha(.6f).clip(RoundedCornerShape(8.dp))
+            .border(1.dp, Edge, RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp))
     }
 }
 
@@ -836,6 +1095,59 @@ private fun Modifier.maskX(profile: (Float) -> Float): Modifier = this
     }
 
 @Composable
+private fun TimeScore(label: String, seconds: Double, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = Muted, fontSize = 10.sp)
+        Text(raceClock(seconds), color = TextC, fontSize = 20.sp, fontWeight = FontWeight.Light, style = TextStyle(fontFeatureSettings = "tnum"))
+    }
+}
+
+/**
+ * The Race mode's HUD: the lap (on a course of one long run: how much of it is done) and the race clock at the top, the last and best lap under it, the speed in big numbers at the bottom
+ * (lemon while boosting), the countdown in the middle (3, 2, 1, GO) and the finish time once over the line.
+ */
+@Composable
+private fun RaceHudView(r: RaceHud) {
+    val density = LocalDensity.current.density
+    val shadow = Shadow(Color(0x99030306), Offset(0f, density), 14f * density)
+    val big = TextStyle(shadow = shadow, fontFeatureSettings = "tnum")
+    val small = TextStyle(shadow = shadow)
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = 4.dp, bottom = 10.dp)) {
+        if (!r.ride) Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(if (r.laps > 1) "LAP ${r.lap}/${r.laps}" else "${r.done} %", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp, bottom = 4.dp), style = small)
+                Text(raceClock(r.time), color = TextC, fontSize = 26.sp, fontWeight = FontWeight.Light, letterSpacing = 1.04.sp, style = big)
+            }
+            if (r.lastLap > 0 && r.laps > 1) Text("last ${raceClock(r.lastLap)} · best ${raceClock(r.bestLap)}", color = Muted, fontSize = 11.sp, style = small)
+        }
+        // the place, and the others' order on the right (dot = their engine colour)
+        if (r.board.size > 1 && !r.ride) Column(Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 2.dp), horizontalAlignment = Alignment.End) {
+            Text("P${r.place}/${r.board.size}", color = TextC, fontSize = 24.sp, fontWeight = FontWeight.Light, style = big)
+            for (b in r.board.take(8)) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (b.out) "${b.name} · out" else b.name, color = if (b.me) TextC else Muted, fontSize = 11.sp, style = small, maxLines = 1,
+                    fontWeight = if (b.me) FontWeight.Medium else FontWeight.Normal)
+                Box(Modifier.padding(start = 6.dp).size(7.dp).clip(RoundedCornerShape(4.dp)).background(podColour(b.colour)))
+            }
+        }
+        Row(Modifier.align(Alignment.BottomCenter), verticalAlignment = Alignment.Bottom) {
+            Text("${r.kmh}", color = if (r.turbo) Color(0xFFEAFF40) else TextC, fontSize = 34.sp, fontWeight = FontWeight.Light, style = big)
+            Text("km/h", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp), style = small)
+        }
+        val centre = when {
+            r.finished -> "FINISH  ${raceClock(r.finishTime)}"
+            r.countdown > 0 -> "${r.countdown}"
+            r.time in 0.0..0.8 -> "GO!"
+            else -> null
+        }
+        if (centre != null) Text(centre, color = if (r.finished) Color(0xFFEAFF40) else TextC, fontSize = if (r.finished) 30.sp else 64.sp, fontWeight = FontWeight.Light,
+            modifier = Modifier.align(Alignment.Center), style = big)
+        // 1.8.0: the name of the course, under the countdown and the GO
+        if (!r.ride && (r.countdown > 0 || r.time in 0.0..2.5)) Text(RaceTrack.name.uppercase(), color = Muted, fontSize = 13.sp, letterSpacing = 3.sp,
+            modifier = Modifier.align(Alignment.Center).padding(top = 84.dp), style = small)
+    }
+}
+
+@Composable
 private fun Score(label: String, value: Int, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, color = Muted, fontSize = 10.sp)
@@ -887,6 +1199,9 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
             Column(Modifier.fillMaxWidth().animateContentSize(tween(320, easing = FastOutSlowInEasing))) {
                 TimeOfDayRow(s, a)                  // Forest: the time-of-day slider and Auto
                 GraphicsBlock(s, a, onFxDrag)
+                // the Racer's own two, only on its tab
+                if (s.mode.pod) SettingRow("Orb colour", "Others see it in a race with friends") { OrbPicker(s.orbColour, a.setOrbColour) }
+                if (s.mode.pod) SettingRow("Camera", "Race: where the eye is") { Seg(listOf(CameraView.WOODLAND to "Woodland", CameraView.NEAR to "Close", CameraView.CHASE to "Far"), s.cameraView, a.setCameraView) }
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
                 // Two switches (4.0.8): the sound effects and the forest music apart, so the game's sounds can stay while other music plays.
                 SettingRow("Audio") {
@@ -945,11 +1260,18 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         DevSlider("Secrets", s.dev.secrets) { a.setDev("secrets", it) }
         Text("Follow orb", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
         ColourSlider("Colour", s.dev.followColour) { a.setDev("followcolour", it) }
+        // How dense the air is: the running modes' forest (100% = as designed, less: one sees farther), and the Racer's courses (0% = clear)
+        Text("Fog", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+        DevSlider("Forest fog", s.dev.forestFog, max = 100f) { a.setDev("forestfog", it) }
+        DevSlider("Racer fog", s.dev.raceFog, max = 100f) { a.setDev("racefog", it) }
+        Text("Racer", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+        DevSlider("Trees", s.dev.raceTrees, max = 100f) { a.setDev("racetrees", it) }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text(
                 "Reset to default", color = Muted, fontSize = 11.sp,
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
                     for (k in listOf("freezer", "ghost", "shockwave", "boost", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
+                    a.setDev("forestfog", DEFAULT_FOREST_FOG); a.setDev("racefog", DEFAULT_RACE_FOG); a.setDev("racetrees", 100f)
                     a.setDev("daygates", DEFAULT_DAY_GATES)
                     a.setDev("followcolour", OrbColour.DEFAULT)
                 }.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -979,8 +1301,9 @@ private fun DevSlider(label: String, value: Float, max: Float = 300f, onChange: 
     var drag by remember { mutableStateOf<Float?>(null) }
     val v = (drag ?: value).coerceIn(0f, max)
     val third = 1f / 3f
-    fun toPos(x: Float) = if (x <= 100f) x / 100f * third else third + (x - 100f) / (max - 100f) * (1f - third)
-    fun toValue(p: Float) = if (p <= third) p / third * 100f else 100f + (p - third) / (1f - third) * (max - 100f)
+    // (up to 100 the slider is linear over its whole length, so the fog sliders reach both 0 and 100)
+    fun toPos(x: Float) = if (max <= 100f) x / max else if (x <= 100f) x / 100f * third else third + (x - 100f) / (max - 100f) * (1f - third)
+    fun toValue(p: Float) = if (max <= 100f) p * max else if (p <= third) p / third * 100f else 100f + (p - third) / (1f - third) * (max - 100f)
     Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = TextC, fontSize = 11.sp, modifier = Modifier.width(96.dp))
         Slider(
@@ -1146,11 +1469,12 @@ private fun TimeOfDayRow(s: Settings, a: Actions) {
             kotlinx.coroutines.delay(1000L)
         }
     }
-    val v = drag ?: if (auto) clockPos else s.timeOfDay
+    val racer = s.mode.pod   // (the Racer has an hour of its own)
+    val v = drag ?: if (auto) clockPos else if (racer) s.raceTimeOfDay else s.timeOfDay
     Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
         Spacer(Modifier.height(7.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Forest", color = TextC, fontSize = 13.sp)
+            Text(if (racer) "Courses" else "Forest", color = TextC, fontSize = 13.sp)
             Pill("Auto", auto) { a.setMood(ForestMood.AUTO) }
         }
         Slider(
@@ -1158,7 +1482,7 @@ private fun TimeOfDayRow(s: Settings, a: Actions) {
             onValueChange = {
                 drag = it
                 // Apply every pointer movement immediately so the rendered forest previews the exact position.
-                a.setTimeOfDay(it)
+                if (racer) a.setRaceTimeOfDay(it) else a.setTimeOfDay(it)
             },
             onValueChangeFinished = { drag = null },
             valueRange = 0f..1f, modifier = Modifier.fillMaxWidth(),

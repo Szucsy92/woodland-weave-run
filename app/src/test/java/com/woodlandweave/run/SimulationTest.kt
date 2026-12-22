@@ -31,6 +31,7 @@ class SimulationTest {
     }
 
     @Test fun groundHeightIsStable() {
+        Footing.none()   // (the bare formula of the wilds, whatever course a test before this one was on)
         assertEquals(0.0, groundHeight(0.0, 0.0), eps)
         assertEquals(0.10655377335063092, groundHeight(10.5, -3.2), 1e-12)
         assertEquals(0.16369486513153678, groundHeight(-47.3, 88.1), 1e-12)

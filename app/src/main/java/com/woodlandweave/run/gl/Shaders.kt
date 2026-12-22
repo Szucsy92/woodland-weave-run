@@ -5,17 +5,9 @@
  */
 package com.woodlandweave.run.gl
 
+
 object Shaders {
-    private const val GROUND_FN = """
-float gh(float x, float z) {
-  float w1 = sin(x * 0.11 + sin(z * 0.07) * 2.4) * cos(z * 0.09 + sin(x * 0.05) * 2.1);
-  float w2 = sin(z * 0.23 - sin(x * 0.16) * 1.8) * cos(x * 0.19 + sin(z * 0.12) * 1.4);
-  float w3 = sin((x + z) * 0.47 + sin(x * 0.3) * 1.2);
-  return (w1 * 1.15 + w2 * 0.55 + w3 * 0.35) * 0.3;
-}
-"""
-
-
+    /** A list of doubles as GLSL float literals ("1.0, 2.5"). */
     /**
      * The canopy as a light filter, a fixed property of the WORLD: a function of world position and the light direction only,
      * never of the camera, the heading, what is loaded or what the shadow map holds. Light and shadow are handled apart:
@@ -26,6 +18,7 @@ float gh(float x, float z) {
      * if the forest had been generated that way. Points above the canopy are never shaded by it.
      */
     private const val SUN_GAP_FN = """
+uniform float uBase;   // how high the land lies round the runner (m): heights over the ground are counted from there
 float canopyOpen(vec2 p) {
   float a = sin(p.x * 0.21 + sin(p.y * 0.13) * 1.7);
   float b = sin(p.y * 0.19 + sin(p.x * 0.15) * 1.5);
@@ -33,7 +26,8 @@ float canopyOpen(vec2 p) {
 }
 // Where the ray from p towards the light crosses the canopy layer: the field value there (1 = middle of an opening).
 float sunField(vec3 p, vec3 L) {
-  float t = max(15.0 - p.y, 0.0) / max(L.y, 0.12);
+  // (not held at the layer: the pattern runs on along the light, so on a hill the pools and the beams are as fixed in the world as in the level wood)
+  float t = (15.0 - p.y) / max(L.y, 0.12);
   return canopyOpen(p.xz + L.xz * t);
 }
 // Light pool profile of one opening: a bright core that fades smoothly outwards to nothing at the rim (no flat plateau).
@@ -44,11 +38,11 @@ vec2 sunPool(float field) {
   return vec2(core * core * (3.0 - 2.0 * core), halo * halo);
 }
 float sunGap(vec3 p, vec3 L, float lowest) {
-  float t = max(15.0 - p.y, 0.0) / max(L.y, 0.12);
+  float t = (15.0 - p.y) / max(L.y, 0.12);
   vec2 q = p.xz + L.xz * t;
   float opening = smoothstep(0.0, 0.65, canopyOpen(q));
   float passes = mix(lowest, 1.0, opening);
-  return mix(passes, 1.0, smoothstep(15.0, 23.0, p.y));
+  return mix(passes, 1.0, smoothstep(15.0, 23.0, p.y - uBase));
 }
 """
 
@@ -59,7 +53,7 @@ uniform vec3 uSway;   // x: sway of a tree top (metres); y, z unused
 vec4 placeVertex(mat4 m, vec3 p) {
   vec4 w = m * vec4(p, 1.0);
   if (uSway.x > 0.0) {
-    float h = smoothstep(1.5, 15.0, w.y);
+    float h = smoothstep(1.5, 15.0, w.y - m[3].y - 1.1);   // (over its own foot: a tree is anchored 1.1 m under the ground)
     float ph = uTime * 1.25 + w.x * 0.21 + w.z * 0.17;
     float gust = sin(ph) + 0.5 * sin(ph * 2.3 + 1.7) + 0.25 * sin(uTime * 0.37 + w.x * 0.05);
     w.xz += vec2(0.82, 0.57) * gust * uSway.x * h;
@@ -90,26 +84,6 @@ void main() {
 }
 """
 
-    val GROUND_VS = """#version 300 es
-layout(location=0) in vec2 aXZ;
-uniform mat4 uVP; uniform vec2 uOff;
-out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY;
-$GROUND_FN
-void main() {
-  vLY = 0.0;
-  vec2 w = aXZ + uOff;
-  float h = gh(w.x, w.y);
-  // Forward differences off the height already computed: 3 height evaluations per vertex instead of 5.
-  float e = 0.4;
-  float hx = gh(w.x + e, w.y) - h;
-  float hz = gh(w.x, w.y + e) - h;
-  vN = normalize(vec3(-hx / e, 1.0, -hz / e));
-  vW = vec3(w.x, h, w.y);
-  vUv = w / 4.5;
-  gl_Position = uVP * vec4(vW, 1.0);
-}
-"""
-
     /** The lit fragment shader; [litFs] adds the quality defines (Q_ENV, Q_SHADOW). */
     fun litFs(defines: String) = LIT_FS.replace("//DEFINES", defines)
 
@@ -127,10 +101,25 @@ uniform float uLampSoft;
 uniform float uAlpha, uMaps, uFogNear, uFogFar, uHemi, uLampI, uRedI, uNormalScale, uRough, uLights, uRed, uFogOn, uEncode, uMetal, uSnow;
 uniform int uMode;
 uniform vec2 uUvScale;
+uniform float uDim;   // how much of the sky's light does not get there (a pillar in a cave)
+uniform float uTreeVeil; uniform vec4 uLeaf;   // what the light finds in the leaves (rgb), and how much of the wood's purple-green shimmer they have (a)
 uniform vec2 uTreeFade;   // radial distances: trees are fully solid up to x and fully dissolved at y
 
 uniform sampler2D uTex, uNorm, uRoughTex;
 uniform float uTime;
+#ifdef WILD
+// The wilds (gl/WildsRenderer.kt): the ground and the caves' rock. What lies there: the share of land B, of land C (the rest is the old wood's floor), snow, how dark (a cave).
+in vec4 vWild;
+uniform sampler2D uSoilB, uSoilC, uRockT;       // rg: the bumps' slope, b: how light
+uniform vec3 uWB[3], uWC[3], uWRock[2], uVein;  // a land: its soil, what grows on it, (its scale, -, -); the rock: lit, dark; the crystals' light
+uniform vec4 uWater; uniform float uRockAll;    // the water nearby: middle x, z, reach, level (reach 0: none); 1: this is a vault, rock all over
+void soilOf(sampler2D t, vec3 k[3], float patches, vec3 g, float near, out vec3 col, out vec3 n) {
+  vec3 a = texture(t, vW.xz * k[2].x).rgb, b = texture(t, vW.zx * k[2].x * 0.29 + 0.21).rgb;
+  float l = mix(a.b, b.b, 0.38); float grow = smoothstep(0.34, 0.70, patches * 0.62 + b.b * 0.42 - (1.0 - g.y) * 1.4 + 0.10);
+  col = mix(k[0], k[1], grow * 0.88) * (0.40 + 1.05 * l) * (0.80 + 0.40 * patches);
+  n = normalize(g + vec3(a.r - 0.5, 0.0, a.g - 0.5) * (1.15 * near) + vec3(b.r - 0.5, 0.0, b.g - 0.5) * 0.35);
+}
+#endif
 // Day gate: the real round hole in the ground. uHole = (x, z, radius, mode): mode > 0 shows the other world (uPortal, rendered from a second
 // camera with the same projection, so a screen-space lookup is perspective-correct), mode < 0 only cuts the hole (the pass that renders that world).
 uniform vec4 uHole; uniform vec2 uScreen; uniform sampler2D uPortal;
@@ -234,15 +223,20 @@ vec3 perturb(vec3 n, vec3 pos, vec2 uv, vec3 m) {
 }
 // Extra fog for trees at the far edge of the draw range (see main): fully fogged by the time they start to dissolve.
 float gTreeFog = 0.0;
+vec3 gAir;   // the fog's colour here (dark inside a cave)
 // three.js Fog is smoothstep(near, far, depth) on the view-space depth (not the radial distance).
 vec3 finish(vec3 col, float depth) {
   float f = max(smoothstep(uFogNear, uFogFar, depth), gTreeFog) * uFogOn;
-  col = mix(col, uFog, f);
+  col = mix(col, gAir, f);
   // Linear HDR target: keep highlights above 1 (the effect pass encodes). Fallback RGBA8 target: encode here.
   if (uEncode > 0.5) return linearToSrgb(clamp(col, 0.0, 1.0));
   return clamp(col, vec3(0.0), vec3(60000.0));
 }
 void main() {
+  gAir = uFog;
+#ifdef WILD
+  gAir = mix(uFog, uFog * 0.10 + uWRock[1] * 0.012 + uVein * 0.006, smoothstep(0.05, 0.75, vWild.a));
+#endif
   vec3 toCam = uCam - vW;
   float dist = length(toCam);
   vec3 v = toCam / max(dist, 1e-4);
@@ -250,11 +244,11 @@ void main() {
   // Trunks (4) and crowns (5) dissolve into the fog at the far edge of the draw range with a screen-door
   // dither instead of popping in as solid fog-coloured shapes that suddenly hide the distant lights behind them.
   // The whole trunk and crown thins out together; the holes close up as the tree comes nearer.
-  if (uMode == 4 || uMode == 5) {
+  if (uMode == 4 || uMode == 5 || uMode == 7) {
     // The screen-door holes must show fog-coloured trees against fog: a tree that is still only partly fogged (the fog is
     // measured on the forward depth, so one at the side of the view is nearer to full fog than it looks) shows as a dark mesh of dots
     // on the bright haze. So the fog is pushed to full over the 10 m before the dissolve starts, by the radial distance.
-    gTreeFog = smoothstep(uTreeFade.x - 10.0, uTreeFade.x, dist);
+    gTreeFog = uTreeVeil * smoothstep(uTreeFade.x - 10.0, uTreeFade.x, dist);   // (on a course the far trees stand behind: nothing is veiled)
     float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist);
     if (cover < 1.0 && cover <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
   }
@@ -327,11 +321,50 @@ void main() {
   }
   vec3 emissive = uEmissive;
   float outA = uAlpha;
+#ifdef WILD
+  float wildDark = vWild.a, wildA = 1.0, wildSnow = 0.0;
+  {
+    vec3 g = normalize(vN); if (uRockAll > 0.5 && dot(g, v) < 0.0) g = -g;
+    float near = 1.0 - smoothstep(20.0, 48.0, dist); float patches = texture(uRockT, vW.xz * 0.013 + 0.37).b;
+    float wB = vWild.r, wC = vWild.g; wildA = max(0.0, 1.0 - wB - wC);
+    if (uRockAll > 0.5) { wB = 0.0; wC = 0.0; wildA = 0.0; }
+    // the borders between the lands are ragged, not a slow cross-fade
+    float ragged = (patches - 0.5) * 1.3; wB = clamp(wB + ragged * wB * (1.0 - wB) * 4.0, 0.0, 1.0); wC = clamp(wC - ragged * wC * (1.0 - wC) * 4.0, 0.0, 1.0); float all = wildA + wB + wC;
+    if (all > 0.0) { wildA /= all; wB /= all; wC /= all; }
+    vec3 a = albedo * wildA, m = n * wildA; float ro = rough * wildA; vec3 sc, sn;
+    if (wB > 0.004) { soilOf(uSoilB, uWB, patches, g, near, sc, sn); a += sc * 0.54 * wB; m += sn * wB; ro += 0.88 * wB; }
+    if (wC > 0.004) { soilOf(uSoilC, uWC, patches, g, near, sc, sn); a += sc * 0.54 * wC; m += sn * wC; ro += 0.88 * wC; }
+    // rock where it is steep (the wood's own hills keep their floor longer), all over in a vault
+    float st = (1.0 - g.y) + (patches - 0.5) * 0.05; float r = uRockAll > 0.5 ? 1.0 : smoothstep(0.085 + 0.05 * wildA, 0.19 + 0.08 * wildA, st);
+    if (r > 0.003) {
+      vec3 w3 = pow(abs(g), vec3(5.0)); w3 /= w3.x + w3.y + w3.z;
+      vec3 x = texture(uRockT, vW.zy * 0.105).rgb, y = texture(uRockT, vW.xz * 0.105).rgb, z = texture(uRockT, vW.xy * 0.105).rgb; float l = dot(vec3(x.b, y.b, z.b), w3);
+      vec3 t = vec3(0.0, x.g - 0.5, x.r - 0.5) * w3.x + vec3(y.r - 0.5, 0.0, y.g - 0.5) * w3.y + vec3(z.r - 0.5, z.g - 0.5, 0.0) * w3.z;
+      float bed = vW.y * 0.42 + (patches - 0.5) * 5.0 + (l - 0.5) * 0.9; float strata = 0.5 + 0.5 * sin(bed) * (0.6 + 0.4 * sin(bed * 2.7 + 1.0));
+      vec3 rk = mix(uWRock[1], uWRock[0], clamp(0.12 + 1.0 * l + (patches - 0.5) * 0.5, 0.0, 1.0)) * (0.66 + 0.60 * strata) * 0.62;
+      a = mix(a, rk, r); m = mix(m, normalize(g + t * (1.9 * near + 0.5)), r); ro = mix(ro, 0.78, r);
+      // in the dark, veins in the rock glow with the crystals' light
+      if (wildDark > 0.05) {
+        float q = texture(uRockT, vec2(vW.x + vW.z, vW.y * 1.3 + vW.x * 0.35) * 0.021).b + (l - 0.5) * 0.16; float vein = 1.0 - smoothstep(0.003, 0.022, abs(q - 0.50)); float soft = 1.0 - smoothstep(0.0, 0.11, abs(q - 0.50));
+        float where = smoothstep(0.50, 0.68, texture(uRockT, vec2(vW.x - vW.z, vW.y) * 0.0047 + 0.13).b);
+        emissive += uVein * (vein * 0.16 + soft * 0.07) * where * r * smoothstep(0.05, 0.6, wildDark) * (0.8 + 0.2 * sin(uTime * 0.9 + vW.x * 0.11 + vW.z * 0.07));
+      }
+    }
+    n = normalize(m); 
+    wildSnow = vWild.b * (1.0 - wildDark) * smoothstep(0.60, 0.86, n.y); a = mix(a, vec3(0.46, 0.52, 0.62), wildSnow); ro = mix(ro, 0.7, wildSnow);
+    // the water's edge is wet, and what lies in the water darker still
+    if (uWater.z > 0.0 && distance(vW.xz, uWater.xy) < uWater.z) { float w = 1.0 - smoothstep(uWater.w + 0.02, uWater.w + 0.45, vW.y + (patches - 0.5) * 0.3); a *= 1.0 - 0.55 * w; ro = mix(ro, 0.32, w * 0.8); }
+    albedo = a; rough = ro;
+  }
+#endif
   if (uMode == 3) {
 #ifdef Q_ENV
     // Puddles: dark, glassy, flat water that mirrors the sky.
     float pn = sin(vW.x * .37 + sin(vW.z * .29) * 2.3) * sin(vW.z * .33 - sin(vW.x * .21) * 1.9) + .5 * sin(vW.x * 1.7 + vW.z * 1.3) * sin(vW.z * 1.9 - vW.x * 1.1);
     float pud = smoothstep(.55, .85, pn);
+#ifdef WILD
+    pud *= wildA * (1.0 - wildDark) * smoothstep(0.93, 0.985, normalize(vN).y);   // (the wood's puddles: none on a slope)
+#endif
     albedo *= 1. - pud * .55;
     float wet = pud * .95;
     // Wet ground darkens slightly and tightens the GGX highlight; puddles flatten their normal.
@@ -355,7 +388,15 @@ void main() {
     float under = 1.0 - smoothstep(-.75, .15, n.y);
     float shard = .55 + .45 * sin(vW.x * .8 + sin(vW.z * .6) * 2.2) * sin(vW.z * .7 - sin(vW.x * .5) * 1.8);
     vec3 glowTint = mix(vec3(.16, .5, .3), vec3(.42, .25, .62), .5 + .5 * sin(vW.x * .23 + vW.z * .31));
-    emissive += mix(glowTint, uRedRim, uRed) * under * shard * .3 * mix(uLights, .8, uRed);
+    emissive += mix(glowTint, uRedRim, uRed) * under * shard * .3 * uLeaf.a * mix(uLights, .8, uRed);
+  } else if (uMode == 7) {
+    // A standing stone (what stands there instead of a tree in the rocky lands, and the pillars in the caves): the rock's texture, layered, moss at its foot and on its head
+    vec3 q = texture(uTex, vec2(vUv.x * 2.0, vW.y * 0.16)).rgb, q2 = texture(uTex, vec2(vUv.x, vW.y * 0.05 + 0.3)).rgb;
+    float bed = vW.y * 1.7 + (q2.b - 0.5) * 4.0; float strata = 0.5 + 0.5 * sin(bed) * (0.6 + 0.4 * sin(bed * 2.7 + 1.0));
+    albedo = mix(uColor * 0.34, uColor, clamp(0.10 + 1.05 * q.b + (q2.b - 0.5) * 0.5, 0.0, 1.0)) * (0.62 + 0.55 * strata);
+    vec3 side = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4)); n = normalize(n + side * (q.r - 0.5) * 1.5 + vec3(0.0, (q.g - 0.5) * 1.5, 0.0));
+    float moss = max(1.0 - smoothstep(.6, 2.2, vLY), smoothstep(.55, .9, n.y)) * smoothstep(.42, .66, q2.b) * (1.0 - uDim);
+    albedo = mix(albedo, vec3(.055, .085, .030), moss * .75);
   } else if (uMode == 6) {
     // Bushes: a soft silhouette rim so undergrowth reads against the dark floor.
     float prim = pow(1. - abs(dot(n, v)), 2.4);
@@ -364,15 +405,21 @@ void main() {
     emissive += mix(pTint, uRedRim, uRed) * prim * (.18 + .3 * pfar) * mix(uLights, .8, uRed);
   }
   // Christmas: snow on everything that faces up (the whole ground, the tops of the crowns, bushes and branches).
-  if (uSnow > 0.001 && (uMode == 3 || uMode == 4 || uMode == 5 || uMode == 6)) {
+  if (uSnow > 0.001 && uMode >= 3) {
     float up = uMode == 3 ? .86 : smoothstep(.12, .55, n.y) * (uMode == 4 ? .7 : .92);
     up *= uSnow;
+#ifdef WILD
+    up *= (1.0 - wildDark) * (1.0 - wildSnow);
+#endif
     albedo = mix(albedo, vec3(.88, .93, 1.), up);
     rough = mix(rough, .7, up);
     emissive *= 1. - up * .7;
   }
   float alpha = pow(min(max(rough, 0.0525) + geometryRoughness, 1.0), 2.0);
   vec3 col = albedo / PI * (mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi);
+#ifdef WILD
+  col = col * (1.0 - 0.80 * wildDark) + albedo * (uVein * 0.10 + uSky * 0.05 + 0.030) * wildDark;   // a cave has little light of the sky, and some of its own
+#endif
   float sh = 1.0;
   vec3 keyL = normalize(uMoonDir);
   float poolCore = 0.0, poolHalo = 0.0, shSolid = 1.0;
@@ -383,6 +430,9 @@ void main() {
   if (uMode == 5) sh = 1.0;
   else sh = shadowAt(vW, n);
   shSolid = sh;
+#endif
+#ifdef WILD
+  { float o = 1.0 - smoothstep(0.02, 0.50, wildDark); sh *= o; shSolid *= o; }
 #endif
   // The foliage as a filter (see SUN_GAP_FN): world-fixed openings let the sun reach ground, trunks, bushes and the runner.
   // The crowns themselves are the canopy top and stay in the sun.
@@ -395,6 +445,7 @@ void main() {
     sh *= mix(1.0, mix(0.20, 1.0, pl.y) * (1.0 + 1.1 * pl.x), on);
   }
   else if (uMode != 5) sh *= mix(1.0, sunGap(vW, keyL, 0.30), 0.35 * uShadowK * step(0.5, uShadowOn));
+  sh *= 1.0 - uDim; col *= 1.0 - 0.75 * uDim;
   // Dappled, drifting light: patches of sun / moonlight wander over trunks, ground, bushes and leaves.
   float dapA = sin(vW.x * 0.9 + sin(vW.z * 0.7) * 1.6);   // static dapple: the light pools stay fixed in the world
   float dapB = sin(vW.z * 0.8 + sin(vW.x * 0.6) * 1.4);
@@ -405,7 +456,7 @@ void main() {
   else sh *= mix(0.6, 1.3, dap) * (uMode == 5 ? 0.7 : 1.0) + (uMode == 5 ? 0.3 : 0.0);
   if (uMode == 5) {
     // Foliage is translucent: wrapped diffuse on the lit side, and the light shining through leaves seen against it.
-    vec3 leaf = albedo + vec3(.10, .22, .07) * 1.4;
+    vec3 leaf = albedo + uLeaf.rgb;
     float knl = dot(n, keyL);
     float wrapD = clamp((knl + 0.45) / 1.45, 0.0, 1.0);
     float back = pow(clamp(dot(-v, keyL), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0);
@@ -708,7 +759,7 @@ uniform sampler2D uBackdrop;
 uniform float blur, glitch, frost, lens, wave, waveT, warp, flash, hue, time;
 uniform float uBoostFx;   // the Boost orb's effect, 0..1: a sharp circle in the middle, a gently glitching edge (see below)
 uniform float uSrcSrgb;
-uniform float uSharpen;
+uniform float uSharpen, uVig;   // uVig: how bright the picture's corners stay
 uniform vec4 hole;
 uniform vec4 gate;     // the survive gate: screen centre, radius, strength
 uniform float gateSx;  // horizontal squash of the ring seen at an angle
@@ -885,7 +936,7 @@ vec4 shaftTerm(vec2 uv, float d) {
     if (t >= len) break;
     float seg = min(dtFix, len - t);
     vec3 p = ro + rd * t;
-    float heightFog = exp(-max(p.y, 0.0) * 0.105);
+    float heightFog = exp(-max(p.y - uBase, 0.0) * 0.105);
     // The beams are static in the world: the canopy density does not move with time.
     float canopy = 0.8 + 0.2 * sin(p.x * 0.31 + p.z * 0.23) * sin(p.z * 0.27 - p.x * 0.17)
                  + 0.12 * sin(p.x * 0.9) * sin(p.z * 0.8);
@@ -1154,7 +1205,7 @@ void main() {
     c = max(c + detail * uSharpen * (1.0 - clamp(blur, 0.0, 1.0)), vec3(0.0));
   }
   float vignette = 1.0 - smoothstep(0.28, 0.78, length(vUv - 0.5));
-  c *= mix(0.46, 1.0, vignette);
+  c *= mix(uVig, 1.0, vignette);
   float cold = dot(c, vec3(0.3, 0.55, 0.15));
   c = mix(c, mix(vec3(cold), c, 0.55) * vec3(0.78, 0.95, 1.18), frost * 0.7);
   float rim = smoothstep(0.3, 0.8, length(vUv - 0.5));
@@ -1202,7 +1253,7 @@ void main() {
   // CSS glass panels: backdrop-filter blur + saturate, translucent tint, 1px inset highlight, soft drop shadow.
   if (uGlassCount > 0.5) {
     vec2 dp = vUv * uRootDp;
-    float vig = mix(0.46, 1.0, vignette);
+    float vig = mix(uVig, 1.0, vignette);
     for (int i = 0; i < 2; i++) {
       if (float(i) >= uGlassCount) break;
       vec4 rc = uGlassRect[i]; vec4 pr = uGlassParam[i];

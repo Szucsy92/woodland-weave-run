@@ -12,6 +12,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.woodlandweave.run.sim.CameraView
+import com.woodlandweave.run.world.CourseCatalog
 import com.woodlandweave.run.sim.ChristmasMode
 import com.woodlandweave.run.sim.Difficulty
 import com.woodlandweave.run.gl.FX_MAX
@@ -30,6 +32,10 @@ private fun fxIn(v: Float?): Float = min(v ?: FX_NEUTRAL, FX_MAX)
 
 /** The built-in occurrence of the day gates, in percent (like every other rate: 100 = as designed). */
 const val DEFAULT_DAY_GATES = 100f
+/** The Racer's fog (developer slider): 0 = the clear air of Weave Racer 3, 100 = as thick as the running modes' own. */
+const val DEFAULT_RACE_FOG = 30f
+/** The running modes' fog (developer slider): 100 = as designed (one sees about 40 m), 0 = the thinnest (about 75 m). */
+const val DEFAULT_FOREST_FOG = 100f
 
 /**
  * Developer tab: how often each thing occurs, in percent of the built-in rate (100 = as designed, 0 = never), and the Follow orb's colour
@@ -44,6 +50,10 @@ data class DevTuning(
     val surviveGates: Float = 100f,
     val blackHoles: Float = 100f,
     val secrets: Float = 100f,
+    /** The Racer: how thick its fog is (0..100, see [DEFAULT_RACE_FOG]), and how many of a course's trees stand (100 = all of them, 0 = none). */
+    val raceFog: Float = DEFAULT_RACE_FOG,
+    val raceTrees: Float = 100f,
+    val forestFog: Float = DEFAULT_FOREST_FOG,
     val followColour: Float = 0f,
 )
 
@@ -65,6 +75,8 @@ data class Settings(
     val christmas: ChristmasMode = ChristmasMode.AUTO,
     /** Time of day for the manual mode: 0 night, .25 dawn, .5 day, .75 dusk, 1 night. */
     val timeOfDay: Float = 0f,
+    /** The Racer's own time of day (the courses are made for a bright morning; the running modes keep theirs). */
+    val raceTimeOfDay: Float = .42f,
     /** Always the full effect set; the renderer steps down by itself on a device that cannot run it. */
     val quality: Quality = Quality.HIGH,
     val fx: FxTuning = FxTuning(),
@@ -75,6 +87,14 @@ data class Settings(
     val bestSecrets: Int = 0,
     /** Follow mode: every catch of the orb (with the Boost orb), over all runs. */
     val totalCatches: Int = 0,
+    /** Race: the fastest race and the fastest lap of every course (ms, by the course's id; none: not there), and the last race's time. */
+    val raceBest: Map<String, Int> = emptyMap(),
+    val raceBestLap: Map<String, Int> = emptyMap(),
+    val raceLastMs: Int = 0,
+    /** The colour of my orb: 0 until 5 (ui.OrbChoice; 0 = the Follow orb's red). Sent to the others in a race with friends. */
+    val orbColour: Int = 0,
+    /** The race camera: the wide one behind the orb (the default), the orb just ahead of the eye, or Woodland's own eye in the orb. */
+    val cameraView: CameraView = CameraView.CHASE,
 )
 
 private val Context.store by preferencesDataStore("forest")
@@ -93,10 +113,16 @@ class SettingsRepo(private val context: Context) {
         val mood = stringPreferencesKey("mood")
         val christmas = stringPreferencesKey("christmas")
         val tod = floatPreferencesKey("time_of_day")
+        val raceTod = floatPreferencesKey("race_time_of_day")
         val best = intPreferencesKey("best")
         val last = intPreferencesKey("last")
         val bestSecrets = intPreferencesKey("best_secrets")
         val totalCatches = intPreferencesKey("total_catches")
+        fun raceBest(course: String) = intPreferencesKey("race3_best_$course")   // (every course its own records; those from before 3.0 were of other courses)
+        fun raceLap(course: String) = intPreferencesKey("race3_lap_$course")
+        val raceLast = intPreferencesKey("race_last_ms")
+        val orbColour = intPreferencesKey("orb_colour")
+        val cameraView = stringPreferencesKey("camera_view")
     }
 
     private fun fxKey(name: String) = floatPreferencesKey("fx_$name")
@@ -117,11 +143,12 @@ class SettingsRepo(private val context: Context) {
             touch = p[K.touch] ?: false,
             anyOrientation = p[K.orient] ?: false,
             difficulty = p.enumOf(K.difficulty, Difficulty.EASY),
-            mode = p.enumOf(K.mode, GameMode.CLASSIC),
+            mode = p.enumOf(K.mode, GameMode.CLASSIC).let { if (it == GameMode.RIDE) GameMode.RACE else it },   // (the free ride is not offered)
             // Older installs stored NIGHT / DAY / AUTO: NIGHT and DAY become a fixed time of day.
             mood = if (p[K.mood] == "AUTO") ForestMood.AUTO else ForestMood.MANUAL,
             christmas = p.enumOf(K.christmas, ChristmasMode.AUTO),
             timeOfDay = p[K.tod] ?: (if (p[K.mood] == "DAY") .5f else 0f),
+            raceTimeOfDay = p[K.raceTod] ?: .42f,
             fx = FxTuning(
                 bloom = fxIn(p[fxKey("bloom")]), tone = fxIn(p[fxKey("tone")]), shadows = fxIn(p[fxKey("shadows")]),
                 ao = 0f, sharp = 0f, shafts = fxIn(p[fxKey("shafts")]), dof = fxIn(p[fxKey("dof")]), motion = fxIn(p[fxKey("motion")]),
@@ -130,15 +157,21 @@ class SettingsRepo(private val context: Context) {
                 freezer = p[devKey("freezer")] ?: 100f, ghost = p[devKey("ghost")] ?: 100f,
                 shockwave = p[devKey("shockwave")] ?: 100f, boost = p[devKey("boost")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
                 blackHoles = p[devKey("blackholes")] ?: 100f, secrets = p[devKey("secrets")] ?: 100f,
+                raceFog = (p[devKey("racefog")] ?: DEFAULT_RACE_FOG).coerceIn(0f, 100f), forestFog = (p[devKey("forestfog")] ?: DEFAULT_FOREST_FOG).coerceIn(0f, 100f), raceTrees = (p[devKey("racetrees")] ?: 100f).coerceIn(0f, 100f),
                 followColour = (p[devKey("followcolour")] ?: 0f).coerceIn(0f, 100f),
             ),
             best = p[K.best] ?: 0,
             last = p[K.last] ?: 0,
             bestSecrets = p[K.bestSecrets] ?: 0,
             totalCatches = p[K.totalCatches] ?: 0,
+            raceBest = CourseCatalog.specs.mapNotNull { c -> p[K.raceBest(c.id)]?.let { c.id to it } }.toMap(), raceBestLap = CourseCatalog.specs.mapNotNull { c -> p[K.raceLap(c.id)]?.let { c.id to it } }.toMap(), raceLastMs = p[K.raceLast] ?: 0,
+            orbColour = (p[K.orbColour] ?: 0).coerceIn(0, 4),
+            cameraView = p.enumOf(K.cameraView, CameraView.CHASE),
         )
     }
 
+    suspend fun setCameraView(v: CameraView) = context.store.edit { it[K.cameraView] = v.name }
+    suspend fun setOrbColour(v: Int) = context.store.edit { it[K.orbColour] = v.coerceIn(0, 4) }
     suspend fun setSound(v: Boolean) = context.store.edit { it[K.sound] = v }
     suspend fun setMusic(v: Boolean) = context.store.edit { it[K.music] = v }
     suspend fun setHaptics(v: Boolean) = context.store.edit { it[K.haptics] = v }
@@ -152,6 +185,8 @@ class SettingsRepo(private val context: Context) {
     suspend fun setChristmas(v: ChristmasMode) = context.store.edit { it[K.christmas] = v.name }
     /** Dragging the slider takes over from Auto. */
     suspend fun setTimeOfDay(v: Float) = context.store.edit { it[K.tod] = v.coerceIn(0f, 1f); it[K.mood] = ForestMood.MANUAL.name }
+    /** The same for the Racer, which has an hour of its own. */
+    suspend fun setRaceTimeOfDay(v: Float) = context.store.edit { it[K.raceTod] = v.coerceIn(0f, 1f); it[K.mood] = ForestMood.MANUAL.name }
     suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = min(v, FX_MAX) }   // no fine-tune goes above High (150%)
     suspend fun setDev(name: String, v: Float) = context.store.edit { it[devKey(name)] = v.coerceIn(0f, 2000f) }
     suspend fun setBestSecrets(v: Int) = context.store.edit { it[K.bestSecrets] = max(it[K.bestSecrets] ?: 0, v) }
@@ -159,5 +194,11 @@ class SettingsRepo(private val context: Context) {
     suspend fun recordScore(score: Int) = context.store.edit {
         it[K.last] = score
         it[K.best] = max(it[K.best] ?: 0, score)
+    }
+    /** Race: a finished race on [course] ([ms]) and its fastest lap ([lapMs]); the records keep the lower times. */
+    suspend fun recordRace(course: String, ms: Int, lapMs: Int) = context.store.edit {
+        it[K.raceLast] = ms
+        val b = it[K.raceBest(course)] ?: 0; if (b == 0 || ms < b) it[K.raceBest(course)] = ms
+        val l = it[K.raceLap(course)] ?: 0; if (lapMs > 0 && (l == 0 || lapMs < l)) it[K.raceLap(course)] = lapMs
     }
 }

@@ -2,6 +2,16 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 5.0.0: a nagy világ
+
+Mérve a valódi rendererrel (rajzolási hívások és háromszögek, nem telefonon):
+- **A talaj** a futó körüli 384 m-es folt, 64 m-es darabokban, csak a látható darabokkal: a kezdő erdőben kb. 130 ezer háromszög egy kép (a 4.2.1-ben 190 ezer volt, mert ott a 200 m-es rács mindig egészben ment ki).
+- **A következő folt** külön szálon készül (kb. 0,1 s asztali gépen), 34 m megtétele után kezdődik és 84 m-nél kell, hogy meglegyen: futás közben nem vár rá semmi. A kezdőhely foltja az app indulásakor készül el.
+- **Barlang** csak akkor épül meg, ha a közelébe érnek (5 ezer háromszög, kb. 0,05 s asztali gépen, szintén külön szálon), és képkockánként legfeljebb egy kerül a GPU-ra.
+- **A talaj shadere** tájanként egy textúrát olvas (az erdőben csak a régit), sziklát csak ott, ahol meredek. Átmenetnél két táj fut egyszerre.
+- **Racer köd**: sűrűbb köddel olcsóbb a pálya (a Forest Loop egyik helyén 437 ezer háromszög 0-nál, 346 ezer 30-nál, 167 ezer 100-nál).
+- A Racer pályája az erdőből átlépve külön szálon épül; addig az erdő marad a képen.
+
 ## 4.0.9: olcsóbb, ugyanaz a kép
 
 - **Csak a látható fák** (a 4.0.8 utáni munka): a képen kívüli fák kimaradnak a rajzolásból (fánként egy dobozos ellenőrzés, a doboz csak a fa-hálók cseréjekor számolódik újra), árnyékot továbbra is vetnek; a közeli fák kerülnek előre (a takart lomb ki sem színeződik); előbb az erdő, aztán a talaj (a talaj csak ott árnyalódik, ahol kilátszik; Ghost alatt a régi sorrend).

@@ -1036,6 +1036,54 @@ object Geo {
         return pruneBuriedCrowns(mergeTreeParts(parts), parts)
     }
 
+    /**
+     * A standing stone, 1 high and about 1 in radius at its foot: broad and broken below, waisted, with a blunt head; a [pillar] joins floor and roof instead (as broad above as below).
+     * u goes once round, v up.
+     */
+    fun standingStone(variant: Int, pillar: Boolean): MeshData {
+        val rows = 11; val cols = 12; val w = cols + 1; val n = (rows + 1) * w + 1
+        val pos = FloatArray(n * 3); val uv = FloatArray(n * 2); val idx = ShortArray(rows * cols * 6 + cols * 3); val seed = 40 + variant * 7 + (if (pillar) 100 else 0)
+        for (j in 0..rows) for (c in 0..cols) {
+            val t = j / rows.toDouble(); val th = 2 * PI * c / cols; val q = (c % cols).toDouble()
+            val body = if (pillar) 1.05 - .55 * sin(PI * t).pow(.7) + .5 * (abs(t - .5) * 2).pow(4) else (1.16 - .34 * t + .16 * sin(t * 7 + variant * 2)) * (1 - .55 * ((t - .72) / .28).coerceIn(0.0, 1.0).pow(2.2))
+            val a = cos(th); val b = sin(th)
+            val lump = 1 + .20 * com.woodlandweave.run.world.Noise.fbm(a * 1.3 + variant * 5, b * 1.3 + t * 3.2, seed, 3) + .10 * com.woodlandweave.run.world.Noise.value(q * 1.7, t * 9.0, seed + 3)
+            val r = body * lump; val k = j * w + c
+            pos[k * 3] = (a * r).toFloat(); pos[k * 3 + 1] = (t * (if (j == rows) 1.0 else 1 + .03 * com.woodlandweave.run.world.Noise.value(q, t * 5, seed + 5))).toFloat(); pos[k * 3 + 2] = (b * r).toFloat()
+            uv[k * 2] = c / cols.toFloat(); uv[k * 2 + 1] = t.toFloat()
+        }
+        pos[(n - 1) * 3 + 1] = 1.03f; uv[(n - 1) * 2] = .5f; uv[(n - 1) * 2 + 1] = 1f
+        var o = 0
+        for (j in 0 until rows) for (c in 0 until cols) { val a = j * w + c; val b = a + w; idx[o++] = a.toShort(); idx[o++] = b.toShort(); idx[o++] = (a + 1).toShort(); idx[o++] = (a + 1).toShort(); idx[o++] = b.toShort(); idx[o++] = (b + 1).toShort() }
+        for (c in 0 until cols) { idx[o++] = (rows * w + c).toShort(); idx[o++] = (n - 1).toShort(); idx[o++] = (rows * w + c + 1).toShort() }
+        val m = MeshData(pos, uv, idx); m.computeNormals()
+        // (the seam's two columns are one)
+        for (j in 0..rows) { val a = j * w * 3; val b = (j * w + cols) * 3; for (k in 0..2) { val v = m.nor[a + k] + m.nor[b + k]; m.nor[a + k] = v; m.nor[b + k] = v }; for (e in intArrayOf(a, b)) { val l = sqrt(m.nor[e] * m.nor[e] + m.nor[e + 1] * m.nor[e + 1] + m.nor[e + 2] * m.nor[e + 2]); for (k in 0..2) m.nor[e + k] /= l } }
+        return m
+    }
+
+    /**
+     * A whole tree of few faces for the distance: the same lobes at the same places as [treeCanopy] (level 1: every lobe an icosahedron, 2: an octahedron), and a plain
+     * stem. Seven floats a vertex: position, 0 for the stem / 1 for the crown, normal. In the crown's own space (the stem's girth is set in the shader).
+     */
+    fun farTree(variant: Int, level: Int): Pair<FloatArray, ShortArray> {
+        val crown = if (level <= 1) treeCanopy(2, 0, variant) else {
+            val o = MeshData(floatArrayOf(1f, 0f, 0f, -1f, 0f, 0f, 0f, 1f, 0f, 0f, -1f, 0f, 0f, 0f, 1f, 0f, 0f, -1f), FloatArray(12), shortArrayOf(0, 2, 4, 4, 2, 1, 1, 2, 5, 5, 2, 0, 4, 3, 0, 1, 3, 4, 5, 3, 1, 0, 3, 5))
+            o.forEachVertex { _, v -> val k = crownRadius(v[0], v[1], v[2]) * 1.12f; v[0] *= k; v[1] *= k * (if (v[1] < 0) .45f else .8f); v[2] *= k }
+            o.computeNormals(); mergeTreeParts(lobeMatrices(variant).map { o to it })
+        }
+        val sides = if (level <= 1) 5 else 3; val n = crown.vertexCount; val v = FloatArray((n + sides * 2) * 7); val ix = ShortArray(crown.idx.size + sides * 6)
+        for (i in 0 until n) { for (a in 0..2) { v[i * 7 + a] = crown.pos[i * 3 + a]; v[i * 7 + 4 + a] = crown.nor[i * 3 + a] }; v[i * 7 + 3] = 1f }
+        val high = if (variant == 1) 17f else 11.5f
+        for (k in 0 until sides) for (e in 0..1) {
+            val th = 2 * PI * k / sides; val r = if (e == 0) .62f else .20f; val o = (n + k * 2 + e) * 7
+            v[o] = (cos(th) * r).toFloat(); v[o + 1] = if (e == 0) .2f else high; v[o + 2] = (sin(th) * r).toFloat(); v[o + 4] = cos(th).toFloat(); v[o + 6] = sin(th).toFloat()
+        }
+        crown.idx.copyInto(ix); var at = crown.idx.size
+        for (k in 0 until sides) { val a = n + k * 2; val b = n + (k + 1) % sides * 2; for (q in intArrayOf(a, a + 1, b, b, a + 1, b + 1)) ix[at++] = q.toShort() }
+        return v to ix
+    }
+
     /** True when the point is deep inside the canopy of this species (its lobes as drawn, [FORK_HIDE_DEPTH] of the surface radius). */
     private fun deepInCanopy(lobes: List<FloatArray>, p: FloatArray): Boolean {
         for (m in lobes) if (insideLobe(m, p[0], p[1], p[2], FORK_HIDE_DEPTH)) return true
@@ -1066,25 +1114,6 @@ object Geo {
         }
         if (flat) g.computeFlatNormals() else g.computeNormals()
         return g
-    }
-
-    /** 113 x 113 lattice over 200 m; the vertex shader lifts it with groundHeight(). */
-    fun groundGrid(): Pair<FloatArray, ShortArray> {
-        // 113 x 113 vertices retain smooth height displacement while halving ground triangles.
-        val n = 112
-        val pos = FloatArray((n + 1) * (n + 1) * 2)
-        for (j in 0..n) for (i in 0..n) {
-            pos[(j * (n + 1) + i) * 2] = -100f + i * (200f / n)
-            pos[(j * (n + 1) + i) * 2 + 1] = -100f + j * (200f / n)
-        }
-        val idx = ShortArray(n * n * 6)
-        var k = 0
-        for (j in 0 until n) for (i in 0 until n) {
-            val a = j * (n + 1) + i; val b = a + 1; val c = a + n + 1; val d = c + 1
-            idx[k++] = a.toShort(); idx[k++] = c.toShort(); idx[k++] = b.toShort()
-            idx[k++] = b.toShort(); idx[k++] = c.toShort(); idx[k++] = d.toShort()
-        }
-        return pos to idx
     }
 }
 

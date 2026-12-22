@@ -28,8 +28,12 @@ bright orb you chase has a mind of its own: it weaves round the trunks, flees wh
 - **Follow:** a living light runs ahead of you through the trees. Keep it in sight, and see what it does when you get close. *(Ouroboros: follow it far enough and you find it was following you.)*
 - **Survive:** the lights die, and something comes for you in the dark. Keep running. *(Doppelgänger: something behind you keeps your pace, and perhaps your face.)*
 - **Free roam:** no rules; wander, and find the secrets, gates and black holes the forest keeps. Run into a black hole (a lens kick and a flash) and for 10 s it tosses you left and right at your own pace while you steer, through the trees without a hit, your view too; as it lets go you see where you will come out, and you come out right there (a lens kick and a flash again), in the same forest, in the next universe: the world's colours change, the power-ups keep theirs. *(Paradox: you can see it standing right there, and it could not possibly be.)*
+- **Racer:** the fifth tab. Out of the wood and into the light: you are the orb now, on seven built courses through the very same lands (a gorge, a canyon and its lake, a mountain, caves, loops), against three others or your friends.
 
-It runs fully native and offline, and adapts its effects to your phone, so it stays smooth on a modest one.
+**Where it is:** the forest has grown into a world. Four kilometres of old wood, dunes, red gorges, a canyon with a lake you can wade, a snowed-in mountain and
+the high cave country, all of it untouched, joined so that it has no end: run straight on for long enough and you come back to where you woke. There are caves to run through, and water falling over their mouths.
+
+It runs fully native and offline (only races with friends need the network), and adapts its effects to your phone, so it stays smooth on a modest one.
 
 ## What the forest whispers
 
@@ -93,10 +97,10 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 4.2.1); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 5.0.0); `docs/changelog.md` lists what each version changed.
 
-Pure Kotlin. No WebView, no Capacitor, no JavaScript. The only network use is the in-app
-update check and download from this game's own GitHub releases.
+Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
+releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once a friend is added).
 
 ## Build locally
 Open this folder in Android Studio (JDK 17+) and press Run, or `./gradlew assembleDebug`.
@@ -109,6 +113,8 @@ Actions tab's **Run workflow** button, then publishes a GitHub Release
 
 Needed repository secrets:
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+
+Optional: `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` (a TURN server of your own for the Racer's multiplayer on hard networks); it builds and works without them.
 
 `versionCode` is the Actions run number and `applicationId` is `com.woodlandweave.run`; signing always
 uses the same permanent key, so every build installs over the previous one as a normal update.
@@ -131,6 +137,8 @@ than the kept one is downloaded; once installed (or older than the installed bui
 |---|---|
 | `sim` | Pure game logic: levels, world generation, collisions, power-ups, gates, black holes, the Follow orb (intro, behaviours, pace, look-ahead, escapes, catches), the Survive orb, tilt calibration. No Android imports; sections are marked with `// ---- name ----` banners. |
 | `GameEngine` | Frame loop, power-ups, survive sequence, camera, UI state. |
+| `world` | Pure Kotlin, no game in it: the wilds the running modes play in (`Wilds.kt`, docs/world.md) and the Racer's courses (`CourseCatalog` and its builders, docs/racer-courses.md). |
+| `net` | The Racer's multiplayer: friends, invites, the phone-to-phone link (docs/racer-multiplayer.md). |
 | `gl` | OpenGL ES 3.0 renderer: displaced terrain, wet normal-mapped bark and ground, instanced forest with crown LOD, fog, headlamp, glow sprites, black holes and wormhole relics; `PostFx` is the MSAA full-screen effect pass (blur, glitch, lens, frost, shockwave rings, wormhole, hue). |
 | `audio` | AudioTrack loop with live low-pass, stings, synthesized cues, haptics. A hit on a trunk dazes the music (`Daze`): it goes dull along a curve and comes back along one in about 1.7 s, with a little reverb on it, every value glided sample by sample so nothing clicks. Two switches in Settings > Audio: **FX** (stings, cues, the orb's drone) and **Music** (the forest loops); with Music off the effects go on, so other music can play beside the game. The forest loops and the stings are Ogg Vorbis, decoded once with MediaCodec into 44.1 kHz stereo PCM. Loudness belongs to the system volume keys; the in-app Audio switch and the foreground decide whether a stream exists (the AudioTrack is released, not paused, when it must be silent). |
 | `data` | DataStore settings and best scores. |
@@ -159,6 +167,8 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 |---|---|
 | `SimulationTest` | The deterministic world (hash, terrain, forest, secrets, gates, holes) and the run rules (hits, pause / exit, day-gate dive, power-up rate, levels, Boost, catches, the Follow intro). |
 | `FollowBehaviorTest` | The Follow orb in play on all levels with a steering bot: never lost, never run past, never in a trunk, keeps its distance, winds, escapes, dashes between trunks, the run off after a catch. |
+| `WildsTest` | The world of the running modes: no seam, no walls, the start as it was, shallow waters, every cave run through and every hill run over. |
+| `CourseWorldTest`, `RaceTest`, `OrbMotionTest`, `RivalsTest`, `AiLifeTest`, `PodBumpTest`, `CameraRigTest`, `CameraViewTest`, `OrbVoicesTest`, `OrbChoiceTest`, `ProtocolTest` | The Racer: every course ridden from start to finish, the orb's motion, the rivals, the camera, the hum, the multiplayer's messages. |
 | `GhostPowerUpTest` | The Ghost power-up and the orbs' x-ray through the wood. |
 | `OrbDrawTest`, `OrbDroneTest`, `OrbColourTest` | The drawn orb's smoothing; the orb's drone; its colour scale (developer settings). |
 | `DazeTest` | The dazed sound of a hit: the curves, the reverb, no click. |
@@ -169,6 +179,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `UpdaterTest` | Tag parsing, update selection, the trusted-URL rule and the kept download (offered again, never downloaded twice, stale ones deleted). |
 
 ## Docs
+- `docs/world.md`: the world of the running modes. `docs/racer.md`, `docs/racer-courses.md`, `docs/racer-multiplayer.md`: the Racer.
 - `docs/follow-orb.md`: the Follow orb, how it moves (current state first, then the history by version and log).
 - `docs/modes-and-powerups.md`: the modes and power-ups, catching the orb with the Boost.
 - `docs/run-log.md`: how to read a run log. `docs/changelog.md`: the versions.

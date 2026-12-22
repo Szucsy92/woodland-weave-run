@@ -14,6 +14,8 @@ object Palette {
     fun encodeSrgb(v: Float) = if (v <= 0.0031308f) 12.92f * v else 1.055f * v.coerceAtLeast(0f).pow(1f / 2.4f) - 0.055f
     fun encodeSrgb(rgb: FloatArray) = FloatArray(3) { encodeSrgb(rgb[it].coerceIn(0f, 1f)) }
 
+    /** An sRGB hex colour in linear light. */
+    fun linear(hex: Int) = lin(hex)
     private fun lin(hex: Int) = floatArrayOf(
         decodeSrgb(((hex shr 16) and 255) / 255f),
         decodeSrgb(((hex shr 8) and 255) / 255f),
@@ -41,6 +43,18 @@ object Palette {
     val followOrb = lin(0xff1a10); val followVeil = lin(0xeaff61)   // a strong red with the lemon ripples (and the black ink, see ORB_FS)
     /** The Follow orb's colour as set in the developer settings (0xRRGGBB, sRGB; 4.2.0): written into [followOrb] in place, read live. */
     fun setFollowOrb(hex: Int) { val c = lin(hex); followOrb[0] = c[0]; followOrb[1] = c[1]; followOrb[2] = c[2] }
+
+    // The race: the edges of the way, the ways that part from it, a jump's lip, an orb's tail while it boosts.
+    val raceEdge = lin(0x8f00ff)   // electric violet: the edges of the way, on every course
+    /** (2.7.0) The ways that fork off the course, told apart by where they go: over (a bridge, the rock), below (the ravine) and through (a cave). */
+    val forkHigh = lin(0xff3df0); val forkLow = lin(0x4f6bff); val forkCover = lin(0xe6b8ff)
+    val racePad = lin(0xeaff40)
+    /** The spray at the foot of a waterfall. */
+    val spray = lin(0xb4cdd6)
+
+    /** The orb colours a player can pick (ui.OrbChoice), in linear light; the computer orbs and the other players use them too. */
+    val orbChoices: Array<FloatArray> = Array(com.woodlandweave.run.ui.OrbChoice.COUNT) { lin(com.woodlandweave.run.ui.OrbChoice.RGB[it]) }
+    val raceTurbo = lin(0xff7a1a)
 
     // Survive: the light the pursuer throws from behind him (pursuer, the flood and the ground tint), the rim it lights on the trunks
     // (pursuerRim, sRGB-like, the shader's own mix) and the motes once it is there (pursuerMotes). They follow the orb's colour (4.2.1).

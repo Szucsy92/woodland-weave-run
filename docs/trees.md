@@ -4,6 +4,8 @@
 * Each species (oak, pine, ancient) has `SHAPES` (4) trunk bodies (`Geo.treeBody`) and one canopy (`Geo.treeCanopy`, near and far LOD), drawn as instances: one canopy instance per tree, placed at a fixed height scaled by the tree's own crown scale. The lobes are placed by `lobeMatrices(species)`, the single source of the canopy's shape.
 * The look and sizes are as they were before 3 December.
 
+* On a real hillside (5.0.0) a tree sinks up to 2.4 m by its slope (`TreeStand.composeWood`; in the level wood it is as it was); in the rocky lands some of the trees are standing stones (`Geo.standingStone`, `Tree.stone()`), run into just the same.
+
 ## Forks inside the foliage are not built
 * `treeBody(pruneForks = true)`: a fork whose four centre points are all deeper than 35 % of a lobe's surface radius (`FORK_HIDE_DEPTH`) inside some lobe is skipped. The crown is opaque, so it was never seen. The stem, the limbs and the shadow body are untouched.
 * Safety margin: the canopy and the trunk are scaled differently per tree (up to ~20 % in height), hence 35 %. If a twig ever looks missing at the foliage's edge, raise `FORK_HIDE_DEPTH`; `pruneForks = false` gives the old body.

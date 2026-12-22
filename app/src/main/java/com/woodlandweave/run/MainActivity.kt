@@ -1,10 +1,12 @@
 /*
  * Woodland Weave Run - MainActivity.kt
  * The single Activity: owns the engine, the GL surface, the sensors (tilt), the in-app updater checks, the run-log
- * save (Storage Access Framework) and the system-level behaviour (immersive mode, rotation, foreground / background).
+ * save (Storage Access Framework), the Racer's multiplayer (RaceNet: on while the game is in front, friend links opened from outside) and
+ * the system-level behaviour (immersive mode, rotation, foreground / background).
  */
 package com.woodlandweave.run
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.os.Build
@@ -25,6 +27,9 @@ import com.woodlandweave.run.audio.Haptics
 import com.woodlandweave.run.data.SettingsRepo
 import com.woodlandweave.run.gl.GameView
 import com.woodlandweave.run.input.TiltSensor
+import com.woodlandweave.run.net.RaceNet
+import com.woodlandweave.run.net.TurnConfig
+import com.woodlandweave.run.sim.pod
 import com.woodlandweave.run.ui.Actions
 import com.woodlandweave.run.ui.ForestApp
 import com.woodlandweave.run.update.UpdateController
@@ -38,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var gameView: GameView
     private lateinit var tilt: TiltSensor
     private lateinit var updates: UpdateController
+    private lateinit var net: RaceNet
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +65,12 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) { "" }
         }
         engine = GameEngine(lifecycleScope, repo, audio, Haptics(applicationContext), runLog)
+        // the Racer's multiplayer: signalling on the Nostr relays of the build, a TURN server if the build has one (as in OurPlace)
+        val turn = BuildConfig.TURN_URLS.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            .takeIf { it.isNotEmpty() }?.let { TurnConfig(it, BuildConfig.TURN_USERNAME, BuildConfig.TURN_CREDENTIAL) }
+        net = RaceNet(applicationContext, BuildConfig.NOSTR_RELAYS.split(',').map { it.trim() }.filter { it.startsWith("wss://") }, turn)
+        engine.net = net
+        handleLink(intent)
         gameView = GameView(this, engine)
         updates = UpdateController(this, lifecycleScope)
         tilt = TiltSensor(this, rotation = {
@@ -67,7 +79,7 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             repo.flow.collect { s ->
-                engine.applySettings(s)
+                engine.applySettings(s); syncNet()
                 requestedOrientation = if (s.anyOrientation) ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                 else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
@@ -96,6 +108,9 @@ class MainActivity : ComponentActivity() {
             setMood = { v -> lifecycleScope.launch { repo.setMood(v) } },
             setChristmas = { v -> lifecycleScope.launch { repo.setChristmas(v) } },
             setTimeOfDay = { v -> lifecycleScope.launch { repo.setTimeOfDay(v) } },
+            setRaceTimeOfDay = { v -> lifecycleScope.launch { repo.setRaceTimeOfDay(v) } },
+            setOrbColour = { v -> lifecycleScope.launch { repo.setOrbColour(v) } },
+            setCameraView = { v -> lifecycleScope.launch { repo.setCameraView(v) } },
             setFx = { k, v -> lifecycleScope.launch { repo.setFx(k, v) } },
             setDev = { k, v -> lifecycleScope.launch { repo.setDev(k, v) } },
             runLogInfo = { runLog.summary() },
@@ -105,6 +120,21 @@ class MainActivity : ComponentActivity() {
             openGallery = { engine.galleryOpen("forest") },
         )
         setContent { ForestApp(engine, gameView, actions, updates) }
+    }
+
+    /** A friend's link opened from outside (weaveracer://friend#...): the friend is added. */
+    private fun handleLink(i: Intent?) {
+        val link = i?.dataString ?: return
+        if (link.startsWith("weaveracer://")) { net.addFriend(link); syncNet() }
+    }
+
+    private var inFront = false
+    /** The multiplayer is only reached for by who uses it: on the Racer's tab, or with friends added (their invites come on every tab). */
+    private fun syncNet() { if (inFront && (engine.settings.mode.pod || net.hasFriends)) net.start() }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLink(intent)
     }
 
     private fun hideSystemBars() {
@@ -123,11 +153,13 @@ class MainActivity : ComponentActivity() {
         // Back from the "install unknown apps" screen, and a quiet look for a newer release.
         updates.resumePending()
         updates.lookQuietly()
+        inFront = true; syncNet()
     }
 
     override fun onPause() {
         // Backgrounding mid-run eases into the pause state rather than letting the forest run on.
         engine.pause()
+        inFront = false; net.stop()   // (not in a race with friends: that goes on, the others are racing too)
         tilt.stop()
         audio.onBackground()
         gameView.onPause()
@@ -142,6 +174,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         // Always: a destroyed (even if not finishing) activity gets a new ForestAudio in onCreate, so this one must not outlive it.
         audio.release()
+        net.shutdown()
         super.onDestroy()
     }
 }

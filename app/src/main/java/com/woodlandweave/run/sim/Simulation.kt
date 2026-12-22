@@ -7,6 +7,7 @@
  */
 package com.woodlandweave.run.sim
 
+import com.woodlandweave.run.world.Wilds
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
@@ -30,6 +31,8 @@ import kotlin.math.sqrt
 const val CELL = 6.0
 const val RADIUS = 13
 const val FOG_END = 38.0
+/** Where the running modes' fog is full now: [FOG_END] as designed, up to 1.8 times that with the developer's Forest fog slider at 0 (the wood is built 78 m deep all round). */
+fun fogReach() = FOG_END * (1.0 + 0.8 * (1.0 - Tuning.forestFog.coerceIn(0.0, 1.0)))
 const val IMPACT_DURATION = 0.5
 const val MAX_IMPACTS = 5   // the 5th tree hit ends the run: four can be survived
 const val PAUSE_SLOW = 0.7
@@ -39,7 +42,10 @@ const val EXIT_TIME = 0.9
 enum class PauseState { NONE, SLOWING, PAUSED, RESUMING, EXITING }
 enum class Phase { MENU, AWAKENING, RUNNING, FALLING, FALLEN }
 enum class Difficulty { EASY, NORMAL, HARD }
-enum class GameMode { CLASSIC, SURVIVE, FREEROAM, FOLLOW }
+enum class GameMode { CLASSIC, SURVIVE, FREEROAM, FOLLOW, RACE, RIDE }   // (RACE: the pod race on the course, RIDE: the free ride on the same worlds, no laps; Race.kt)
+
+/** The two modes of Weave Racer: a pod (the others are the runner's). */
+val GameMode.pod get() = this == GameMode.RACE || this == GameMode.RIDE
 enum class PowerUpType { FREEZER, GHOST, SHOCKWAVE, BOOST }
 enum class ForestMood { MANUAL, AUTO }
 /** The Christmas theme: AUTO turns it on from 24 December to 31 December by itself; ON / OFF force it (for testing). */
@@ -416,6 +422,11 @@ object Tuning {
     @Volatile var surviveGates = 1.0
     @Volatile var blackHoles = 1.0
     @Volatile var secrets = 1.0
+    /** The Racer: the share of a course's trees that stand (1 = all), and how thick its fog is (0 clear .. 1 as thick as the running modes'). */
+    @Volatile var raceTrees = 1.0
+    @Volatile var raceFog = 0.30
+    /** The running modes' fog: 1 = as designed, 0 = the thinnest (see [fogReach]). */
+    @Volatile var forestFog = 1.0
 }
 
 const val HOLE_CELL = 220
@@ -452,13 +463,6 @@ fun hash(x: Int, z: Int, salt: Int = 0): Double {
     var h = x * 374761393 + z * 668265263 + salt * 982451653
     h = (h xor (h ushr 13)) * 1274126177
     return ((h xor (h ushr 16)).toLong() and 0xFFFFFFFFL).toDouble() / 4294967295.0
-}
-
-fun groundHeight(x: Double, z: Double): Double {
-    val w1 = sin(x * 0.11 + sin(z * 0.07) * 2.4) * cos(z * 0.09 + sin(x * 0.05) * 2.1)
-    val w2 = sin(z * 0.23 - sin(x * 0.16) * 1.8) * cos(x * 0.19 + sin(z * 0.12) * 1.4)
-    val w3 = sin((x + z) * 0.47 + sin(x * 0.3) * 1.2)
-    return (w1 * 1.15 + w2 * 0.55 + w3 * 0.35) * 0.3
 }
 
 private fun fl(v: Double) = floor(v).toInt()
@@ -504,7 +508,7 @@ fun powerUpRate(): Double = Tuning.powerUps * (max(0.0, Tuning.freezer) + max(0.
 fun powerUpGap(): Double = POWERUP_GAP / max(powerUpRate(), 1e-6)
 
 fun canSpawnPowerUp(s: Simulation, lastSpawn: Double, hasLiveOrb: Boolean) =
-    powerUpRate() > 0.0 && s.phase == Phase.RUNNING && s.distance >= POWERUP_START && s.powerUp == null && !hasLiveOrb &&
+    !s.mode.pod && powerUpRate() > 0.0 && s.phase == Phase.RUNNING && s.distance >= POWERUP_START && s.powerUp == null && !hasLiveOrb &&
         (lastSpawn == 0.0 || s.distance - lastSpawn >= powerUpGap())
 
 fun placePowerUp(x: Double, z: Double, index: Int, generation: Int, heading: Double = 0.0): PowerUp? {
@@ -543,9 +547,10 @@ fun secretsAround(x: Double, z: Double): List<Secret> {
         val gx = cx + i; val gz = cz + j
         if (gx == 0 && gz == 0) continue
         if (hash(gx, gz, 300) > SECRET_CHANCE * Tuning.secrets) continue
+        val px = gx * SECRET_CELL + 15 + hash(gx, gz, 301) * (SECRET_CELL - 30); val pz = gz * SECRET_CELL + 15 + hash(gx, gz, 302) * (SECRET_CELL - 30)
+        if (!Wilds.free(px, pz)) continue   // (not in the water, not by a cave)
         out += Secret(
-            gx * SECRET_CELL + 15 + hash(gx, gz, 301) * (SECRET_CELL - 30),
-            gz * SECRET_CELL + 15 + hash(gx, gz, 302) * (SECRET_CELL - 30),
+            px, pz,
             if (hash(gx, gz, 303) < SPIRAL_SHARE) SecretType.SPIRAL else SecretType.RING,
             "s$gx:$gz",
         )
@@ -568,9 +573,10 @@ fun gatesAround(x: Double, z: Double): List<Gate> {
         val gx = cx + i; val gz = cz + j
         if (gx == 0 && gz == 0) continue
         if (hash(gx, gz, 500) > GATE_CHANCE * Tuning.surviveGates) continue
+        val px = gx * GATE_CELL + 15 + hash(gx, gz, 501) * (GATE_CELL - 30); val pz = gz * GATE_CELL + 15 + hash(gx, gz, 502) * (GATE_CELL - 30)
+        if (!Wilds.free(px, pz)) continue
         out += Gate(
-            gx * GATE_CELL + 15 + hash(gx, gz, 501) * (GATE_CELL - 30),
-            gz * GATE_CELL + 15 + hash(gx, gz, 502) * (GATE_CELL - 30),
+            px, pz,
             hash(gx, gz, 503) * PI, "g$gx:$gz",
         )
     }
@@ -592,7 +598,7 @@ fun dayGatesAround(x: Double, z: Double): List<DayGate> {
         if (hash(gx, gz, 520) > chance) continue
         val px = gx * cell + margin + hash(gx, gz, 521) * (cell - 2 * margin)
         val pz = gz * cell + margin + hash(gx, gz, 522) * (cell - 2 * margin)
-        if (upright.any { hypot(px - it.x, pz - it.z) < 40.0 }) continue   // never on top of a survive gate
+        if (upright.any { hypot(px - it.x, pz - it.z) < 40.0 } || !Wilds.free(px, pz)) continue   // never on top of a survive gate, in the water or by a cave
         out += DayGate(px, pz, "d$gx:$gz")
     }
     return out
@@ -672,7 +678,8 @@ fun universeHue(universe: Int) = if (universe <= 0) 0.0 else 0.9 + hash(universe
 private fun holeAt(gx: Int, gz: Int): BlackHole? {
     if (gx == 0 && gz == 0) return null
     if (hash(gx, gz, 700) > HOLE_CHANCE * Tuning.blackHoles) return null
-    return BlackHole(gx * HOLE_CELL + 25 + hash(gx, gz, 701) * (HOLE_CELL - 50), gz * HOLE_CELL + 25 + hash(gx, gz, 702) * (HOLE_CELL - 50), "h$gx:$gz")
+    val x = gx * HOLE_CELL + 25 + hash(gx, gz, 701) * (HOLE_CELL - 50); val z = gz * HOLE_CELL + 25 + hash(gx, gz, 702) * (HOLE_CELL - 50)
+    return if (Wilds.free(x, z)) BlackHole(x, z, "h$gx:$gz") else null
 }
 
 /** The black holes round (x, z): the 3 x 3 cells of the lattice (the same in every universe). */
@@ -822,8 +829,10 @@ fun treesAround(cx: Int, cz: Int, keep: Double = 0.57, radius: Int = RADIUS, ski
 
 // ---- the simulation state ---------------------------------------------------------------------
 
-class Simulation {
-    var x = 0.0; var z = 0.0; var heading = 0.0; var distance = 0.0; var elapsed = 0.0; var phaseTime = 0.0
+class Simulation : PodBody {
+    override var x = 0.0; override var z = 0.0; override var heading = 0.0; var distance = 0.0; var elapsed = 0.0; var phaseTime = 0.0
+    /** The pod's pedals (Weave Racer: the right side of the screen is the accelerator, the left the brake; the engine sets them each frame). With neither the speed is kept. */
+    var throttle = true; var brake = false
     var phase = Phase.MENU; var hits = 0; var cooldown = 0.0; var impact = 0.0; var impactSide = 1
     var pushX = 0.0; var pushZ = 0.0; var lastTree = ""; var cell = ""
     var trees: List<Tree> = emptyList()
@@ -838,6 +847,14 @@ class Simulation {
     val wideOrb = NearTrees(48.0, 6.0)      // ... within 42 m of the orb
     var difficulty = Difficulty.EASY; var stride = 0.0
     var pause = PauseState.NONE; var pauseTime = 0.0
+    /** The Race mode's state: the pod's velocity, the clock, the laps (see Race.kt). */
+    override val race = RaceState()
+    /** The rival pods of this race (built from [raceField] on the grid), who they are, and the player's place on the grid. */
+    val rivals = ArrayList<Rival>()
+    var raceField: List<RivalSpec> = emptyList()
+    /** The course of the course race (its number in world.CourseCatalog: the one on the card, a race with friends has the host's). */
+    var trackId = 0
+    var raceSlot = 0
     var mode = GameMode.CLASSIC; var powerUp: PowerUpType? = null; var powerUpTime = 0.0; var waveSpeed = BASE_SPEED
     var threat = 0.0
     val cleared = LinkedHashSet<String>(); val clearedAt = HashMap<String, Double>()
@@ -923,6 +940,8 @@ class Simulation {
         foOpenK = 0.0; foOpenWant = 0.0; foOpenT = 0.0; foOpenN = 0
         foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
+        race.reset()
+        if (mode.pod) placeOnGrid(this)   // (the menu too shows the pod on the grid)
     }
 }
 
@@ -1141,7 +1160,8 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         // formed again: now the lens kicks (and its sound) and it scurries off, farther than a near catch would send it
         if (s.foCaughtT >= FOLLOW_CATCH_FX) {
             s.foCaughtT = -1.0
-            s.foKick = 0.0; s.foCool = FOLLOW_CATCH_RUN + FOLLOW_CATCH_COOLDOWN   // one lens kick: no near-catch kick while it scurries off
+            if (!s.mode.pod) s.foKick = 0.0   // (the pod modes kick the lens together with the glitch, see podTouchFx)
+            s.foCool = FOLLOW_CATCH_RUN + FOLLOW_CATCH_COOLDOWN   // one lens kick: no near-catch kick while it scurries off
             s.foRunT = FOLLOW_CATCH_RUN
             s.foBoost = max(s.foBoost, 0.30)
         }
@@ -1168,6 +1188,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     if (surviveBefore < 0 && s.surviveTime >= 0) { s.soSide = nextSurviveSide(); s.soKicked = false }
     if (s.phase != Phase.RUNNING) return
     if (s.dive >= 0) { stepDive(s, dt); return }   // falling through a day gate: no steering, no collisions
+    if (s.mode.pod) { stepRace(s, steering, dt); return }   // the pod race: its own physics (Race.kt)
     val level = levelOf(s.difficulty)
     // The heading is free in every mode: there is no limit to it (Classic and Survive used to hold it within 37.5 degrees of straight on).
     val turnRate = if (s.mode == GameMode.FREEROAM || s.mode == GameMode.FOLLOW) FREEROAM_TURN else CLASSIC_TURN

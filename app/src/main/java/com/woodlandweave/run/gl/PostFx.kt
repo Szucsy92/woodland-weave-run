@@ -28,6 +28,12 @@ class PostParams {
     var shadowTex0 = 0
     val lightVp0 = FloatArray(16)
     var motion = 0f
+    /** 0: no depth of field in this frame (a course). */
+    var dofScale = 1f
+    /** How bright the picture's corners stay (the runner's dark wood .46, the Racer's open courses .66). */
+    var corners = .46f
+    /** How high the land lies round the runner (m). */
+    var base = 0f
     var tune = FxTuning()
     var bloomThreshold = 0.3f
     var sharpen = 0.3f
@@ -500,7 +506,7 @@ class PostFx {
         GL.glUniform2f(loc(p, "uTanAspect"), pp.tanHalf * pp.aspect, pp.tanHalf)
         GL.glUniformMatrix4fv(loc(p, "uInvVP"), 1, false, pp.invVp, 0)
         GL.glUniform3f(loc(p, "uCamPos"), pp.camX, pp.camY, pp.camZ)
-        GL.glUniform3f(loc(p, "uMoonDir"), pp.moonDir[0], pp.moonDir[1], pp.moonDir[2])
+        GL.glUniform1f(loc(p, "uBase"), pp.base); GL.glUniform3f(loc(p, "uMoonDir"), pp.moonDir[0], pp.moonDir[1], pp.moonDir[2])
         GL.glUniform3f(loc(p, "uMoonCol"), pp.moonCol[0], pp.moonCol[1], pp.moonCol[2])
         GL.glUniform2f(loc(p, "uShaftTexel"), 1f / shaftW, 1f / shaftH)
         // A different start offset every frame (golden-ratio sequence); the temporal blend averages them out.
@@ -570,7 +576,7 @@ class PostFx {
         // Nothing to do when both depth of field and the beams are off: skip the whole scene-resolution pass. The effect
         // pass then reads the resolved scene directly (same rule as for a failed prepass) and its own DOF/beam uniforms are 0.
         // (the element viewer is sharp all over, as the GameStudio game view: the element is never the focus of a runner's depth of field)
-        val dofK = if (f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * pp.tune.dof else 0f
+        val dofK = if (f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * pp.tune.dof * pp.dofScale else 0f
         val shaftsOn = f.shafts && (!f.shadows || pp.shadowTex0 != 0) && pp.tune.shafts > 0.01f
         if (!shaftsOn) histValid = false   // the beams were skipped: the history is stale
         if (dofK <= 0.001f && !shaftsOn) return false
@@ -598,7 +604,7 @@ class PostFx {
         GL.glUniformMatrix4fv(loc(prepassProg, "uInvVP"), 1, false, pp.invVp, 0)
         GL.glUniformMatrix4fv(loc(prepassProg, "uVP"), 1, false, pp.vp, 0)
         GL.glUniform3f(loc(prepassProg, "uCamPos"), pp.camX, pp.camY, pp.camZ)
-        GL.glUniform3f(loc(prepassProg, "uMoonDir"), pp.moonDir[0], pp.moonDir[1], pp.moonDir[2])
+        GL.glUniform1f(loc(prepassProg, "uBase"), pp.base); GL.glUniform3f(loc(prepassProg, "uMoonDir"), pp.moonDir[0], pp.moonDir[1], pp.moonDir[2])
         GL.glUniform3f(loc(prepassProg, "uMoonCol"), pp.moonCol[0], pp.moonCol[1], pp.moonCol[2])
         GL.glUniform1f(loc(prepassProg, "uMotion"), 0f)
         GL.glUniform1f(loc(prepassProg, "uDofK"), dofK)
@@ -687,7 +693,7 @@ class PostFx {
         }
         GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glUniform1f(loc("uSrcSrgb"), if (prepassed || linear) 0f else 1f)
-        GL.glUniform1f(loc("uSharpen"), pp.sharpen)
+        GL.glUniform1f(loc("uSharpen"), pp.sharpen); GL.glUniform1f(loc("uVig"), pp.corners)
         GL.glUniform1f(loc("blur"), e.blur.toFloat()); GL.glUniform1f(loc("glitch"), e.glitch.toFloat()); GL.glUniform1f(loc("uBoostFx"), e.boostFx.toFloat())
         GL.glUniform1f(loc("frost"), e.frost.toFloat()); GL.glUniform1f(loc("lens"), e.lens.toFloat())
         GL.glUniform1f(loc("wave"), e.wave.toFloat()); GL.glUniform1f(loc("waveT"), e.waveT.toFloat())
@@ -714,13 +720,14 @@ class PostFx {
             GL.glUniformMatrix4fv(loc("uInvVP"), 1, false, pp.invVp, 0)
             GL.glUniformMatrix4fv(loc("uVP"), 1, false, pp.vp, 0)
             GL.glUniform3f(loc("uCamPos"), pp.camX, pp.camY, pp.camZ)
+            GL.glUniform1f(loc("uBase"), pp.base)
             GL.glUniform3f(loc("uMoonDir"), pp.moonDir[0], pp.moonDir[1], pp.moonDir[2])
             GL.glUniform3f(loc("uMoonCol"), pp.moonCol[0], pp.moonCol[1], pp.moonCol[2])
             GL.glUniform1f(loc("uAoK"), if (useAo) (f.ssaoStrength * t.ao).coerceAtMost(1f) else 0f)
             GL.glUniform1f(loc("uShaftSteps"), if (!prepassed && f.shafts && (!f.shadows || pp.shadowTex0 != 0) && t.shafts > 0.01f) minOf(f.shaftSteps, 20).toFloat() else 0f)
             GL.glUniform1f(loc("uShaftMax"), f.shaftMax)
             GL.glUniform1f(loc("uFogDens"), f.fogDensity * t.shafts * pp.shaftScale)
-            GL.glUniform1f(loc("uDofK"), if (!prepassed && f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * t.dof else 0f)
+            GL.glUniform1f(loc("uDofK"), if (!prepassed && f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * t.dof * pp.dofScale else 0f)
             GL.glUniform1f(loc("uFocus"), f.focus)
             GL.glUniform1f(loc("uMotion"), if (f.motionBlur && pp.lite < 2 && !Gallery.active) pp.motion else 0f)
         }

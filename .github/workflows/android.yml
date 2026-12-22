@@ -30,6 +30,10 @@ jobs:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      # A Racer többjátékos módjához, ha van saját TURN szerver (nem kötelező; üresen is működik)
+      TURN_URLS: ${{ secrets.TURN_URLS }}
+      TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+      TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
       # Google Play: a service account JSON kulcsa. Amíg nincs megadva, a Play-feltöltés kimarad (az APK-kiadás ugyanúgy elkészül).
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
     steps:
