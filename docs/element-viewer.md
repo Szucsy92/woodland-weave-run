@@ -8,7 +8,9 @@ Tested by `GalleryTest` (the elements, the camera, the layers); the picture itse
 - **How it is placed:** the engine puts the (never stepped) simulation at the element (`Gallery.locate`: the nearest gate, day gate, relic of the type, black hole by walking the
   lattice round the origin; a lone tree of the species asked; the power-up orbs on cleared ground), shows only that element in the lists, and clears every trunk within 18 m, so
   the camera can turn all round it. The camera orbits the element: one finger turns, two fingers zoom (limits per element).
-- **Elements** (5.8.0: 42, in five tabs, each with a line on what it is): *Forest* (the wood, Oak, Pine, Ancient, Christmas), *Orbs* (the four power-ups, the Follow orb, the pursuer of Survive), *Secrets* (Gate, Day gate,
+- **The row** (5.9.1): one row at the bottom. Its first button is the group on show: a tap lays the five groups out in the row, a tap on one brings its elements. The small tab over the row puts it (and the cross) away, so that
+  only the tab is left on the picture; Back still closes the viewer. No text over the picture.
+- **Elements** (42 since 5.8.0, in five groups): *Forest* (the wood, Oak, Pine, Ancient, Christmas), *Orbs* (the four power-ups, the Follow orb, the pursuer of Survive), *Secrets* (Gate, Day gate,
   Spore spiral, Fairy ring, Black hole), *World* (a standing stone, cave, crystals, waterfall, lake, under water, the volcano, a lava river, a lava cave, and the six lands), *Racer* (the five orbs on the start line, loop,
   corkscrew, glass pipe, leap, bridge, summit, cavern, through a fall, crater rim, fire cave). Add one in `Gallery.items`, and its glyph in `GalleryUi.glyphOf`.
 - **How they are shown** (`GalleryView`): ELEMENT, a lone thing in the old wood as before; PLACE, a place of the wilds as it lies there (`Gallery.scenic`: sky, water, lava, the land's own air), the camera turns round it and stays

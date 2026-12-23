@@ -4,6 +4,10 @@
  */
 package com.woodlandweave.run.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -15,13 +19,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -42,6 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,7 +80,7 @@ private val Bark = Color(0xFF8A6A4A)
 /**
  * The element viewer's screen (developer settings, bottom tab): nothing but the picture and the elements to pick at the bottom. One finger turns the
  * camera round the element, two fingers zoom, a tap on the screen touches it (the game's own pickup sounds). No settings, nothing to tune.
- * 5.8.0: the elements lie in tabs, with a line on what is on show; the world's places and the Racer's pieces are here too.
+ * 5.9.1: one row again. The groups of 5.8.0 are its first button, there is no text over the picture, and the small tab puts the row away altogether.
  */
 @Composable
 fun GalleryOverlay(engine: GameEngine, selected: String, onClose: () -> Unit) {
@@ -83,40 +89,60 @@ fun GalleryOverlay(engine: GameEngine, selected: String, onClose: () -> Unit) {
             .pointerInput(Unit) { detectTapGestures(onTap = { engine.galleryTap() }) }
             .pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> engine.galleryOrbit(pan.x, pan.y, zoom) } },
     ) {
-        Box(
-            Modifier.align(Alignment.TopStart).padding(12.dp).size(38.dp).clip(RoundedCornerShape(8.dp)).background(GBar)
+        var open by remember { mutableStateOf(true) }        // the row; put away, nothing but the picture and the small tab is left
+        if (open) Box(
+            Modifier.align(Alignment.TopStart).displayCutoutPadding().padding(12.dp).size(38.dp).clip(RoundedCornerShape(8.dp)).background(GBar)
                 .border(1.dp, GEdge, RoundedCornerShape(8.dp)).clickable(onClick = onClose),
             contentAlignment = Alignment.Center,
         ) { Text("✕", color = GMuted, fontSize = 16.sp) }
 
-        val shown = Gallery.byId(selected)
-        var group by remember { mutableStateOf(shown?.group ?: GalleryGroup.WOOD) }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            // what it is, in a line
-            if (shown != null && shown.about.isNotEmpty()) Column(
-                Modifier.padding(horizontal = 14.dp).padding(bottom = 8.dp).widthIn(max = 460.dp).clip(RoundedCornerShape(10.dp)).background(GBar).padding(horizontal = 12.dp, vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(shown.label, color = GTextC, fontSize = 13.sp, textAlign = TextAlign.Center)
-                Text(shown.about, color = GMuted, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 1.dp))
+            RowTab(open) { open = !open }
+            AnimatedVisibility(visible = open, enter = expandVertically(tween(240)), exit = shrinkVertically(tween(200))) { ElementRow(engine, selected) }
+        }
+    }
+}
+
+/** The small tab over the row: it puts the row away and brings it back. (The touch it takes is larger than the tab.) */
+@Composable
+private fun RowTab(open: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp)
+    Box(Modifier.clickable(onClick = onClick).padding(start = 14.dp, top = 12.dp, end = 14.dp)) {
+        Box(Modifier.width(46.dp).height(17.dp).clip(shape).background(GBar), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.width(14.dp).height(6.dp)) {
+                val tip = if (open) size.height else 0f; val foot = size.height - tip
+                drawPath(Path().apply { moveTo(0f, foot); lineTo(size.width / 2, tip); lineTo(size.width, foot) }, GTextC.copy(alpha = .8f), style = Stroke(width = 1.6.dp.toPx()))
             }
-            Column(Modifier.fillMaxWidth().background(GBar).navigationBarsPadding().padding(vertical = 6.dp)) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-                    for (g in GalleryGroup.values()) Text(
-                        g.label, color = if (g == group) GTextC else GMuted, fontSize = 12.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(if (g == group) GLit else Color.Transparent).clickable { group = g }.padding(horizontal = 11.dp, vertical = 7.dp),
-                    )
-                }
-                key(group) {   // (every tab scrolls from its own beginning)
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp).padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    ) { for (item in Gallery.of(group)) GalleryButton(item.label, item.glyph, item.id == selected) { engine.galleryOpen(item.id) } }
+        }
+    }
+}
+
+/** One row, as it always was. Its first place is the group on show; a tap on it lays the groups out in the row, a tap on one of those its elements. */
+@Composable
+private fun ElementRow(engine: GameEngine, selected: String) {
+    val shown = Gallery.byId(selected)
+    var group by remember { mutableStateOf(shown?.group ?: GalleryGroup.WOOD) }
+    var choosing by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().background(GBar).navigationBarsPadding().displayCutoutPadding().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (choosing) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (g in GalleryGroup.values()) GalleryButton(g.label, glyphFor(g), g == group) { group = g; choosing = false }
+            }
+        } else {
+            GalleryButton("‹ ${group.label}", glyphFor(group), false) { choosing = true }
+            Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(44.dp).background(GChipEdge))
+            // (every group scrolls from its own beginning, or from the element on show)
+            key(group) {
+                val at = with(LocalDensity.current) { (74.dp * (Gallery.of(group).indexOfFirst { it.id == selected } - 1).coerceAtLeast(0)).roundToPx() }
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState(at)), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (item in Gallery.of(group)) GalleryButton(item.label, item.glyph, item.id == selected) { engine.galleryOpen(item.id) }
                 }
             }
         }
     }
 }
+
+private fun glyphFor(g: GalleryGroup) = when (g) { GalleryGroup.WOOD -> "forest"; GalleryGroup.ORBS -> "follow"; GalleryGroup.SECRETS -> "gate"; GalleryGroup.WORLD -> "mountain"; GalleryGroup.RACER -> "racers" }
 
 @Composable
 private fun GalleryButton(label: String, glyph: String, on: Boolean, onClick: () -> Unit) {

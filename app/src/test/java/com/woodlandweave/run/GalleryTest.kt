@@ -43,9 +43,10 @@ class GalleryTest {
         for (item in Gallery.items) assertNotNull("no place for ${item.id}", Gallery.locate(item.id))
     }
 
-    @Test fun everyTabHasItsElementsAndEveryElementItsLine() {
+    @Test fun everyGroupHasItsElementsAndNoneIsLeftOut() {
         for (g in GalleryGroup.values()) assertTrue("only ${Gallery.of(g).size} in ${g.label}", Gallery.of(g).size >= 5)
-        for (item in Gallery.items) { assertTrue("nothing is said of ${item.id}", item.about.length in 10..100); assertTrue(item.id, item.dist > 0) }
+        for (item in Gallery.items) assertTrue(item.id, item.dist > 0)
+        assertEquals("the row shows them group by group: all of them", Gallery.items.map { it.id }.toSet(), GalleryGroup.values().flatMap { g -> Gallery.of(g).map { it.id } }.toSet())
         for (item in Gallery.items) if (item.course >= 0) { assertTrue(item.id, item.mode.pod && item.course < CourseCatalog.count); if (item.view == GalleryView.RACE) assertTrue(item.id, item.from in 0.0..CourseCatalog.specs[item.course].knots.size.toDouble() && item.secs > 3) } else assertTrue(item.id, !item.mode.pod)
     }
 
