@@ -23,6 +23,11 @@ own at once. On the GPU it is one small texture. No land beyond the fog is ever 
 turns it into 0..1; `HILL_LEFT` (.13) of the key light is left on the ground in it, `HILL_LEAF` (.50) on trees, so nothing turns black. In it the shadow map is not asked: no shadow lies on a shadow.
 Under a roof (the ground's darkness) the rock's own shadow says it, as ever.
 
+## Caves (the Racer, 5.4.1)
+Nothing of the day is changed when the eye goes into a cave. How dark a place is comes with its vertices (or, for marks, crystals and falls, from the ground under them), and `air(col, w, dark)` lays the cave's own
+air (`uDeep`: dark, closing sooner) over it by that; what lies outside is seen in the outside's air. `uCave`, how deep the eye is, only says how much of the way to a dark place leads through the outside's air. Near a
+mouth or an opening of the roof (dark between 0 and 1) the day falls in and its haze shines a little.
+
 ## Colours
 `gl/Air.kt` makes the colours of an hour over a land. The Racer's courses stand wholly in their own; the wilds keep the wood's fog and lean a little towards the land's horizon the farther they are from the wood
 (`GameRenderer.landAir`), and the shade out there is lighter, most of all on snow and at dusk.

@@ -40,6 +40,8 @@ class CourseFrame {
     var treeNear = 78f; var treeFar = 420f
     /** How near the ground's coarser levels of detail begin (1: as designed; less on a device that is eased). */
     var detail = 1f
+    /** How deep the eye is in a cave (0..1), and the colour of the air in there. */
+    var cave = 0f; var deep = FloatArray(3)
 }
 
 /** Numbers of one glow (CourseRenderer.drawGlows). */
@@ -261,6 +263,7 @@ class CourseRenderer(private val context: Context) {
         p.v3("uLampPos", f.lamp); p.v3("uLampCol", Palette.lamp); p.f("uLampI", f.lampI); p.f("uLampSoft", f.lampSoft); p.f("uLights", f.lights)
         p.f("uFogNear", f.fogNear); p.f("uFogFar", f.fogFar); p.f("uHemi", f.hemi); p.f("uTime", f.time); p.f("uEncode", f.encode); p.f("uSnow", f.snow)
         p.v3("uZenith", f.zenith); p.v4("uAir", f.air[0], f.air[1], f.air[2], f.air[3]); GL.glUniform3fv(p.loc("uRidge[0]"), 3, f.ridge, 0); p.i("uHorizon", Light.HORIZON_UNIT)
+        p.f("uCave", f.cave); p.v4("uDeep", f.deep[0], f.deep[1], f.deep[2], min(300f, f.fogFar)); if (w == null) p.f("uRoofs", 0f)
         val l = w?.lake; if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
     }
     // ---- the hills' shadow (world/HillShade.kt) ----
@@ -288,6 +291,9 @@ class CourseRenderer(private val context: Context) {
     }
     internal fun tex(unit: Int, id: Int) { GL.glActiveTexture(GL.GL_TEXTURE0 + unit); GL.glBindTexture(GL.GL_TEXTURE_2D, id) }
     internal fun grid(p: Prog, t: Terrain) { p.i("uHeight", HEIGHT_UNIT); p.i("uLook", LOOK_UNIT); p.v4("uGrid", t.x0.toFloat(), t.z0.toFloat(), Terrain.STEP.toFloat(), 0f); p.v2("uNodes", t.nx.toFloat(), t.nz.toFloat()); tex(HEIGHT_UNIT, heightTex); tex(LOOK_UNIT, lookTex) }
+
+    /** For what is not ground: it is as dark as the ground under it. */
+    private fun roofs(p: Prog, w: CourseWorld) { p.f("uRoofs", 1f); grid(p, w.terrain); GL.glActiveTexture(GL.GL_TEXTURE0) }
 
     /** Which chunks are seen, and how finely, from the camera. */
     private fun choose(f: CourseFrame, t: Terrain) {
@@ -347,8 +353,8 @@ class CourseRenderer(private val context: Context) {
                 for (s in arrayOf(Stuff.ROCK, Stuff.LAND, Stuff.RIBBON)) { kind(if (s == Stuff.ROCK) 1f else if (s == Stuff.LAND) 0f else 2f); for (q in parts) if (q.stuff == s && near(f, q)) q.draw() }
             } else { kind(0f); grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0); for (l in lattices) l.draw() }
         }
-        crystals?.let { if (near(f, it)) { use(crystalP, f, w); crystalP.v3("uCrystal", crystal); it.draw() } }
-        posts?.let { use(crystalP, f, w); crystalP.v3("uCrystal", POST); it.draw() }
+        crystals?.let { if (near(f, it)) { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", crystal); it.draw() } }
+        posts?.let { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", POST); it.draw() }
         farTrees(f, w)
         // the sky, where nothing stands
         drawSky(f, w)
@@ -389,7 +395,7 @@ class CourseRenderer(private val context: Context) {
     /** What is seen through and stands behind the orbs: the marks, the water, the glass (after everything solid, before the orbs, so none of it ever covers them). */
     fun drawClear(f: CourseFrame, w: CourseWorld, inside: Boolean) {
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)
-        marks?.let { m -> use(markP, f, w); markP.v3("uEdge", Palette.raceEdge); markP.v3("uHigh", Palette.forkHigh); markP.v3("uLow", Palette.forkLow); markP.v3("uCover", Palette.forkCover); markP.v3("uPad", Palette.racePad)
+        marks?.let { m -> use(markP, f, w); roofs(markP, w); markP.v3("uEdge", Palette.raceEdge); markP.v3("uHigh", Palette.forkHigh); markP.v3("uLow", Palette.forkLow); markP.v3("uCover", Palette.forkCover); markP.v3("uPad", Palette.racePad)
             GL.glEnable(GL.GL_POLYGON_OFFSET_FILL); GL.glPolygonOffset(-2f, -4f); m.draw(); GL.glDisable(GL.GL_POLYGON_OFFSET_FILL) }
         fun glass() { var on = false; for (q in parts) if (q.stuff == Stuff.GLASS && near(f, q)) { if (!on) { use(glassP, f, w); glassP.v3("uEdge", Palette.raceEdge); glassP.f("uInside", if (inside) 1f else 0f); on = true }; q.draw() } }
         fun lake() { water?.let { if (near(f, it)) { use(waterP, f, w); waterP.i("uSoil", 0); tex(0, rockTex); waterP.i("uMask", 1); tex(1, maskTex); waterP.v3("uMaskBox", maskBox); grid(waterP, w.terrain); it.draw() } } }
@@ -403,7 +409,7 @@ class CourseRenderer(private val context: Context) {
     fun drawFalls(f: CourseFrame, w: CourseWorld) {
         if (falls.isEmpty()) return
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)
-        use(fallP, f, w); fallP.i("uRock", 1); tex(1, rockTex); for (q in falls) if (near(f, q)) q.draw()
+        use(fallP, f, w); roofs(fallP, w); fallP.i("uRock", 1); tex(1, rockTex); for (q in falls) if (near(f, q)) q.draw()
         GL.glBindVertexArray(0); GL.glActiveTexture(GL.GL_TEXTURE0); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
     }
 
@@ -424,7 +430,7 @@ class CourseRenderer(private val context: Context) {
     fun drawRush(f: CourseFrame, gx: Float, gy: Float, gz: Float, ahead: FloatArray, long: Float, k: Float, count: Int) {
         if (k <= 0.01f) return
         GL.glUseProgram(rushP.id); rushP.m("uVP", f.vp); GL.glUniform3f(rushP.loc("uCam"), f.camX, f.camY, f.camZ); GL.glUniform3f(rushP.loc("uGo"), gx, gy, gz); rushP.v3("uAhead", ahead); rushP.f("uLong", long); rushP.f("uK", k)
-        rushP.v3("uCol", FloatArray(3) { .16f + .55f * f.sky[it] * f.hemi + .10f * f.fog[it] }); rushP.f("uEncode", f.encode)
+        rushP.v3("uCol", FloatArray(3) { .16f + (.55f * f.sky[it] * f.hemi + .10f * f.fog[it]) * (1f - .6f * f.cave) }); rushP.f("uEncode", f.encode)
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE); GL.glBindVertexArray(emptyVao)
         GL.glDrawArraysInstanced(GL.GL_TRIANGLE_STRIP, 0, 4, count)
         GL.glBindVertexArray(0); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)

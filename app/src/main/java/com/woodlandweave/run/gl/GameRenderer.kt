@@ -82,6 +82,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val K_STONE = 10; const val K_PILLAR = 13; const val K_STONE_1 = 16   // (the three free batches: standing stones in two shapes, the caves' pillars)
         /** Over how many metres a tree goes over to the shape of fewer faces. */
         const val SWAP = 2f
+        /** How much thicker the dust stands in the beams that fall into a cave (0: as outside). */
+        const val CAVE_DUST = 1.5f
         val ALL_CROWNS = CROWN_KINDS + CROWN_FAR_KINDS
         /** The programs in [only]: bark near, bark far, crowns near, crowns far, the stones, the ground with no day gate in it. */
         const val BARK = 0; const val CROWN = 2; const val STONE = 4; const val GROUND = 5
@@ -692,7 +694,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         Matrix.invertM(pp.invVp, 0, vp, 0)
         pp.camX = cam.ex.toFloat(); pp.camY = cam.ey.toFloat(); pp.camZ = cam.ez.toFloat()
         // Bloom picks up lights, not the day sky: the threshold rises with the brightness of the fog.
-        pp.bloomThreshold = max(feat.bloomThreshold, (.2126f * fog[0] + .7152f * fog[1] + .0722f * fog[2]) * 1.45f + .18f)
+        pp.bloomThreshold = max(feat.bloomThreshold, (.2126f * fog[0] + .7152f * fog[1] + .0722f * fog[2]) * 1.45f * (1f - .5f * cf.cave) + .18f)   // (in the dark of a cave the eye is wider open: the mouth glares)
         pp.near = if (onCourse) .18f else .1f; pp.far = if (onCourse) FAR_PLANE else 220f; pp.aspect = aspectRatio
         pp.tanHalf = tan(Math.toRadians(fovNow / 2.0)).toFloat()
         System.arraycopy(moonDirV, 0, pp.moonDir, 0, 3)
@@ -773,7 +775,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 u1(p, "uShadowOn", if (feat.shadows) 0f else 1f); u1(p, "uShadowK", min(1f, pp.tune.shadows))
             }
             u3(p, "uFog", fog); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar)
-            u3(p, "uZenith", zenith); u3(p, "uSunGlow", sunGlow(0, 0f), sunGlow(1, 0f), sunGlow(2, 0f)); GL.glUniform4f(loc(p, "uAir"), air[0], air[1], air[2], air[3])
+            u3(p, "uZenith", zenith); u3(p, "uSunGlow", sunGlow(0), sunGlow(1), sunGlow(2)); GL.glUniform4f(loc(p, "uAir"), air[0], air[1], air[2], air[3])
             GL.glUniform3fv(loc(p, "uRidge[0]"), 3, ridge, 0); GL.glUniform1i(loc(p, "uHorizon"), Light.HORIZON_UNIT)
             // Trees are culled beyond FOG_END + 8. They thin out only inside the fully fogged band: from the distance where the fog is
             // full (the dissolve used to start at FOG_END - 6, where the fog is still partial, so its holes showed as dark dots), at
@@ -1611,7 +1613,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glUseProgram(p)
         GL.glUniformMatrix4fv(loc(p, "uVP"), 1, false, vp, 0)
         u3(p, "uCam", cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat())
-        u3(p, "uFog", fog); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar); u1(p, "uEncode", encode)
+        u3(p, "uFog", airHere()); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar); u1(p, "uEncode", encode)
         u1(p, "uT", animT.toFloat()); u1(p, "uSteps", (4 + min(feat.rank, 2)).toFloat())
         u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f); u1(p, "uAlpha", Visuals.OrbSphere.ALPHA); u1(p, "uFade", fadeMul)
         u1(p, "uInk", 0f)   // the power-up orbs have no black ink; only the Follow orb does (below)
@@ -2001,6 +2003,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * always had, the other lands' fog leans towards their own horizon, and their sky opens over it.
      */
     private fun landAir(k: Float, tw: Float) {
+        pp.cave = 0f; cf.cave = 0f
         if (onCourse) { courseAir(k, tw); return }
         val wood = landShare[0]; val open = 1f - wood
         if (open > .003f && !Gallery.active) {
@@ -2029,15 +2032,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val haze = Tuning.raceFog.coerceIn(0.0, 1.0)
         fogFar = (fogFar * (RACE_FOG_DENSE / fogFar).pow(haze)).toFloat(); fogNear = min(fogNear.toDouble(), fogNear * (RACE_FOG_DENSE * .12 / fogNear).pow(haze)).toFloat()
         zenith = FloatArray(3) { sky[it] * (.62f + .10f * k) }
-        // deep in a cave the air is the rock's: dark, and nearer
-        if (d > .001f) {
-            val rock = Palette.linear(look.rockDark); val glow = Palette.linear(look.crystal)
-            val deep = FloatArray(3) { rock[it] * .10f + glow[it] * .016f + .002f }
-            fog = Palette.mix(fog, deep, d); sky = Palette.mix(sky, deep, d * .6f); airLight = Palette.mix(airLight, deep, d * .6f); zenith = Palette.mix(zenith, deep, d * .6f)
-            fogNear += (min(26f, fogNear) - fogNear) * d; fogFar += (min(300f, fogFar) - fogFar) * d
-            pp.shaftScale *= 1f - d
-        }
-        air[1] = 1f; air[2] = (7.0 - 5.6 * haze).toFloat(); air[3] = 1f - d
+        // Deep in a cave the air is the rock's: dark, and nearer - for what is in the cave (CourseShaders' air). The day outside stays as it is: it is what shines in at the mouths.
+        val rock = Palette.linear(look.rockDark); val glow = Palette.linear(look.crystal)
+        cf.cave = d; cf.deep = FloatArray(3) { rock[it] * .10f + glow[it] * .016f + .002f }
+        // the beams there are those the shadow map lets in; without one there are none
+        if (shadowActive) { pp.cave = d; pp.shaftScale *= 1f + CAVE_DUST * d } else pp.shaftScale *= 1f - d
+        air[1] = 1f; air[2] = (7.0 - 5.6 * haze).toFloat(); air[3] = 1f
         Air.ridges(fog, sky, .9f, ridge)
         // the beams and the thresholds were made for a dark wood: in the open they would only wash the picture out
         pp.shaftScale *= .40f; pp.bloomScale *= .92f; pp.exposureScale *= 1.02f
@@ -2061,8 +2061,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glActiveTexture(GL.GL_TEXTURE0)
     }
 
+    /** The air's colour where the eye is (for the orbs and the glows): in a cave the cave's. */
+    private fun airHere() = if (cf.cave > .001f) Palette.mix(fog, cf.deep, cf.cave) else fog
+
     /** The light the air takes from the sun round it (the wood has its beams for that). */
-    private fun sunGlow(c: Int, dark: Float) = moonCol[c] * moonI * (if (onCourse) .050f else .012f * (1f - landShare[0])) * (1f - dark)
+    private fun sunGlow(c: Int) = moonCol[c] * moonI * (if (onCourse) .050f else .012f * (1f - landShare[0]))
 
     /** This frame, for the course's shaders. */
     private fun fillFrame(e: GameEngine, cam: CameraPose) {
@@ -2070,11 +2073,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         System.arraycopy(vp, 0, f.vp, 0, 16); System.arraycopy(pp.invVp, 0, f.invVp, 0, 16); frustumPlanes(vp, f.planes)
         f.camX = cam.ex.toFloat(); f.camY = cam.ey.toFloat(); f.camZ = cam.ez.toFloat(); f.time = (animT % 3600.0).toFloat(); f.encode = encode
         f.fog = fog; f.sky = airLight; f.bounce = groundC; f.fogNear = fogNear; f.fogFar = fogFar; f.hemi = hemi; f.snow = if (xmas) 1f else 0f; f.lights = lights
-        val k = dayLevel.toFloat(); val dark = if (onCourse) e.rig.dark.toFloat() else caveHere.toFloat()
+        val k = dayLevel.toFloat()
         f.night = (1f - k * 2.2f).coerceIn(0f, 1f) * (if (onCourse) 1f else 1f - landShare[0]); f.horizonTex = horizonTex; f.cloud = (.35f + .65f * k) * (if (onCourse) 1f else 0f); f.disc = if (onCourse) 1f else .25f * (1f - red)
         for (i in 0..2) { f.sun[i] = moonCol[i] * moonI; f.sunDir[i] = moonDirV[i] }
         f.zenith = zenith; System.arraycopy(air, 0, f.air, 0, 4); System.arraycopy(ridge, 0, f.ridge, 0, 9)
-        for (i in 0..2) f.sunGlow[i] = sunGlow(i, dark)
+        for (i in 0..2) f.sunGlow[i] = sunGlow(i)
         f.pulse = sin(animT * 2.4).toFloat()
         f.lamp[0] = e.lampX.toFloat(); f.lamp[1] = e.lampY.toFloat(); f.lamp[2] = e.lampZ.toFloat(); f.lampI = e.lampIntensity.toFloat() * lampDay; f.lampSoft = feat.lampSoft
         f.localPos = localLightPositions; f.localColor = localLightColors
@@ -2673,7 +2676,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glUniform1i(loc(spriteProg, "uTex"), 0)
         GL.glUniform3f(loc(spriteProg, "uCam"), e.camera.ex.toFloat(), if (mirror) eyeY else e.camera.ey.toFloat(), e.camera.ez.toFloat())
         GL.glUniform3f(loc(spriteProg, "uFwd"), camFwdX, camFwdY, camFwdZ)
-        GL.glUniform3f(loc(spriteProg, "uFog"), fog[0], fog[1], fog[2])
+        val a = airHere(); GL.glUniform3f(loc(spriteProg, "uFog"), a[0], a[1], a[2])
         GL.glUniform1f(loc(spriteProg, "uFogNear"), fogNear); GL.glUniform1f(loc(spriteProg, "uFogFar"), fogFar)
         GL.glUniform1f(loc(spriteProg, "uEncode"), encode)
     }

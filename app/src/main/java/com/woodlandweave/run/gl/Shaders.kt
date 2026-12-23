@@ -794,7 +794,7 @@ uniform sampler2D uDepth, uAO;
 uniform vec2 uNF, uTanAspect;
 uniform mat4 uInvVP, uVP;
 uniform vec3 uCamPos, uMoonDir, uMoonCol;
-uniform float uAoK, uShaftSteps, uShaftMax, uFogDens, uDofK, uFocus, uMotion;
+uniform float uShaftCave; uniform float uAoK, uShaftSteps, uShaftMax, uFogDens, uDofK, uFocus, uMotion;
 // The beams are marched into a small target (a quarter of the pixels), filtered, and composited from it: uShaftTex holds the
 // in-scattered light in rgb and the transmittance in a; uShaftLow is 1 when it holds this frame's beams.
 uniform sampler2D uShaftTex;
@@ -907,7 +907,7 @@ float shadowMarch(vec3 wp) {
   float edge = smoothstep(0.0, 0.18, min(e2.x, e2.y));
   float v = (s.z < 1.0) ? texture(uShadowC0, vec3(clamp(s.xy, 0.0, 1.0), s.z)) : 1.0;
   // The solid parts shade through the map; the foliage lets the light in only through its world-fixed openings.
-  float baseVis = mix(0.62, v, edge);
+  float baseVis = mix(0.62 * (1.0 - uShaftCave), v, edge);
 #else
   // No shadow map (Low, Medium): the beams are shaped by the world-fixed canopy openings alone, at a steady mean visibility
   // (LITE_VIS: tuning constant, the average the High beams settle to; trunks no longer cut into the beams).

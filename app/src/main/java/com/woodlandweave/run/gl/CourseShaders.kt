@@ -98,14 +98,19 @@ float wetWay(vec3 w) {
   return min(distance(w, uCam) * part, 240.0);
 }
 vec3 lakeCol() { return (vec3(0.006, 0.105, 0.135) + uSky * vec3(0.02, 0.10, 0.10)) * (0.16 + uHemi * 0.80); }
-// The air over it (gl/Light.kt); under a lake it is the water.
-vec3 air(vec3 col, vec3 w) {
+// The air over it (gl/Light.kt); under a lake it is the water. In a cave (dark: how deep in one the place is) it is the rock's, dark and near; only there: what one sees of the
+// outside from in there lies in the outside's own air and light. uCave: how deep the eye is in one, uDeep: the colour of that air (a: where it closes).
+uniform float uCave; uniform vec4 uDeep;
+vec3 air(vec3 col, vec3 w, float dark) {
   vec3 d = w - uCam; float r = length(d); float f = mist(r);
+  if (dark > 0.004) { float q = smoothstep(min(26.0, uFogNear), uDeep.a, r); col = mix(col, uDeep.rgb, q * (0.55 + 0.45 * q) * dark); f *= 1.0 - dark * uCave;
+    col += uFog * (0.09 * dark * (1.0 - dark) * uCave * smoothstep(4.0, 46.0, r)); }   // (the day's haze in a mouth, seen from the dark)
   if (f > 0.004) col = mix(col, behind(d / max(r, 1e-3)), f);
   float k = 1.0 - exp(-wetWay(w) * 0.024);
   col = mix(col, lakeCol(), k);
   return col;
 }
+vec3 air(vec3 col, vec3 w) { return air(col, w, 0.0); }
 vec3 dry(vec3 col, vec3 w) { return mix(col, uFog, mist(distance(w, uCam))); }
 vec4 show(vec3 col, float a) { return vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : clamp(col, vec3(0.0), vec3(200.0)), a); }
 """
@@ -126,7 +131,7 @@ out vec4 o;
 float onWay(float lat) { return 1.0 - smoothstep(0.95, 1.12, abs(lat)); }
 void main() {
   vec3 toCam = uCam - vW; float dist = length(toCam); vec3 v = toCam / max(dist, 1e-3);
-  if (mist(dist) > 0.997) { o = show(air(vec3(0.0), vW), 1.0); return; }   // (it is air already: no rock, no soil, no light is worked out)
+  if (mist(dist) * (1.0 - vLook.y * uCave) > 0.997) { o = show(air(vec3(0.0), vW, vLook.y), 1.0); return; }   // (it is air already: no rock, no soil, no light is worked out)
   vec3 g = normalize(vN);
 #ifdef SOLID
   if (dot(g, v) < 0.0 && uKind.x < 1.5) g = -g * step(0.5, uKind.x) + g * (1.0 - step(0.5, uKind.x));
@@ -186,7 +191,8 @@ void main() {
 #ifdef Q_SHADOW
   if (nl > 0.0 && sh > 0.0 && dist < 70.0 && hill < 0.99) sh *= mix(shadowAt(vW, g), HILL_LEFT, hill); else sh *= mix(1.0, HILL_LEFT, hill);
 #endif
-  vec3 amb = mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * mix(open * 0.86, 0.10, dark) + (uCaveGlow * (0.80 + 0.20 * n.y) + uSky * 0.05) * dark;
+  vec3 amb = mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * mix(open * 0.86, 0.05, dark) + (uCaveGlow * (0.80 + 0.20 * n.y) + uSky * 0.02) * dark;
+  amb += (uSky + uFog) * uHemi * (0.55 * dark * (1.0 - dark)) * (0.65 + 0.35 * n.y);   // the day falls in at a mouth, at an opening of the roof
   vec3 col = albedo * (amb + uMoon * nl * sh * 0.42);
   // the lamp the orb carries, and the glows near it
   vec3 tl = uLampPos - vW; float d = length(tl);
@@ -199,7 +205,7 @@ void main() {
   }
   // a sheen: wet rock in a cave, ice, the ribbon
   vec3 hv = normalize(v + L); float sp = pow(max(dot(n, hv), 0.0), mix(18.0, 90.0, gloss)) * gloss * sh; col += uMoon * sp * 0.30;
-  float fr = pow(1.0 - max(dot(n, v), 0.0), 4.0); col += mix(uGroundC, uSky, 0.5 + 0.5 * reflect(-v, n).y) * uHemi * fr * gloss * mix(0.55, 0.12, dark);
+  float fr = pow(1.0 - max(dot(n, v), 0.0), 4.0); col += mix(uGroundC, uSky, 0.5 + 0.5 * reflect(-v, n).y) * uHemi * fr * gloss * mix(0.55, 0.06, dark);
   if (uWater.z > 0.0 && vW.y < uWater.w && distance(vW.xz, uWater.xy) < uWater.z) {   // the light the waves throw on the bed
     float c1 = texture(uRock, vW.xz * 0.050 + uTime * vec2(0.020, 0.013)).b, c2 = texture(uRock, vW.zx * 0.043 - uTime * vec2(0.012, 0.021)).b;
     float net = 1.0 - smoothstep(0.0, 0.13, abs(c1 + c2 - 1.0)); float down = uWater.w - vW.y;
@@ -219,7 +225,7 @@ void main() {
   float halo = exp(-abs(lat - 0.965) * 13.0) * (1.0 - smoothstep(1.35, 1.6, lat));
   glowing += uEdge * (line * (1.9 + 0.5 * uPulse) + halo * (0.16 + 0.16 * dark)) * (1.0 - smoothstep(uFogFar * 0.55, uFogFar, dist));
   col = mix(col, uEdge * 0.55, line * 0.85);   // (on snow and sand it is a painted line as well as a light)
-  o = show(air(col + glowing, vW), 1.0);
+  o = show(air(col + glowing, vW, dark), 1.0);
 }
 """
 
@@ -259,8 +265,9 @@ layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
 layout(location=2) in vec3 aData;
 uniform mat4 uVP; uniform vec3 uShift;   // (uShift: a cave of the wilds, seen from another round of the world)
-out vec3 vW; out vec3 vN; out vec3 vD; flat out int vKind;
-void main() { vW = aPos + uShift; vN = aNor; vD = aData; vKind = int(aData.z + 0.5); gl_Position = uVP * vec4(vW, 1.0); }
+uniform highp sampler2D uLook; uniform vec4 uGrid; uniform vec2 uNodes; uniform float uRoofs;   // (uRoofs 1: how dark it is there is asked of the ground)
+out vec3 vW; out vec3 vN; out vec3 vD; flat out int vKind; out float vDark;
+void main() { vW = aPos + uShift; vDark = uRoofs > 0.5 ? texelFetch(uLook, clamp(ivec2((vW.xz - uGrid.xy) / uGrid.z + 0.5), ivec2(0), ivec2(uNodes) - 1), 0).g : 0.0; vN = aNor; vD = aData; vKind = int(aData.z + 0.5); gl_Position = uVP * vec4(vW, 1.0); }
 """
     val WATER_FS = """#version 300 es
 precision highp float; precision highp sampler2D;
@@ -298,7 +305,7 @@ void main() {
     /** Falling water: vD = across (-1..1), metres fallen, 0. */
     val FALL_FS = """#version 300 es
 precision highp float; precision highp sampler2D;
-in vec3 vW; in vec3 vD; in vec3 vN;
+in vec3 vW; in vec3 vD; in vec3 vN; in float vDark;
 $COMMON
 uniform sampler2D uRock;
 out vec4 o;
@@ -311,7 +318,7 @@ void main() {
   body *= 1.0 - smoothstep(0.66, 1.0, abs(vD.x) + (a - 0.5) * 0.55); body *= smoothstep(0.0, 5.0, y);
   float dist = distance(vW, uCam);
   vec3 col = mix(vec3(0.30, 0.52, 0.62), vec3(0.72, 0.86, 0.94), smoothstep(0.42, 0.70, s)) * (0.16 + uHemi * 0.42 + uLampI * 0.0016) * (0.75 + 0.6 * c) + uMoon * 0.05 * smoothstep(0.55, 0.75, s);
-  o = show(air(col, vW), body * 0.80 * smoothstep(0.6, 5.0, dist));
+  o = show(air(col, vW, vDark), body * 0.80 * smoothstep(0.6, 5.0, dist));
 }
 """
     /** The glass of a pipe: clear, its rim bright, a ring of light every twelve metres. */
@@ -334,7 +341,7 @@ void main() {
     /** The marks on the way (MarkKind): u across (-1..1), v metres along, the kind. */
     val MARK_FS = """#version 300 es
 precision highp float;
-in vec3 vW; in vec3 vD; in vec3 vN; flat in int vKind;
+in vec3 vW; in vec3 vD; in vec3 vN; in float vDark; flat in int vKind;
 $COMMON
 uniform vec3 uEdge, uHigh, uLow, uCover, uPad;
 out vec4 o;
@@ -358,13 +365,13 @@ void main() {
     col = uEdge * 1.5; a = g * 0.75 * (1.0 - smoothstep(0.9, 1.0, t)) * side;
   }
   float dist = distance(vW, uCam);
-  o = show(air(col, vW), a * (1.0 - smoothstep(uFogFar * 0.5, uFogFar * 0.9, dist)));
+  o = show(air(col, vW, vDark), a * (1.0 - smoothstep(uFogFar * 0.5, uFogFar * 0.9, dist)));
 }
 """
     /** Crystals: facets lit from within. */
     val CRYSTAL_FS = """#version 300 es
 precision highp float;
-in vec3 vW; in vec3 vD; in vec3 vN;
+in vec3 vW; in vec3 vD; in vec3 vN; in float vDark;
 $COMMON
 uniform vec3 uCrystal;
 out vec4 o;
@@ -372,7 +379,7 @@ void main() {
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); vec3 v = normalize(uCam - vW);
   float f = abs(dot(n, v)); float beat = 0.85 + 0.15 * sin(uTime * 1.3 + vD.y * 0.7);
   vec3 col = uCrystal * (0.30 + 0.75 * pow(1.0 - f, 2.0) + 0.55 * pow(f, 6.0)) * beat + vec3(0.6) * pow(max(dot(reflect(-v, n), normalize(uLampPos - vW)), 0.0), 24.0);
-  o = show(air(col, vW), 1.0);
+  o = show(air(col, vW, vDark), 1.0);
 }
 """
 

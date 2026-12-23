@@ -39,6 +39,8 @@ class PostParams {
     var sharpen = 0.3f
     /** Day/night adjustments, 1 = night. */
     var exposureScale = 1f; var bloomScale = 1f; var shaftScale = 1f
+    /** How deep the eye is in a cave (0..1): beyond the shadow map's reach there is rock, not a mean of light and shade. */
+    var cave = 0f
     /** 0 = every effect as designed. 1 = a shorter beam march. 2 = also no depth of field or motion blur. Raised by the adaptive scaler only on a device that cannot hold 60 fps at the lowest resolution. */
     var lite = 0
     /** A still menu / pause screen at 30 fps: the effect pass may reuse what cannot have changed (see PostFx.present). */
@@ -510,7 +512,7 @@ class PostFx {
         GL.glUniform1f(loc(p, "uShaftJit"), jit)
         GL.glUniform1f(loc(p, "uShaftSteps"), steps)
         GL.glUniform1f(loc(p, "uShaftMax"), f.shaftMax)
-        GL.glUniform1f(loc(p, "uFogDens"), f.fogDensity * pp.tune.shafts * pp.shaftScale)
+        GL.glUniform1f(loc(p, "uFogDens"), f.fogDensity * pp.tune.shafts * pp.shaftScale); GL.glUniform1f(loc(p, "uShaftCave"), pp.cave)
         GL.glUniform1i(loc(p, "uShadowC0"), 4)
         if (f.shadows) {
             tex(4, pp.shadowTex0)
@@ -613,7 +615,7 @@ class PostFx {
             GL.glUniform2f(loc(prepassProg, "uShaftTexel"), 1f / shaftW, 1f / shaftH)
         }
         GL.glUniform1f(loc(prepassProg, "uShaftMax"), f.shaftMax)
-        GL.glUniform1f(loc(prepassProg, "uFogDens"), f.fogDensity * pp.tune.shafts * pp.shaftScale)
+        GL.glUniform1f(loc(prepassProg, "uFogDens"), f.fogDensity * pp.tune.shafts * pp.shaftScale); GL.glUniform1f(loc(prepassProg, "uShaftCave"), pp.cave)
         if (shaftsOn && !low && f.shadows) {
             tex(4, pp.shadowTex0)
             GL.glUniformMatrix4fv(loc(prepassProg, "uLightVP0"), 1, false, pp.lightVp0, 0)
@@ -720,7 +722,7 @@ class PostFx {
             GL.glUniform1f(loc("uAoK"), if (useAo) (f.ssaoStrength * t.ao).coerceAtMost(1f) else 0f)
             GL.glUniform1f(loc("uShaftSteps"), if (!prepassed && f.shafts && (!f.shadows || pp.shadowTex0 != 0) && t.shafts > 0.01f) minOf(f.shaftSteps, 20).toFloat() else 0f)
             GL.glUniform1f(loc("uShaftMax"), f.shaftMax)
-            GL.glUniform1f(loc("uFogDens"), f.fogDensity * t.shafts * pp.shaftScale)
+            GL.glUniform1f(loc("uFogDens"), f.fogDensity * t.shafts * pp.shaftScale); GL.glUniform1f(loc("uShaftCave"), pp.cave)
             GL.glUniform1f(loc("uDofK"), if (!prepassed && f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * t.dof * pp.dofScale else 0f)
             GL.glUniform1f(loc("uFocus"), f.focus)
             GL.glUniform1f(loc("uMotion"), if (f.motionBlur && pp.lite < 2 && !Gallery.active) pp.motion else 0f)
