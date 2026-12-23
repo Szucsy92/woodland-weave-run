@@ -3,7 +3,7 @@
 Everything is in `sim/Simulation.kt` (`stepFollowOrb` and the functions around it); the tests are `FollowBehaviorTest.kt` and `SimulationTest.kt`. The
 older notes and models are kept in `follow-orb-motion-model/` (history only). Run logs of real games (Hard level) tuned every number below.
 
-## Current state (4.0.5)
+## Current state (4.0.5; where it flees to: 5.1.0, below)
 
 What a run meets now, with the numbers that matter (all in `sim/Simulation.kt`, the Follow section between the `// ---- Follow orb: ...` banners):
 
@@ -19,6 +19,20 @@ What a run meets now, with the numbers that matter (all in `sim/Simulation.kt`, 
 - **Catching** (Boost on): its pace at most his normal pace, caught from 3.5 m, no dash with him within 1.2 s; then the glitch, the kick, the run off.
 - **Ghost power-up**: the orbs are seen through the wood, fading with the effect (`ghostXray`).
 - **Run log**: build and date-time on every run, the orb's place on every line (replayable), kicks named apart.
+
+## Where it flees to (5.1.0)
+Until now it fled "away from him" and nowhere in particular. Now it has a goal: the next of the world's sights (`docs/world.md`; `sim/Sightseeing.kt`, `SightTour`).
+
+- **Which:** the best of those within 1.5 km ahead of him: near, little to turn, not two of a kind in a row, none of the last nine; a little different every run.
+- **How:** its "away" is bent towards the sight by at most 31 degrees (54 on the way through a cave), and it wishes to turn that way (0.46 rad/s at most). Its swings go to the side the sight is
+  on and are then not taken back; well off the way its route waves are cut by up to 75 %. Everything else decides as before: the look-ahead round the trunks, the gap, the guard, the flee, the catch.
+- **When not:** out of his sight, in a catch and the run off, on a planned escape, when he lags (22-31 m), and when he does not turn after it (it is more than 17 degrees off his heading): it waits
+  before him, it does not leave him.
+- **At a cave** it comes round to the cave's axis well before the mouth, leads him through and well clear of the far mouth. In a cave the cave is the way, whichever it was going to. If he
+  comes down into a cave through its open roof and the orb had gone on over the hill, it is set before him in the cave, behind the rock where he cannot see it (the run ended there before).
+- **Measured** with the simulated runner through the real engine (14 runs of 4 minutes on each level): a sight reached every ~2 minutes, about as many again passed within 30-150 m, no run lost.
+  The run log has `SIGHT it flees to ...` and `SIGHT reached`.
+- **Tests:** `SightsTest`; in `FollowBehaviorTest` / `SimulationTest` two runners who ran straight on for seconds now steer after the orb, as it turns towards a sight within the first second.
 
 The sections below are the history, oldest first: why each part is the way it is.
 

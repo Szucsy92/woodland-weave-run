@@ -25,9 +25,9 @@ bright orb you chase has a mind of its own: it weaves round the trunks, flees wh
 
 **Ways to play:**
 - **Classic:** run, dodge the trunks, see how far you get. *(Claustrophobia: the sky is still up there somewhere, but the walls lean closer.)*
-- **Follow:** a living light runs ahead of you through the trees. Keep it in sight, and see what it does when you get close. *(Ouroboros: follow it far enough and you find it was following you.)*
+- **Follow:** a living light runs ahead of you through the trees. It flees from one of the world's sights to the next: through caves, behind waterfalls, across the water, over the summits. Keep it in sight, and see what it does when you get close. *(Ouroboros: follow it far enough and you find it was following you.)*
 - **Survive:** the lights die, and something comes for you in the dark. Keep running. *(Doppelgänger: something behind you keeps your pace, and perhaps your face.)*
-- **Free roam:** no rules; wander, and find the secrets, gates and black holes the forest keeps. Run into a black hole (a lens kick and a flash) and for 10 s it tosses you left and right at your own pace while you steer, through the trees without a hit, your view too; as it lets go you see where you will come out, and you come out right there (a lens kick and a flash again), in the same forest, in the next universe: the world's colours change, the power-ups keep theirs. *(Paradox: you can see it standing right there, and it could not possibly be.)*
+- **Free roam:** no rules; wander, and find the secrets, gates and black holes the forest keeps. Run into a black hole (a lens kick and a flash) and for 10 s it tosses you left and right at your own pace while you steer, through the trees without a hit, your view too. It is a portal: for three seconds you are still where you were, then the picture tears and bends and you are in another part of the world, three seconds later in yet another, each time by one of its sights. There it lets you go (a lens kick and a flash again), in the next universe: the world's colours change, the power-ups keep theirs. *(Paradox: you can see it standing right there, and it could not possibly be.)*
 - **Racer:** the fifth tab. Out of the wood and into the light: you are the orb now, on seven built courses through the very same lands (a gorge, a canyon and its lake, a mountain, caves, loops), against three others or your friends.
 
 **Where it is:** the forest has grown into a world. Four kilometres of old wood, dunes, red gorges, a canyon with a lake you can wade, a snowed-in mountain and
@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 5.0.1); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 5.1.0); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once a friend is added).
@@ -167,6 +167,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 |---|---|
 | `SimulationTest` | The deterministic world (hash, terrain, forest, secrets, gates, holes) and the run rules (hits, pause / exit, day-gate dive, power-up rate, levels, Boost, catches, the Follow intro). |
 | `FollowBehaviorTest` | The Follow orb in play on all levels with a steering bot: never lost, never run past, never in a trunk, keeps its distance, winds, escapes, dashes between trunks, the run off after a catch. |
+| `SightsTest` | The sights of the world: every kind is found, a portal leads to two of them far apart, and whole Follow runs in which the orb leads the runner to them without being lost. |
 | `WildsTest` | The world of the running modes: no seam, no walls, the start as it was, shallow waters, every cave run through and every hill run over. |
 | `CourseWorldTest`, `RaceTest`, `OrbMotionTest`, `RivalsTest`, `AiLifeTest`, `PodBumpTest`, `CameraRigTest`, `CameraViewTest`, `OrbVoicesTest`, `OrbChoiceTest`, `ProtocolTest` | The Racer: every course ridden from start to finish, the orb's motion, the rivals, the camera, the hum, the multiplayer's messages. |
 | `GhostPowerUpTest` | The Ghost power-up and the orbs' x-ray through the wood. |

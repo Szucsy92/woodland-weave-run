@@ -410,7 +410,7 @@ class FollowBehaviorTest {
     }
 
     /**
-     * He turns sharply away (65 deg in 1.5 s) while the orb is far ahead. Then either he steers back after it, as a player does: the orb must not be
+     * He follows it (since 5.1.0 it turns towards a sight within the first second, so he has to), then he turns sharply away (65 deg on in 1.5 s) while the orb is far ahead. Then either he steers back after it, as a player does: the orb must not be
      * lost; or he never looks for it again (he runs straight on): that is his doing, and the run may end, but only once it is past FOLLOW_FAIL.
      */
     @Test fun orbIsNotLostWhenTheRunnerTurnsAwayAndBack() {
@@ -426,9 +426,9 @@ class FollowBehaviorTest {
             s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
             var steer = 0.0; var worst = 0.0
             for (i in 0 until 60 * 25) {
-                val t = i * dt
+                val t = i * dt; if (t in 3.0..4.5) steer = 0.0
                 if (t in 3.0..4.5) s.heading += side * 1.13 * dt          // 65 deg in 1.5 s
-                if (comesBack && t > 4.5) steer = steerFor(s, steer)
+                if (t < 3.0 || comesBack && t > 4.5) steer = steerFor(s, steer)
                 stepSimulation(s, steer, dt)
                 if (s.phase != Phase.RUNNING) break
                 worst = max(worst, hypot(s.fox - s.x, s.foz - s.z))

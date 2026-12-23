@@ -30,3 +30,5 @@ A Follow line (4 a second; other modes 1 a second, `t d v h hits`):
   `NEARLY CAUGHT`, `CATCH kick` as it runs off after a catch; since 4.0.5 named apart), catches, hits, the end of the intro, the end of the run and why.
 
 To read a video against it: the `t=` of the moment (the distance counter `d` is on the screen), then the lines just before: `brg`, `ahead`, `beh`, `om`.
+
+Since 5.1.0 also: `HOLE`, `PORTAL to <sight>` (with how long the throw waited for the ground there) and `OUT of the hole` in Freeroam; `SIGHT it flees to <sight>` and `SIGHT reached` in Follow. The sights are named by kind and number (`fall22`, `water33`; `world/Sights.kt`).

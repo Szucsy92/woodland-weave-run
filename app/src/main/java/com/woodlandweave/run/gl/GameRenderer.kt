@@ -1232,7 +1232,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun feelLand(cam: CameraPose, dt: Double) {
         val w = com.woodlandweave.run.world.Wilds
         w.shares(cam.ex, cam.ez, shareHere); val y = w.land(cam.ex, cam.ez); pp.base = y.toFloat()
-        val k = min(1.0, dt * .9).toFloat(); val sn = (w.snow(y, shareHere, cam.ex, cam.ez) * .85).toFloat(); snowHere += (sn - snowHere) * k; if (snowHere < .002f) snowHere = 0f
+        val cut = hypot(cam.ex - feltX, cam.ez - feltZ) > 40; feltX = cam.ex; feltZ = cam.ez; if (cut) shadowValid = false   // (thrown somewhere else: no easing over)
+        val k = if (cut) 1f else min(1.0, dt * .9).toFloat(); val sn = (w.snow(y, shareHere, cam.ex, cam.ez) * .85).toFloat(); snowHere += (sn - snowHere) * k; if (snowHere < .002f) snowHere = 0f
         val lf = floatArrayOf(0f, 0f, 0f); val st = floatArrayOf(0f, 0f, 0f); val cr = floatArrayOf(0f, 0f, 0f)
         for (q in shareHere.indices) { val a = shareHere[q]; if (a <= 0f) continue
             val look = com.woodlandweave.run.world.CourseCatalog.specs[q].look; val l = Palette.linear(look.leaf); val r = Palette.linear(look.rock); val lum = .21f * l[0] + .72f * l[1] + .07f * l[2]
@@ -1240,6 +1241,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 lf[c] += a * (if (q == 0) own else own * .45f + hue * .55f); cr[c] += a * (if (q == 0) Palette.crown[c] else Palette.crown[c] * .6f + l[c] * .12f); st[c] += a * r[c] * .55f } }
         crownCol = Palette.mix(crownCol, cr, k); leafCol = Palette.mix(leafCol, lf, k); stoneCol = Palette.mix(stoneCol, st, k)
     }
+    private var feltX = 1e9; private var feltZ = 0.0
     private val LEAF = floatArrayOf(.14f, .308f, .098f)
 
     /** The light slots the pickups have left ([from] until [until]) go to the crystals of a cave nearby. */

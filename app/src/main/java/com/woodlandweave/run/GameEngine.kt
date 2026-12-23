@@ -182,7 +182,7 @@ class GameEngine(
     private var lastWarp = -1.0
     private var lastDive = -1.0
     private var lastFoKick = -1.0
-    private var lastWarpOut = -1.0
+    private var lastWarpOut = -1.0; private var lastPortal = 0
     private var activePower: PowerUpType? = null
     private var leavingPower: PowerUpType? = null
     private var leavingUntilNs = 0L
@@ -449,7 +449,9 @@ class GameEngine(
         }
         s.throttle = throttle; s.brake = brake
         netBeforeStep()
+        val thrown = s.portalN
         stepSimulation(s, steeringNow, raw)
+        if (s.portalN > thrown) rebuildWorldIfNeeded()   // (a portal has thrown him somewhere else: that place is there in this very frame)
         if (!s.mode.pod) Footing.track(s, raw)
         netAfterStep()
         trace.onStep(s, raw)
@@ -641,6 +643,9 @@ class GameEngine(
         lastRing = ring
         if (s.warp >= 0 && lastWarp < 0) { buzz(60, 40, 120, 40, 60); audio.cue(Cue.GHOST) }   // into the black hole
         if (s.warpOut >= 0 && lastWarpOut < 0) { buzz(120, 30, 40); audio.cue(Cue.END) }   // out of it
+        if (s.warp >= 0 && lastWarp < 0) { Footing.expect(s.portals); lastPortal = 0 }                       // (a portal: the ground of both places is made while he is still here)
+        if (s.warp >= 0 && s.portalN > lastPortal) { buzz(30, 20, 90); audio.cue(Cue.GHOST) }   // thrown on to another part of the world
+        lastPortal = s.portalN
         lastWarp = s.warp; lastWarpOut = s.warpOut
 
         val ghostLeft = POWERUP_DURATION - s.powerUpTime
@@ -916,16 +921,19 @@ class GameEngine(
         val stepZ = -sin(s.heading) * lateralStep
         lean += (leanTarget - lean) * min(1.0, raw * (if (running) 15.0 else 2.0))
         val c = camera
-        if (!lying) fallBackDone = false
-        else if (!fallBackDone) { fallBack = fallBackDistance(s); fallBackDone = true }
-        c.ex = s.x + fall * .45 + leanAmount * .3 + stepX + sin(s.heading) * fallBack * fall
+        // Lying: from where the eye was at the hit to the place he comes to lie at (placeToLie).
+        if (!lying) lieSet = false
+        else if (!lieSet) { hitX = c.ex; hitZ = c.ez; if (hypot(hitX - s.x, hitZ - s.z) > 1.5) { hitX = s.x; hitZ = s.z }; placeToLie(s, hitX, hitZ); lieSet = true }
+        val aside = if (lying) smoothstep(s.phaseTime, 0.0, .95) else 0.0   // (clear of the trunk before he is down among its roots)
+        c.ex = if (lying) hitX + (lieX - hitX) * aside + leanAmount * .3 * fall else s.x + leanAmount * .3 + stepX
         // The eye follows the ground step by step. Only where the ground is suddenly gone (over the edge of the hill above a cave's mouth) it falls after it.
         val feet = groundHeight(s.x, s.z)
         if (hypot(s.x - feetX, s.z - feetZ) > 12) drop = 0.0 else if (abs(feet - feetY) > 1.6) { drop += feetY - feet; dropV = 0.0 }
         feetX = s.x; feetZ = s.z; feetY = feet
         if (drop > 0) { dropV += 16 * raw; drop = max(0.0, drop - dropV * raw) } else if (drop < 0) drop = min(0.0, drop + 14 * raw)
-        c.ey = feet + drop + 1.6 - fall * 1.28 + bob
-        c.ez = s.z + fall * .65 + stepZ + cos(s.heading) * fallBack * fall
+        c.ez = if (lying) hitZ + (lieZ - hitZ) * aside else s.z + stepZ
+        c.ey = (if (lying) feet + (groundHeight(c.ex, c.ez) - feet) * fall else feet) + drop + 1.6 - fall * 1.28 + bob
+        if (lying) keepLyingEyeFree(c, s, aside)
         // With the Ghost orb he goes through the trunks, and so does his eye (the push out of the bark threw the view aside: "it bounces me off"); the push
         // comes back as the effect fades (ghostK), so there is no jump when it runs out. The same in a black hole and its exit flash (holeK, 4.1.8:
         // the push threw his view aside at every trunk he went through there, so it looked as if the trees bounced him off).
@@ -951,6 +959,7 @@ class GameEngine(
         // on the wood's own small bumps he looks as he always did; up and down a real hillside he looks further along it, so the way ahead stays in the picture
         val climb = ahead - feet; hillLook += (climb.coerceIn(-9.0, 9.0) * .34 * smoothstep(abs(climb), 1.1, 4.0) - hillLook) * min(1.0, raw * 3)
         c.ty = feet * .6 + ahead * .4 + drop * .8 + hillLook + 1.62 + fall * 3
+        if (lying) { c.tx += (c.ex - s.x) * fall; c.tz += (c.ez - s.z) * fall; c.ty = max(c.ty, c.ty + (max(c.ey, ahead) + 4.2 - c.ty) * fall) }   // (up through the crowns, on a hillside too: never into the slope)
         val warpW = warpEnvelope(s)
         if (dive >= 0) {
             val pitch = if (dive < .5) -1.3 * sin(PI / 2 * dive / .5)             // looking down into the hole
@@ -980,7 +989,7 @@ class GameEngine(
     }
 
     private var feetX = 0.0; private var feetZ = 0.0; private var feetY = 0.0; private var drop = 0.0; private var dropV = 0.0; private var hillLook = 0.0
-    private var fallBack = 0.0; private var fallBackDone = false
+    private var hitX = 0.0; private var hitZ = 0.0; private var lieX = 0.0; private var lieZ = 0.0; private var lieSet = false
     /** The eye is in the orb (the Woodland view): my own orb and its halo are not drawn then. */
     val ownOrbHidden: Boolean get() = sim.mode.pod && rig.boom < 1.3
     private val camTrees = ArrayList<Tree>(16)
@@ -1076,31 +1085,51 @@ class GameEngine(
     }
 
     /**
-     * The final hit: the fall is the original one, only shifted straight back (opposite to the heading), eased in together with it, so the eye
-     * never gets into a trunk. The distance is worked out once when the fall starts (the runner stands still then), so nothing jumps about:
-     * the least that keeps the whole path of the fall clear of every nearby trunk.
+     * The final hit (5.1.0): where he comes to lie. The fall itself is the original one, but its end is looked for: the spot nearest to where it always ended that has
+     * [LIE_CLEAR] m of air round the eye to every trunk, stone and pillar (their roots reach out at the height of a lying man's eyes), to a cave's wall, and no bank rising
+     * into the view; and from which he can be reached from where he stands without passing through a trunk. Worked out once, as the fall starts.
+     * (Before, the check began at the trunk he had just hit, so it never found a clear way, and he always slid the full 2.5 m back: into whatever stood behind him.)
      */
-    private fun fallBackDistance(s: Simulation): Double {
-        val bx = sin(s.heading); val bz = cos(s.heading)
-        var back = 0.0
-        while (back < 2.5) {
-            var clear = true
-            loop@ for (tree in s.trees) {
-                if (s.cleared.contains(tree.id)) continue
-                if (hypot(tree.x - s.x, tree.z - s.z) > 5.0) continue
-                val (cx, cz) = tree.collisionRadii
-                val rx = cx + FALL_CLEAR; val rz = cz + FALL_CLEAR
-                for (k in 0..10) {
-                    val f = k / 10.0
-                    val nx = (s.x + f * .45 + bx * back * f - tree.x) / rx
-                    val nz = (s.z + f * .65 + bz * back * f - tree.z) / rz
-                    if (nx * nx + nz * nz < 1.0) { clear = false; break@loop }
-                }
+    private fun placeToLie(s: Simulation, ex: Double, ez: Double) {
+        val near = s.trees.filter { hypot(it.x - s.x, it.z - s.z) < 11.0 && !s.cleared.contains(it.id) }
+        val wantX = s.x + .45; val wantZ = s.z + .65; val g0 = groundHeight(s.x, s.z)
+        /** The air (m) between (x, z) and the nearest bark, at most [LIE_CLEAR]. */
+        fun air(x: Double, z: Double, roots: Double = 0.0): Double { var a = LIE_CLEAR; for (t in near) a = min(a, barkGap(t, x, z) - roots * t.scale); return a }
+        var bestX = wantX; var bestZ = wantZ; var best = -1e18
+        var r = 0.0
+        while (r <= 6.0) {
+            val n = if (r == 0.0) 1 else 24
+            for (k in 0 until n) {
+                val a = s.heading + k * 2 * PI / n; val x = wantX + sin(a) * r; val z = wantZ + cos(a) * r   // (straight back first)
+                val room = min(air(x, z, ROOTS), Footing.wallGap(x, z)); val y = groundHeight(x, z)
+                var rise = 0.0; for (q in 0 until 8) { val b = q * PI / 4; rise = max(rise, groundHeight(x + sin(b) * .9, z + cos(b) * .9) - y) }
+                // the way there: never nearer to a bark than the start of it was (he goes away from the trunk he hit)
+                var way = 0.0; for (q in 1..12) { val f = q / 12.0; way = max(way, min(EYE_TRUNK_CLEAR, air(ex, ez)) - air(ex + (x - ex) * f, ez + (z - ez) * f)) }
+                val worth = -r - 40 * max(0.0, LIE_CLEAR - room) - 60 * max(0.0, way) - 3 * max(0.0, rise - .5) - 2 * max(0.0, abs(y - g0) - 1.0)
+                if (worth > best) { best = worth; bestX = x; bestZ = z }
             }
-            if (clear) return back
-            back += .05
+            r += .25
         }
-        return back
+        lieX = bestX; lieZ = bestZ
+    }
+
+    /** How far (m) (x, z) is from the bark of [t] (below 0: in it), along the line from its middle. */
+    private fun barkGap(t: Tree, x: Double, z: Double): Double {
+        val (cx, cz) = t.collisionRadii; val dx = x - t.x; val dz = z - t.z; val d = hypot(dx, dz); if (d < 1e-6) return -min(cx, cz)
+        return d - d / hypot(dx / (cx - BODY_RADIUS), dz / (cz - BODY_RADIUS))
+    }
+
+    /** Lying, the eye keeps off the bark in every frame, by as much as it can on its way out ([k] 0..1 of the fall), and over the ground all round it, not only under it. */
+    private fun keepLyingEyeFree(c: CameraPose, s: Simulation, k: Double) {
+        for (pass in 0..1) for (t in s.trees) {
+            if (abs(t.x - c.ex) > 5 || abs(t.z - c.ez) > 5 || s.cleared.contains(t.id)) continue
+            val clear = EYE_TRUNK_CLEAR + (ROOTS * t.scale + .5 - EYE_TRUNK_CLEAR) * k; val g = barkGap(t, c.ex, c.ez); if (g >= clear - .02) continue
+            val dx = c.ex - t.x; val dz = c.ez - t.z; val d = hypot(dx, dz)
+            if (d > 1e-6) { c.ex += dx / d * (clear - g); c.ez += dz / d * (clear - g) }
+        }
+        var high = groundHeight(c.ex, c.ez)
+        for (q in 0 until 8) { val b = q * PI / 4; high = max(high, max(groundHeight(c.ex + sin(b) * .35, c.ez + cos(b) * .35), groundHeight(c.ex + sin(b) * .8, c.ez + cos(b) * .8) - .12)) }
+        c.ey = max(c.ey, high + LIE_HIGH)
     }
 
     // ---- publishing to Compose --------------------------------------------------------------
@@ -1152,7 +1181,9 @@ class GameEngine(
     companion object {
         const val FOREST_POLLEN_COUNT = 24
         /** How far outside a trunk's collision footprint the eye stays during the fall after the final hit (m). */
-        const val FALL_CLEAR = .45
+        const val ROOTS = .75             // how far a trunk's roots reach out of its bark at the height of a lying man's eyes (m, for a tree of scale 1)
+        const val LIE_CLEAR = .9          // lying after the last hit: the air (m) round the eye to every trunk's roots...
+        const val LIE_HIGH = .30          // ...and over the highest ground right round it
         const val BODY_RADIUS = .16        // the runner's body radius used for trunk contact (see Simulation.kt)
         const val EYE_TRUNK_CLEAR = .22    // the least distance of the eye from the bark: more than the near plane (0.1 m) and the stride's sway
     }

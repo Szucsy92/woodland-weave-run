@@ -19,10 +19,13 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** A cave near the runner, and how far the runner's round of the world is from the cave's own (m). */
 class NearCave(val cave: WildCave, val sx: Double, val sz: Double)
@@ -45,6 +48,8 @@ object Footing {
         private set
     /** The cave he is in or on right now. */
     private var at: NearCave? = null
+    /** The cave he is in, between its walls; null on its hill and in the open. */
+    val inside: NearCave? get() = if (top) null else at
     private var lastY = Double.NaN; private var lastX = 0.0; private var lastZ = 0.0
     /** Counts up whenever [top] changes: the trees round him are looked through again then (those of the hill, or the cave's stones). */
     var level = 0; private set
@@ -63,8 +68,24 @@ object Footing {
     /** On the course in play. */
     fun course() { if (patch != null) before = patch; terrain = RaceTrack.world.terrain; patch = null; top = false; at = null; lastY = Double.NaN }
 
+    /** Pieces ordered in advance: the places a black hole will throw him to. */
+    private val ordered = ArrayList<Triple<Double, Double, Future<WildPatch>>>()
+    /** Orders the ground at these places (a portal's), so it is there when he is. What was ordered before and not fetched is dropped. */
+    fun expect(places: List<PortalStop>) {
+        for (o in ordered) o.third.cancel(false); ordered.clear()
+        for (q in places) ordered += Triple(q.x, q.z, baker.submit(Callable { bake(q.x, q.z) }))
+    }
+    /** Whether he could be put to (x, z) now without waiting for its ground. */
+    fun ready(x: Double, z: Double): Boolean = patch == null || ordered.all { it.first != x || it.second != z || it.third.isDone }
+
     /** In the wilds round (x, z). */
     fun forest(x: Double, z: Double) {
+        val p = patch; if (ordered.isNotEmpty()) for (o in ordered) if (max(abs(x - o.first), abs(z - o.second)) < 12 && (p == null || max(abs(x - p.x), abs(z - p.z)) > NEED)) {
+            ordered.remove(o); coming = null; put(o.third.get()); return
+        }
+        forestNear(x, z)
+    }
+    private fun forestNear(x: Double, z: Double) {
         val p = patch; val d = if (p == null) 1e9 else max(abs(x - p.x), abs(z - p.z))
         if (d < BEGIN) return
         if (d > NEED) for (q in arrayOf(before, home)) if (q != null && max(abs(x - q.x), abs(z - q.z)) < BEGIN) { put(q); return }
@@ -125,6 +146,8 @@ object Footing {
     }
     /** How high the vault stands over the floor at (x, z) (m), 8 where there is none. */
     fun roof(x: Double, z: Double): Double { val p = patch ?: return 8.0; for (q in p.caves) { val i = q.cave.place(x - q.sx, z - q.sz, 4.0); if (i >= 0) return q.cave.built.line.roof[i] }; return 8.0 }
+    /** How far (m) (x, z) is from a cave's walls when he is in it (9 in the open). */
+    fun wallGap(x: Double, z: Double): Double { val h = inside ?: return 9.0; val i = h.cave.place(x - h.sx, z - h.sz, WildCave.COVER); return if (i < 0) 9.0 else h.cave.built.line.half[i] - 1.5 - abs(h.cave.side) }
     /** How dark it is where he is (0 in the open, 1 deep in a cave). */
     fun dark(x: Double, z: Double): Double { val p = patch ?: return 0.0; if (top) return 0.0; for (q in p.caves) { val i = q.cave.place(x - q.sx, z - q.sz, 4.0); if (i >= 0) return q.cave.built.line.dark[i] }; return 0.0 }
 
@@ -143,7 +166,8 @@ object Footing {
             }
             if (!top) {
                 val room = l.half[i] + WildCave.WALL
-                if (abs(c.side) > room) { val over = (abs(c.side) - room) * min(1.0, dt * 14) * (if (c.side > 0) 1 else -1); val h = hypot(l.tx[i], l.tz[i]); s.x -= -l.tz[i] / h * over; s.z -= l.tx[i] / h * over }
+                // (5.1.0: beside a cave's open roof he may be coming down the bank: only who is between the walls is kept there. He was swept 15 m sideways into the cave.)
+                if (abs(c.side) > room && (c.roofed(i) || abs(c.side) < room + 2.5)) { val over = (abs(c.side) - room) * min(1.0, dt * 14) * (if (c.side > 0) 1 else -1); val h = hypot(l.tx[i], l.tz[i]); s.x -= -l.tz[i] / h * over; s.z -= l.tx[i] / h * over }
             }
             at = here
         } else {
@@ -152,6 +176,17 @@ object Footing {
             var best = 260.0 * 260.0; top = false
             for (q in p.caves) { val l = q.cave.built.line; val y = if (lastY.isNaN()) continue else lastY
                 for (k in intArrayOf(q.cave.built.first, q.cave.built.last, (q.cave.built.first + q.cave.built.last) / 2)) { val dx = l.x[k] + q.sx - s.x; val dz = l.z[k] + q.sz - s.z; val d = dx * dx + dz * dz; if (d < best) { best = d; top = y > l.y[k] + l.roof[k] * .8 && d < 60.0 * 60.0 } } }
+        }
+        // Follow: he is between the walls and the orb is not (it went on over the hill as he came down through the open roof): behind the rock, where he cannot see it, it goes
+        // in after all and is before him in the cave (5.1.0: the run ended there, the orb lost through a wall).
+        val h = here
+        if (s.mode == GameMode.FOLLOW && !top && h != null && i >= 0 && !s.foIntro && s.phase == Phase.RUNNING) {
+            val c = h.cave; val l = c.built.line; val gap = hypot(s.fox - s.x, s.foz - s.z)
+            if (abs(c.side) < l.half[i] + 2 && (c.roofed(i) || gap > 22) && c.beside(s.fox - h.sx, s.foz - h.sz) && c.place(s.fox - h.sx, s.foz - h.sz, 3.0) < 0) {
+                val on = if (-sin(s.heading) * l.tx[i] - cos(s.heading) * l.tz[i] >= 0) 1 else -1
+                var k = i; var d = 0.0; while (d < 15.0 && k + on in 0 until l.n) { d += hypot(l.x[k + on] - l.x[k], l.z[k + on] - l.z[k]); k += on }
+                s.fox = l.x[k] + h.sx; s.foz = l.z[k] + h.sz; s.foh = atan2(-l.tx[k] * on, -l.tz[k] * on); s.foOmega = 0.0; s.foPathN = 0; s.foDrawOn = false
+            }
         }
         if (s.mode == GameMode.FOLLOW && !top) for (q in p.caves) {
             val c = q.cave; val k = c.place(s.fox - q.sx, s.foz - q.sz, 7.0); if (k < 0) continue

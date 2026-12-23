@@ -122,6 +122,11 @@ class EffectsModel {
             lens += gateSpring(s.warp, out.aspect)
             flash += max(0.0, 1 - s.warp / .3) * .6
         }
+        // A portal's throw to another part of the world (5.1.0): the lens and the glitch swell up to it, are at their height at the cut, and spring back from there.
+        val charge = portalCharge(s)
+        if (charge > 0) lens += gateSpring(0.0, out.aspect) * PORTAL_FX * charge
+        val thrown = s.warp >= 0 && s.portalAt >= 0
+        if (thrown && s.portalAt < GATE_KICK_TIME) { lens += gateSpring(s.portalAt, out.aspect) * PORTAL_FX; flash += max(0.0, 1 - s.portalAt / .16) * .2 }
         // Passing a survive gate (in or out): the same elastic fisheye as the black hole / a pickup, a damped spring.
         // Its size is the one the gate's own lens defines (GateRing.LENS_MAGNIFY = the zoom at the centre of the ring), as a springy
         // damped oscillation, and it skips the 25% reduction of the other kicks.
@@ -170,6 +175,7 @@ class EffectsModel {
         val lastFound = s.foundAt.values.maxOrNull()
         if (lastFound != null) glitch += kick(s.elapsed - lastFound)
         glitch += warp * .12
+        glitch += punch(1.0) * PORTAL_FX * (charge + (if (thrown && s.portalAt < .4) (1 - s.portalAt / .4).pow(1.6) else 0.0))
         clock += min(delta, .1)
         out.boostFx = boostFxEnvelope(s) * BOOST_FX_STRENGTH * (if (s.mode.pod) RACE_BOOST_FX else 1.0)
         if (s.mode.pod && s.race.splash > 0) blur += s.race.splash * 1.3   // (through a waterfall: the water runs off the view)
@@ -179,6 +185,9 @@ class EffectsModel {
         out.hue = hueNow; out.time = clock
     }
 }
+
+/** A black hole's throw to another place: so much of the ordinary lens kick and colour split. */
+const val PORTAL_FX = 1.35
 
 /** In a race a hit bends the picture only by this share of the runner's lens kick (3.0.0). */
 const val RACE_HIT_LENS = 0.12

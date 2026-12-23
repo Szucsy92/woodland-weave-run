@@ -6,6 +6,7 @@
 package com.woodlandweave.run
 
 import com.woodlandweave.run.sim.*
+import com.woodlandweave.run.world.Sights
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.floor
@@ -422,8 +424,10 @@ class SimulationTest {
             s.fox = 0.0; s.foz = -14.0; s.foh = 0.0; s.fov = BASE_SPEED; s.foOmega = 0.0
             s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
             var passed = false
-            for (i in 0 until 60 * 6) {
-                stepSimulation(s, 0.0, 1.0 / 60)
+            for (i in 0 until 60 * 7) {
+                // (he goes after it: since 5.1.0 it turns towards a sight, sim/Sightseeing.kt)
+                val b = atan2(-(s.fox - s.x), -(s.foz - s.z)) - s.heading
+                stepSimulation(s, (-b * 2).coerceIn(-1.0, 1.0), 1.0 / 60)
                 if (s.phase != Phase.RUNNING) break
                 assertTrue("the soft mode came on in an ordinary run (offset $dx, step $i)", s.foSoftK == 0.0 && s.foSoftT == 0.0)
                 assertTrue("the berth was not v7's (offset $dx, step $i)", s.foClear == FOLLOW_CLEAR)
@@ -772,11 +776,12 @@ class SimulationTest {
     }
 
     /**
-     * Black holes (4.1.0, 4.1.7): the holes are the same in every universe and only the world's hue changes (50-310 degrees); in the hole he
-     * runs at his own pace, tossed about, steering, through the wood without a hit, and comes out where he is (no jump), the swirl let go in
+     * Black holes (4.1.0, 4.1.7, 5.1.0): the holes are the same in every universe and only the world's hue changes (50-310 degrees); in the hole he
+     * runs at his own pace, tossed about, steering, through the wood without a hit; three and six seconds in he is thrown to another part of the
+     * world by a sight (the only two jumps), and he comes out where he then is, the swirl let go in
      * its last seconds; the exit flash lasts on while a trunk is round him, so he never comes out stuck in one.
      */
-    @Test fun aBlackHoleLetsHimOutWhereHeIs() {
+    @Test fun aBlackHoleThrowsHimToTwoSightsAndLetsHimOutAtTheSecond() {
         for (u in 1..20) assertTrue("universe $u hue ${universeHue(u)}", universeHue(u) in 0.9..5.4)
         assertEquals(holesAround(500.0, -300.0).map { it.id }, holesAround(500.0, -300.0).map { it.id })
         var pairs = 0
@@ -794,14 +799,18 @@ class SimulationTest {
             forest()
             assertTrue(enterHole(f, h))
             val steer = if (pairs % 3 == 0) 1.0 else if (pairs % 3 == 1) -1.0 else 0.0
-            var px = f.x; var pz = f.z; val dt = 1.0 / 60; var i = 0
+            var px = f.x; var pz = f.z; val dt = 1.0 / 60; var i = 0; var thrown = 0
             while ((f.warp >= 0 || f.warpOut >= 0) && i < 60 * 20) {
                 forest(); stepSimulation(f, steer, dt); i++
                 val v = hypot(f.x - px, f.z - pz) / dt
-                assertTrue("${h.id}: $v m/s (a jump?)", v <= runnerPace(f) * BOOST_FAST * 1.2 + 1e-6 || f.warpOut < 0)
+                if (f.portalN > thrown) {
+                    assertEquals("${h.id}: thrown at", 3.0 * f.portalN, f.warp, 0.03); val p = f.portals[thrown]; thrown = f.portalN
+                    assertTrue("${h.id}: thrown only ${v * dt} m", v * dt > PORTAL_APART - 300); assertTrue(hypot(f.x - p.x, f.z - p.z) < 1.0)
+                    assertTrue("${h.id}: far from its sight", Sights.distance(p.sight, f.x, f.z) < p.sight.r + 110)
+                } else assertTrue("${h.id}: $v m/s (a jump?)", v <= runnerPace(f) * BOOST_FAST * 1.2 + 1e-6 || f.warpOut < 0)
                 px = f.x; pz = f.z
             }
-            assertEquals(1, f.universe)
+            assertEquals(2, thrown); assertTrue(f.portals[0].sight !== f.portals[1].sight); assertEquals(1, f.universe)
             assertTrue("${h.id}: the exit flash never ended", f.warpOut < 0 && f.warp < 0)
             assertEquals("${h.id}: a trunk in the hole counted as a hit", 0, f.hits)
             assertFalse("${h.id}: out of the flash inside a trunk", inATrunk(f))

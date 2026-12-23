@@ -90,7 +90,7 @@ class NearTrees(private val reach: Double, private val slack: Double) {
 class PowerUp(var x: Double, var z: Double, val type: PowerUpType, val id: String)
 class Secret(val x: Double, val z: Double, val type: SecretType, val id: String)
 class Gate(val x: Double, val z: Double, val angle: Double, val id: String)
-/** A black hole: it tosses him about for a while and he comes out where he is, in the next universe; the holes are the same in every one (4.1.0). */
+/** A black hole: it tosses him about for a while, throws him on to two other parts of the world meanwhile (5.1.0), and lets him go at the second, in the next universe; the holes are the same in every one (4.1.0). */
 class BlackHole(val x: Double, val z: Double, val id: String)
 /** A ring lying flat on the ground: dive in head first, come out on the far side upright, in the other time of day. */
 class DayGate(val x: Double, val z: Double, val id: String)
@@ -437,6 +437,9 @@ const val HOLE_HEIGHT = 2.6
 const val HOLE_CORE = 2.3
 const val HOLE_CLEARING = 10.0
 const val WARP_DURATION = 10.0   // (s) how long a black hole lasts
+const val PORTAL_EVERY = 3.0     // (s) into the hole: he is still where he was for this long, then at the first other place, as long again, then at the second, where he stays
+const val PORTAL_CHARGE = 0.45   // (s) the glitch and the lens swell up to each throw over this long
+const val PORTAL_WAIT_MAX = 2.5  // (s) the most a hole waits for the ground of the next place (a slow phone); then the game waits
 const val WARP_FADE_IN = 0.7
 const val WARP_FADE_OUT = 1.0
 const val WARP_EXIT_TIME = 1.4
@@ -693,8 +696,26 @@ fun holesAround(x: Double, z: Double): List<BlackHole> {
 private fun smooth(t: Double) = t * t * (3 - 2 * t)
 
 fun warpEnvelope(s: Simulation): Double {
-    if (s.warp < 0 || s.warp >= WARP_DURATION) return 0.0
-    return smooth(min(1.0, s.warp / WARP_FADE_IN)) * smooth(min(1.0, (WARP_DURATION - s.warp) / WARP_FADE_OUT))
+    val end = WARP_DURATION + s.portalWait
+    if (s.warp < 0 || s.warp >= end) return 0.0
+    return smooth(min(1.0, s.warp / WARP_FADE_IN)) * smooth(min(1.0, (end - s.warp) / WARP_FADE_OUT))
+}
+
+/** 0..1: how near the next throw of the portal is (the glitch and the lens swell up to it over [PORTAL_CHARGE] s); 1 while it waits for the ground there. */
+fun portalCharge(s: Simulation): Double {
+    if (s.warp < 0 || s.portalN >= s.portals.size) return 0.0
+    val u = (1.0 - (PORTAL_EVERY * (s.portalN + 1) + s.portalWait - s.warp) / PORTAL_CHARGE).coerceIn(0.0, 1.0)
+    return u * u
+}
+
+/** The portal's throws (5.1.0): [PORTAL_EVERY] s after he went in, and as long again after that, he is at the next place; never before its ground is there ([Footing.ready]). */
+private fun stepPortal(s: Simulation, dt: Double) {
+    if (s.portalAt >= 0) s.portalAt += dt
+    if (s.portalN >= s.portals.size || s.warp < PORTAL_EVERY * (s.portalN + 1) + s.portalWait) return
+    val p = s.portals[s.portalN]
+    if (!Footing.ready(p.x, p.z) && s.portalWait < PORTAL_WAIT_MAX) { s.portalWait += dt; return }
+    s.x = p.x; s.z = p.z; s.heading = p.heading; s.pushX = 0.0; s.pushZ = 0.0
+    s.portalN++; s.portalAt = 0.0; s.portalSeen += p.sight.number; s.lastTree = ""
 }
 
 fun enterHole(s: Simulation, hole: BlackHole): Boolean {
@@ -704,6 +725,8 @@ fun enterHole(s: Simulation, hole: BlackHole): Boolean {
     s.warpHole = hole.id
     s.warpFrom = Point(hole.x, hole.z)
     s.warpOut = -1.0
+    s.portalN = 0; s.portalAt = -1.0; s.portalWait = 0.0
+    s.portals = portalStops(s, runnerPace(s), WARP_DURATION - 2 * PORTAL_EVERY, s.portalSeen)
     return true
 }
 
@@ -725,8 +748,8 @@ private fun stepWarpWay(s: Simulation, t: Double, sub: Double, steering: Double,
 }
 
 /**
- * Out of the hole (4.1.7): he comes out where he is, in the same forest (only its colours change with the universe), so in the hole's last
- * seconds, as the swirl lets go, he sees where he will land and can steer clear of a trunk. In the exit flash he still goes through the
+ * Out of the hole (4.1.7; 5.1.0: at the second place it threw him to, see [stepPortal]): he comes out where he is, only the colours change with the universe, so in the
+ * hole's last seconds, as the swirl lets go, he sees where he will land and can steer clear of a trunk. In the exit flash he still goes through the
  * wood, and if a trunk is round him when it ends, it lasts on until he is clear (at most WARP_EXIT_LONGEST, then he is set beside it).
  */
 fun exitWarp(s: Simulation) {
@@ -865,6 +888,10 @@ class Simulation : PodBody {
     // took him (stepWarpWay never carries him slower than near it)
     var warp = -1.0; var warpOut = -1.0; var warpHole = ""; var warpFrom = Point(0.0, 0.0)
     var universe = 0; var universeAt = 0.0
+    // the hole as a portal (5.1.0): the two places it throws him to, how many of them he has been thrown to, how long ago the last throw was (-1: none in this hole), and how long
+    // it had to wait for a place's ground (the hole lasts that much longer); the sights he has been thrown to in this run
+    var portals: List<PortalStop> = emptyList(); var portalN = 0; var portalAt = -1.0; var portalWait = 0.0; val portalSeen = ArrayList<Int>()
+    val tour = SightTour()      // Follow: the sight the orb is fleeing to
     // Follow mode: the orb's place, heading, speed and turning rate (rad/s, smoothed: it never turns in a corner).
     var fox = 0.0; var foz = -FOLLOW_START; var foh = 0.0; var fov = BASE_SPEED; var foOmega = 0.0
     var foKick = -1.0; var foCool = 0.0; var foSnap = 0.0   // near-catch: seconds since its lens kick (< 0 idle), cooldown left, heading swing still to apply (rad)
@@ -927,6 +954,7 @@ class Simulation : PodBody {
         surviveTime = -1.0; surviveDay = false; lastGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0)
         universe = 0; universeAt = 0.0
+        portals = emptyList(); portalN = 0; portalAt = -1.0; portalWait = 0.0; portalSeen.clear(); tour.reset()
         fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
         foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
@@ -1147,7 +1175,8 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     }
     if (s.warp >= 0 && s.phase == Phase.RUNNING) {
         s.warp += dt
-        if (s.warp >= WARP_DURATION) exitWarp(s)
+        stepPortal(s, dt)
+        if (s.warp >= WARP_DURATION + s.portalWait) exitWarp(s)
     }
     if (s.diveKick >= 0) { s.diveKick += dt; if (s.diveKick >= GATE_KICK_TIME) s.diveKick = -1.0 }
     if (s.gateKick >= 0) {
@@ -1480,7 +1509,12 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         else lineH - (if (bearing > 0.0) 1.0 else -1.0) * min((FOLLOW_LEAD_GAIN + (1.0 - FOLLOW_LEAD_GAIN) * runOff) * max(0.0, abs(bearing) - FOLLOW_LEAD_FROM * (1.0 - runOff)), leadMax)
     // And never far off his way: its "away" is at most FOLLOW_AWAY_MAX_OFF off his heading. Beside him, "straight away along the line from him" pointed
     // out sideways (74 deg in the tests): it went off out of his sight at its full pace and was lost. Now it winds within his view and stays in front.
-    val awayH = s.heading + wrapPi(awayH0 - s.heading).coerceIn(-FOLLOW_AWAY_MAX_OFF, FOLLOW_AWAY_MAX_OFF)
+    // And it flees somewhere: to the next sight of the wilds (5.1.0, sim/Sightseeing.kt). Its "away" is bent softly towards it while it is free to choose: not out of his
+    // sight, not in a catch or the run off after it, and less the farther he lags, so it never leads him a way he cannot follow.
+    val sightFree = if (regaining || s.foPathN > 0) 0.0 else (1.0 - runOff) * (1.0 - smooth01((gap - 22.0) / 9.0)) * smooth01((s.foAge - 1.0) / 3.0) *
+        (1.0 - smooth01((abs(bearing) - 0.3) / 0.4)) * (1.0 - smooth01((abs(wrapPi(s.foh - s.heading)) - 0.3) / 0.3))   // (and it turns off no faster than he turns after it: does he run straight on, it stays before him)
+    val sight = s.tour.step(s, dt, awayH0, sightFree)
+    val awayH = s.heading + wrapPi(awayH0 + sight - s.heading).coerceIn(-FOLLOW_AWAY_MAX_OFF, FOLLOW_AWAY_MAX_OFF)
     val dAway = wrapPi(s.foh - awayH)
     val flexMax = 0.5 + 0.4 * ((22.0 - gap) / 10.0).coerceIn(0.0, 1.0)   // the closer the runner (from 22 m), the harder a wish that turns it back to him is damped (55 % -> 90 %)
     val flex = if (s.foPlanF * dAway > 0.0) 1.0 - flexMax * smooth01((abs(dAway) - 0.5) / 0.7) else 1.0
@@ -1503,7 +1537,9 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         if (s.foPlanT <= 0.0) { s.foPlanT = FOLLOW_REPLAN; val epi = if (runOff > 0.5) 0.0 else followTurnEpisode(s, t, FOLLOW_REPLAN, awayH, gap)
             // (while a big swing is on, the route's own wave is cut as the pull is: a route wave the other way cancelled the swing, and the orb went on straight for 10-13 s)
             val bigCut = if (s.foEpiBig && s.foEpi != 0) 1.0 - FOLLOW_BIG_PULL_CUT else 1.0
-            orbLookAhead(s, awayH, plan * planGain * bigCut + pull + epi, turnCap) }
+            // (well off its sight's way it lets the route's waves be, or they cancelled the turn towards it for ten seconds on end; on its way to it it winds as ever)
+            val seek = smooth01((abs(s.tour.turn) - 0.2) / 0.25)
+            orbLookAhead(s, awayH, plan * planGain * bigCut * (1.0 - 0.75 * seek) + pull + epi + s.tour.turn * (1.0 + 0.5 * seek), turnCap) }
         // A swing that is still being played out (a trunk it slid round) has first call on the turning budget; the steering gets what is left (at least a quarter).
         val budget = max(0.25 * turnCap, turnCap - abs(s.foSnapV))
         // Soft mode (an escape): its sideways acceleration is limited by its pace, not only its turning rate: it turns off the straight early and gently, it
@@ -1530,7 +1566,9 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         val epiK = if (s.foEpi != 0 && !regaining && runOff <= 0.5 && s.foEscapeT <= 0.0 && !s.foIntro) smooth01((s.foFree - 22.0) / 6.0) else 0.0
         val ew = s.foEpiW * epiK
         val planned = if (ew != 0.0 && s.foGoal * ew >= 0.0) sign(ew) * max(abs(s.foGoal), abs(ew)) else s.foGoal
-        val goal = (planned + weave).coerceIn(-calm * settle, calm * settle)
+        // (and so is its turn towards a sight; near a trunk the look-ahead alone steers)
+        val toSight = if (s.foEpi != 0 || regaining || s.foEscapeT > 0.0) 0.0 else s.tour.turn * smooth01((s.foFree - 14.0) / 10.0)
+        val goal = (if (toSight != 0.0) (if (planned * toSight >= 0.0) sign(toSight) * max(abs(planned), abs(toSight)) else planned + toSight) + weave else planned + weave).coerceIn(-calm * settle, calm * settle)
         val maxStep = FOLLOW_TURN_ACCEL * dt
         s.foOmega += ((goal - s.foOmega) * min(1.0, dt / FOLLOW_OMEGA_TAU)).coerceIn(-maxStep, maxStep)
         s.foOmega = s.foOmega.coerceIn(-turnCap, turnCap)
@@ -1714,6 +1752,7 @@ private fun followTurnWish(s: Simulation, t: Double, step: Double, awayH: Double
         // After a turn he has stuck to (0.6 s+), the next episode starts the same way: it looks as if it leads him and he follows (he cannot steer it: it
         // only chooses the side, only when an episode is due, and the checks below still keep it from turning at him).
         var dir = if (leading) s.foLeadDir else if (hash(s.foEpiN, (s.foPhase * 1000.0).toInt(), 7717) < 0.5) -1.0 else 1.0
+        if (abs(s.tour.turn) > 0.12) dir = sign(s.tour.turn)      // (its swings go towards the sight it flees to)
         s.foLeadDir = 0.0
         // never to the side that turns it towards the runner: it must stay within ~50 deg of the way straight away from him
         if (abs(wrapPi(s.foh + dir * amt - awayH)) > 0.9) dir = -dir
@@ -1734,6 +1773,8 @@ private fun followTurnWish(s: Simulation, t: Double, step: Double, awayH: Double
         if (abs(off) >= s.foEpiAmt || s.foEpiT > 4.0) { s.foEpi = 2; s.foEpiT = 0.0 }
         else return s.foEpiDir * (if (s.foEpiBig) FOLLOW_BIG_RATE else FOLLOW_EPI_RATE)
     }
+    // (a swing towards its sight is not taken back)
+    if ((off * s.tour.turn > 0.0 && abs(s.tour.turn) > 0.08 && s.foEpiT >= s.foEpiHold) || abs(s.tour.turn) > 0.3) { s.foEpi = 0; s.foEpiNext = t + FOLLOW_EPI_PAUSE; return 0.0 }
     // phase 2: a short pause on the new heading, then back to the heading it had (at most as far as it turned), then it is over
     if (abs(off) < 0.12 || s.foEpiT > FOLLOW_EPI_BACK_MAX) {
         s.foEpi = 0; s.foEpiNext = t + (FOLLOW_EPI_PAUSE + FOLLOW_EPI_PAUSE_SPAN * hash(s.foEpiN, 91, 3187)) * (1.3 - 0.5 * min(1.0, s.foEnergy)) * (if (s.foEpiBig) 0.6 else 1.0)   // (a lively runner: shorter pauses; after a big swing the next small one comes sooner)
@@ -2156,7 +2197,7 @@ private fun nudgeIntroOrb(s: Simulation, dir: Double = 1.0) {
 fun followOrbShown(s: Simulation): Boolean =
     (s.mode == GameMode.FOLLOW && (s.phase == Phase.RUNNING || s.phase == Phase.FALLING) && (!s.foIntro || s.foKicked)) || (s.soOn && s.phase == Phase.RUNNING)
 
-private fun wrapPi(a: Double): Double {
+internal fun wrapPi(a: Double): Double {
     var d = a
     while (d > PI) d -= 2 * PI
     while (d < -PI) d += 2 * PI

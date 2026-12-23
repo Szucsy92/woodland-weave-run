@@ -172,6 +172,8 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
         return if (abs(side) <= l.half[i] + reach) i else -1
     }
     var side = 0.0; private set
+    /** Abreast of the vault, on whichever side and however far off. */
+    fun beside(px: Double, pz: Double) = abs((px - x) * dx + (pz - z) * dz) < len / 2 - 4
     /** On the last metres of the way before a mouth, where no tree may stand. */
     fun beforeMouth(px: Double, pz: Double): Boolean {
         val s = abs((px - x) * dx + (pz - z) * dz) - len / 2; if (s < -16 || s > 34) return false

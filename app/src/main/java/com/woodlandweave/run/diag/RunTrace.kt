@@ -33,6 +33,7 @@ class RunTrace(private val log: RunLog) {
     private var prevKick = -1.0
     private var prevCatches = 0
     private var prevIntro = false
+    private var prevWarp = -1.0; private var prevPortal = 0; private var prevSight = -1; private var prevReached = 0
     private var closest = 1e9
     private var prevH = 0.0; private var prevHT = 0.0; private var lastLineT = -1.0; private var trunk = "-"; private var nextCheck = 0.0
 
@@ -52,6 +53,11 @@ class RunTrace(private val log: RunLog) {
         val follow = s.mode == GameMode.FOLLOW
         if (s.hits > prevHits) { log.line(ev() + "HIT #${s.hits} at (${f1(s.x)}, ${f1(s.z)})" + (if (follow) " orb gap=${f1(gap(s))}" else "")); prevHits = s.hits }
         if (follow) followEvents(s)
+        // the portals (5.1.0): into a hole, thrown on, out of it
+        if (s.warp >= 0 && prevWarp < 0) log.line(ev() + "HOLE ${s.warpHole} at (${f1(s.x)}, ${f1(s.z)})")
+        if (s.portalN > prevPortal) log.line(ev() + "PORTAL to ${s.portals[s.portalN - 1].sight.name} (${f1(s.x)}, ${f1(s.z)}) waited=${f1(s.portalWait)}")
+        if (s.warp < 0 && prevWarp >= 0) log.line(ev() + "OUT of the hole at (${f1(s.x)}, ${f1(s.z)})")
+        prevWarp = s.warp; prevPortal = s.portalN
         // His own way is recorded too (to learn from how he goes round trunks): where he is, how fast he turns, the nearest trunk within 5 m
         // ahead of him (edge distance / bearing). While a trunk is that near the lines come every 0.1 s, so that the whole dodge is on record.
         if (runT >= nextCheck) { nextCheck = runT + 0.1; trunk = trunkAhead(s) }
@@ -66,7 +72,7 @@ class RunTrace(private val log: RunLog) {
     }
 
     private fun begin(s: Simulation) {
-        inRun = true; runT = 0.0; nextSample = 0.0; prevHits = 0; prevBeh = -1; prevPath = 0; prevGhost = 0.0; prevKick = -1.0; prevCatches = 0; prevIntro = false; closest = 1e9; prevH = s.heading; prevHT = 0.0; lastLineT = -1.0; trunk = "-"; nextCheck = 0.0
+        inRun = true; runT = 0.0; nextSample = 0.0; prevHits = 0; prevBeh = -1; prevPath = 0; prevGhost = 0.0; prevKick = -1.0; prevCatches = 0; prevWarp = -1.0; prevPortal = 0; prevSight = -1; prevReached = 0; prevIntro = false; closest = 1e9; prevH = s.heading; prevHT = 0.0; lastLineT = -1.0; trunk = "-"; nextCheck = 0.0
         val lv = levelOf(s.difficulty)
         log.beginRun("mode=${s.mode} level=${s.difficulty} treeGap=${lv.treeGap} accel=${lv.accel} startSpeed=${lv.startSpeed} maxSpeed=${lv.maxSpeed}" +
             (if (s.mode == GameMode.FOLLOW) " plan=${s.foPlan} side=${f1(s.foLat0)}" else ""))
@@ -101,6 +107,9 @@ class RunTrace(private val log: RunLog) {
         if (s.catches != prevCatches) { if (s.catches > prevCatches) log.line(ev() + "CAUGHT #${s.catches} (Boost orb) gap=${f1(gap(s))}"); prevCatches = s.catches }
         if (prevIntro && !s.foIntro) log.line(ev() + "INTRO over, the orb is ahead (gap=${f1(gap(s))})")
         prevIntro = s.foIntro
+        val q = s.tour.sight
+        if (s.tour.reached > prevReached) { log.line(ev() + "SIGHT reached (#${s.tour.reached})"); prevReached = s.tour.reached }
+        if (q != null && q.number != prevSight) { log.line(ev() + "SIGHT it flees to ${q.name} (${f1(q.x)}, ${f1(q.z)})"); prevSight = q.number }
     }
 
     private fun plainLine(s: Simulation) =
