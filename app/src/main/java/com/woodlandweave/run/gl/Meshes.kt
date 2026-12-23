@@ -1084,6 +1084,9 @@ object Geo {
         return v to ix
     }
 
+    /** For TreeBaker: is this place of a body so deep in its own foliage that it is never seen? */
+    fun hiddenInCanopy(variant: Int): (FloatArray) -> Boolean { val lobes = lobeMatrices(variant); return { deepInCanopy(lobes, it) } }
+
     /** True when the point is deep inside the canopy of this species (its lobes as drawn, [FORK_HIDE_DEPTH] of the surface radius). */
     private fun deepInCanopy(lobes: List<FloatArray>, p: FloatArray): Boolean {
         for (m in lobes) if (insideLobe(m, p[0], p[1], p[2], FORK_HIDE_DEPTH)) return true

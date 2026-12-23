@@ -71,7 +71,8 @@ layout(location=4) in vec4 iB;
 layout(location=5) in vec4 iC;
 layout(location=6) in vec4 iD;
 uniform mat4 uVP;
-out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY;
+out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; flat out float vStand;   // (vStand: how far off the tree itself stands)
+uniform vec3 uCam;
 $WIND_FN
 void main() {
   mat4 m = mat4(iA, iB, iC, iD);
@@ -79,7 +80,7 @@ void main() {
   vec4 w = placeVertex(m, aPos);
   vec3 s2 = vec3(dot(m[0].xyz, m[0].xyz), dot(m[1].xyz, m[1].xyz), dot(m[2].xyz, m[2].xyz));
   vN = mat3(m) * (aNor / max(s2, vec3(1e-6)));
-  vW = w.xyz; vUv = aUv;
+  vW = w.xyz; vUv = aUv; vStand = distance(m[3].xz, uCam.xz);
   gl_Position = uVP * w;
 }
 """
@@ -107,6 +108,10 @@ uniform int uMode;
 uniform vec2 uUvScale;
 uniform float uDim;   // how much of the sky's light does not get there (a pillar in a cave)
 uniform vec4 uLeaf;   // what the light finds in the leaves (rgb), and how much of the wood's purple-green shimmer they have (a)
+#ifdef FAR
+// A tree goes over from its whole shape to the one with fewer faces (5.2.2): between uSwap.x and .y metres both are drawn, and each fills exactly the dots the other leaves. z: 1 the whole one, -1 the other.
+flat in float vStand; uniform vec3 uSwap;
+#endif
 uniform vec2 uTreeFade;   // radial distances: trees are fully solid up to x and fully dissolved at y
 
 uniform sampler2D uTex, uNorm, uRoughTex;
@@ -227,8 +232,11 @@ void main() {
 #ifndef NEAR   // (the near trees have a program without a discard: a phone's GPU then rejects what they hide before it is shaded)
   if (uMode == 4 || uMode == 5 || uMode == 7) {
     // (they have the very colour of what is behind them by then: the holes cannot be told from the rest)
-    float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist);
-    if (cover < 1.0 && cover <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+    float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist); float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (cover < 1.0 && cover <= dots) discard;
+#ifdef FAR
+    if ((dots - smoothstep(uSwap.x, uSwap.y, vStand)) * uSwap.z < 0.0) discard;
+#endif
   }
 #endif
   if (uMode == 1) { o = vec4(finish(uColor), texture(uTex, vUv).a * uAlpha); return; }

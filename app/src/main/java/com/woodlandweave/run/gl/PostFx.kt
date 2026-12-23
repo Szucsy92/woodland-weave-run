@@ -184,21 +184,13 @@ class PostFx {
     }
 
     /**
-     * The scene target in R11F_G11F_B10F (4 bytes a sample) instead of RGBA16F (8): half the memory traffic of the biggest target.
-     * The same HDR range, a little less precision in smooth gradients, so only for an eased device (lite 2+, see GameRenderer).
-     * A device that cannot render to it keeps RGBA16F ([packedOk] goes false for good). Rebuilds the targets once when it changes (4.0.9).
+     * The scene target, the picture after the depth of field and the bloom are R11F_G11F_B10F (4 bytes a sample) instead of RGBA16F (8): half the memory traffic of the biggest
+     * targets, the same HDR range; what it loses in precision stays under the last pass's dither. On eased devices since 4.0.9, on every device since 5.2.1.
+     * A device that cannot render to it gets RGBA16F, for good.
      */
-    var packed = false; private set
     private var packedOk = true
-    fun setPacked(on: Boolean) {
-        val v = on && packedOk
-        if (v == packed) return
-        packed = v
-        rebuild()
-    }
-
-    /** The bloom chain's format: always the packed one where it works (a blurred glow: its precision is never seen; 4.0.9). */
-    private val bloomFmt get() = if (packedOk) GL.GL_R11F_G11F_B10F else GL.GL_RGBA16F
+    private val packed get() = packedOk
+    private val hdrFmt get() = if (packedOk) GL.GL_R11F_G11F_B10F else GL.GL_RGBA16F
 
     fun setScale(s: Float) {
         val c = s.coerceIn(0.4f, 1f)
@@ -214,7 +206,7 @@ class PostFx {
             destroyTargets()
             val wantDepth = effective.needsDepth && depthSupported
             var ok = hdrAllowed && build(true, wantDepth)
-            if (!ok && hdrAllowed && packed) { destroyTargets(); packed = false; packedOk = false; ok = build(true, wantDepth) }   // (no packed target here)
+            if (!ok && hdrAllowed && packed) { destroyTargets(); packedOk = false; ok = build(true, wantDepth) }   // (no packed target here)
             if (ok) linear = true
             if (!ok && wantDepth) {
                 destroyTargets()
@@ -381,12 +373,12 @@ class PostFx {
             var ok = true
             for (i in 0 until n) {
                 bloomW[i] = max(2, w shr (i + 1)); bloomH[i] = max(2, h shr (i + 1))
-                var good = smallTex(bloomFmt, bloomW[i], bloomH[i], bloomFbo, bloomTex, i)
+                var good = smallTex(hdrFmt, bloomW[i], bloomH[i], bloomFbo, bloomTex, i)
                 if (!good && packedOk) {
                     // (no packed target here: this level again in RGBA16F, and every later one)
                     GL.glDeleteFramebuffers(1, bloomFbo, i); GL.glDeleteTextures(1, bloomTex, i)
                     packedOk = false
-                    good = smallTex(bloomFmt, bloomW[i], bloomH[i], bloomFbo, bloomTex, i)
+                    good = smallTex(hdrFmt, bloomW[i], bloomH[i], bloomFbo, bloomTex, i)
                 }
                 if (!good) ok = false
             }
@@ -394,7 +386,9 @@ class PostFx {
         }
         if (prepassProg != 0 && linear && depthTex != 0) {
             val pf = IntArray(1); val pt = IntArray(1)
-            if (smallTex(GL.GL_RGBA16F, w, h, pf, pt, 0)) {
+            var good = smallTex(hdrFmt, w, h, pf, pt, 0)
+            if (!good && packedOk) { GL.glDeleteFramebuffers(1, pf, 0); GL.glDeleteTextures(1, pt, 0); packedOk = false; good = smallTex(hdrFmt, w, h, pf, pt, 0) }
+            if (good) {
                 prepassFbo = pf[0]; prepassTex = pt[0]
             } else {
                 if (pf[0] != 0) GL.glDeleteFramebuffers(1, pf, 0)

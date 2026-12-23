@@ -2,6 +2,35 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 5.3.0: a fák csak a szükséges háromszögekből
+
+A `Geo` egyenletes rácson építi a fákat: a sima, egyenes törzsre ugyanannyi lap jutott, mint egy gyökérre. A `TreeBaker` (a tesztek között, eszköz) előre kiszámolja, mely lapok
+formálnak valamit: egyesével veszi ki a sarokpontokat, mindig azt, amelyik a legkevésbé hiányzik, amíg a teljes felület a megadott távolságon belül marad a régitől (a kéreg helyét és a
+fény irányát is méri). Ami marad, pontosan a helyén marad. Az eredmény a `resources/world/trees.bin` (110 KB), a `gl/TreeFaces.kt` olvassa; ha a fák alakja változik, és a `TreeBaker`
+nem futott le újra, a játék az egész fákat rajzolja, a `TreeFacesTest` pedig elbukik.
+
+| Mi | Lapok előtte | utána | Eltérés |
+|---|---|---|---|
+| törzs közel (tölgy / fenyő / ős fa) | 1134 / 882 / 1966 | 712 / 579 / 1325 | legfeljebb 2,5 cm |
+| törzs a távolban (29 m-től) | ugyanaz | 402 / 366 / 660 | legfeljebb 7 cm, átlag 1 cm |
+| törzs az árnyéktérképben | 224 | 82–120 | legfeljebb 6 cm |
+| lomb közel | 520 / 400 / 559 | ugyanaz | – |
+| lomb a távolban | 520 / 400 / 559 | 283 / 190 / 348 | átlag 6–10 cm, ködben |
+| lomb Alacsony minőségen, közel | 1911 / 1600 / 2034 | 1593 / 1102 / 1841 | legfeljebb 10 cm |
+
+Egy képkocka (hat hely, Magas): 86–126 ezer helyett 70–102 ezer háromszög (−18…−29 %), az árnyéktérképben −55 %. Alacsonyon 122–172 ezer helyett 83–107 ezer (−32…−38 %).
+A két alak között 29 és 31 m közt pontonként megy át a fa (`uSwap`, `SWAP`). A nyereség a telefon geometriai munkája; a szoftveres mérésben a zajon belül maradt.
+
+Az életlenítés fél felbontáson (kipróbálva 5.2.1-ben) nem került be: ~3 %-ot hozott, és a talaj árnyékszéleit lépcsőssé tette.
+
+## 5.2.1: kisebb képformátum mindenhol
+
+A jelenet és a mélységélesség utáni kép R11F_G11F_B10F (4 bájt/minta, eddig RGBA16F, 8 bájt) minden eszközön, nem csak a könnyítetteken. Mérve nappal, alkonyatkor, éjjel és a Raceren: átlagosan 0,6-1,4 szint eltérés a 255-ből, sáv sehol, hatszoros kontraszttal nézve sem. A nyereség memória-forgalom, ezt csak telefonon lehet mérni.
+
+Kipróbálva (az első 5.3.0-ban jobb alakban került be, a második kimaradt):
+- **Egyszerűbb távoli fák** (29 m-től: ritkább törzstő, mellékág nélkül, a lombkaréjok negyedannyi lappal): 25%-kal kevesebb háromszög, a szoftveres mérésben kb. 5% képidő. A sűrű ködben alig látszik; a váltást át kellene tűnéssel takarni.
+- **Mélységélesség fél felbontáson:** kb. 3%, de a talajon az árnyékok széle láthatóan lépcsős lesz tőle. Nem ajánlott.
+
 ## 5.2.0: egy fény, egy levegő
 
 A mérés és a részletek: `docs/light.md`. Röviden: a köd ugyanott zár, a messzi táj sziluettje egyetlen kis textúra; anyagonként külön, rövidebb shader; a közeli fákban és a talajban nincs `discard`; a ködbe veszett felületre nem számol fényt; a mélységélesség 8 mintás (volt 12).

@@ -80,6 +80,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val CROWN_KINDS = intArrayOf(K_CROWN, K_CROWN_1, K_CROWN_2)
         val CROWN_FAR_KINDS = intArrayOf(K_CROWN_FAR, K_CROWN_FAR_1, K_CROWN_FAR_2)
         const val K_STONE = 10; const val K_PILLAR = 13; const val K_STONE_1 = 16   // (the three free batches: standing stones in two shapes, the caves' pillars)
+        /** Over how many metres a tree goes over to the shape of fewer faces. */
+        const val SWAP = 2f
         val ALL_CROWNS = CROWN_KINDS + CROWN_FAR_KINDS
         /** The programs in [only]: bark near, bark far, crowns near, crowns far, the stones, the ground with no day gate in it. */
         const val BARK = 0; const val CROWN = 2; const val STONE = 4; const val GROUND = 5
@@ -115,6 +117,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      *  a discard, so what they hide is thrown out before it is shaded. 0: could not be made, [litProg] / [groundProg] stand in. */
     private val only = IntArray(6)
     private val nearCounts = IntArray(KINDS)
+    /** Up to here the trees are still on their way over to the shape of fewer faces, which begins at [swapFrom] m; and those shapes, by kind (null: it has none, it stays whole). */
+    private val swapCounts = IntArray(KINDS); private var swapFrom = 0f
+    private val farMeshes = arrayOfNulls<Mesh>(KINDS)
     private var litProg = 0; private var groundProg = 0; private var spriteProg = 0
     private var orbProg = 0   // the power-up spheres with the rippling veils inside; 0 = shader failed, the plain glass is drawn
     private val locs = android.util.SparseArray<HashMap<String, Int>>()
@@ -294,7 +299,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var builtVersion = -1
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        portal.release(); skyProg = -1; emptyVao = 0; horizonTex = 0
+        portal.release(); skyProg = -1; emptyVao = 0; horizonTex = 0; farMeshes.fill(null)
         GlUtil.binaryDir = java.io.File(context.cacheDir, "programs")   // linked programs kept: no shader-compile hitch from the second start on (4.0.9)
         // (sources change with every update, so old programs pile up: past 300 files the folder is emptied and refilled)
         GlUtil.binaryDir?.listFiles()?.let { if (it.size > 300) it.forEach { f -> f.delete() } }
@@ -680,7 +685,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (!idleCap && scaler.tick(dt)) post.setScale(scaler.density / surfaceDensity)
         PerfStatus.eased = pp.lite > 0 || scaler.density < scaler.topDensity - 0.01f || scaler.steady30
         post.setMsaa(if (pp.lite >= 4) 1 else 2)   // (lite 4: the multisampled target goes too, the biggest single cost on a weak GPU)
-        post.setPacked(pp.lite >= 2)   // (from lite 2, eased devices only: the scene in a 4-byte HDR format, half the memory traffic of RGBA16F)
         encode = if (post.linear) 0f else 1f
         camFwdX = -view[2]; camFwdY = -view[6]; camFwdZ = -view[10]
         System.arraycopy(vp, 0, pp.vp, 0, 16); System.arraycopy(proj, 0, pp.proj, 0, 16)
@@ -827,7 +831,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             for (far in 0..1) {
                 if (kinds.none { if (far == 0) nearCounts[it] > 0 else counts[it] > nearCounts[it] }) continue
                 val p = only[first + far]; scene(p); if (sway) setSway(p, TREE_SWAY, 0f, 0f) else setSway(p, 0f, 0f, 0f); material(p)
-                for (kind in kinds) if (far == 0) meshes[kind].draw(bufs[kind], nearCounts[kind]) else meshes[kind].draw(bufs[kind], counts[kind] - nearCounts[kind], nearCounts[kind])
+                if (far == 0) { for (kind in kinds) meshes[kind].draw(bufs[kind], nearCounts[kind]); continue }
+                // on the way over: the whole shape thins out while the other fills its place
+                u3(p, "uSwap", swapFrom, swapFrom + SWAP, 1f)
+                for (kind in kinds) meshes[kind].draw(bufs[kind], swapCounts[kind] - nearCounts[kind], nearCounts[kind])
+                u3(p, "uSwap", swapFrom, swapFrom + SWAP, -1f)
+                for (kind in kinds) (farMeshes[kind] ?: meshes[kind]).draw(bufs[kind], counts[kind] - nearCounts[kind], nearCounts[kind])
             }
             GL.glUseProgram(litProg)
         }
@@ -1382,14 +1391,20 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val nearDetail = if (flat) CROWN_NEAR_SUBDIVISIONS else f.crownNearDetail
         val farDetail = if (flat) CROWN_FAR_SUBDIVISIONS else f.crownFarDetail
         for (variant in 0..2) {
-            for (shape in 0 until SHAPES) meshes[bodyKind(variant, shape)] = Mesh(Geo.treeBody(f.lifelikeTrees, variant = variant, shape = shape), MAX_PROPS)
-            meshes[CROWN_KINDS[variant]] = Mesh(Geo.treeCanopy(nearDetail, variant = variant), MAX_PROPS)
-            meshes[CROWN_FAR_KINDS[variant]] = Mesh(Geo.treeCanopy(nearDetail, farDetail, variant), MAX_PROPS)
+            // (of each the faces that shape something: TreeFaces)
+            for (shape in 0 until SHAPES) {
+                val k = bodyKind(variant, shape); val whole = Geo.treeBody(f.lifelikeTrees, variant = variant, shape = shape); farMeshes[k]?.release()
+                meshes[k] = Mesh(TreeFaces.of(TreeFaces.body(variant, shape, false, f.lifelikeTrees), whole), MAX_PROPS)
+                farMeshes[k] = Mesh(TreeFaces.of(TreeFaces.body(variant, shape, true, f.lifelikeTrees), whole), MAX_PROPS)
+            }
+            val k = CROWN_FAR_KINDS[variant]; val whole = Geo.treeCanopy(nearDetail, farDetail, variant); farMeshes[k]?.release()
+            meshes[k] = Mesh(TreeFaces.of(TreeFaces.crown(variant, flat, false), whole), MAX_PROPS); farMeshes[k] = Mesh(TreeFaces.of(TreeFaces.crown(variant, flat, true), whole), MAX_PROPS)
+            meshes[CROWN_KINDS[variant]] = Mesh(Geo.flatQuad(), 1)   // (never drawn: every crown is of the far kind)
         }
         meshes[K_ROOT] = Mesh(Geo.flatQuad(), 1)
         meshes[K_BRANCH] = Mesh(Geo.flatQuad(), 1)
         shadowTreeBodies.forEach { it?.release() }
-        shadowTreeBodies = Array(3 * SHAPES) { i -> if (f.shadows) Mesh(Geo.treeBody(true, shadow = true, variant = i / SHAPES, shape = i % SHAPES), MAX_PROPS) else null }
+        shadowTreeBodies = Array(3 * SHAPES) { i -> if (f.shadows) Mesh(TreeFaces.of(TreeFaces.shade(i / SHAPES, i % SHAPES), Geo.treeBody(true, shadow = true, variant = i / SHAPES, shape = i % SHAPES)), MAX_PROPS) else null }
         for (m in old) m.release()
         // Rings and posts: round on Medium and up.
         val oldRound = arrayListOf(cyl, torusA, torusB, torusC)
@@ -1877,8 +1892,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Near trees first: what they cover is rejected by the depth test before it is shaded.
         // (whole trees: nothing of one so near, its top 24 m up included, reaches the distance where they begin to dissolve)
         val fade = if (onCourse) TREES_WHOLE - 9.0 else min(fogFar.toDouble(), fogReach() + 5 + Gallery.fogPush); val whole = sqrt(max(0.0, fade * fade - 24.0 * 24.0)) - 7.0
-        nearCounts.fill(0); var nearOver = false
-        for ((bi, bucket) in depthBuckets.withIndex()) { if (!nearOver && (bi + 1) * reach / depthBuckets.size > whole) { nearOver = true; System.arraycopy(counts, 0, nearCounts, 0, KINDS) }; for (p in bucket) {
+        nearCounts.fill(0); swapCounts.fill(0); var nearOver = false; var swapOver = false; swapFrom = max(1.0, whole).toFloat()
+        for ((bi, bucket) in depthBuckets.withIndex()) { if (!nearOver && (bi + 1) * reach / depthBuckets.size > whole) { nearOver = true; System.arraycopy(counts, 0, nearCounts, 0, KINDS) }
+            if (!swapOver && bi * reach / depthBuckets.size > swapFrom + SWAP) { swapOver = true; System.arraycopy(counts, 0, swapCounts, 0, KINDS) }; for (p in bucket) {
             var dissolving = false; var k = 0.0
             val age = s.elapsed - p.clearedAt
             if (age >= 0) { dissolving = true; k = min(1.0, age / SHOCKWAVE_DISSOLVE) }
@@ -1907,6 +1923,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 emit(farCrownKind(kd), tmp2, 0)
             }
         } }
+        if (!nearOver) System.arraycopy(counts, 0, nearCounts, 0, KINDS); if (!swapOver) System.arraycopy(counts, 0, swapCounts, 0, KINDS)
         // Shadow casters beyond the view. The light shines from ahead, so a tree 60 m away still throws its shadow (and a
         // dark gap in the beams) over the ground near the runner. Culling such trees with the visible set made that shadow
         // pop into the beams the moment the tree came into view. They are added here for the shadow map only.
