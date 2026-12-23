@@ -44,6 +44,11 @@ private const val GRIP_AIR = 5.0
 /** How quickly its up follows the ground's (1/s), and the world's in the air. */
 private const val UP_GROUND = 16.0
 private const val UP_AIR = 2.2
+/** Out of a glass pipe (5.9.0): so far (m) before its end the pipe guides the orb straight, whichever way up it is; how much of its way round the glass is left to it as it flies out; and how fast it turns level then (1/s), for how long (s). */
+private const val PIPE_STRAIGHT = 46.0
+private const val PIPE_LEFT = 0.12
+private const val UP_LEVEL = 4.6
+private const val LEVEL_TIME = 1.6
 /** The most of its speed a dead-square hit takes. */
 private const val WALL_LOSS = 0.42
 
@@ -65,6 +70,8 @@ class OrbState {
     var splash = false
     /** It has touched lava. */
     var burnt = false
+    /** (s) left of the flight out of a glass pipe: it turns level quickly then. */
+    var level = 0.0
     val speed get() = v.len()
 }
 
@@ -94,19 +101,23 @@ object OrbMotion {
         if (flat > 0.02 && o.up.y > 0.1) b.heading = atan2(-f.x, -f.z)
     }
 
+    private const val PIPE_LOOK = 40
     private fun sub(b: PodBody, o: OrbState, d: Drive, h: Double, world: CourseWorld, k: MotionWork) {
         val v = o.v; val f = o.nose; val up = o.up
         val route = world.route; val sp = o.spot
         route.find(b.x, o.y + ORB_R, b.z, sp, o.placed); o.placed = true
         val line = route.lines[sp.line]; val si = sp.i
         val ground = o.air <= 0.0
+        // how near the end of a pipe is (0 far, 1 at it): there it is led out straight
+        val glass = o.on == Stuff.GLASS; val end = if (!glass) 0.0 else if (line.way[si] != Way.PIPE) 1.0 else { var q = 0; while (q < PIPE_LOOK && line.way[line.wrap(si + q)] == Way.PIPE) q++; if (q >= PIPE_LOOK) 0.0 else ramp(PIPE_STRAIGHT, 6.0, abs(line.s[line.wrap(si + q)] - line.s[si])) }
+        o.level = max(0.0, o.level - h)
         // ---- the nose
-        f.turn(up, -d.steer * d.turn * h).flatten(up).unit()
+        f.turn(up, -d.steer * d.turn * h * (1 - 0.8 * end)).flatten(up).unit()
         if (o.held) {
             // the ribbon guides it: hands off, the nose swings on along the way (a pipe lets it roll round as it is steered)
             k.a.set(line.tx[si], line.ty[si], line.tz[si]).flatten(up).unit()
             val back = if (k.a.dot(f) < 0) -1.0 else 1.0
-            val g = (if (o.on == Stuff.RIBBON) 7.0 else 2.6) * (1 - 0.65 * abs(d.steer)) * h
+            val g = (if (o.on == Stuff.RIBBON) 7.0 else 2.6) * (1 - 0.65 * abs(d.steer) * (1 - end)) * h + 16.0 * end * h
             f.add(k.a, back * g).flatten(up).unit()
             if (o.on == Stuff.RIBBON) {   // and holds it off its lips
                 line.right(si, k.b); val side = sp.side / line.half[si]
@@ -152,7 +163,8 @@ object OrbMotion {
         var floor = false; var press = 0.35
         for (i in 0 until 4) {
             if (!world.collision.nearest(x, y, z, ORB_R, t, k.w)) break
-            val n = t.n; val into = -v.dot(n); val pen = ORB_R - t.dist
+            val n = t.n; if (end > 0 && t.stuff == Stuff.GLASS) { k.b.set(line.tx[si], line.ty[si], line.tz[si]); n.flatten(k.b); if (n.len() < 0.2) break; n.unit() }   // (the pipe's rim is no edge to be thrown off by)
+            val into = -v.dot(n); val pen = ORB_R - t.dist
             x += n.x * pen; y += n.y * pen; z += n.z * pen
             val holds = t.stuff == Stuff.RIBBON || t.stuff == Stuff.GLASS
             val flat = if (holds) max(n.dot(up), if (o.held) 0.0 else n.y) else n.y
@@ -199,13 +211,22 @@ object OrbMotion {
                     x -= p.n.x * gap; y -= p.n.y * gap; z -= p.n.z * gap; v.add(p.n, -leave)
                     if (world.collision.nearest(x, y, z, ORB_R, t, k.w)) { val pen = ORB_R - t.dist; x += t.n.x * pen; y += t.n.y * pen; z += t.n.z * pen }   // (not into something else beside it)
                 }
-                on = p.stuff; k.n.set(p.n)
+                on = p.stuff; k.n.set(p.n); if (end > 0 && p.stuff == Stuff.GLASS) { k.b.set(line.tx[si], line.ty[si], line.tz[si]); k.n.flatten(k.b).unit() }
                 // over the ground the soft normal: it rolls over the grid's facets without a tremble
                 if (p.stuff == Stuff.LAND && abs(y - ORB_R - world.terrain.height(x, z)) < 0.8) { world.terrain.normal(x, z, k.b); if (k.b.dot(k.n) > 0.8) k.n.add(k.b, 1.5).unit() }
             }
         }
+        // out of a pipe: whichever side of the glass it was on, it flies on the way the pipe points, and turns level in the air (it was thrown sideways by its way round the glass, up to 20 m/s)
+        if (glass && end > 0.55 && on != Stuff.GLASS) {
+            val sgn = if (v.x * line.tx[si] + v.y * line.ty[si] + v.z * line.tz[si] < 0) -1.0 else 1.0; val was = v.len(); k.a.set(line.tx[si], line.ty[si], line.tz[si]).scale(sgn)
+            val along = v.dot(k.a); v.set(k.a.x * along + (v.x - k.a.x * along) * PIPE_LEFT, k.a.y * along + (v.y - k.a.y * along) * PIPE_LEFT, k.a.z * along + (v.z - k.a.z * along) * PIPE_LEFT); val now = v.len(); if (now > 1e-3) v.scale(was / now)
+            f.set(k.a); up.flatten(k.a).unit(); o.level = LEVEL_TIME
+        }
         if (on != null) { o.on = on; o.air = 0.0; follow(up, k.n, 1 - exp(-UP_GROUND * (1 + v.len() / 30) * h), k.b) }
-        else { o.on = null; o.air += h; follow(up, k.b.set(0.0, 1.0, 0.0), 1 - exp(-UP_AIR * h), k.a) }
+        else if (o.level > 0) {
+            // (level again by rolling round its own nose: the way it flies is not touched by it, not even from upside down)
+            o.on = null; o.air += h; k.b.set(0.0, 1.0, 0.0).flatten(f); if (k.b.len() > 0.2) { k.b.unit(); val c = up.dot(k.b); if (c < -0.6) { k.a.cross(f, up); if (k.a.dot(k.b) < 0) k.a.scale(-1.0); k.b.set(k.a) }; follow(up, k.b, 1 - exp(-UP_LEVEL * h), k.a) }
+        } else { o.on = null; o.air += h; follow(up, k.b.set(0.0, 1.0, 0.0), 1 - exp(-UP_AIR * h), k.a) }
         f.flatten(up); if (f.len() < 1e-3) f.set(v).flatten(up); f.unit()
         b.x = x; b.z = z; o.y = y - ORB_R
     }

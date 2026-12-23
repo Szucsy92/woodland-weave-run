@@ -28,7 +28,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
         val crystals = near.cave.built.placed.crystals?.let { CourseRenderer.Part(Stuff.ROCK, it) }
         val falls = near.cave.built.placed.falls.map { CourseRenderer.Part(Stuff.GLASS, it.sheet) }
         val lava = near.cave.built.ground.lava?.solids?.map { CourseRenderer.Part(Stuff.LAVA, it) } ?: emptyList()
-        val tint = Palette.linear(near.cave.built.spec.look.crystal)
+        val tint = Palette.linear(near.cave.built.spec.look.crystal); val stone = stoneOf(near.cave.built.spec.look)
         fun release() { solids.forEach { it.release() }; crystals?.release(); lava.forEach { it.release() }; falls.forEach { it.release() } }
     }
     private var solidProg: CourseRenderer.Prog? = null; private val groundProgs = HashMap<Int, CourseRenderer.Prog>()
@@ -36,7 +36,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     private val water = HashMap<Pond, CourseRenderer.Part>(); private var dry = 0
     private var patch: WildPatch? = null
     /** The volcano's lake and rivers, brought up when it is near. */
-    private var lava: List<CourseRenderer.Part>? = null
+    private var lava: ArrayList<CourseRenderer.Part>? = null
     /** The water nearest to the runner, moved to his round of the world. */
     private var pond: Pond? = null; private var pondAt: LakeSpec? = null
 
@@ -48,6 +48,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
 
     /** Brings the piece of the wilds the runner is on to the GPU: its caves one a frame, so no frame has much to do. */
     fun show(p: WildPatch, x: Double, z: Double) {
+        course.show(p.terrain)   // (here, before anything is drawn)
         if (patch !== p) { patch = p; for (k in caves.keys.filter { k -> p.caves.none { it.cave.number == k } }) caves.remove(k)?.release() }
         p.caves.firstOrNull { it.cave.number !in caves }?.let { caves[it.cave.number] = CaveParts(it) }
         var best = 150.0; pond = null
@@ -58,15 +59,26 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     /** How far (m) the eye is under the surface of the water by it, less than 0 over it. */
     fun over(c: CameraPose): Double { val l = pondAt ?: return -9.0; return if (hypot(c.ex - l.x, c.ez - l.z) < l.radius && Wilds.land(c.ex, c.ez) < l.level) l.level - c.ey else -9.0 }
 
+    // The rock's colour goes over from land to land with the runner, as the leaves' does (GameRenderer.feelLand): it used to be the one of the land the piece of ground had most of, and jumped with
+    // every new piece. A cave has its own land's, wherever he stands (5.9.0).
+    private val rockNow = FloatArray(9); private var rockSet = false
+    /** Once a frame: [share] is how much of each land there is round the runner, [k] how far this frame goes over to it. */
+    fun feel(share: FloatArray, k: Float) {
+        var sum = 0f; for (q in share.indices) if (q != Wilds.WOOD) sum += share[q]
+        val b = patch?.b ?: return; val cut = k >= 1f || !rockSet; if (sum < .02f && !cut) return
+        for (i in 0..8) { var v = 0f; if (sum < .02f) v = ROCKS[b][i] else for (q in share.indices) if (q != Wilds.WOOD) v += ROCKS[q][i] * share[q] / sum; rockNow[i] += (v - rockNow[i]) * (if (cut) 1f else k) }
+        rockSet = true
+    }
+
     /** The uniforms of the WILD part of the lit shader, for the ground ([rock] 0) or a cave's vault ([rock] 1). */
-    private fun lay(p: CourseRenderer.Prog, w: WildPatch, rock: Float) {
+    private fun lay(p: CourseRenderer.Prog, w: WildPatch, rock: Float, stone: FloatArray = rockNow) {
         val b = CourseCatalog.specs[w.b].look; val c = CourseCatalog.specs[w.c].look
         // (units 3, 7, 8, 9: nothing else of the scene lives there while the ground is drawn)
         p.i("uSoilB", 7); p.i("uSoilC", 8); p.i("uRockT", 9); course.tex(7, course.soil(b.soil)); course.tex(8, course.soil(c.soil)); course.tex(9, course.rock())
         fun soil(n: String, l: LookSpec) { val g = Palette.linear(l.ground); val r = Palette.linear(l.growth); GL.glUniform3fv(p.loc("$n[0]"), 3, floatArrayOf(g[0], g[1], g[2], r[0], r[1], r[2], (1.0 / l.soilScale).toFloat(), 0f, 0f), 0) }
         soil("uWB", b); soil("uWC", c)
-        val r1 = Palette.linear(b.rock); val r2 = Palette.linear(b.rockDark); GL.glUniform3fv(p.loc("uWRock[0]"), 2, floatArrayOf(r1[0], r1[1], r1[2], r2[0], r2[1], r2[2]), 0)
-        p.v3("uVein", Palette.linear(b.crystal)); p.f("uRockAll", rock); p.f("uHot", if (w.hot) 1f else 0f)
+        GL.glUniform3fv(p.loc("uWRock[0]"), 2, stone, 0)
+        GL.glUniform3f(p.loc("uVein"), stone[6], stone[7], stone[8]); p.f("uRockAll", rock); p.f("uHot", if (w.hot) 1f else 0f)
         val l = pondAt; if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), l.radius.toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
         GL.glActiveTexture(GL.GL_TEXTURE0)
     }
@@ -87,7 +99,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
         for (c in w.caves) {
             val q = caves[c.cave.number] ?: continue; if (!near(f, c)) continue
             GL.glUniform3f(p.loc("uShift"), c.sx.toFloat(), 0f, c.sz.toFloat())
-            for (s in arrayOf(Stuff.ROCK, Stuff.LAND)) { lay(p, w, if (s == Stuff.ROCK) 1f else 0f); for (part in q.solids) if (part.stuff == s && course.near(f, part, c.sx.toFloat(), c.sz.toFloat())) part.draw() }
+            for (s in arrayOf(Stuff.ROCK, Stuff.LAND)) { if (s == Stuff.ROCK) lay(p, w, 1f, q.stone) else lay(p, w, 0f); for (part in q.solids) if (part.stuff == s && course.near(f, part, c.sx.toFloat(), c.sz.toFloat())) part.draw() }
         }
         GL.glBindVertexArray(0)
     }
@@ -95,7 +107,8 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     /** The volcano's lava: its lake, its rivers, the streams in its caves. */
     fun drawLava(f: CourseFrame, w: WildPatch) {
         if (!w.hot) return
-        val all = lava ?: Volcano.built.field.solids.map { CourseRenderer.Part(Stuff.LAVA, it) }.also { lava = it }
+        val from = Volcano.built.field.solids; val all = lava ?: ArrayList<CourseRenderer.Part>(from.size).also { lava = it }
+        for (k in 0 until 4) if (all.size < from.size) all += CourseRenderer.Part(Stuff.LAVA, from[all.size])   // (a few a frame: all at once was a hitch, 5.9.0)
         val p = course.lavaP; course.use(p, f, null); p.i("uRock", 1); p.f("uShine", .82f); course.tex(1, course.rock()); GL.glDisable(GL.GL_CULL_FACE)   // (the running modes' fog is thick: it glows through it)
         fun draw(parts: List<CourseRenderer.Part>, x: Float, z: Float) { GL.glUniform3f(p.loc("uShift"), x, 0f, z); for (q in parts) if (course.near(f, q, x, z)) q.draw() }
         draw(all, Volcano.shiftX(f.camX.toDouble()).toFloat(), Volcano.shiftZ(f.camZ.toDouble()).toFloat())
@@ -121,5 +134,10 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
         GL.glBindVertexArray(0); GL.glActiveTexture(GL.GL_TEXTURE0); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
     }
 
-    companion object { const val DEFINE = "#define WILD\n" }
+    companion object {
+        const val DEFINE = "#define WILD\n"
+        /** A land's rock: lit, dark, and its crystals' light. */
+        private fun stoneOf(l: LookSpec): FloatArray { val a = Palette.linear(l.rock); val b = Palette.linear(l.rockDark); val c = Palette.linear(l.crystal); return floatArrayOf(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]) }
+        private val ROCKS by lazy { Array(Wilds.LANDS) { stoneOf(CourseCatalog.specs[it].look) } }
+    }
 }

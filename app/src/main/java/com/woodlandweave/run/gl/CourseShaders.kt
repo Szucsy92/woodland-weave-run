@@ -404,7 +404,7 @@ void main() {
 precision highp float;
 in vec3 vW; in vec3 vD; in vec3 vN; in float vDark; flat in int vKind;
 $COMMON
-uniform vec3 uEdge, uHigh, uLow, uCover, uPad;
+uniform vec3 uEdge, uHigh, uLow, uCover;
 out vec4 o;
 float chevron(vec2 p, float every, float wide, float move) { float s = p.y + abs(p.x) * 1.6 - move; float q = abs(fract(s / every) - 0.5) * every; float fw = fwidth(s) + 0.02; return 1.0 - smoothstep(wide, wide + fw, q); }
 void main() {
@@ -412,16 +412,13 @@ void main() {
   if (vKind == 0 || vKind == 1) {          // the start, the finish: a chequered band
     float c = step(0.5, fract(u * 5.0)) == step(0.5, fract(y / 1.75)) ? 1.0 : 0.0;
     col = mix(vec3(0.02), vec3(1.2), c); a = 0.85;
-  } else if (vKind == 2) {                 // a boost pad
-    float g = chevron(vec2(u * 2.2, -y), 3.0, 0.55, uTime * 7.0);
-    col = uPad * (0.45 + 1.7 * g); a = side * (0.30 + 0.6 * g);
-  } else if (vKind == 3) {                 // a lip: a bright violet bar, light running to its ends
+  } else if (vKind == 2) {                 // a lip: a bright violet bar, light running to its ends
     float run = 0.5 + 0.5 * sin(u * 34.0 + (u < 0.0 ? 1.0 : -1.0) * uTime * 9.0); col = mix(uEdge * 1.6, vec3(1.25, 1.1, 1.45), 0.35 + 0.65 * run); a = side * 0.92;
-  } else if (vKind >= 4 && vKind <= 6) {   // where the way parts: arrows in the colour of where it goes
-    col = vKind == 4 ? uHigh : vKind == 5 ? uLow : uCover;
+  } else if (vKind >= 3 && vKind <= 5) {   // where the way parts: arrows in the colour of where it goes
+    col = vKind == 3 ? uHigh : vKind == 4 ? uLow : uCover;
     float g = chevron(vec2(u * 2.0, -y), 4.5, 0.75, uTime * 5.0); col *= 0.35 + 1.7 * g; a = side * (0.16 + 0.74 * g);
   } else {                                 // a sharp corner: arrows to the side it turns to
-    float s = vKind == 8 ? 1.0 : -1.0; float q = u * 2.4 * s; float t = abs(y - 3.5) / 3.5;
+    float s = vKind == 7 ? 1.0 : -1.0; float q = u * 2.4 * s; float t = abs(y - 3.5) / 3.5;
     float g = fract((q + t * 1.1) / 1.4 - uTime * 1.2); g = smoothstep(0.50, 0.58, g) * (1.0 - smoothstep(0.92, 1.0, g));
     col = uEdge * 1.5; a = g * 0.75 * (1.0 - smoothstep(0.9, 1.0, t)) * side;
   }

@@ -79,3 +79,6 @@ class TouchSteer {
         return x   // linear, like the tilt
     }
 }
+
+/** Two quick taps (ms): the finger came down at [down], went up at [up] and comes down again [now]. A long hold let go and pressed again is not one: that is only how one drives. */
+fun doubleTap(down: Long, up: Long, now: Long): Boolean = down > 0L && up >= down && up - down <= 220L && now - up <= 260L

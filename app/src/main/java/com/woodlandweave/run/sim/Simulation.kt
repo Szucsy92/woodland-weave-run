@@ -739,7 +739,7 @@ fun enterHole(s: Simulation, hole: BlackHole): Boolean {
     s.warpFrom = Point(hole.x, hole.z)
     s.warpOut = -1.0
     s.portalN = 0; s.portalAt = -1.0; s.portalWait = 0.0
-    s.portals = portalStops(s, runnerPace(s), WARP_DURATION - 2 * PORTAL_EVERY, s.portalSeen)
+    s.portals = portalStops(s, levelPace(s), WARP_DURATION - 2 * PORTAL_EVERY, s.portalSeen)
     return true
 }
 
@@ -750,7 +750,7 @@ fun enterHole(s: Simulation, hole: BlackHole): Boolean {
  */
 private fun stepWarpWay(s: Simulation, t: Double, sub: Double, steering: Double, turnRate: Double) {
     val chaos = warpEnvelope(s)
-    val speed = runnerPace(s) * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0) * (1 + chaos * 0.2 * sin(t * 3.1))
+    val speed = levelPace(s) * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0) * (1 + chaos * 0.2 * sin(t * 3.1))
     s.heading += chaos * (sin(t * 2.1) * cos(t * 0.73 + 1.3) * 0.7 + sin(t * 5.3) * 0.25) * sub
     s.heading -= steering * turnRate * sub
     s.pushX *= exp(-7 * sub); s.pushZ *= exp(-7 * sub)
@@ -945,6 +945,8 @@ class Simulation : PodBody {
     var foPathErrT = 0.0; var foGhostEnd = -99.0; var foPathN = 0; var foPathI = 0; var foPathT = 0.0; var foPathTry = 0   // waypoints, the one it is heading for, seconds on the path, how roomy a way it may take (0..2)
     var foOpenK = 0.0; var foOpenWant = 0.0; var foOpenT = 0.0; var foOpenN = 0   // the open-way taste (see FOLLOW_W_OPEN): its strength, its aim, the time to its next turn, a counter
     var foSoftT = 0.0; var foSoftK = 0.0   // the escape (soft) mode: time left (s) and how much of it is in force (0 = v7's ordinary run, 1 = the whole escape model)
+    /** How much of his pace the slope he is on leaves him, over the map (1: the ground is even). */
+    var slopeK = 1.0
     var foClear = FOLLOW_CLEAR; var foGhost = 0.0                           // its present berth round a trunk (m), and the last-resort time it may slip through trunks (s)
     var foGhostThrough = false   // the dash found the trunks touching (pinned between them): only then does it go through the wood itself
     /** What water and lava do to him. */
@@ -988,7 +990,7 @@ class Simulation : PodBody {
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
         foOpenK = 0.0; foOpenWant = 0.0; foOpenT = 0.0; foOpenN = 0
-        foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foNook = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
+        slopeK = 1.0; foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foNook = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
         race.reset()
         if (mode.pod) placeOnGrid(this)   // (the menu too shows the pod on the grid)
@@ -1333,7 +1335,9 @@ fun followOrbLost(s: Simulation, dt: Double): Boolean {
  * heading changes continuously. It steers round the trunks it comes to, and keeps a gap the runner can hold: it slows when he lags.
  */
 /** The runner's pace as the level and the Freezer orb set it (not the Boost orb's: the Follow orb does not speed up with it, that is how he can catch it): the pace the Follow orb keeps, so that it slows when he is slowed. */
-fun runnerPace(s: Simulation): Double {
+fun runnerPace(s: Simulation): Double = levelPace(s) * s.slopeK
+/** ...without what a steep slope takes of it (sim/Footing.kt). */
+fun levelPace(s: Simulation): Double {
     val level = levelOf(s.difficulty)
     return min(level.maxSpeed, level.startSpeed + s.distance / level.accel) * (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0)
 }

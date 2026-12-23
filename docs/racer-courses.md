@@ -9,12 +9,12 @@ collision. There is no other wall, push-out or corridor anywhere.
 
 | Module | File | What it does |
 |---|---|---|
-| Course data | `CourseSpec.kt`, `CourseCatalog.kt` | What a course is: knots in space, and lists of caves, jumps, kickers, ravines, bridges, loops, a corkscrew, lakes, falls, forks, boost pads, the country round it (`CountrySpec`) and its look (`LookSpec`: soil texture, colours, sky, fog reach, leaves, crystals, snow line). The seven courses are here and nowhere else. |
+| Course data | `CourseSpec.kt`, `CourseCatalog.kt` | What a course is: knots in space, and lists of caves, jumps, kickers, ravines, bridges, loops, a corkscrew, lakes, falls, forks, the country round it (`CountrySpec`) and its look (`LookSpec`: soil texture, colours, sky, fog reach, leaves, crystals, snow line). The seven courses are here and nowhere else. |
 | Track geometry | `Line.kt` | A B-spline through the knots, sampled every 2 m with a frame of its own (along, up with the bank, to the right). `Way` says what carries it there: GROUND, CAVE, DECK, AIR, RIBBON, PIPE. The forks are lines too. `Route.find` tells where on which line a point is. |
 | Terrain | `Terrain.kt` | The height grid (2 m, chunks of 32): the country's noise and hills, the lines pressed into it, banks, cuttings, ravines, lake beds. Per node also: how far across the way (the violet edge is drawn from it), how dark, how worn, how damp. |
 | Solids | `Solids.kt` | The meshes: cave vaults with halls, narrows and openings in the roof, the land over them, bridge decks, ribbons (loops, corkscrew), glass pipes, boulders. |
 | Terrain collision | `Collision.kt` | A ball against the triangles of the grid and the solids (a uniform grid of cells): `nearest` and `sweep`. |
-| Object placement | `Placement.kt` | Trees (rooted on the lowest ground under them, never on a wall, in a cave, on the racing lane or where a jump lands), boulders, crystals, waterfalls, boost pads and the marks on the way. |
+| Object placement | `Placement.kt` | Trees (rooted on the lowest ground under them, never on a wall, in a cave, on the racing lane or where a jump lands), boulders, crystals, waterfalls and the marks on the way. |
 | Falling water | `Falls.kt` | A fall is asked for by a place under open sky; it finds the rock edge ahead and comes over it, or there is none. |
 | The lake's surface | `LakeMask.kt` | Where it is open: not inside a pipe. |
 | The whole | `CourseWorld.kt` | One built course; `CourseWorlds` keeps the last two. Building takes about a second, off the game's thread (the course cards do it). |

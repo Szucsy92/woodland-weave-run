@@ -2,6 +2,17 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 5.9.0: akadás és villódzás
+
+Kiindulás: az 5.7.0-978 futásnapló (átlag 16,7 ms, de a képkockák 5 %-a 20–24 ms; a memória 15 másodpercenként fűrészfogban 55 -> 120 MB).
+
+* **Piros villanás.** Az új talajdarab (kb. 40 méterenként) rajzolás közben töltődött fel, az éppen aktív textúraegységre, és kilökte az avar textúráját: egy képkockán át az egész talaj hibás volt. Most saját egységen, előre, nyolc részletben megy fel (`gl/Staged.kt`), és csak készen vált. A váltó képkocka feltöltése kb. 300 KB helyett 10–25 KB.
+* **Remegő lépés.** A világ az óra szerint lépett (egyszer 12, egyszer 21 ms), miközben a kép egyenletesen jön. A `gl/FramePace.kt` az ütemet adja lépésnek, az óra csak alig észrevehetően igazítja.
+* **Felbontás-szabályzó.** A sikertelen próbálkozás utáni várakozás duplázódik (90 s -> legfeljebb 24 perc): minden próba két újraépítés volt.
+* A dombárnyék frissítése, a vulkán lávája is részletekben megy fel; a sprite-ok egy közös tárolóba, nem egymásra; kevesebb képkockánkénti szemét (`Mat`, `aiBlocked`).
+
+Mindez szoftveres mérés és képkocka-összehasonlítás; telefonon nem mértem.
+
 ## 5.4.0: a dombok árnyéka a Racerben
 
 A domb nem kerül az árnyéktérképbe: a `HillShade` egyetlen végigmenéssel kiszámolja a pálya minden csomópontjára, milyen magasan áll fölötte a domb árnyéka (577 x 513 csomópont: kb. 10 ms, külön szálon,

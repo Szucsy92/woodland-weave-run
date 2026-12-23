@@ -125,10 +125,6 @@ class CourseWorldTest {
         }
     }
 
-    @Test fun theBoostPadsWorkButAreNotDrawn() {
-        for (c in all) { val w = CourseWorlds.get(c); assertTrue(w.placed.pads.isNotEmpty()); val m = w.placed.marks; for (i in 0 until m.count) assertTrue(m.data[i * 4 + 2].toInt() != MarkKind.PAD.ordinal) }
-    }
-
     @Test fun theThreeNewCoursesAreWhatTheySay() {
         val m = CourseWorlds.get(CourseCatalog.specs.indexOfFirst { it.id == "mountains" }).main
         assertTrue("down the mountain: ${m.y[0] - m.y[m.n - 1]} m", m.y[0] - m.y[m.n - 1] > 300)

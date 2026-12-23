@@ -24,14 +24,9 @@ class Glow(val x: Double, val y: Double, val z: Double, val reach: Double)
 class Rock(val x: Double, val y: Double, val z: Double, val r: Double, val low: Boolean, val crystal: Boolean)
 
 /** What a mark on the way says. */
-enum class MarkKind { START, FINISH, PAD, LIP, HIGH, LOW, COVERED, CORNER_LEFT, CORNER_RIGHT }
-/** A boost pad where it lies: line, arc along it, metres right of it. */
-class Pad(val line: Int, val s: Double, val lane: Double, val main: Double)
+enum class MarkKind { START, FINISH, LIP, HIGH, LOW, COVERED, CORNER_LEFT, CORNER_RIGHT }
+class Placement(val plants: List<Plant>, val solids: List<Solid>, val crystals: Solid?, val marks: Solid, val glows: List<Glow>, val falls: List<Fall>, val posts: Solid? = null, val rocks: List<Rock> = emptyList())
 
-class Placement(val plants: List<Plant>, val solids: List<Solid>, val crystals: Solid?, val marks: Solid, val glows: List<Glow>, val falls: List<Fall>, val pads: List<Pad>, val posts: Solid? = null, val rocks: List<Rock> = emptyList())
-
-const val PAD_LEN = 12.0
-const val PAD_HALF = 4.0
 
 object Placer {
     private const val LATTICE = 6.0
@@ -145,9 +140,8 @@ object Placer {
         // ---- the falls
         val whole = if (solids.isEmpty()) touch else Collision(t, base + solids)
         val falls = spec.falls.mapNotNull { u -> val l = route.main; Falls.build(l, l.atKnot(u), whole) }
-        val pads = spec.pads.map { (u, lane) -> val i = route.main.atKnot(u); Pad(0, route.main.s[i], lane, route.main.s[i]) }
         ground.lava?.let { glows += it.springs }
-        return Placement(plants, solids, if (glass.size > 0) glass.done(false) else null, marks(spec, route, t, pads), glows, falls, pads, posts(route, t), stones)
+        return Placement(plants, solids, if (glass.size > 0) glass.done(false) else null, marks(spec, route, t), glows, falls, posts(route, t), stones)
     }
 
     private fun close(l: Line, x: Double, z: Double, r: Double): Boolean { for (i in 0 until l.n step 2) if (abs(l.x[i] - x) < r && hypot(l.x[i] - x, l.z[i] - z) < r) return true; return false }
@@ -194,7 +188,7 @@ object Placer {
 
     // ---- the marks: laid on the surface, following it ----
 
-    private fun marks(spec: CourseSpec, route: Route, t: Terrain, pads: List<Pad>): Solid {
+    private fun marks(spec: CourseSpec, route: Route, t: Terrain): Solid {
         val m = MeshMaker(Stuff.RIBBON); val o = V3()
         /** A patch of the way from arc [s], [len] m long, [half] m to each side of [lane]: (u, v) go to the shader with the kind. */
         fun patch(l: Line, s: Double, len: Double, lane: Double, half: Double, kind: MarkKind) {
@@ -215,7 +209,6 @@ object Placer {
         val main = route.main
         patch(main, 0.0, 3.5, 0.0, main.half[0] * 0.98, MarkKind.START)
         if (!main.closed) patch(main, main.length - FINISH_RUN, 3.5, 0.0, main.half[main.at(main.length - FINISH_RUN)] * 0.98, MarkKind.FINISH)
-        // (the boost pads work, but are not drawn on the ground: by request, 2.7.3)
         for (l in route.lines) for (k in l.kicks) patch(l, k.s - 4.6, 1.5, k.lane, (if (k.half > 0) k.half - 1.5 else l.half[l.at(k.s)] - .8), MarkKind.LIP)
         // the forks: arrows well before the way parts, on the side it parts to, in the colour of where it goes; and on along its first metres
         for ((bi, b) in route.branches.withIndex()) {

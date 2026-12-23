@@ -44,7 +44,7 @@ object WildsBaker {
         val lands = board.map { it.course }.distinct().associateWith { c ->
             val s = CourseCatalog.specs[c]
             val open = CourseSpec(s.id, s.name, s.line, s.closed, s.laps, s.half, s.knots, CountrySpec(s.country.relief, s.country.scale, s.country.crag, 0.0, s.country.shoulder, s.country.seed), s.look,
-                s.stretches, s.caves, s.kicks, s.jumps, s.ravines, s.loops, s.rolls, s.shoulders, s.lakes, s.lands, s.branches, s.pads, s.falls, s.lava, s.bank, s.tags)
+                s.stretches, s.caves, s.kicks, s.jumps, s.ravines, s.loops, s.rolls, s.shoulders, s.lakes, s.lands, s.branches, s.falls, s.lava, s.bank, s.tags)
             val r = LineBuilder.route(open); val m = r.main
             val cx = (m.x.min() + m.x.max()) / 2; val cz = (m.z.min() + m.z.max()) / 2; val n = 1024 + 1; val half = 512 * Terrain.STEP
             val t = Terrain(cx - half, cz - half, n, n); val h = TerrainBuilder.country(open, r, t)

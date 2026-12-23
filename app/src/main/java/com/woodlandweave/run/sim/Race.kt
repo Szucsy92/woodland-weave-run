@@ -11,8 +11,6 @@ import com.woodlandweave.run.world.CourseCatalog
 import com.woodlandweave.run.world.CourseWorld
 import com.woodlandweave.run.world.CourseWorlds
 import com.woodlandweave.run.world.Line
-import com.woodlandweave.run.world.PAD_HALF
-import com.woodlandweave.run.world.PAD_LEN
 import com.woodlandweave.run.world.V3
 import com.woodlandweave.run.world.Way
 import kotlin.math.PI
@@ -48,6 +46,9 @@ const val ROCK_KICK = 11.0          // (m/s) into rock or glass: the camera kick
 const val RACE_CRASH_COOL = 0.45    // (s) a second crash cannot count sooner
 const val RACE_TURBO = 1.32         // the boost: top speed and thrust x this...
 const val RACE_TURBO_TIME = 2.4     // (s) ...for this long
+const val RACE_ENERGY_TIME = 13.0   // (s) the boost's energy fills in this time at full speed (twice as long at a crawl)...
+const val RACE_ENERGY_AIR = 1.8     // ...so many times faster in the air: a leap is worth it
+const val RACE_ENERGY_START = 0.35  // what is in it at the go
 const val RACE_FINISH_COAST = 3.0   // (s) after the line the pod coasts, then the result
 const val POD_CONTACT = 1.9         // (m) two pods touch when their orbs are this near (an orb is 0.85 m in radius, plus its glass)
 const val POD_BUMP_BOUNCE = 0.3     // the share of the closing speed that bounces back
@@ -141,11 +142,17 @@ class RaceState {
     var halfway = false                    // this lap has been past the far side (no lap counts from reversing over the line)
     var crossed = false                    // over the line once (from the grid)
     var turbo = 0.0                        // (s) left of a boost
-    var lastPad = -1
+    /**
+     * The boost's energy, 0..1 (5.9.0; there were pads on the ground before). It fills by itself as the orb races (see [charge]); full, it waits until it is fired ([fire]), and drains while the boost lasts.
+     */
+    var energy = 0.0
+    /** Fires the boost, when the energy is full and there is a race to be run. */
+    /** (s) it has been full, and whether the boost was on at the last look. */
+    var fullT = 0.0; var drained = false
+    fun fire(): Boolean { if (energy < 1.0 || turbo > 0 || countdown > 0 || finished) return false; turbo = RACE_TURBO_TIME; return true }
     var crashes = 0; var crashCool = 0.0
     var lastCrash = -99.0                  // time of the last crash (for the camera, the sound, the haptics)
     var steerNow = 0.0                     // the steering of the last step (-1..1, + = right)
-    var onPad = false
     var driveT = 0.0                       // (s) the accelerator has been held down without a break (the thrust grows with it; a computer pod has it at full)
     var hurt = 0.0                         // (s) left of the hurt of a hit from another pod: the top speed is down meanwhile (see podBumps)
     /** The shove it is still carried by (m/s over the ground), when it was shoved last and how hard (-1..1, + to its right). */
@@ -165,10 +172,10 @@ class RaceState {
 
     val speed get() = orb.speed
     fun reset() {
-        orb.v.set(0.0, 0.0, 0.0); orb.up.set(0.0, 1.0, 0.0); orb.air = 0.0; orb.on = null; orb.placed = false; orb.hit = 0.0; orb.landed = 0.0
+        orb.v.set(0.0, 0.0, 0.0); orb.up.set(0.0, 1.0, 0.0); orb.air = 0.0; orb.level = 0.0; orb.on = null; orb.placed = false; orb.hit = 0.0; orb.landed = 0.0
         countdown = RACE_COUNTDOWN; time = 0.0; lap = 0; lapStart = 0.0; lastLap = -1.0; bestLap = -1.0
-        finished = false; finishTime = -1.0; coast = 0.0; arc = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; lastPad = -1
-        crashes = 0; crashCool = 0.0; lastCrash = -99.0; onPad = false; hurt = 0.0; driveT = 0.0; steerNow = 0.0
+        finished = false; finishTime = -1.0; coast = 0.0; arc = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; energy = RACE_ENERGY_START; fullT = 0.0
+        crashes = 0; crashCool = 0.0; lastCrash = -99.0; hurt = 0.0; driveT = 0.0; steerNow = 0.0
         landAt = -99.0; landV = 0.0; bounceAt = -99.0; bounceK = 0.0; splash = 0.0; burnT = 0.0; burntAt = -99.0; shoveX = 0.0; shoveZ = 0.0; shovedAt = -99.0; shovedK = 0.0; sweepX = 0.0; sweepZ = 0.0; lostT = 0.0; stuckT = 0.0; goodLine = 0; goodAt = 0; resets++
     }
 
@@ -401,7 +408,7 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
     val count = max(1, kotlin.math.ceil(dt / ORB_STEP - 1e-9).toInt())
     val sub = dt / count
     val top = raceTop(s.difficulty)
-    tick(r, dt)
+    tick(r, dt); charge(r, dt, top)
     val ride = s.mode == GameMode.RIDE
     // the pedals: the pod runs on by itself at the Woodland pace (raceCruise); the right side of the screen accelerates on top of that (the thrust grows while it is held), the left brakes gently
     val pedal = if (s.brake) -1.0 else if (s.throttle) 1.0 else 0.0
@@ -426,7 +433,7 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
     s.stride += r.speed * dt * 0.35   // (the hover's hum and sway run on this)
     throughFalls(s)
     backOnCourse(s, dt, cruise)
-    if (ride) return   // (no laps, no pads)
+    if (ride) return   // (no laps)
     progress(s, s)
     for (rv in s.rivals) {
         if (rv.spec.kind != RivalKind.AI) continue
@@ -436,6 +443,7 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
         val rtop = raceTop(s.difficulty) * (0.90 + 0.12 * skill) * rv.life.pace(rr.time)
         rv.lane = aiLane(rr.time, rv.spec.slot, skill)
         aiGather(s, rv)
+        charge(rr, dt, rtop)
         aiPlan(s, rv, skill, dt)
         for (n in 0 until count) {
             engines(rr, rv.aiSteer, rtop, if (rr.finished) 0.0 else rv.aiDrive, 13.0 * RACE_SPEED)
@@ -453,9 +461,18 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
 private fun tick(r: RaceState, dt: Double) {
     if (!r.finished) r.time += dt else r.coast += dt
     r.turbo = max(0.0, r.turbo - dt)
+    if (r.turbo > 0) { r.energy = r.turbo / RACE_TURBO_TIME; r.fullT = 0.0 } else if (r.drained) r.energy = 0.0
+    r.drained = r.turbo > 0
     r.crashCool = max(0.0, r.crashCool - dt)
     r.splash = max(0.0, r.splash - dt)
     r.hurt = max(0.0, r.hurt - dt)
+}
+
+/** The boost's energy fills, by how fast the orb goes and whether it flies. */
+private fun charge(r: RaceState, dt: Double, top: Double) {
+    if (r.turbo > 0 || r.finished) return
+    r.energy = min(1.0, r.energy + dt / RACE_ENERGY_TIME * (0.5 + 0.5 * (r.speed / top).coerceIn(0.0, 1.0)) * (if (r.orb.air > 0.25) RACE_ENERGY_AIR else 1.0))
+    if (r.energy >= 1.0) r.fullT += dt
 }
 
 /** What the pedals and the state of the race make of the engines for the next step (into [drive]). [pedal]: 1 the accelerator, 0 neither, -1 the brake. */
@@ -698,16 +715,16 @@ private fun aiBlocked(rv: Rival, h: Double, len: Double): Double {
     var d = AI_PROBE
     while (d <= len) {
         val px = rv.x + fx * d; val pz = rv.z + fz * d
-        for (t in rv.near) {
+        for (i in rv.near.indices) { val t = rv.near[i]   // (by number: this runs thousands of times a second, and an iterator each was the race's biggest waste of memory)
             val (ax, az) = t.collisionRadii
             val need = (ax + az) * 0.5 + POD_RADIUS + AI_CLEAR
             val dx = px - t.x; val dz = pz - t.z
             if (dx * dx + dz * dz < need * need) return d
         }
-        for (t in rv.rocks) { val need = t.wall + POD_RADIUS + AI_CLEAR * .5; val dx = px - t.x; val dz = pz - t.z; if (dx * dx + dz * dz < need * need) return d }
+        for (i in rv.rocks.indices) { val t = rv.rocks[i]; val need = t.wall + POD_RADIUS + AI_CLEAR * .5; val dx = px - t.x; val dz = pz - t.z; if (dx * dx + dz * dz < need * need) return d }
         // (an orb before it: where that one will be when it gets there)
         val after = d / rv.race.speed.coerceAtLeast(8.0)
-        for (q in rv.pods) { val dx = px - q.x - q.race.vx * after; val dz = pz - q.z - q.race.vz * after; if (dx * dx + dz * dz < AI_PASS * AI_PASS) return d }
+        for (i in rv.pods.indices) { val q = rv.pods[i]; val dx = px - q.x - q.race.vx * after; val dz = pz - q.z - q.race.vz * after; if (dx * dx + dz * dz < AI_PASS * AI_PASS) return d }
         d += AI_PROBE
     }
     return len
@@ -756,6 +773,8 @@ private fun aiPlan(s: Simulation, rv: Rival, skill: Double, dt: Double) {
         }
     }
     rv.life.free = free
+    // the boost: when it is full, on a clear and fairly straight stretch, each pilot after a moment of its own (the better, the sooner; a leap's run-up is as good as any)
+    if (rr.fullT > 0.5 + 3.5 * (1 - skill) + 2.0 * hash(rv.spec.slot, rr.crashes + (rr.time / 9).toInt(), 7733) && !blocked && free >= 0.8 * (rr.speed * 1.1).coerceIn(14.0, AI_LOOK) && abs(turn) < 0.30 && !here.ring[sp.i] && abs(l.curve[j]) < 1.0 / 110) { rr.countdown = 0.0; rr.fire() }   // (only the player's countdown runs)
     rv.aiSteer = rv.life.slewed((turn * gain).coerceIn(-1.0, 1.0), dt, blocked || o.held || here.half[sp.i] < 9)
     rv.aiDrive = 1.0
 }
@@ -804,8 +823,8 @@ private const val TEASE_SWING = 0.20  // (rad)
 
 /** A computer pod against the trunks it has gathered. */
 private fun aiTrunks(rv: Rival, sub: Double) {
-    for (t in rv.near) trunk(rv, t, sub)
-    for (t in rv.rocks) if (t.id[0] == 'g') crystal(rv, t, sub)
+    for (i in rv.near.indices) trunk(rv, rv.near[i], sub)
+    for (i in rv.rocks.indices) { val t = rv.rocks[i]; if (t.id[0] == 'g') crystal(rv, t, sub) }
 }
 
 /** One orb against a cluster of crystals: it rolls off it to the side of the way, as off a trunk. (Whoever is behind it already, by the cave's wall, gets past it.) */
@@ -858,7 +877,7 @@ private fun podCrash(s: Simulation, sub: Double) {
     }
 }
 
-/** Where on the course a pod is: laps, the line, the pads, the finish; for the player ([s] given) the result after the coast. */
+/** Where on the course a pod is: laps, the line, the finish; for the player ([s] given) the result after the coast. */
 private fun progress(b: PodBody, s: Simulation?) {
     val r = b.race; val t = RaceTrack
     val at = r.arc
@@ -877,16 +896,6 @@ private fun progress(b: PodBody, s: Simulation?) {
         if (r.crossed && !r.finished && at >= t.goal) lapDone(r, 1)
     }
     r.lastArc = at
-    // boost pads: running over one starts a boost (each pad once per pass)
-    r.onPad = false
-    val sp = r.orb.spot
-    if (r.orb.air <= 0.0) for ((k, p) in t.world.placed.pads.withIndex()) {
-        if (p.line != sp.line) continue
-        val l = t.world.route.lines[p.line]; var d = l.s[sp.i] - p.s
-        if (l.closed) { if (d > l.length / 2) d -= l.length else if (d < -l.length / 2) d += l.length }
-        if (abs(d) < PAD_LEN / 2 && abs(sp.side - p.lane) < PAD_HALF + 0.8) { r.onPad = true; if (r.lastPad != k) { r.turbo = RACE_TURBO_TIME; r.lastPad = k } }
-        else if (abs(d) > 60 && r.lastPad == k) r.lastPad = -1
-    }
     // after the finish the player's pod coasts on, then the result shows (the menu, with the times); the computer pods still out there get the time they are heading for
     if (s != null && r.finished && r.coast >= RACE_FINISH_COAST && s.phase == Phase.RUNNING) {
         finishAiRivals(s)

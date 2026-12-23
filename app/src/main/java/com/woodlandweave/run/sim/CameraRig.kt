@@ -27,6 +27,10 @@ class CameraRig {
     /** The view's height angle (degrees), and its roll (rad). */
     var fov = REST_FOV; private set
     var roll = 0.0; private set
+    /** The tremble of the ride (rad, up and to the side): hardly there at an even pace, plain while it pulls away, most in a boost. The eye's own, on top of where it looks. */
+    var shakeY = 0.0; private set
+    var shakeX = 0.0; private set
+    private var rumble = 0.0; private var hum1 = 0.0; private var hum2 = 0.0
     /** How far behind the orb it is now (m), and how dark it is where it is (0..1). */
     var boom = 0.0; private set
     var dark = 0.0; private set
@@ -40,12 +44,14 @@ class CameraRig {
         const val FAST_FOV = 21.0
         /** The eye keeps this far from everything (m): more than the near plane and its corners. */
         const val CLEAR = 0.45
+        /** The tremble at its strongest (rad): some three or four pixels of a phone's screen. */
+        const val SHAKE = 0.0036
     }
 
     /**
      * One frame. [look] turns the view round the orb (rad; the menu's drag), [steer] -1..1, [top] the orb's top speed, [now] the game's clock; [trees] the trunks near.
      */
-    fun update(body: PodBody, world: CourseWorld, view: CameraView, dt: Double, steer: Double, look: Double, top: Double, now: Double, trees: List<Tree>) {
+    fun update(body: PodBody, world: CourseWorld, view: CameraView, dt: Double, steer: Double, look: Double, top: Double, now: Double, trees: List<Tree>, pedal: Boolean = false) {
         val r = body.race; val o = r.orb; val sp = o.speed
         val fresh = cut != r.resets
         val k = (sp / top).coerceIn(0.0, 1.5)
@@ -98,7 +104,15 @@ class CameraRig {
         }
         val floor = world.terrain.height(eye.x, eye.z) + 0.5; if (eye.y < floor) eye.y = floor
         // ---- the hum of the speed, the dip of a landing
-        val hum = (sin(now * (19 + 14 * k)) * 0.006 + sin(now * (31 + 20 * k)) * 0.004) * (0.2 + k) * 0.6
+        // (the waves run on by the pace of the moment: until 5.8.0 the pace was multiplied by the clock, and late in a race every little change of speed made the hum jump)
+        hum1 += dt * (19 + 14 * k); hum2 += dt * (31 + 20 * k); if (hum1 > 6283.0) hum1 -= 2 * PI * 1000; if (hum2 > 6283.0) hum2 -= 2 * PI * 1000
+        val hum = (sin(hum1) * 0.006 + sin(hum2) * 0.004) * (0.2 + k) * 0.6
+        // the tremble: the engines push hardest while there is speed to gain
+        val pull = if (r.finished) 0.0 else if (r.turbo > 0) 1.0 else if (pedal) 0.30 + 0.45 * (1.0 - k).coerceIn(0.0, 1.0) + (push / 26.0).coerceIn(0.0, 0.25) else 0.0
+        val still = (sp / 8.0).coerceIn(0.0, 1.0) * (if (o.air > 0.1) 0.35 else 1.0)   // (in the air it is quiet)
+        rumble += ((0.22 * min(k, 1.0) + pull) * still - rumble) * min(1.0, dt * (if (pull > rumble) 7.0 else 3.0))
+        shakeY = (sin(hum1 * 2.35) * 0.6 + sin(hum2 * 1.83 + 1.3) * 0.4) * rumble * SHAKE
+        shakeX = (sin(hum1 * 1.77 + 0.7) * 0.6 + sin(hum2 * 2.11) * 0.4) * rumble * SHAKE * 0.6
         val since = now - r.landAt; val dip = if (since in 0.0..0.42) -sin(since / 0.42 * PI) * min(1.0, r.landV / 16.0) * 0.32 else 0.0
         eye.add(up, (hum + dip) * min(1.0, 0.3 + boom))
         // ---- what it looks at: over the orb, down the course

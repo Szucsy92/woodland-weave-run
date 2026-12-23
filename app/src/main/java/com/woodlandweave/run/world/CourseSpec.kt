@@ -104,8 +104,6 @@ class CourseSpec(
     val jumps: List<JumpSpec> = emptyList(), val ravines: List<RavineSpec> = emptyList(), val loops: List<LoopSpec> = emptyList(), val rolls: List<RollSpec> = emptyList(),
     val shoulders: List<ShoulderSpec> = emptyList(), val lakes: List<LakeSpec> = emptyList(), val lands: List<LandSpec> = emptyList(),
     val branches: List<BranchSpec> = emptyList(),
-    /** The boost pads: knot number and metres right of the line. */
-    val pads: List<Pair<Double, Double>> = emptyList(),
     /** Waterfalls across the way (knot numbers): sheets of water the orb goes through. */
     val falls: List<Double> = emptyList(),
     val lava: LavaSpec? = null,

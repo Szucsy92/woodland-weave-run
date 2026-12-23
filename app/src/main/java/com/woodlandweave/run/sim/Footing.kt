@@ -32,9 +32,9 @@ import kotlin.math.sin
 /** A cave near the runner, and how far the runner's round of the world is from the cave's own (m). */
 class NearCave(val cave: WildCave, val sx: Double, val sz: Double) {
     /** Its rock as the Follow orb goes round it (WildCave.rim), where it lies for him. */
-    val rock: List<Tree> by lazy { cave.rim.mapIndexed { k, r -> Tree(r[0] + sx, r[1] + sz, 1.0, "w${cave.number}:$k", r[2]) } }
+    val rock: List<Tree> by lazy { (cave.rim + cave.banks).mapIndexed { k, r -> Tree(r[0] + sx, r[1] + sz, 1.0, "w${cave.number}:$k", r[2]) } }
     /** The faces at the ends of the hole in its roof, for the orb up on its hill. */
-    val pit: List<Tree> by lazy { cave.pit.mapIndexed { k, r -> Tree(r[0] + sx, r[1] + sz, 1.0, "h${cave.number}:$k", r[2]) } }
+    val pit: List<Tree> by lazy { (cave.pit + cave.brink + cave.banks).mapIndexed { k, r -> Tree(r[0] + sx, r[1] + sz, 1.0, "h${cave.number}:$k", r[2]) } }
 }
 
 /**
@@ -73,7 +73,7 @@ object Footing {
     fun prepare() { Wilds.wake(); home = bake(0.0, 0.0); Volcano.built }   // (and the volcano's own ground, so nobody waits for it on the way there)
 
     /** On the course in play. */
-    fun course() { if (patch != null) before = patch; terrain = RaceTrack.world.terrain; patch = null; top = false; at = null; lastY = Double.NaN }
+    fun course() { if (patch != null) before = patch; terrain = RaceTrack.world.terrain; patch = null; arriving = null; onGpu = false; top = false; at = null; lastY = Double.NaN }
 
     /** The piece the next run starts on (sim/Starts.kt), kept until there is another next one. */
     @Volatile private var next: WildPatch? = null
@@ -107,13 +107,20 @@ object Footing {
         val c = coming
         if (c != null && (c.isDone || d > NEED)) {
             coming = null; val n = c.get()
-            if (max(abs(x - n.x), abs(z - n.z)) < NEED) { put(n); return }
+            if (max(abs(x - n.x), abs(z - n.z)) < NEED) { if (d > NEED) put(n) else { arriving = n; waited = 0 }; return }
         }
+        arriving?.let { n -> if (max(abs(x - n.x), abs(z - n.z)) > NEED) { arriving = null; onGpu = false } else { if (onGpu || ++waited > WAIT || d > NEED) put(n); return } }
         if (d > NEED) { put(bake(x, z)); return }
         if (coming == null) coming = baker.submit(Callable { bake(x, z) })
     }
-    private fun put(p: WildPatch) { patch = p; terrain = p.terrain }
-    fun none() { terrain = null; patch = null; top = false; at = null; lastY = Double.NaN; orbTop = false; orbAt = null; orbY = Double.NaN; orbLow.clear() }
+    private fun put(p: WildPatch) { patch = p; terrain = p.terrain; arriving = null; onGpu = false }
+
+    /** The next piece is made; the renderer takes it to the GPU a part a frame and says so ([onGpu]), then he is put on it. (Nobody draws: after [WAIT] frames.) */
+    var arriving: WildPatch? = null; private set
+    var onGpu = false
+    private var waited = 0
+    private const val WAIT = 30
+    fun none() { terrain = null; patch = null; arriving = null; onGpu = false; top = false; at = null; lastY = Double.NaN; orbTop = false; orbAt = null; orbY = Double.NaN; orbLow.clear() }
 
     /** Makes the patch round (x, z): the world's heights, level spots under the gates, the caves' own ground, and the look. */
     fun bake(x: Double, z: Double): WildPatch {
@@ -173,6 +180,7 @@ object Footing {
     fun track(s: Simulation, dt: Double) {
         val p = patch ?: return
         if (hypot(s.x - lastX, s.z - lastZ) > 12) { at = null; top = false; lastY = Double.NaN }   // he was put somewhere else (a new run): he stands on the open ground there
+        else if (!lastY.isNaN()) { val k = slope(s, dt); s.slopeK += (k - s.slopeK) * min(1.0, dt * 3.5) }
         var here: NearCave? = null; var i = -1
         for (q in p.caves) { val k = q.cave.place(s.x - q.sx, s.z - q.sz, WildCave.COVER); if (k >= 0) { here = q; i = k; break } }
         val was = top
@@ -190,9 +198,12 @@ object Footing {
                 var way = 0; if (out > 1.0 && c.roofed(i)) for (d in 1..3) { if (way == 0 && (i - d < c.built.first || !c.roofed(i - d))) way = -d; if (way == 0 && (i + d > c.built.last || !c.roofed(i + d))) way = d }
                 if (way != 0) {
                     val j = (i + way).coerceIn(0, l.n - 1); val on = (s.x - here.sx - l.x[i]) * tx + (s.z - here.sz - l.z[i]) * tz; val edge = (abs(l.s[j] - l.s[i]) - .5 * abs(l.s[j] - l.s[(j - (if (way > 0) 1 else -1)).coerceIn(0, l.n - 1)]) + .1) * (if (way > 0) 1 else -1)
-                    val back = (edge - on).coerceIn(-14 * dt, 14 * dt); val slide = min(out, 5.0 * dt) * sg
+                    val back = (edge - on).coerceIn(-14 * dt, 14 * dt); val slide = min(out, 8.0 * dt) * sg
                     s.x += tx * back + tz * slide; s.z += tz * back - tx * slide
-                } else if (out > 0 && (c.roofed(i) || out < 2.5)) { val over = min(out * min(1.0, dt * 14), 12.0 * dt) * sg; s.x += tz * over; s.z -= tx * over }
+                    // (and his way turns with it, towards the way in: he does not go on running at the rock)
+                    val on2 = if (way < 0) 1.0 else -1.0; guide(s, tz * sg * 1.0 + tx * on2 * .5, -tx * sg * 1.0 + tz * on2 * .5, 2.4 * dt)
+                } else if (out > 0 && (c.roofed(i) || out < 2.5)) { val over = min(out * min(1.0, dt * 14), 12.0 * dt) * sg; s.x += tz * over; s.z -= tx * over
+                    if (out > .1) { val fwd = if (-sin(s.heading) * tx - cos(s.heading) * tz >= 0) 1.0 else -1.0; guide(s, tx * fwd + tz * sg * .25, tz * fwd - tx * sg * .25, 1.6 * dt) } }
             }
             at = here
         } else {
@@ -229,6 +240,35 @@ object Footing {
         if (top != was) level++
         lastX = s.x; lastZ = s.z; lastY = groundHeight(s.x, s.z)
     }
+
+    /** His heading is brought round to the direction (dx, dz), by [most] rad at most: along a wall he ran against. */
+    private fun guide(s: Simulation, dx: Double, dz: Double, most: Double) {
+        if (s.phase != Phase.RUNNING) return
+        var d = atan2(-dx, -dz) - s.heading; d = atan2(sin(d), cos(d)); s.heading += d.coerceIn(-most, most)
+    }
+
+    /**
+     * Steep ground (5.9.0); returns how much of his pace it left him. He runs at his pace along the slope, not over the map: up or down a steep bank he gets on slower. And what is as steep as a wall is one: he does not run up it, he goes along
+     * it, and his way turns with it. (He used to run up and down the broken banks beside a cave's mouth at full speed, his face in the rock.)
+     */
+    private fun slope(s: Simulation, dt: Double): Double {
+        val mx = s.x - lastX; val mz = s.z - lastZ; val d = hypot(mx, mz); if (d < 1e-4 || s.warp >= 0) return 1.0
+        val ux = mx / d; val uz = mz / d
+        fun g(x: Double, z: Double) = groundHeight(x, z)
+        val px = s.x + ux * .7; val pz = s.z + uz * .7
+        val gx = (g(px + .9, pz) - g(px - .9, pz)) / 1.8; val gz = (g(px, pz + .9) - g(px, pz - .9)) / 1.8; val m = hypot(gx, gz); val up = gx * ux + gz * uz
+        if (up > 0 && m > WALL_FROM) {
+            val k = ramp(WALL_FROM, WALL_FULL, m) * (.74 + .26 * ramp(2.6, 3.6, m));   // (short of a real wall he can still scramble up, slowly: he is never held fast)
+            val nx = gx / m; val nz = gz / m; val into = (mx * nx + mz * nz) * k; if (into <= 0) return 1.0
+            s.x -= nx * into; s.z -= nz * into
+            val fx = -sin(s.heading); val fz = -cos(s.heading); val a = if (-nz * fx + nx * fz >= 0) 1.0 else -1.0
+            guide(s, -nz * a - nx * .15, nx * a - nz * .15, 2.0 * k * dt); return (1 - into / d).coerceIn(.4, 1.0)
+        }
+        val steep = abs(up); if (steep < .45) return 1.0
+        val f = max(.42, if (up > 0) 1 / (1 + steep * steep) else 1 / kotlin.math.sqrt(1 + steep * steep));   // (up it he labours, down it his feet keep their pace)
+        val less = (1 - f) * ramp(.45, .9, steep); s.x -= mx * less; s.z -= mz * less; return 1 - less
+    }
+    private const val WALL_FROM = 1.35; private const val WALL_FULL = 1.9
 
     /** The Follow orb is on the hill over a cave, not in it: it has a level of its own (5.7.0; before, it was as high as the runner, so ahead of him it went through the hill's rock). */
     @Volatile var orbTop = false; private set

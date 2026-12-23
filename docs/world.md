@@ -24,6 +24,10 @@ way was cut into them: no roads, no lights, no pipes, loops or bridges. The runn
 | `sim/Footing.kt` | The runner's side: a patch of 384 m round him, baked off the game's thread (`forest`), what is drawn and stood on (`groundHeight`); whether he is in a cave or on its hill, and the walls (`track`); which trees stand where at a cave (`stand`). |
 | `gl/WildsRenderer.kt` | Draws it with the forest floor's own shader (`Shaders.LIT_FS`, its `WILD` part): soils, rock where it is steep, snow, wet shores, the dark of a cave. The vaults and hills go through the same shader, so there is no seam. |
 
+## Steep ground (5.9.0, `Footing.slope`)
+He runs at his pace along the slope, not over the map: from about 24 degrees up he gets on slower (uphill more). Ground steeper than about 53 degrees is a wall: most of the way into it is taken off, he goes along it, and his heading turns with it; short of a real cliff he can still scramble up. Beside a cave's mouth he slides to the way in and turns with it. The Follow orb is told how much of his pace is left (`Simulation.slopeK`), and keeps off the broken banks and the brink over the mouths (`WildCave.banks`, `brink`).
+The eye looks along the ground he runs on (`GameEngine.updateCamera`): the slope over the next 18 m, the near ones most, on a soft spring; not up a wall in front of him. It falls after him at a run instead of jumping.
+
 ## Water and lava hurt (5.8.0, `sim/Harm.kt`)
 In all four running modes. Lava: a hit as from a trunk at the first touch, and one more every 3 s for as long as he is in it. Water: nothing while his eyes (1.6 m) are over it; a hit when it closes over his head, and one more every 3 s under it. Out for less than a second counts as still in. Five hits end the run, as with trunks. The Ghost orb keeps both off, and so do a black hole and the fall through a day gate. Under water the view is blue-green and near (`GameRenderer.landAir`) and the music dull (`ForestAudio.setUnder`); going under splashes, lava hisses (`Cue.SPLASH`, `Cue.BURN`). No trees stand in the deep, no power-up hangs over it or over lava, no portal ends in it.
 

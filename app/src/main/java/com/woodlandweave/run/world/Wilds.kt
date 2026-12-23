@@ -176,6 +176,8 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
         const val CLEAR = 1.0; const val RIM = 3.0
         /** How far (m) the glade before a mouth goes. */
         const val GLADE = 66.0
+        /** A bank steeper than this (m a metre) is one of [banks]. */
+        const val STEEP = 1.25
     }
     private val dx = cos(a); private val dz = sin(a)
 
@@ -230,6 +232,24 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
     val pit: List<DoubleArray> by lazy {
         val l = built.line; val out = ArrayList<DoubleArray>()
         for (i in built.first + 1 until built.last) if (!roofed(i) && (roofed(i - 1) || roofed(i + 1))) { var s = l.half[i] + CLEAR + RIM; while (s < l.half[i] + COVER) { for (q in -1..1 step 2) out += round(i, q * s, RIM); s += RIM } }
+        out
+    }
+    /** The steep banks beside its mouths, where the hill breaks off to the cutting (5.9.0): no way up or down for who wants to be followed. */
+    val banks: List<DoubleArray> by lazy {
+        val t = built.ground.terrain; val out = ArrayList<DoubleArray>(); val e = len / 2
+        var b = -e - 60; while (b <= e + 60) { var q = -64.0; while (q <= 64) {
+            val px = x + dx * b - dz * q; val pz = z + dz * b + dx * q
+            if (abs(b) > e - 26 && px > t.x0 + 4 && pz > t.z0 + 4 && px < t.x0 + (t.nx - 3) * Terrain.STEP && pz < t.z0 + (t.nz - 3) * Terrain.STEP) {
+                val k = place(px, pz, COVER)
+                if (k < 0 && hypot(t.height(px + 1, pz) - t.height(px - 1, pz), t.height(px, pz + 1) - t.height(px, pz - 1)) / 2 > STEEP) out += doubleArrayOf(px, pz, 2.6)
+            }
+            q += 4.0 }; b += 4.0 }
+        out
+    }
+    /** The edges over its mouths, for who is up on its hill: it breaks off there. */
+    val brink: List<DoubleArray> by lazy {
+        val l = built.line; val out = ArrayList<DoubleArray>()
+        for (i in intArrayOf(built.first, built.last)) { var s = 0.0; while (s < l.half[i] + COVER) { for (q in -1..1 step 2) if (s > 0 || q > 0) out += round(i, q * s, 4.0); s += 4.0 } }
         out
     }
     private fun round(i: Int, side: Double, r: Double): DoubleArray { val l = built.line; val h = hypot(l.tx[i], l.tz[i]); return doubleArrayOf(l.x[i] - l.tz[i] / h * side, l.z[i] + l.tx[i] / h * side, r) }

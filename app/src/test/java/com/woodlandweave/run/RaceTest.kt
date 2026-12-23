@@ -8,6 +8,7 @@ package com.woodlandweave.run
 import com.woodlandweave.run.sim.*
 import com.woodlandweave.run.world.CourseCatalog
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Test
@@ -92,12 +93,23 @@ class RaceTest {
         assertEquals("speed is kept", v0, hypot(s.race.vx, s.race.vz), 3.0)
     }
 
-    @Test fun aPadBoosts() {
-        val s = race(Difficulty.NORMAL); s.phase = Phase.RUNNING; s.race.countdown = 0.0; s.throttle = true
-        val p = RaceTrack.world.placed.pads[0]; putOnLine(s, 0, RaceTrack.line.at(p.s - 40), p.lane, 30.0)
-        var boosted = false
-        repeat(180) { stepSimulation(s, lineSteer(s, p.lane / RaceTrack.line.half[s.race.orb.spot.i], 16.0, 2.4), 1.0 / 60); if (s.race.turbo > 0) boosted = true }
-        assertTrue(boosted)
+    /** The boost (5.9.0): it fills as he races, waits when it is full, goes off only when he fires it, drains while it lasts, and pushes. */
+    @Test fun theBoostFillsWaitsAndIsFired() {
+        val s = race(Difficulty.NORMAL); s.phase = Phase.RUNNING; s.race.countdown = 0.0; s.throttle = true; val r = s.race
+        fun go(n: Int) = repeat(n) { stepSimulation(s, lineSteer(s, 0.0, 16.0, 2.4), 1.0 / 60) }
+        assertEquals(RACE_ENERGY_START, r.energy, 1e-9); assertFalse("it is not full yet", r.fire())
+        var last = r.energy; var t = 0.0; while (r.energy < 1.0 && t < 40) { go(1); t += 1.0 / 60; assertTrue(r.energy >= last); last = r.energy }
+        assertTrue("full after $t s", t in 5.0..16.0)
+        go(180); assertEquals("it waits", 1.0, r.energy, 0.0); assertTrue(r.turbo <= 0.0)
+        val v0 = r.speed; assertTrue(r.fire()); assertFalse("not twice", r.fire()); go(60)
+        assertTrue("it drains: ${r.energy}", r.energy in 0.4..0.7); assertTrue("it pushes: $v0 -> ${r.speed}", r.speed > v0 + 3)
+        go(100); assertTrue(r.turbo <= 0.0); assertTrue("empty, and filling again: ${r.energy}", r.energy < 0.1)
+    }
+
+    @Test fun theOthersBoostToo() {
+        val s = Simulation(); s.raceField = aiField(3, Difficulty.NORMAL); s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.RUNNING); s.phase = Phase.RUNNING; s.race.countdown = 0.0; s.throttle = true; val fired = HashMap<Int, Int>(); val was = HashSet<Int>()
+        repeat(60 * 80) { stepSimulation(s, lineSteer(s, 0.0, 16.0, 2.4), 1.0 / 60); for (v in s.rivals) if (v.race.turbo > 0) { if (was.add(v.spec.slot)) fired.merge(v.spec.slot, 1, Int::plus) } else was -= v.spec.slot }
+        for (v in s.rivals) assertTrue("${v.spec.name} boosted ${fired[v.spec.slot]} times in 80 s", (fired[v.spec.slot] ?: 0) in 2..8)
     }
 
     @Test fun theClock() {

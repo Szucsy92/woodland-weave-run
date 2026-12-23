@@ -99,6 +99,8 @@ data class RaceHud(
     val lastLap: Double = -1.0, val bestLap: Double = -1.0,
     val kmh: Int = 0,
     val turbo: Boolean = false,
+    /** The boost's energy (0..1), and whether it can be fired. */
+    val energy: Float = 0f, val ready: Boolean = false,
     val finished: Boolean = false, val finishTime: Double = -1.0,
     val recordTime: Double = -1.0, val recordLap: Double = -1.0,
     val crashes: Int = 0,
@@ -134,6 +136,8 @@ class GameEngine(
     @Volatile var touchHold: TouchHold? = null   // the finger that steers while running (see TouchSteer)
     /** The pedals (Weave Racer): a finger on the right half of the screen holds the accelerator down, one on the left half the brake (see ForestUi). */
     @Volatile var throttle = false
+    /** Two quick taps on the accelerator: the boost, when its energy is full (RaceState.fire). */
+    fun boost() { commands.add { if (sim.mode.pod && sim.phase == Phase.RUNNING && sim.pause == PauseState.NONE && !Gallery.active) sim.race.fire() } }
     @Volatile var brake = false
     private val touchSteer = TouchSteer()
     @Volatile var tilt = 0.0
@@ -210,7 +214,7 @@ class GameEngine(
     private var lastSendMs = 0L
     private var myPlace = 1
     private var lastSplash = 0.0; private var lastLand = -99.0
-    private var lastCount = -1; private var lastLapN = 0; private var lastTurbo = 0.0; private var raceDone = false
+    private var lastCount = -1; private var lastLapN = 0; private var lastTurbo = 0.0; private var wasFull = false; private var raceDone = false
     /** The race's camera (sim/CameraRig): the renderer reads how dark it is where it is. */
     val rig = CameraRig()
 
@@ -853,7 +857,7 @@ class GameEngine(
             item.id == "lake" || item.id == "deep" || item.id == "fall" -> { audio.cue(Cue.SPLASH); buzz(40) }
             // (the ride through a cave stops and goes on; an orb on a course gets a boost)
             item.view == GalleryView.CAVE -> gStop = !gStop
-            item.view == GalleryView.RACE -> { s.race.turbo = RACE_TURBO_TIME; audio.cue(Cue.GHOST); buzz(30) }
+            item.view == GalleryView.RACE -> { s.race.turbo = RACE_TURBO_TIME; s.race.energy = 1.0; audio.cue(Cue.GHOST); buzz(30) }
         }
     }
 
@@ -1067,7 +1071,10 @@ class GameEngine(
         c.ex = if (lying) hitX + (lieX - hitX) * aside + leanAmount * .3 * fall else s.x + leanAmount * .3 + stepX
         // The eye follows the ground step by step. Only where the ground is suddenly gone (over the edge of the hill above a cave's mouth) it falls after it.
         val feet = groundHeight(s.x, s.z)
-        if (hypot(s.x - feetX, s.z - feetZ) > 12) drop = 0.0 else if (abs(feet - feetY) > 1.6) { drop += feetY - feet; dropV = 0.0 }
+        if (hypot(s.x - feetX, s.z - feetZ) > 12) drop = 0.0 else {
+            // (faster than one runs down a bank he falls, faster than one climbs he is lifted after it: the eye never jumps)
+            val by = feetY - feet; val free = 12 * raw; if (by > free) { if (drop <= 0.0) dropV = 12.0; drop += by - free } else if (by < -free) drop += by + free
+        }
         feetX = s.x; feetZ = s.z; feetY = feet
         if (drop > 0) { dropV += 16 * raw; drop = max(0.0, drop - dropV * raw) } else if (drop < 0) drop = min(0.0, drop + 14 * raw)
         c.ez = if (lying) hitZ + (lieZ - hitZ) * aside else s.z + stepZ
@@ -1096,8 +1103,14 @@ class GameEngine(
         c.tx = tx; c.tz = tz
         val ahead = groundHeight(s.x - sin(vh) * 18, s.z - cos(vh) * 18)
         // on the wood's own small bumps he looks as he always did; up and down a real hillside he looks further along it, so the way ahead stays in the picture
+        // Up and down a real slope he looks along it, the way he runs (5.9.0): by what the ground does over the next metres, the near ones most. (Not up a wall before him.)
+        var lookUp = 0.0; var weight = 0.0; var before = feet; var far = 0.0
+        for (k in LOOK_AT.indices) { val q = LOOK_AT[k]; val y = groundHeight(s.x - sin(vh) * q, s.z - cos(vh) * q); if ((y - before) / (q - far) > 1.45) break; lookUp += atan2(y - feet, q) * LOOK_W[k]; weight += LOOK_W[k]; before = y; far = q }
+        if (weight > 0) lookUp /= weight
+        val plain = atan2((ahead - feet) * .4, 18.0); val want = if (canLook) plain else (plain + (lookUp * .92 - plain) * smoothstep(abs(lookUp), .10, .32)).coerceIn(-.95, .95)
+        slopeV += ((want - slopeLook) * 30.0 - slopeV * 10.5) * min(raw, .04); slopeLook += slopeV * min(raw, .04)   // (a soft spring: no jerk at an edge)
         val climb = ahead - feet; hillLook += (climb.coerceIn(-9.0, 9.0) * .34 * smoothstep(abs(climb), 1.1, 4.0) - hillLook) * min(1.0, raw * 3)
-        c.ty = feet * .6 + ahead * .4 + drop * .8 + hillLook + 1.62 + fall * 3
+        c.ty = if (lying) feet * .6 + ahead * .4 + drop * .8 + hillLook + 1.62 + fall * 3 else feet + drop * .85 + 1.62 + 18 * tan(slopeLook)
         if (lying) { c.tx += (c.ex - s.x) * fall; c.tz += (c.ez - s.z) * fall; c.ty = max(c.ty, c.ty + (max(c.ey, ahead) + 4.2 - c.ty) * fall) }   // (up through the crowns, on a hillside too: never into the slope)
         val warpW = warpEnvelope(s)
         if (dive >= 0) {
@@ -1127,7 +1140,7 @@ class GameEngine(
         lampIntensity = LAMP_INTENSITY * lampK
     }
 
-    private var feetX = 0.0; private var feetZ = 0.0; private var feetY = 0.0; private var drop = 0.0; private var dropV = 0.0; private var hillLook = 0.0
+    private var feetX = 0.0; private var feetZ = 0.0; private var feetY = 0.0; private var drop = 0.0; private var dropV = 0.0; private var hillLook = 0.0; private var slopeLook = 0.0; private var slopeV = 0.0
     private var hitX = 0.0; private var hitZ = 0.0; private var lieX = 0.0; private var lieZ = 0.0; private var lieSet = false
     /** The eye is in the orb (the Woodland view): my own orb and its halo are not drawn then. */
     val ownOrbHidden: Boolean get() = sim.mode.pod && rig.boom < 1.3 && Gallery.item?.view != GalleryView.GRID
@@ -1142,11 +1155,11 @@ class GameEngine(
         menuLook += ((if (canLook) steeringNow * .5 else 0.0) - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
         camTrees.clear(); for (tree in s.trees) if (abs(tree.x - s.x) < 14 && abs(tree.z - s.z) < 14) camTrees += tree
         // (the game's clock stands still in a pause: so does the rig, only the look goes on)
-        rig.update(s, RaceTrack.world, if (Gallery.active) CameraView.entries.maxBy { it.back } else settings.cameraView, if (s.pause == PauseState.PAUSED) 0.0 else raw, lean, if (turned != 0.0) turned else if (abs(menuLook) < 1e-3) 0.0 else menuLook, raceTop(s.difficulty), t, camTrees)
+        rig.update(s, RaceTrack.world, if (Gallery.active) CameraView.entries.maxBy { it.back } else settings.cameraView, if (s.pause == PauseState.PAUSED) 0.0 else raw, lean, if (turned != 0.0) turned else if (abs(menuLook) < 1e-3) 0.0 else menuLook, raceTop(s.difficulty), t, camTrees, s.throttle && running)
         c.ex = rig.eye.x; c.ey = rig.eye.y; c.ez = rig.eye.z; c.tx = rig.target.x; c.ty = rig.target.y; c.tz = rig.target.z
         c.upX = rig.up.x; c.upY = rig.up.y; c.upZ = rig.up.z; c.fov = rig.fov
         val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
-        c.rotX = abs(bump) * .035; c.rotY = 0.0; c.rotZ = rig.roll + bump * .05
+        c.rotX = abs(bump) * .035 + rig.shakeY; c.rotY = rig.shakeX; c.rotZ = rig.roll + bump * .05
         val o = r.orb
         lampX = s.x + o.nose.x * .8 + o.up.x * 1.4; lampY = r.y + ORB_R + o.nose.y * .8 + o.up.y * 1.4; lampZ = s.z + o.nose.z * .8 + o.up.z * 1.4
         lampK += (1.0 - lampK) * min(1.0, raw * 10)
@@ -1175,7 +1188,7 @@ class GameEngine(
     private fun raceEvents() {
         val s = sim; val r = s.race
         if (!s.mode.pod) { orbVoices(false); return }
-        if (s.phase == Phase.AWAKENING || s.phase == Phase.MENU) { lastCount = -1; lastLapN = 0; lastTurbo = 0.0; raceDone = false }
+        if (s.phase == Phase.AWAKENING || s.phase == Phase.MENU) { lastCount = -1; lastLapN = 0; lastTurbo = 0.0; wasFull = false; raceDone = false }
         if (s.phase == Phase.RUNNING) {
             val count = if (r.countdown > 0) ceil(r.countdown).toInt() else 0
             if (count != lastCount) {
@@ -1184,8 +1197,11 @@ class GameEngine(
             }
             if (r.lap > lastLapN && !r.finished) { audio.cue(Cue.SECRET); buzz(30, 40, 30) }
             lastLapN = r.lap
-            if (r.turbo > lastTurbo + .5) { audio.cue(Cue.ORB); buzz(35, 30, 60) }
+            if (r.turbo > lastTurbo + .5) { audio.cue(Cue.GHOST); buzz(35, 30, 60) }   // the boost is fired
             lastTurbo = r.turbo
+            val full = r.energy >= 1.0 && r.turbo <= 0 && !r.finished
+            if (full && !wasFull) { audio.cue(Cue.ORB); buzz(18) }                      // ...and can be again
+            wasFull = full
             // the open world: through a waterfall (a splash), and a landing (the harder, the longer the buzz)
             if (r.splash > .85 && lastSplash <= 0.0) { audio.cue(Cue.GHOST); buzz(25, 20, 25) }
             lastSplash = r.splash
@@ -1306,7 +1322,7 @@ class GameEngine(
                     countdown = if (r.countdown <= 0) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(),
                     time = if (r.finished) r.finishTime else r.time,
                     lap = min(RaceTrack.laps, r.lap + 1), laps = RaceTrack.laps, done = (if (r.finished) 100.0 else 100 * r.progress() / RaceTrack.total).toInt().coerceIn(0, 100), lastLap = r.lastLap, bestLap = r.bestLap,
-                    kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0,
+                    kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0, energy = r.energy.toFloat(), ready = r.energy >= 1.0 && r.turbo <= 0 && !r.finished,
                     finished = r.finished, finishTime = r.finishTime,
                     recordTime = recordTime[RaceTrack.world.spec.id] ?: -1.0, recordLap = recordLap[RaceTrack.world.spec.id] ?: -1.0, crashes = r.crashes,
                     board = standings(s, net?.me?.name?.let { "$it (you)" } ?: "You", myOrbColour).also { b -> myPlace = b.firstOrNull { it.me }?.place ?: 1 },
@@ -1328,6 +1344,7 @@ class GameEngine(
     }
 }
 
+private val LOOK_AT = doubleArrayOf(2.0, 4.5, 8.0, 13.0, 18.0); private val LOOK_W = doubleArrayOf(.18, .28, .26, .18, .10)   // where (m ahead) the ground is looked at for the view's slope, and how much each place counts
 private const val GALLERY_FOLLOW_CLEAR = 6.5   // no trunk this near the hovering Follow orb (the camera turns round it at ~5 m)
 private const val GALLERY_EAR = 0.6         // the viewer's camera is farther from the orb than a runner is: the drone hears it this much nearer
 private const val GALLERY_CLEAR = 18.0      // no trunk this near the element on show (m)

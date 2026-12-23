@@ -206,7 +206,7 @@ const val BOOST_FX_RAMP = 0.4
  * the last [BOOST_FX_RAMP] s of it. 0 without the Boost orb.
  */
 fun boostFxEnvelope(s: Simulation): Double {
-    if (s.mode == GameMode.RACE) {   // Race: a boost pad's boost (RaceState.turbo counts down from RACE_TURBO_TIME)
+    if (s.mode == GameMode.RACE) {   // Race: the boost (RaceState.turbo counts down from RACE_TURBO_TIME)
         val left = s.race.turbo
         if (left <= 0) return 0.0
         val u = (min(RACE_TURBO_TIME - left, left) / BOOST_FX_RAMP).coerceIn(0.0, 1.0)

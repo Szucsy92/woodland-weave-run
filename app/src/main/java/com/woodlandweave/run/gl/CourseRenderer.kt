@@ -126,7 +126,7 @@ class CourseRenderer(private val context: Context) {
     private var emptyVao = 0
     private val soils = HashMap<String, Int>(); private var rockTex = 0
     // the ground on the GPU
-    private var shown: Terrain? = null; private var heightTex = 0; private var lookTex = 0
+    private var shown: Terrain? = null; private val heightT = Staged(HEIGHT_UNIT, GL.GL_R32F, GL.GL_RED, GL.GL_FLOAT); private val lookT = Staged(LOOK_UNIT, GL.GL_RGBA8, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE)
     private var chunkLow = FloatArray(0); private var chunkHigh = FloatArray(0)
     // the course on the GPU
     private var world: CourseWorld? = null
@@ -141,7 +141,7 @@ class CourseRenderer(private val context: Context) {
 
     /** A new GL context: everything of the old one is gone. */
     fun create() {
-        ground = null; solid = null; viewers.clear(); soils.clear(); rockTex = 0; shown = null; heightTex = 0; lookTex = 0; world = null; hillTex = 0
+        ground = null; solid = null; viewers.clear(); soils.clear(); rockTex = 0; shown = null; next = null; heightT.lost(); lookT.lost(); hillT.lost(); hillGoes = -1; world = null; hillVersion = -1
         parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); lava = emptyList(); water = null; groves = emptyList(); treeVao.fill(0); maskTex = 0
         skyP = Prog(GlUtil.program(CourseShaders.SKY_VS, CourseShaders.SKY_FS))
         waterP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.WATER_FS)); fallP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.FALL_FS))
@@ -164,17 +164,27 @@ class CourseRenderer(private val context: Context) {
 
     // ---- uploads ----
 
+    /** The ground that is on its way to the GPU, and how many of its rows are there. */
+    private var next: Terrain? = null; private var nextRow = 0
+    private var hb: FloatBuffer? = null; private var lb: ByteBuffer? = null
+    /** Sends the ground [t] ahead, a part of it a call; true when all of it is there and [show] will cost nothing. */
+    fun ahead(t: Terrain, parts: Int = 8): Boolean {
+        if (shown === t) return true
+        if (next !== t) { next = t; nextRow = 0; heightT.begin(t.nx, t.nz); lookT.begin(t.nx, t.nz) }
+        if (nextRow >= t.nz) return true
+        val n = min(t.nz - nextRow, (t.nz + parts - 1) / parts); val m = n * t.nx
+        val h = hb?.takeIf { it.capacity() >= m } ?: GlUtil.floatBuffer(m).also { hb = it }; val l = lb?.takeIf { it.capacity() >= m * 4 } ?: ByteBuffer.allocateDirect(m * 4).order(ByteOrder.nativeOrder()).also { lb = it }
+        h.clear(); h.put(t.h, nextRow * t.nx, m).flip(); l.clear(); l.put(t.look, nextRow * t.nx * 4, m * 4).flip()
+        heightT.rows(nextRow, n, h); lookT.rows(nextRow, n, l); nextRow += n
+        if (m > 40000) { hb = null; lb = null }   // (a whole course at once: such big ones are not kept)
+        return nextRow >= t.nz
+    }
+
     /** Puts the ground [t] on the GPU (its heights, its look), when it is not there already. */
     fun show(t: Terrain) {
         if (shown === t) return
-        shown = t
-        if (heightTex != 0) GL.glDeleteTextures(2, intArrayOf(heightTex, lookTex), 0)
-        val id = IntArray(2); GL.glGenTextures(2, id, 0); heightTex = id[0]; lookTex = id[1]
-        val hb = GlUtil.floatBuffer(t.h.size); hb.put(t.h).position(0)
-        val lb = ByteBuffer.allocateDirect(t.look.size).order(ByteOrder.nativeOrder()); lb.put(t.look).position(0)
-        GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, heightTex); GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_R32F, t.nx, t.nz, 0, GL.GL_RED, GL.GL_FLOAT, hb); nearest()
-        GL.glBindTexture(GL.GL_TEXTURE_2D, lookTex); GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA8, t.nx, t.nz, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, lb); nearest()
+        while (!ahead(t, 1)) { }
+        heightT.swap(); lookT.swap(); shown = t; next = null
         val cx = (t.nx - 1) / Terrain.CHUNK; val cz = (t.nz - 1) / Terrain.CHUNK
         chunkLow = FloatArray(cx * cz); chunkHigh = FloatArray(cx * cz)
         for (j in 0 until cz) for (i in 0 until cx) {
@@ -269,30 +279,34 @@ class CourseRenderer(private val context: Context) {
         val l = w?.lake; if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
     }
     // ---- the hills' shadow (world/HillShade.kt) ----
-    private val hills = HillShade(); private var hillTex = 0; private var hillVersion = -1; private val hillAt = FloatArray(4); private var hillMid = 0f; private var hillK = 0f
+    private val hills = HillShade(); private val hillT = Staged(Light.HILL_UNIT, GL.GL_R16F, GL.GL_RED, GL.GL_FLOAT, smooth = true); private var hillVersion = -1; private var hillGoes = -1; private var hillRow = 0; private var hillNext = 0f; private var hillOf: CourseWorld? = null; private var hillB: FloatBuffer? = null; private val hillAt = FloatArray(4); private var hillMid = 0f; private var hillK = 0f
     /** Once a frame, before anything of the course [w] is drawn: the shade of the light that comes from [sun], [k] of it. */
     fun shadeOfHills(w: CourseWorld, sun: FloatArray, k: Float, dt: Double) {
         if (k <= 0f) { hillK = 0f; return }
         hills.follow(w, sun, dt); val h = hills.heights
         if (h == null || hills.world !== w) { hillK = 0f; return }
-        if (hillVersion != hills.version || hillTex == 0) {
-            hillVersion = hills.version; val t = w.terrain; hillMid = ((t.low + t.high) / 2).toFloat()
-            val b = GlUtil.floatBuffer(h.size); for (v in h) b.put(v - hillMid); b.position(0)
-            GL.glActiveTexture(GL.GL_TEXTURE0 + Light.HILL_UNIT); if (hillTex != 0) GL.glDeleteTextures(1, intArrayOf(hillTex), 0)
-            val id = IntArray(1); GL.glGenTextures(1, id, 0); hillTex = id[0]; GL.glBindTexture(GL.GL_TEXTURE_2D, hillTex); GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4)
-            GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_R16F, t.nx, t.nz, 0, GL.GL_RED, GL.GL_FLOAT, b); nearest()
-            GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR); GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR); GL.glActiveTexture(GL.GL_TEXTURE0)
-            val e = Terrain.STEP; hillAt[0] = (t.x0 - e / 2).toFloat(); hillAt[1] = (t.z0 - e / 2).toFloat(); hillAt[2] = (1 / (t.nx * e)).toFloat(); hillAt[3] = (1 / (t.nz * e)).toFloat()
+        if (hillVersion != hills.version || hillT.tex == 0) {
+            val t = w.terrain; val first = hillT.tex == 0 || hillOf !== w
+            if (hillGoes != hills.version) { hillGoes = hills.version; hillRow = 0; hillNext = ((t.low + t.high) / 2).toFloat(); hillT.begin(t.nx, t.nz) }
+            // (the sun has gone on a little: the new shade goes up in parts, the old one stays until then)
+            do {
+                val n = min(t.nz - hillRow, if (first) t.nz else (t.nz + 23) / 24); val m = n * t.nx; val b = hillB?.takeIf { it.capacity() >= m } ?: GlUtil.floatBuffer(m).also { hillB = it }
+                b.clear(); val o = hillRow * t.nx; for (q in 0 until m) b.put(h[o + q] - hillNext); b.flip(); hillT.rows(hillRow, n, b); hillRow += n
+            } while (first && hillRow < t.nz)
+            if (hillRow >= t.nz) {
+                hillT.swap(); hillVersion = hillGoes; hillMid = hillNext; hillOf = w; if (first) hillB = null
+                val e = Terrain.STEP; hillAt[0] = (t.x0 - e / 2).toFloat(); hillAt[1] = (t.z0 - e / 2).toFloat(); hillAt[2] = (1 / (t.nx * e)).toFloat(); hillAt[3] = (1 / (t.nz * e)).toFloat()
+            }
         }
         hillK = k * hills.strength
     }
     /** The uniforms of Light.HILL_VS and HILL_FS ([on] false: no hill shades it). */
     fun hill(at: Int, sampler: Int, k: Int, on: Boolean = true) {
         GL.glUniform1i(sampler, Light.HILL_UNIT); GL.glUniform2f(k, hillMid, if (on) hillK else 0f)
-        if (on && hillK > 0f) { GL.glUniform4f(at, hillAt[0], hillAt[1], hillAt[2], hillAt[3]); GL.glActiveTexture(GL.GL_TEXTURE0 + Light.HILL_UNIT); GL.glBindTexture(GL.GL_TEXTURE_2D, hillTex); GL.glActiveTexture(GL.GL_TEXTURE0) }
+        if (on && hillK > 0f) { GL.glUniform4f(at, hillAt[0], hillAt[1], hillAt[2], hillAt[3]); GL.glActiveTexture(GL.GL_TEXTURE0 + Light.HILL_UNIT); GL.glBindTexture(GL.GL_TEXTURE_2D, hillT.tex); GL.glActiveTexture(GL.GL_TEXTURE0) }
     }
     internal fun tex(unit: Int, id: Int) { GL.glActiveTexture(GL.GL_TEXTURE0 + unit); GL.glBindTexture(GL.GL_TEXTURE_2D, id) }
-    internal fun grid(p: Prog, t: Terrain) { p.i("uHeight", HEIGHT_UNIT); p.i("uLook", LOOK_UNIT); p.v4("uGrid", t.x0.toFloat(), t.z0.toFloat(), Terrain.STEP.toFloat(), 0f); p.v2("uNodes", t.nx.toFloat(), t.nz.toFloat()); tex(HEIGHT_UNIT, heightTex); tex(LOOK_UNIT, lookTex) }
+    internal fun grid(p: Prog, t: Terrain) { p.i("uHeight", HEIGHT_UNIT); p.i("uLook", LOOK_UNIT); p.v4("uGrid", t.x0.toFloat(), t.z0.toFloat(), Terrain.STEP.toFloat(), 0f); p.v2("uNodes", t.nx.toFloat(), t.nz.toFloat()); tex(HEIGHT_UNIT, heightT.tex); tex(LOOK_UNIT, lookT.tex) }
 
     /** For what is not ground: it is as dark as the ground under it. */
     private fun roofs(p: Prog, w: CourseWorld) { p.f("uRoofs", 1f); grid(p, w.terrain); GL.glActiveTexture(GL.GL_TEXTURE0) }
@@ -400,7 +414,7 @@ class CourseRenderer(private val context: Context) {
     /** What is seen through and stands behind the orbs: the marks, the water, the glass (after everything solid, before the orbs, so none of it ever covers them). */
     fun drawClear(f: CourseFrame, w: CourseWorld, inside: Boolean) {
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)
-        marks?.let { m -> use(markP, f, w); roofs(markP, w); markP.v3("uEdge", Palette.raceEdge); markP.v3("uHigh", Palette.forkHigh); markP.v3("uLow", Palette.forkLow); markP.v3("uCover", Palette.forkCover); markP.v3("uPad", Palette.racePad)
+        marks?.let { m -> use(markP, f, w); roofs(markP, w); markP.v3("uEdge", Palette.raceEdge); markP.v3("uHigh", Palette.forkHigh); markP.v3("uLow", Palette.forkLow); markP.v3("uCover", Palette.forkCover); 
             GL.glEnable(GL.GL_POLYGON_OFFSET_FILL); GL.glPolygonOffset(-2f, -4f); m.draw(); GL.glDisable(GL.GL_POLYGON_OFFSET_FILL) }
         fun glass() { var on = false; for (q in parts) if (q.stuff == Stuff.GLASS && near(f, q)) { if (!on) { use(glassP, f, w); glassP.v3("uEdge", Palette.raceEdge); glassP.f("uInside", if (inside) 1f else 0f); on = true }; q.draw() } }
         fun lake() { water?.let { if (near(f, it)) { use(waterP, f, w); waterP.i("uSoil", 0); tex(0, rockTex); waterP.i("uMask", 1); tex(1, maskTex); waterP.v3("uMaskBox", maskBox); grid(waterP, w.terrain); it.draw() } } }

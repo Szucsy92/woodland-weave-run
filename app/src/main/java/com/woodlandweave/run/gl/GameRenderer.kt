@@ -47,8 +47,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private companion object {
         const val XRAY_ALPHA = 0.85f   // the alpha of the see-through copy of an orb during the Ghost (its strength: ghostXray)
         const val RIVAL_ORB_SIZE = .85     // a rival orb's radius (m): the Follow orb's sphere (.462) was made for a runner; at race speed a rival has to read from afar
-        const val RIVAL_ORB_LIFT = .22     // its middle over the ball that touches the ground (m): it hovers a hand's breadth, square to the ground
-        const val RIVAL_ORB_BOB = .14      // how far it rises and sinks (m): never into the ground (LIFT - BOB > 0)
+        const val RIVAL_ORB_LIFT = .40     // its middle over the ball that touches the ground (m): it hovers a hand's breadth, square to the ground
+        const val RIVAL_ORB_BOB = .27      // how far it rises and sinks (m): never into the ground (LIFT - BOB > 0)
+        const val RIVAL_ORB_SWAY = .13     // ...and drifts from side to side
         const val RIVAL_SEE = 320.0        // beyond this the rival is not drawn (m): on an open mountainside he is seen far down the way
         /** Trees are drawn whole up to here (m), as far trees beyond (CourseRenderer). */
         const val TREES_WHOLE = 88.0
@@ -192,6 +193,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private class Sprites(val capacity: Int, val texture: () -> Int, val additive: Boolean, val fog: Boolean, val flat: Boolean = false) {
         val data: FloatBuffer = GlUtil.floatBuffer(capacity * 10)
         var count = 0
+        /** Where its first one stands in the store all batches share. */
+        var at = 0
         fun clear() { data.clear(); count = 0 }
         /** [ground] is how far the sprite's centre is above the ground; > 0 makes it fade out softly below ground level. */
         fun add(x: Double, y: Double, z: Double, sx: Double, sy: Double, c: FloatArray, a: Double, ground: Double = 0.0) {
@@ -402,8 +405,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (wait > 2_000_000L) java.util.concurrent.locks.LockSupport.parkNanos(wait - 1_000_000L)
         }
         val now = System.nanoTime()
-        val dt = if (lastNs == 0L) 1.0 / 60 else (now - lastNs) / 1e9
+        val real = if (lastNs == 0L) 1.0 / 60 else (now - lastNs) / 1e9
         lastNs = now
+        scalerDt = real
+        val dt = pace.step(real)   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)
         engine.frame(dt)
         draw(dt)
         reportWork(System.nanoTime() - now, if (at30) IDLE_FRAME_NS else FRAME_NS)
@@ -413,6 +418,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // The system is told how long a frame may take and how long it took, so it raises the clocks before a frame is late
     // rather than after (fewer sudden slow frames, less heat from over-clocking). It changes nothing on screen (4.0.9).
     private var hint: Any? = null   // (PerformanceHintManager.Session, kept as Any: the class exists from Android 12 only)
+
+    private val pace = FramePace(); private var scalerDt = 1.0 / 60
 
     private fun startHint() {
         if (Build.VERSION.SDK_INT < 31) return
@@ -606,7 +613,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val e = engine; val s = e.sim; val cam = e.camera
         trackGlass(dt)
         pp.idle = idleCap
-        if (onCourse) course.show(RaceTrack.world) else Footing.patch?.let { wilds.show(it, cam.ex, cam.ez); feelLand(cam, dt) }
+        if (onCourse) course.show(RaceTrack.world) else Footing.patch?.let { p -> wilds.show(p, cam.ex, cam.ez); feelLand(cam, dt); Footing.arriving?.let { if (course.ahead(it.terrain)) Footing.onGpu = true } }
         if (builtVersion != e.worldVersion) { rebuildProps(); builtVersion = e.worldVersion }
         syncCleared(s)
         animT += dt
@@ -692,7 +699,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         hueNow = effectState.hue   // (keepHue: the orbs are drawn with this taken out)
 
         // At the held 30 fps every frame looks "slow" to the scaler (it measures against 60): it must not take that for load and cut the resolution.
-        if (!idleCap && scaler.tick(dt)) post.setScale(scaler.density / surfaceDensity)
+        if (!idleCap && scaler.tick(scalerDt)) post.setScale(scaler.density / surfaceDensity)
         PerfStatus.eased = pp.lite > 0 || scaler.density < scaler.topDensity - 0.01f || scaler.steady30
         post.setMsaa(if (pp.lite >= 4) 1 else 2)   // (lite 4: the multisampled target goes too, the biggest single cost on a weak GPU)
         encode = if (post.linear) 0f else 1f
@@ -1287,6 +1294,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val look = com.woodlandweave.run.world.CourseCatalog.specs[q].look; val l = Palette.linear(look.leaf); val r = Palette.linear(look.rock); val lum = .21f * l[0] + .72f * l[1] + .07f * l[2]
             for (c in 0..2) { val own = LEAF[c]; val hue = l[c] / max(lum, .01f) * .26f
                 lf[c] += a * (if (q == 0) own else own * .45f + hue * .55f); cr[c] += a * (if (q == 0) Palette.crown[c] else Palette.crown[c] * .6f + l[c] * .12f); st[c] += a * r[c] * .55f } }
+        wilds.feel(shareHere, k)
         crownCol = Palette.mix(crownCol, cr, k); leafCol = Palette.mix(leafCol, lf, k); stoneCol = Palette.mix(stoneCol, st, k)
     }
     private var feltX = 1e9; private var feltZ = 0.0
@@ -1294,37 +1302,34 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** The light slots the pickups have left ([from] until [until]) go to the crystals of a cave nearby. */
     private fun caveLights(cam: CameraPose, from: Int, until: Int) {
-        val p = Footing.patch ?: return; if (from >= until || p.caves.isEmpty()) return
-        java.util.Arrays.fill(litD2, 1e18); val n = until - from; val ax = cam.ex + camFwdX * 9; val az = cam.ez + camFwdZ * 9
+        slots.start(frameDt, if (from >= until) 0 else until - from)
+        val p = Footing.patch ?: return; if (from >= until) return
+        val ax = cam.ex + camFwdX * 9; val az = cam.ez + camFwdZ * 9
         for (c in p.caves) { if (hypot(c.cave.x + c.sx - ax, c.cave.z + c.sz - az) > c.cave.len / 2 + 60) continue
-            val tint = Palette.linear(c.cave.built.spec.look.crystal)
-            for (g in c.cave.built.placed.glows) {
-                val dx = g.x + c.sx - ax; val dz = g.z + c.sz - az; val d2 = dx * dx + dz * dz; if (d2 > 46.0 * 46.0 || d2 >= litD2[n - 1]) continue
-                var k = n - 1; while (k > 0 && litD2[k - 1] > d2) { litD2[k] = litD2[k - 1]; for (q in 0..3) { localLightPositions[(from + k) * 4 + q] = localLightPositions[(from + k - 1) * 4 + q]; localLightColors[(from + k) * 4 + q] = localLightColors[(from + k - 1) * 4 + q] }; k-- }
-                litD2[k] = d2; val o = (from + k) * 4; val fade = (1.0 - sqrt(d2) / 46.0).coerceIn(0.0, 1.0)
-                localLightPositions[o] = (g.x + c.sx).toFloat(); localLightPositions[o + 1] = g.y.toFloat(); localLightPositions[o + 2] = (g.z + c.sz).toFloat(); localLightPositions[o + 3] = (11.0 * min(1.0, fade * 2.2)).toFloat()
-                for (q in 0..2) localLightColors[o + q] = tint[q]; localLightColors[o + 3] = 13f
-            }
+            val gl = c.cave.built.placed.glows
+            for (i in gl.indices) { val g = gl[i]; val dx = g.x + c.sx - ax; val dz = g.z + c.sz - az; val d2 = dx * dx + dz * dz; if (d2 < 46.0 * 46.0) slots.offer(c.cave.number * 1000 + i, d2) } }
+        slots.choose()
+        for (k in 0 until slots.n) {
+            val id = slots.id[k]; if (id < 0) continue; val c = p.caves.firstOrNull { it.cave.number == id / 1000 } ?: continue
+            val g = c.cave.built.placed.glows[id % 1000]; val x = g.x + c.sx; val z = g.z + c.sz; val o = (from + k) * 4; val fade = (1.0 - hypot(x - ax, z - az) / 46.0).coerceIn(0.0, 1.0)
+            localLightPositions[o] = x.toFloat(); localLightPositions[o + 1] = g.y.toFloat(); localLightPositions[o + 2] = z.toFloat(); localLightPositions[o + 3] = (11.0 * min(1.0, fade * 2.2) * slots.k[k]).toFloat()
+            val tint = Palette.linear(c.cave.built.spec.look.crystal); for (q in 0..2) localLightColors[o + q] = tint[q]; localLightColors[o + 3] = 13f
         }
     }
+    private val slots = LightSlots()
 
-    /** On a course the light slots go to the nearest crystals (and fade in and out by distance, so none pops). */
+    /** On a course the light slots go to the nearest crystals (LightSlots: they come and go softly, so none pops). */
     private fun crystalLights(cam: CameraPose) {
         val glows = RaceTrack.world.placed.glows; val n = if (feat.rank >= 2) 4 else if (feat.rank >= 1) 2 else 1
-        java.util.Arrays.fill(litD2, 1e18); java.util.Arrays.fill(litIdx, -1)
+        slots.start(frameDt, n)
         // looked for ahead of the camera, where they are seen
         val ax = cam.ex + camFwdX * 14; val az = cam.ez + camFwdZ * 14
-        for (i in glows.indices) {
-            val g = glows[i]; val dx = g.x - ax; val dy = g.y - cam.ey; val dz = g.z - az; val d2 = dx * dx + dy * dy + dz * dz
-            if (d2 > 62.0 * 62.0 || d2 >= litD2[n - 1]) continue
-            var k = n - 1; while (k > 0 && litD2[k - 1] > d2) { litD2[k] = litD2[k - 1]; litIdx[k] = litIdx[k - 1]; k-- }
-            litD2[k] = d2; litIdx[k] = i
-        }
-        val far = if (litIdx[n - 1] >= 0) sqrt(litD2[n - 1]) else 62.0
+        for (i in glows.indices) { val g = glows[i]; val dx = g.x - ax; val dy = g.y - cam.ey; val dz = g.z - az; val d2 = dx * dx + dy * dy + dz * dz; if (d2 < 62.0 * 62.0) slots.offer(i, d2) }
+        slots.choose()
         for (k in 0 until n) {
-            if (litIdx[k] < 0) continue
-            val g = glows[litIdx[k]]; val fade = (1.0 - sqrt(litD2[k]) / (far + 6.0)).coerceIn(0.0, 1.0)
-            localLightPositions[k * 4] = g.x.toFloat(); localLightPositions[k * 4 + 1] = g.y.toFloat(); localLightPositions[k * 4 + 2] = g.z.toFloat(); localLightPositions[k * 4 + 3] = (2.6 * min(1.0, fade * 3.0)).toFloat()
+            val i = slots.id[k]; if (i < 0 || i >= glows.size) continue
+            val g = glows[i]; val dx = g.x - ax; val dy = g.y - cam.ey; val dz = g.z - az; val fade = (1.0 - sqrt(dx * dx + dy * dy + dz * dz) / 62.0).coerceIn(0.0, 1.0)
+            localLightPositions[k * 4] = g.x.toFloat(); localLightPositions[k * 4 + 1] = g.y.toFloat(); localLightPositions[k * 4 + 2] = g.z.toFloat(); localLightPositions[k * 4 + 3] = (2.6 * min(1.0, fade * 3.0) * slots.k[k]).toFloat()
             for (c in 0..2) localLightColors[k * 4 + c] = course.crystal[c]; localLightColors[k * 4 + 3] = g.reach.toFloat() * 1.5f
         }
     }
@@ -1888,7 +1893,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val reach = if (onCourse) TREES_WHOLE else fogReach() + 8 + Gallery.fogPush
         frustumPlanes(vp, viewPlanes)
         for (b in depthBuckets) b.clear()
-        for (p in props) {
+        for (pi in props.indices) { val p = props[pi]
             p.offScreen = false
             val dx = p.x - cam.ex; val dz = p.z - cam.ez
             val dist = sqrt(dx * dx + dz * dz)
@@ -1906,7 +1911,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val fade = if (onCourse) TREES_WHOLE - 9.0 else min(fogFar.toDouble(), fogReach() + 5 + Gallery.fogPush); val whole = sqrt(max(0.0, fade * fade - 24.0 * 24.0)) - 7.0
         nearCounts.fill(0); swapCounts.fill(0); var nearOver = false; var swapOver = false; swapFrom = max(1.0, whole).toFloat()
         for ((bi, bucket) in depthBuckets.withIndex()) { if (!nearOver && (bi + 1) * reach / depthBuckets.size > whole) { nearOver = true; System.arraycopy(counts, 0, nearCounts, 0, KINDS) }
-            if (!swapOver && bi * reach / depthBuckets.size > swapFrom + SWAP) { swapOver = true; System.arraycopy(counts, 0, swapCounts, 0, KINDS) }; for (p in bucket) {
+            if (!swapOver && bi * reach / depthBuckets.size > swapFrom + SWAP) { swapOver = true; System.arraycopy(counts, 0, swapCounts, 0, KINDS) }; for (pi in bucket.indices) { val p = bucket[pi]
             var dissolving = false; var k = 0.0
             val age = s.elapsed - p.clearedAt
             if (age >= 0) { dissolving = true; k = min(1.0, age / SHOCKWAVE_DISSOLVE) }
@@ -2189,8 +2194,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun rivalColour(rv: Rival) = Palette.orbChoices[rv.spec.colour.mod(Palette.orbChoices.size)]
     /** The middle of an orb as it is drawn (into [oc]): the ball that rolls, a hand's breadth off the surface along the orb's own up, bobbing a little (each its own phase). */
     private fun orbCentre(b: PodBody, key: Int) {
-        val o = b.race.orb; val h = RIVAL_ORB_LIFT + orbBob(key)
-        oc[0] = b.x + o.up.x * h; oc[1] = o.y + ORB_R + o.up.y * h; oc[2] = b.z + o.up.z * h
+        val r = b.race; val o = r.orb; val k = key and 0xffff
+        // the hover: slow and wide, a smaller quicker wave on it, and a drift to the side; and the shiver of the engines, plain while it pulls away or boosts (5.9.0)
+        val shiver = (if (r.turbo > 0) .034 else if (r.driveT > 0 && r.driveT < 2.5) .022 else .008) * (o.speed / 20.0).coerceIn(0.0, 1.0)
+        val h = RIVAL_ORB_LIFT + orbBob(key) + shiver * sin(animT * 83.0 + k); val side = RIVAL_ORB_SWAY * sin(animT * 1.37 + k * .7) + shiver * .7 * sin(animT * 71.0 + k * 2.0)
+        val rx = o.nose.y * o.up.z - o.nose.z * o.up.y; val ry = o.nose.z * o.up.x - o.nose.x * o.up.z; val rz = o.nose.x * o.up.y - o.nose.y * o.up.x
+        oc[0] = b.x + o.up.x * h + rx * side; oc[1] = o.y + ORB_R + o.up.y * h + ry * side; oc[2] = b.z + o.up.z * h + rz * side
     }
     private val oc = DoubleArray(3)
     /**
@@ -2201,7 +2210,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val k = key and 0xffff
         val ph = hash(k, 3, 901) * 2 * PI
         val sp = 1.0 + (hash(k, 4, 902) - 0.5) * 0.16
-        return sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED * sp + ph) * RIVAL_ORB_BOB
+        val t = animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED * 1.25 * sp + ph
+        return (sin(t) * .8 + sin(t * 2.3 + 1.0) * .2) * RIVAL_ORB_BOB
     }
 
     // ---- relics (spore spiral, fairy ring) ----
@@ -2735,6 +2745,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val a = airHere(); GL.glUniform3f(loc(spriteProg, "uFog"), a[0], a[1], a[2])
         GL.glUniform1f(loc(spriteProg, "uFogNear"), fogNear); GL.glUniform1f(loc(spriteProg, "uFogFar"), fogFar)
         GL.glUniform1f(loc(spriteProg, "uEncode"), encode)
+        // All the batches go up together, one behind the other, into a store of their own for this frame: writing each of them over the one just drawn made the driver wait for it or copy it (5.9.0).
+        var n = 0; for (b in spriteBatches) { b.at = n; n += b.count }
+        if (n > 0) {
+            GL.glBindVertexArray(0); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, spriteVbo); GL.glBufferData(GL.GL_ARRAY_BUFFER, n * 40, null, GL.GL_STREAM_DRAW)
+            for (b in spriteBatches) if (b.count > 0) { b.data.position(0).limit(b.count * 10); GL.glBufferSubData(GL.GL_ARRAY_BUFFER, b.at * 40, b.count * 40, b.data); b.data.limit(b.data.capacity()).position(b.count * 10) }
+        }
     }
 
     private fun drawSprites(b: Sprites) {
@@ -2747,12 +2763,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (b.additive) GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE) else GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
             GL.glDepthMask(false)
             GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GL.GL_TEXTURE_2D, b.texture())
-            b.data.position(0).limit(b.count * 10)
             GL.glBindVertexArray(spriteVao); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, spriteVbo)
-            GL.glBufferSubData(GL.GL_ARRAY_BUFFER, 0, b.count * 40, b.data)
+            val o = b.at * 40
+            GL.glVertexAttribPointer(0, 3, GL.GL_FLOAT, false, 40, o); GL.glVertexAttribPointer(1, 2, GL.GL_FLOAT, false, 40, o + 12); GL.glVertexAttribPointer(2, 4, GL.GL_FLOAT, false, 40, o + 20); GL.glVertexAttribPointer(3, 1, GL.GL_FLOAT, false, 40, o + 36)
             GL.glDrawArraysInstanced(GL.GL_TRIANGLE_STRIP, 0, 4, b.count)
             GL.glBindVertexArray(0)
-            b.data.limit(b.data.capacity())
             GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
             if (b.flat) GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
         }
@@ -2788,6 +2803,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         private val maxDensity = topDensity
         private var ceiling = density
         private var ceilingHold = if (density < topDensity) 120.0 else 0.0
+        private var holdNext = 90.0   // every try at more that fails doubles the wait for the next (each one is a hitch: the targets are made anew, twice)
 
         /**
          * At its lightest (lowest resolution, lite 4) and still too slow for 60: the run is held at an even 30 fps (4.0.9). Every
@@ -2819,7 +2835,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             else if (avg < budget * 1.12) { fastFor += d; slowFor = 0.0 }
             else { slowFor = 0.0; fastFor = 0.0 }
             if (slowFor > 0.7 && density > minDensity + 0.01f) {
-                ceiling = max(minDensity, density - 0.01f); ceilingHold = 90.0
+                ceiling = max(minDensity, density - 0.01f); ceilingHold = holdNext; holdNext = min(1440.0, holdNext * 2)
                 // Far from 60 fps: a bigger step, so fewer of the (hitching) render-target rebuilds are needed.
                 density = max(minDensity, density - (if (avg > budget * 1.9) 0.25f else 0.125f))
                 slowFor = 0.0; cooldown = 10.0; avg = budget; changed()

@@ -39,7 +39,7 @@ object CourseCatalog {
         shoulders = listOf(ShoulderSpec(7.4, 9.2, 15.0)),
         branches = listOf(BranchSpec("The ridge", 3.2, 6.6, Level.HIGH, half = 8.0,
             knots = listOf(k(85.0, 262.0, 38.0), k(20.0, 238.0, 53.0), k(-55.0, 228.0, 58.0), k(-125.0, 214.0, 42.0)), kicks = listOf(KickSpec(2.6, 2.9, 17.6)))),
-        pads = listOf(1.4 to 0.0, 5.8 to -5.0, 9.0 to 4.0, 13.1 to 8.0, 16.7 to 0.0), tags = listOf("hollow hill", "high way", "jumps"))
+        tags = listOf("hollow hill", "high way", "jumps"))
 
     // ───────── 2: the dunes ─────────
     private val waves = CourseSpec(
@@ -50,7 +50,7 @@ object CourseCatalog {
         kicks = listOf(KickSpec(4.0, 4.3, 28.0), KickSpec(10.0, 4.9, 28.0, -7.0, 8.0), KickSpec(14.0, 4.3, 28.0), KickSpec(20.0, 4.9, 28.0, 7.0, 8.0), KickSpec(26.0, 4.6, 28.0)),
         jumps = listOf(JumpSpec(16.05, 42.0, 5.8, 30.0, 3.6, 26.0, 100.0)),
         branches = listOf(BranchSpec("The rock bridge", 15.0, 17.6, Level.HIGH, half = 6.5, knots = listOf(k(-372.0, 30.0, 25.0), k(-358.0, -2.0, 31.0), k(-352.0, -42.0, 33.0), k(-350.0, -82.0, 30.0)), stretches = listOf(Stretch(0.55, 2.55, Way.DECK)))),
-        pads = listOf(1.2 to 0.0, 8.5 to 5.0, 15.3 to 0.0, 22.5 to -5.0, 28.5 to 0.0), bank = 0.9, tags = listOf("32 crests", "canyon leap", "rock bridge"))
+        bank = 0.9, tags = listOf("32 crests", "canyon leap", "rock bridge"))
 
     // ───────── 3: the gorge ─────────
     private val gorge = CourseSpec(
@@ -66,7 +66,7 @@ object CourseCatalog {
         falls = listOf(7.74, 9.1),
         branches = listOf(BranchSpec("The upper ledge", 10.7, 15.1, Level.HIGH, half = 6.5,
             knots = listOf(k(-272.0, -92.0, 18.0), k(-234.0, -146.0, 34.0), k(-190.0, -202.0, 45.0), k(-134.0, -256.0, 51.0), k(-68.0, -302.0, 48.0)), kicks = listOf(KickSpec(3.4, 2.6, 15.4)))),
-        pads = listOf(1.2 to 0.0, 5.0 to 0.0, 10.5 to 0.0, 15.1 to 0.0, 18.9 to 4.0), bank = 0.8, tags = listOf("red gorge", "cave", "bridge", "falls"))
+        bank = 0.8, tags = listOf("red gorge", "cave", "bridge", "falls"))
 
     // ───────── 4: the great canyon and the lake ─────────
     private val canyon = CourseSpec(
@@ -82,7 +82,7 @@ object CourseCatalog {
         caves = listOf(CaveSpec(7.2, 9.4, 15.0, 18.0, 0.36, listOf(8.35), 15.0)),
         kicks = listOf(KickSpec(2.4, 4.3, 25.0), KickSpec(21.8, 4.3, 25.0), KickSpec(26.2, 4.6, 25.0)),
         falls = listOf(7.06, 8.35),
-        pads = listOf(1.4 to 0.0, 6.8 to 0.0, 10.8 to 0.0, 17.75 to 0.0, 23.4 to 0.0, 26.8 to 0.0), bank = 0.8, tags = listOf("glass pipe", "cavern", "leaps", "bridge"))
+        bank = 0.8, tags = listOf("glass pipe", "cavern", "leaps", "bridge"))
 
     // ───────── 5: from the summit down ─────────
     /** A spiral round the mountain: [turns] times, from r0 to r1, its radius wavering. */
@@ -105,7 +105,7 @@ object CourseCatalog {
         kicks = listOf(KickSpec(11.2, 4.1, 25.0), KickSpec(25.0, 4.3, 28.0), KickSpec(30.2, 4.3, 28.0)),
         shoulders = listOf(ShoulderSpec(0.0, 6.0, 12.0)),
         falls = listOf(14.4, 31.88),
-        pads = listOf(2.4 to 0.0, 9.0 to 0.0, 16.3 to 0.0, 24.0 to 0.0, 36.6 to 0.0, 40.9 to 0.0, 44.0 to 0.0), bank = 0.9, tags = listOf("430 m down", "great leaps", "bridges", "snow"))
+        bank = 0.9, tags = listOf("430 m down", "great leaps", "bridges", "snow"))
 
     // ───────── 6: out of the deep ─────────
     private val ascent = CourseSpec(
@@ -128,7 +128,7 @@ object CourseCatalog {
         shoulders = listOf(ShoulderSpec(0.0, 1.8, 12.0)),
         falls = listOf(4.3, 14.6, 32.5),
         branches = listOf(BranchSpec("The upper gallery", 2.6, 6.6, Level.HIGH, half = 5.5, knots = listOf(k(-81.0, 306.0, 5.6), k(-24.0, 296.0, 11.0), k(33.0, 293.0, 19.0), k(90.0, 295.0, 23.0), k(147.0, 302.0, 24.5), k(202.0, 310.0, 24.0)), stretches = listOf(Stretch(-0.35, 5.3, Way.DECK)))),
-        pads = listOf(1.0 to 0.0, 9.7 to 0.0, 17.6 to 0.0, 24.9 to 0.0, 28.1 to 0.0, 36.6 to 0.0, 41.6 to 0.0), bank = 0.8, tags = listOf("5 caverns", "300 m up", "chasm leaps", "two levels"))
+        bank = 0.8, tags = listOf("5 caverns", "300 m up", "chasm leaps", "two levels"))
 
     // ───────── 7: the whole way round ─────────
     private val coaster = CourseSpec(
@@ -148,7 +148,7 @@ object CourseCatalog {
         kicks = listOf(KickSpec(28.4, 4.6, 28.0), KickSpec(39.4, 4.6, 28.0), KickSpec(41.2, 4.1, 25.0)),
         falls = listOf(15.2),
         branches = listOf(BranchSpec("Over the cliff", 34.6, 39.7, Level.HIGH, half = 6.5, knots = listOf(k(90.0, -384.0, 42.0), k(47.0, -338.0, 57.0), k(12.0, -282.0, 63.0), k(-22.0, -224.0, 55.0), k(-62.0, -168.0, 36.0)), kicks = listOf(KickSpec(1.6, 3.1, 17.6)))),
-        pads = listOf(1.5 to 0.0, 8.6 to 0.0, 12.6 to 0.0, 17.0 to 0.0, 19.4 to 0.0, 30.4 to 0.0, 40.4 to 0.0, 44.5 to 0.0), bank = 1.0, tags = listOf("2 loops", "corkscrew", "cave launch", "3 levels"))
+        bank = 1.0, tags = listOf("2 loops", "corkscrew", "cave launch", "3 levels"))
 
     // ───────── 8: the volcano ─────────
     /** A knot at [deg] degrees round the origin, [r] m out. */
@@ -177,7 +177,7 @@ object CourseCatalog {
             rivers = listOf(RiverSpec(listOf(at(250.0, 100.0), at(250.0, 130.0), at(251.0, 175.0), at(247.0, 240.0), at(252.0, 310.0), at(250.0, 372.0), at(250.0, 402.0)), 6.5, 120.0, 28.0),
                 RiverSpec(listOf(at(160.0, 100.0), at(160.0, 130.0), at(159.0, 175.0), at(163.0, 250.0), at(157.0, 330.0), at(160.0, 400.0), at(160.0, 445.0)), 6.5, 120.0, 0.0)),
             streams = listOf(StreamSpec(28.25, 28.95, 1), StreamSpec(29.8, 31.05, -1), StreamSpec(32.45, 33.45, 1)), 17.0),
-        pads = listOf(0.9 to 0.0, 5.9 to 0.0, 13.6 to 0.0, 19.6 to 0.0, 27.3 to 0.0, 34.6 to 0.0), bank = 0.8, tags = listOf("crater rim", "lava leaps", "fire caves", "narrow tunnel"))
+        bank = 0.8, tags = listOf("crater rim", "lava leaps", "fire caves", "narrow tunnel"))
 
     val specs: List<CourseSpec> = listOf(forest, waves, gorge, canyon, mountains, ascent, coaster, volcano)
     val count get() = specs.size

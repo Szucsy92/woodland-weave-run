@@ -48,7 +48,6 @@ object Palette {
     val raceEdge = lin(0x8f00ff)   // electric violet: the edges of the way, on every course
     /** (2.7.0) The ways that fork off the course, told apart by where they go: over (a bridge, the rock), below (the ravine) and through (a cave). */
     val forkHigh = lin(0xff3df0); val forkLow = lin(0x4f6bff); val forkCover = lin(0xe6b8ff)
-    val racePad = lin(0xeaff40)
     /** The spray at the foot of a waterfall. */
     val spray = lin(0xb4cdd6)
 

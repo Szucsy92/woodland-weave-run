@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -93,6 +94,7 @@ import com.woodlandweave.run.gl.GameView
 import com.woodlandweave.run.input.TOUCH_ANCHOR_SLACK
 import com.woodlandweave.run.input.TOUCH_FULL_DRAG_DP
 import com.woodlandweave.run.input.TouchFinger
+import com.woodlandweave.run.input.doubleTap
 import com.woodlandweave.run.input.TouchHold
 import com.woodlandweave.run.net.FriendUi
 import com.woodlandweave.run.net.NetUi
@@ -190,6 +192,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                 // The newest finger steers; if it lifts, an older one that is still down takes over. In the menu a tap starts the run and a
                 // horizontal drag looks around. Anything a button handled is ignored.
                 .pointerInput(Unit) {
+                    var gasDown = 0L; var gasUp = 0L   // the accelerator's last touch: two quick ones fire the boost
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Final)
                         if (uiNow.gallery != null) return@awaitEachGesture
@@ -204,7 +207,11 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                         var slop = false
                         var upAt = downAt
                         val fingers = LinkedHashMap<PointerId, TouchFinger>()
-                        fun touchDown(c: PointerInputChange) { fingers[c.id] = TouchFinger(if (c.position.x < size.width / 2f) -1 else 1, c.position.x, c.uptimeMillis) }
+                        fun touchDown(c: PointerInputChange) {
+                            val right = c.position.x >= size.width / 2f
+                            fingers[c.id] = TouchFinger(if (right) 1 else -1, c.position.x, c.uptimeMillis)
+                            if (right) { if (engine.sim.mode.pod && doubleTap(gasDown, gasUp, c.uptimeMillis)) { engine.boost(); gasDown = 0L } else gasDown = c.uptimeMillis }
+                        }
                         fun apply(x: Float) {
                             if (look) {
                                 val dx = x - startX
@@ -228,7 +235,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                             upAt = c.uptimeMillis
                             for (e in ev.changes) {
                                 val f = fingers[e.id]
-                                if (!e.pressed) fingers.remove(e.id)
+                                if (!e.pressed) { if (f != null && f.side > 0) gasUp = e.uptimeMillis; fingers.remove(e.id) }
                                 else if (f != null) f.move(e.position.x, TOUCH_FULL_DRAG_DP * TOUCH_ANCHOR_SLACK * dp)
                                 else if (!e.previousPressed && !e.isConsumed) touchDown(e)
                             }
@@ -250,9 +257,9 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             // (the settings panel reaches up to where the HUD is: with it open the HUD is not shown, so the two never overlap)
             if (!inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING)) { val r = ui.race; if (r != null) RaceHudView(r) else Hud(ui) }
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW && ui.race == null) OrbCompass(engine)
-            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true) PauseButton(hits = ui.hits, onClick = engine::pause)
+            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
             // (a race with friends: no pause; the back button leaves it)
-            if (!inGallery && running && ui.race?.net == true) LeaveButton(onClick = engine::exitToMenu)
+            if (!inGallery && running && ui.race?.net == true) LeaveButton(onClick = engine::exitToMenu, race = ui.race)
             val panel = when { inGallery -> null; settingsOpen -> PanelKind.SETTINGS; menu && multiOpen && net != null -> PanelKind.MULTI; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
             PanelHost(
                 panel, ui, actions, updates, fxDrag, { fxDrag = it },
@@ -555,7 +562,7 @@ private fun DrawScope.orbGlow(alpha: Float, bearing: Float, halfH: Float) {
 }
 
 @Composable
-private fun PauseButton(hits: Int, onClick: () -> Unit) {
+private fun PauseButton(hits: Int, onClick: () -> Unit, race: RaceHud? = null) {
     val glass = LocalGlass.current
     val density = LocalDensity.current.density
     var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -578,8 +585,42 @@ private fun PauseButton(hits: Int, onClick: () -> Unit) {
                 repeat(2) { Box(Modifier.size(width = 4.dp, height = 15.dp).clip(RoundedCornerShape(1.dp)).background(TextC)) }
             }
         }
-        HitOutline(hits, Modifier.align(Alignment.TopStart).size(40.dp))
+        if (race == null) HitOutline(hits, Modifier.align(Alignment.TopStart).size(40.dp)) else EnergyRing(race, 10f, Modifier.align(Alignment.TopStart).size(40.dp))
     }
+}
+
+private val EnergyBlue = Color(0xFF1E9BFF); private val EnergyLight = Color(0xFFA6ECFF)
+
+/**
+ * The boost's energy round the button in the corner: one line that fills without a joint (from the middle of the top, clockwise), between cyan and blue. Full, it lights up and breathes until it is
+ * fired (two taps on the accelerator); while the boost lasts it runs back. The place, the line and the restraint are the tree hits' ([HitOutline]).
+ */
+@Composable
+private fun EnergyRing(r: RaceHud, corner: Float, modifier: Modifier) {
+    // (the numbers come some eleven times a second: the line glides between them)
+    val fill = animateFloatAsState(r.energy.coerceIn(0f, 1f), tween(if (r.turbo) 90 else 140, easing = LinearEasing), label = "energy")
+    val lit = animateFloatAsState(if (r.ready) 1f else 0f, tween(if (r.ready) 380 else 160), label = "ready")
+    val beat = remember { Animatable(0f) }
+    LaunchedEffect(r.ready) { if (r.ready) while (true) { beat.animateTo(1f, tween(620, easing = FastOutSlowInEasing)); beat.animateTo(0f, tween(620, easing = FastOutSlowInEasing)) } else beat.snapTo(0f) }
+    Box(modifier.drawBehind {
+        val f = fill.value; val on = lit.value; val glow = on * (.45f + .55f * beat.value)
+        val i = .5.dp.toPx(); val c = (corner.dp.toPx() - i).coerceAtMost(size.height / 2 - i); val l = i; val t = i; val rt = size.width - i; val b = size.height - i
+        val path = Path().apply {
+            moveTo(size.width / 2, t); lineTo(rt - c, t); arcTo(Rect(rt - 2 * c, t, rt, t + 2 * c), 270f, 90f, false)
+            lineTo(rt, b - c); arcTo(Rect(rt - 2 * c, b - 2 * c, rt, b), 0f, 90f, false)
+            lineTo(l + c, b); arcTo(Rect(l, b - 2 * c, l + 2 * c, b), 90f, 90f, false)
+            lineTo(l, t + c); arcTo(Rect(l, t, l + 2 * c, t + 2 * c), 180f, 90f, false); close()
+        }
+        // the track it runs on, hardly there
+        drawPath(path, EnergyBlue.copy(alpha = .16f), style = Stroke(1.5.dp.toPx()))
+        if (f <= .002f) return@drawBehind
+        val line = if (f >= .999f) path else Path().also { val m = PathMeasure().apply { setPath(path, false) }; m.getSegment(0f, m.length * f, it, true) }
+        val col = lerp(EnergyBlue, EnergyLight, glow)
+        fun stroke(w: Float, a: Float) = drawPath(line, col.copy(alpha = a), style = Stroke(w.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // full: a halo in three soft steps, breathing
+        if (glow > .01f) { stroke(13f, .10f * glow); stroke(9f, .16f * glow) }
+        stroke(5f, .24f + .20f * glow); stroke(1.8f, .78f + .22f * glow)
+    })
 }
 
 private val HitRed = Color(0xFFFF4A44)
@@ -955,10 +996,13 @@ private fun StartsIn(n: NetUi) {
 
 /** In a race with friends: a small "leave" in the corner where the pause button would be (a race with friends cannot be paused). */
 @Composable
-private fun LeaveButton(onClick: () -> Unit) {
+private fun LeaveButton(onClick: () -> Unit, race: RaceHud? = null) {
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 12.dp, top = 6.dp)) {
-        Text("✕ leave", color = Muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.TopStart).alpha(.6f).clip(RoundedCornerShape(8.dp))
-            .border(1.dp, Edge, RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp))
+        Box(Modifier.align(Alignment.TopStart)) {
+            Text("✕ leave", color = Muted, fontSize = 12.sp, modifier = Modifier.alpha(.6f).clip(RoundedCornerShape(8.dp))
+                .border(1.dp, Edge, RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp))
+            if (race != null) EnergyRing(race, 8f, Modifier.matchParentSize())   // (the boost's energy, as round the pause button)
+        }
     }
 }
 
@@ -1118,7 +1162,7 @@ private fun TimeScore(label: String, seconds: Double, modifier: Modifier) {
 
 /**
  * The Race mode's HUD: the lap (on a course of one long run: how much of it is done) and the race clock at the top, the last and best lap under it, the speed in big numbers at the bottom
- * (lemon while boosting), the countdown in the middle (3, 2, 1, GO) and the finish time once over the line.
+ * (in the light of the energy ring while boosting), the countdown in the middle (3, 2, 1, GO) and the finish time once over the line.
  */
 @Composable
 private fun RaceHudView(r: RaceHud) {
@@ -1144,7 +1188,7 @@ private fun RaceHudView(r: RaceHud) {
             }
         }
         Row(Modifier.align(Alignment.BottomCenter), verticalAlignment = Alignment.Bottom) {
-            Text("${r.kmh}", color = if (r.turbo) Color(0xFFEAFF40) else TextC, fontSize = 34.sp, fontWeight = FontWeight.Light, style = big)
+            Text("${r.kmh}", color = if (r.turbo) EnergyLight else TextC, fontSize = 34.sp, fontWeight = FontWeight.Light, style = big)
             Text("km/h", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp), style = small)
         }
         val centre = when {

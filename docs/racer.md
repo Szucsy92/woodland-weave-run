@@ -7,12 +7,18 @@ See `docs/racer-courses.md`. `RaceTrack` (sim/Race.kt) holds the one in play. A 
 The course is picked on the start card (`ui/CourseCards.kt`, `CoursePick`); with friends the host's card decides, and the number goes out as `RaceRules.track`: **every phone needs 3.x**, an older one has other courses under the same numbers.
 
 The way's edges are electric violet lines in the ground. A white-violet bar with light running outwards is a jump's lip. Before a fork, arrows lie on the side it leaves to for 100 m, coloured by where it goes (`Palette.forkHigh` over, `forkLow` below, `forkCover` through), with a column of light at both ends of it. Arrows on the outside announce a sharp corner.
-The boost pads work but are not drawn (by request, 2.7.3).
+
+## The boost (5.9.0)
+There are no pads on the ground any more. Every orb has an energy (`RaceState.energy`, 0..1): it starts with 0.35, fills by itself in 13 s at full speed (half as fast at a crawl, 1.8 times faster in the air: `RACE_ENERGY_TIME`, `RACE_ENERGY_AIR`), and waits when it is full. `RaceState.fire()` sets it off: 2.4 s of 1.32 x top speed and thrust, while the energy drains. A race of about two minutes has 6 to 10 of them.
+- The player sees it as a ring round the pause button (`EnergyRing` in `ui/ForestUi.kt`; round "leave" in a race with friends), between cyan and blue; full, it lights up and breathes, with a short sound and buzz. He fires it with two quick taps on the accelerator side (`doubleTap` in `input/TouchSteer.kt`: a tap of at most 0.22 s and the next within 0.26 s; letting go of a long hold and pressing again is not one).
+- The computer's orbs fill at the same rate and fire on a clear, fairly straight stretch, the better pilots sooner. The network still carries only "boosting or not".
 
 ## The orb
 - It runs on by itself at Woodland's pace (`raceCruise`); the accelerator (right side) is a plus on top, up to `raceTop` 46.8 / 52.3 / 57.8 m/s (a quarter more since 5.5.0: `RACE_SPEED`) on Easy / Normal / Hard, and downhill more. Let go, it keeps its speed but for what the hills give and take. The brake (left side) is gentle and never stops it.
 - On the ground it goes where it points, turning at up to 1.5 rad/s; in the air it is steered too.
 - A trunk takes no speed and throws nothing back: the orb rolls off the bark. A hard touch makes the orb glitch; the picture hardly bends (`RACE_HIT_LENS` 0.12 of the runner's lens kick), and the music dips half as far as it did.
+- Out of the glass pipe (5.9.0): the last 46 m draw its nose along the pipe, the rim cannot throw it, and in the air it rolls level round its own nose in about 1.6 s. OrbMotionTest lets it out at every angle, also upside down.
+- It hovers (5.9.0): `orbCentre` lets every orb rise and sink by 0.27 m and drift 0.13 m to the side, each on its own beat, with a fine shiver of the engines. The eye trembles too (`CameraRig.shakeX/Y`): hardly at an even pace, plainly while it pulls away, most in a boost, some 3 pixels of a phone's screen at the strongest (`SHAKE`).
 - If it is ever lost (off the way for long, or standing still), it is put back where it last was well on it (`backOnCourse`).
 
 ## The race
