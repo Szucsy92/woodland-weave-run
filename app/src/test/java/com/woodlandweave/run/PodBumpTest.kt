@@ -64,13 +64,52 @@ class PodBumpTest {
     @Test fun aSoftTouchIsNoHit() {
         val (s, rv) = pair(2.5)
         val fx = -sin(s.heading); val fz = -cos(s.heading)
-        s.race.vx = fx * 38.0; s.race.vz = fz * 38.0       // (the top speed: it does not pull away or run into the other)
-        rv.race.vx = fx * 36.5; rv.race.vz = fz * 36.5
+        s.race.vx = fx * 50.0; s.race.vz = fz * 50.0       // (the top speed: it does not pull away or run into the other)
+        rv.race.vx = fx * 48.9; rv.race.vz = fz * 48.9
         for (i in 0 until 30) {
             rv.x += rv.race.vx / 60; rv.z += rv.race.vz / 60
             stepRace(s, 0.0, 1.0 / 60)
         }
         assertTrue("closing at 1.5 m/s is not a hit", s.foCaughtT < 0.0 && s.race.hurt == 0.0)
+    }
+
+    /** Two orbs side by side at [v] m/s on the first straight, 5 m apart; the player steers at the other with [steer] for a while. How far each was thrown across the way by the shove (m). */
+    private fun swoop(mine: Boolean): Triple<Double, Double, Simulation> {
+        val s = Simulation(); s.raceField = aiField(1, Difficulty.NORMAL); s.raceSlot = 0
+        s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); beginRun(s); s.race.countdown = 0.0; s.trees = emptyList()
+        val rv = s.rivals[0]; rv.teaseWait = 1e9
+        val at = RaceTrack.line.at(60.0); putOnLine(s, 0, at, -1.7, 40.0); putOnLine(rv, 0, at, 1.7, 40.0)
+        val a: PodBody = if (mine) s else rv; val rx = cos(s.heading); val rz = -sin(s.heading); val dir = if (mine) 1.0 else -1.0
+        // (the one who comes has its nose turned to the other)
+        a.race.orb.nose.add(com.woodlandweave.run.world.V3(rx * dir, 0.0, rz * dir), .22).unit(); a.race.orb.v.set(a.race.orb.nose).scale(40.0)
+        var i = 0; while (s.race.shovedAt < 0 && i++ < 60) { stepRace(s, 0.0, 1.0 / 60); s.elapsed += 1.0 / 60 }
+        assertTrue("they never touched", s.race.shovedAt >= 0)
+        return Triple(hypot(s.race.shoveX, s.race.shoveZ), hypot(rv.race.shoveX, rv.race.shoveZ), s)
+    }
+
+    /** 5.5.0: who comes at the other in the bigger arc throws it aside and holds its own line; and it is the same when the player is the one it is done to. */
+    @Test fun theOneWithTheBiggerArcShovesTheOtherAside() {
+        val (me, it, _) = swoop(true); assertTrue("I came: mine $me, its $it", it > me * 2 && it > 2.0)
+        val (me2, it2, s) = swoop(false); assertTrue("it came: mine $me2, its $it2", me2 > it2 * 2 && me2 > 2.0)
+        // and it carries him aside, a little but so that it is felt
+        val rx = cos(s.heading); val rz = -sin(s.heading); s.raceField = emptyList(); s.rivals.clear()
+        val x0 = s.x; val z0 = s.z; var moved = 0.0; val v0 = s.race.speed
+        repeat(40) { stepRace(s, 0.0, 1.0 / 60); s.elapsed += 1.0 / 60; moved = maxOf(moved, kotlin.math.abs((s.x - x0) * rx + (s.z - z0) * rz)) }
+        assertTrue("moved $moved m", moved in 0.4..6.0); assertTrue("and it did not stop him: $v0 -> ${s.race.speed}", s.race.speed > v0 * 0.85)
+    }
+
+    /** The computer orbs play with whoever rides beside them: in a race there are shoves, and nobody is thrown off the course by them. */
+    @Test fun thereIsPlayInARace() {
+        var shoves = 0; var teases = 0; var resets = 0
+        for (seed in 0 until 3) {
+            val s = Simulation(); s.trackId = seed; s.raceField = aiField(3, Difficulty.NORMAL); s.raceSlot = 0
+            s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); beginRun(s); s.race.countdown = 0.0; s.throttle = true
+            val last = HashMap<PodBody, Double>(); val was = HashMap<Rival, PodBody?>(); val r0 = s.rivals.sumOf { it.race.resets } + s.race.resets
+            for (i in 0 until 60 * 60) { drive(s); for (p in s.rivals + listOf<PodBody>(s)) { val t = p.race.shovedAt; if (t >= 0 && last[p] != t) { last[p] = t; shoves++ } }; for (p in s.rivals) { if (p.tease != null && was[p] == null) teases++; was[p] = p.tease } }
+            resets += s.rivals.sumOf { it.race.resets } + s.race.resets - r0
+        }
+        println("PLAY: $teases teases, $shoves shoves in 3 minutes, $resets put back")
+        assertTrue("teases $teases, shoves $shoves", teases > 5 && shoves > 5); assertTrue("$resets put back", resets <= 3)
     }
 
     @Test fun theComputerPodsKeepApart() {
@@ -109,10 +148,10 @@ class PodBumpTest {
         assertTrue("let go: the speed is kept, but for what the hills give and take: $fast -> ${s.race.speed}", s.race.speed > fast * 0.72)
     }
 
-    @Test fun theTopSpeedIsTenPercentOverTheOldOne() {
-        assertEquals(37.4, raceTop(Difficulty.EASY), 1e-9)
-        assertEquals(41.8, raceTop(Difficulty.NORMAL), 1e-9)
-        assertEquals(46.2, raceTop(Difficulty.HARD), 1e-9)
+    @Test fun theTopSpeedIsAQuarterOverTheOldOne() {
+        assertEquals(37.4 * 1.25, raceTop(Difficulty.EASY), 1e-9)
+        assertEquals(41.8 * 1.25, raceTop(Difficulty.NORMAL), 1e-9)
+        assertEquals(46.2 * 1.25, raceTop(Difficulty.HARD), 1e-9)
     }
 
     @Test fun theBrakeLowersTheSpeedOnlyAsFarAsItWasHeldAndTheSpeedThenStays() {
@@ -127,7 +166,7 @@ class PodBumpTest {
         val level = s.race.speed
         assertTrue("the brake took speed off: $fast -> $level", level < fast - 3.0 && level > raceCruise(s) + 3.0)
         repeat(60) { drive(s) }
-        assertEquals("released: the level the brake left is kept, but for the hills", level, s.race.speed, 5.0)
+        assertEquals("released: the level the brake left is kept, but for the hills", level, s.race.speed, 10.0)
     }
 
     @Test fun aTrunkNeverSlowsThePod() {

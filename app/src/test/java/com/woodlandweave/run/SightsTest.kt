@@ -27,7 +27,7 @@ class SightsTest {
 
     @Test fun everyKindOfSightIsFound() {
         assertEquals(Wilds.caves.size + Wilds.ponds.size, Sights.all.count { it.cave != null || it.kind == SightKind.WATER })
-        for (k in SightKind.entries) assertTrue("only ${Sights.all.count { it.kind == k }} of $k", Sights.all.count { it.kind == k } >= 6)
+        for (k in SightKind.entries) assertTrue("only ${Sights.all.count { it.kind == k }} of $k", Sights.all.count { it.kind == k } >= (if (k == SightKind.CRATER) 1 else 6))
         Sights.all.forEachIndexed { i, q -> assertEquals(i, q.number) }
     }
 

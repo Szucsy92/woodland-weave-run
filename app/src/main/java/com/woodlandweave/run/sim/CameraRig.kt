@@ -105,7 +105,9 @@ class CameraRig {
         val over = if (view.back <= 0) 0.75 else 0.55
         target.set(px + dir.x * 17 + up.x * over, py + dir.y * 17 + up.y * over, pz + dir.z * 17 + up.z * over)
         lean += (steer - lean) * min(1.0, dt * 7.0)
-        roll = -lean * 0.075 * (0.4 + 0.6 * min(k, 1.0))
+        // shoved aside: the view rocks with it
+        val shoved = now - r.shovedAt; val rock = if (shoved in 0.0..0.5) sin(shoved / 0.5 * PI) * r.shovedK * 0.075 else 0.0
+        roll = -lean * 0.075 * (0.4 + 0.6 * min(k, 1.0)) + rock
         val lit = world.darkAt(o.spot); dark += (lit - dark) * (if (fresh) 1.0 else min(1.0, dt * 3.5))
         cut = r.resets
     }

@@ -10,7 +10,7 @@ The way's edges are electric violet lines in the ground. A white-violet bar with
 The boost pads work but are not drawn (by request, 2.7.3).
 
 ## The orb
-- It runs on by itself at Woodland's pace (`raceCruise`); the accelerator (right side) is a plus on top, up to `raceTop` 37.4 / 41.8 / 46.2 m/s on Easy / Normal / Hard, and downhill more. Let go, it keeps its speed but for what the hills give and take. The brake (left side) is gentle and never stops it.
+- It runs on by itself at Woodland's pace (`raceCruise`); the accelerator (right side) is a plus on top, up to `raceTop` 46.8 / 52.3 / 57.8 m/s (a quarter more since 5.5.0: `RACE_SPEED`) on Easy / Normal / Hard, and downhill more. Let go, it keeps its speed but for what the hills give and take. The brake (left side) is gentle and never stops it.
 - On the ground it goes where it points, turning at up to 1.5 rad/s; in the air it is steered too.
 - A trunk takes no speed and throws nothing back: the orb rolls off the bark. A hard touch makes the orb glitch; the picture hardly bends (`RACE_HIT_LENS` 0.12 of the runner's lens kick), and the music dips half as far as it did.
 - If it is ever lost (off the way for long, or standing still), it is put back where it last was well on it (`backOnCourse`).
@@ -33,4 +33,7 @@ Every orb hums with the Follow orb's vibrating hum of Woodland Weave Run (`audio
   its own seed (from its id): its own phases, its own liveliness (0.8-1.2), so no two move alike. When the player's race is over, the ones still racing run on at once to their finish (`finishAiRivals`).
 - Since 1.1.0 the rivals are drawn as orbs, not pods: the Follow orb's glass sphere (ripples, ink, halo) in the rival's own colour, `RIVAL_ORB_SIZE` .85 m, with a comet tail of light. Their motion is unchanged.
 - Remote pods: see `docs/racer-multiplayer.md`.
+- They play (5.5.0): now and then one swings out and comes at its neighbour in an arc (`aiTease`), then goes on with its race. A bump shoves (`podBumps`, `rivalBumps`): a little always, enough to be felt; and who
+  comes at the other in the bigger arc (`sweepX/Z`: how much sideways way it has made of late) shoves the other aside and hardly gives way itself. So are you: the picture rocks and the phone buzzes shortly. The shove is a speed of
+  its own that fades within a second (`shoveX/Z`), because the ground eats sideways speed; nobody is thrown off the way by it.
 - Standings: finished pods by time, then by how far round (`RaceState.progress`), the ones out last. The pods are solid (`podBumps`): a hard touch costs speed, the rammed one more.

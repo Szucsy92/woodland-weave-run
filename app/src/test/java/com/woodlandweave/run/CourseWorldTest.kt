@@ -1,6 +1,6 @@
 /*
  * Woodland Weave Run - CourseWorldTest.kt
- * The course engine (package world) under all seven courses: each is ridden from the start to the finish, what is seen is what is touched, the trees stand rooted
+ * The course engine (package world) under all eight courses: each is ridden from the start to the finish, what is seen is what is touched, the trees stand rooted
  * and upright, the caves are halls and not pipes, the forks are announced, and every course has a look of its own.
  */
 package com.woodlandweave.run
@@ -18,11 +18,11 @@ import kotlin.math.max
 class CourseWorldTest {
     private val all get() = CourseCatalog.specs.indices
 
-    @Test fun thereAreSevenCoursesEachWithItsOwnLook() {
-        assertEquals(7, CourseCatalog.count)
-        assertEquals(7, CourseCatalog.specs.map { it.id }.toSet().size)
-        assertEquals("a soil of its own", 7, CourseCatalog.specs.map { it.look.soil }.toSet().size)
-        assertEquals("an air of its own", 7, CourseCatalog.specs.map { it.look.fogNear to it.look.fogFar }.toSet().size)
+    @Test fun thereAreEightCoursesEachWithItsOwnLook() {
+        assertEquals(8, CourseCatalog.count)
+        assertEquals(8, CourseCatalog.specs.map { it.id }.toSet().size)
+        assertEquals("a soil of its own", 8, CourseCatalog.specs.map { it.look.soil }.toSet().size)
+        assertEquals("an air of its own", 8, CourseCatalog.specs.map { it.look.fogNear to it.look.fogFar }.toSet().size)
         for (c in CourseCatalog.specs) { assertTrue(c.name.isNotBlank() && c.line.isNotBlank() && c.tags.isNotEmpty()); assertTrue(c.laps in 1..9) }
     }
 
@@ -70,11 +70,12 @@ class CourseWorldTest {
         }
     }
 
-    /** The caves of before were a pipe of 6 to 7 m: these are at least twice that, and no two places of one are alike. */
+    /** The caves of before were a pipe of 6 to 7 m: these are at least twice that, and no two places of one are alike. (The volcano has narrow ones too: they are to be.) */
     @Test fun theCavesAreHallsOfChangingSize() {
         for (c in all) {
             val w = CourseWorlds.get(c); val l = w.main
             for (cave in w.spec.caves) {
+                if (w.spec.lava != null && cave.half < 10) continue
                 val a = l.atKnot(cave.from) + 15; val b = l.atKnot(cave.to) - 15; val roofs = (a..b).filter { l.roof[it] > 0 }.map { l.roof[it] }; val halves = (a..b).map { l.half[it] }
                 assertTrue("${w.spec.id}: ${roofs.minOrNull()} m high", roofs.isNotEmpty() && roofs.min() > 8.0 && roofs.max() > 13.0)
                 assertTrue("${w.spec.id}: ${halves.min()} m half", halves.min() > 8.0)

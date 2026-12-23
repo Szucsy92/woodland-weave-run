@@ -11,6 +11,7 @@ package com.woodlandweave.run.sim
 
 import com.woodlandweave.run.world.Terrain
 import com.woodlandweave.run.world.TerrainPatch
+import com.woodlandweave.run.world.Volcano
 import com.woodlandweave.run.world.WildCave
 import com.woodlandweave.run.world.Wilds
 import com.woodlandweave.run.world.mix
@@ -32,9 +33,9 @@ class NearCave(val cave: WildCave, val sx: Double, val sz: Double)
 
 /**
  * A piece of the wilds as it is stood on and drawn. Its terrain's look bytes: the share of the land [b], the share of the land [c] (the rest is the old wood), snow, and
- * how dark it is (a cave).
+ * how dark it is (a cave). [hot]: the volcano reaches into it, and the third byte says how warm the ground is by its lava (no snow lies there).
  */
-class WildPatch(val x: Double, val z: Double, val terrain: Terrain, val b: Int, val c: Int, val caves: List<NearCave>)
+class WildPatch(val x: Double, val z: Double, val terrain: Terrain, val b: Int, val c: Int, val caves: List<NearCave>, val hot: Boolean = false)
 
 object Footing {
     /** The ground of the moment; null: the wilds' formula alone (nothing is drawn yet, or a test). */
@@ -63,7 +64,7 @@ object Footing {
     /** Kept ready, so nobody waits for them: the piece the start lies on, and the one he was on before a race. */
     @Volatile private var home: WildPatch? = null; private var before: WildPatch? = null
     /** Reads the world and makes the start's piece; called once off the game's thread while the app opens. */
-    fun prepare() { Wilds.wake(); home = bake(0.0, 0.0) }
+    fun prepare() { Wilds.wake(); home = bake(0.0, 0.0); Volcano.built }   // (and the volcano's own ground, so nobody waits for it on the way there)
 
     /** On the course in play. */
     fun course() { if (patch != null) before = patch; terrain = RaceTrack.world.terrain; patch = null; top = false; at = null; lastY = Double.NaN }
@@ -120,22 +121,25 @@ object Footing {
         // which lands: the old wood, and the two others there is most of
         val n = t.nx * t.nz; val s = FloatArray(Wilds.LANDS); val all = FloatArray(n * Wilds.LANDS); val sum = DoubleArray(Wilds.LANDS)
         for (k in 0 until n) { Wilds.shares(t.x0 + (k % t.nx) * Terrain.STEP, t.z0 + (k / t.nx) * Terrain.STEP, s); for (q in s.indices) { all[k * Wilds.LANDS + q] = s[q]; sum[q] += s[q] } }
+        // near the volcano: how warm the ground is by the lava, instead of the snow
+        val hot = Volcano.near(x, z, reach); val fire = if (hot) Volcano.built else null; val fi = if (fire == null) 0 else ((t.x0 - fire.terrain.x0 - Volcano.shiftX(x)) / Terrain.STEP).roundToInt(); val fj = if (fire == null) 0 else ((t.z0 - fire.terrain.z0 - Volcano.shiftZ(z)) / Terrain.STEP).roundToInt()
+        fun warm(k: Int): Double { val f = fire ?: return 0.0; val i = k % t.nx + fi; val j = k / t.nx + fj; return if (i < 0 || j < 0 || i >= f.terrain.nx || j >= f.terrain.nz) 0.0 else f.field.heat[j * f.terrain.nx + i].toDouble() }
         sum[Wilds.WOOD] = -1.0; val b = sum.indices.maxByOrNull { sum[it] }!!; val had = sum[b]; sum[b] = -1.0; val c = sum.indices.maxByOrNull { sum[it] }!!
         for (k in 0 until n) {
             val o = k * Wilds.LANDS; for (q in s.indices) s[q] = all[o + q]
             val wood = s[Wilds.WOOD]; val sb = s[b]; val sc = if (had > 0) s[c] else 0f; val rest = max(0f, 1f - wood - sb - sc)
             t.look[k * 4] = ((sb + rest) * 255).roundToInt().coerceIn(0, 255).toByte(); t.look[k * 4 + 1] = (sc * 255).roundToInt().coerceIn(0, 255).toByte()
-            t.look[k * 4 + 2] = (Wilds.snow(t.h[k].toDouble(), s, t.x0 + (k % t.nx) * Terrain.STEP, t.z0 + (k / t.nx) * Terrain.STEP) * 255).roundToInt().toByte(); t.look[k * 4 + 3] = 0
+            t.look[k * 4 + 2] = (if (hot) warm(k) * 255 else Wilds.snow(t.h[k].toDouble(), s, t.x0 + (k % t.nx) * Terrain.STEP, t.z0 + (k / t.nx) * Terrain.STEP) * 255).roundToInt().toByte(); t.look[k * 4 + 3] = 0
         }
         // the caves' ground lies on the same grid (their squares are cut to it)
         val caves = Wilds.cavesNear(x, z, reach * 1.42).map { NearCave(it, it.shiftX(x), it.shiftZ(z)) }
         val before = t.h.copyOf()   // (a gate's level spot on the foot of a cave's hill stays level)
         for (q in caves) {
             val g = q.cave.built.ground.terrain; val i0 = ((g.x0 + q.sx - t.x0) / Terrain.STEP).roundToInt(); val j0 = ((g.z0 + q.sz - t.z0) / Terrain.STEP).roundToInt()
-            for (j in max(0, j0)..min(t.nz - 1, j0 + g.nz - 1)) for (i in max(0, i0)..min(t.nx - 1, i0 + g.nx - 1)) { val e = (j - j0) * g.nx + i - i0; val k = j * t.nx + i; val fx = t.x0 + i * Terrain.STEP; val fz = t.z0 + j * Terrain.STEP; t.h[k] = (g.h[e] + (before[k] - Wilds.floor(fx, fz))).toFloat(); t.look[k * 4 + 3] = g.look[e * 4 + 1] }
+            for (j in max(0, j0)..min(t.nz - 1, j0 + g.nz - 1)) for (i in max(0, i0)..min(t.nx - 1, i0 + g.nx - 1)) { val e = (j - j0) * g.nx + i - i0; val k = j * t.nx + i; val fx = t.x0 + i * Terrain.STEP; val fz = t.z0 + j * Terrain.STEP; t.h[k] = (g.h[e] + (before[k] - Wilds.floor(fx, fz))).toFloat(); t.look[k * 4 + 3] = g.look[e * 4 + 1]; if (hot) q.cave.built.ground.lava?.let { f -> t.look[k * 4 + 2] = max(t.look[k * 4 + 2].toInt() and 255, (f.heat[e] * 255).toInt()).toByte() } }
         }
         t.low = t.h.min().toDouble(); t.high = t.h.max().toDouble()
-        return WildPatch(x, z, t, b, c, caves)
+        return WildPatch(x, z, t, b, c, caves, hot)
     }
 
     /** The height of the hill's surface over a cave at (x, z), NaN where there is none. */
@@ -193,17 +197,37 @@ object Footing {
             val l = c.built.line; val room = l.half[k] - .5
             if (abs(c.side) > room) { val over = (abs(c.side) - room) * min(1.0, dt * 8) * (if (c.side > 0) 1 else -1); val h = hypot(l.tx[k], l.tz[k]); s.fox -= -l.tz[k] / h * over; s.foz -= l.tx[k] / h * over }
         }
+        shore(s, dt)
         if (top != was) level++
         lastX = s.x; lastZ = s.z; lastY = groundHeight(s.x, s.z)
+    }
+
+    private val off = DoubleArray(2)
+    /**
+     * The lava's shore: neither he nor the Follow orb gets into it. He is held off it as by a cave's wall and slides along; the orb also turns along it, whichever way it was going, so it
+     * comes to the next crust (or round the lake) by itself.
+     */
+    private fun shore(s: Simulation, dt: Double) {
+        val g = Volcano.gap(s.x, s.z)
+        if (g < Volcano.SHORE) { Volcano.off(s.x, s.z, off); val k = (Volcano.SHORE - g) * min(1.0, dt * 14); s.x += off[0] * k; s.z += off[1] * k }
+        if (s.mode != GameMode.FOLLOW) return
+        val f = Volcano.gap(s.fox, s.foz)
+        if (f < Volcano.SHORE_ORB + 5) {
+            Volcano.off(s.fox, s.foz, off)
+            val dx = -sin(s.foh); val dz = -cos(s.foh); val into = -(dx * off[0] + dz * off[1])
+            if (into > -.1) { val side = if (dx * -off[1] + dz * off[0] >= 0) 1.0 else -1.0; val tx = -off[1] * side + off[0] * .25; val tz = off[0] * side + off[1] * .25; val turn = atan2(-tx, -tz) - s.foh; s.foh += atan2(sin(turn), cos(turn)) * min(1.0, dt * 3.5) }
+            if (f < Volcano.SHORE_ORB) { val k = (Volcano.SHORE_ORB - f) * min(1.0, dt * 14); s.fox += off[0] * k; s.foz += off[1] * k }
+        }
     }
 
     private fun steep(t: Terrain, x: Double, z: Double) = hypot(t.height(x + 1.5, z) - t.height(x - 1.5, z), t.height(x, z + 1.5) - t.height(x, z - 1.5)) > 3.0
 
     /** The trees as they stand in the wilds: [round] him (what he can run into), and [over] him (those on the hill over the cave he is in: only seen). */
     class Stand(val round: List<Tree>, val over: List<Tree>)
-    /** Sorts [trees] by the caves: none stands in a mouth, those over a cave stand on its hill, and in the cave itself every third is a pillar of stone (its id begins with 'p'). */
-    fun stand(trees: List<Tree>): Stand {
-        val p = patch; if (p == null || p.caves.isEmpty()) return Stand(trees, emptyList())
+    /** Sorts [all] trees by the caves: none stands in a mouth, those over a cave stand on its hill, and in the cave itself every third is a pillar of stone (its id begins with 'p'). */
+    fun stand(all: List<Tree>): Stand {
+        val p = patch; val trees = if (p != null && p.hot) all.filter { Volcano.open(it.x, it.z) } else all   // (none by the lava, few on the rim)
+        if (p == null || p.caves.isEmpty()) return Stand(trees, emptyList())
         val round = ArrayList<Tree>(trees.size); val over = ArrayList<Tree>()
         next@ for (t in trees) {
             for (q in p.caves) {

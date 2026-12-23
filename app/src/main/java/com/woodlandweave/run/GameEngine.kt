@@ -166,7 +166,7 @@ class GameEngine(
     private var lampSway = 0.0
     private var lampK = 1.0   // the lamp's brightness factor as it is drawn: the target (flicker, waking) followed softly, so it never jumps
     private var previousPhase = Phase.MENU
-    private var lastImpact = 0.0
+    private var lastImpact = 0.0; private var lastShoved = -99.0
     private var stage = SurviveStage.LIT
     private var lastOrbSpawn = 0.0
     private var pollenGeneration = 0
@@ -553,6 +553,7 @@ class GameEngine(
             onPhase(s.phase, floor(s.distance).toInt())
         }
         audio.setMode(settings.sound, settings.music, inRun())
+        if (s.mode.pod && s.race.shovedAt != lastShoved) { lastShoved = s.race.shovedAt; if (lastShoved >= 0) buzz((14 + 34 * abs(s.race.shovedK)).toLong()) }   // (an orb shoved it)
         if (s.impact > 0 && lastImpact <= 0) { buzz(65); audio.impactDip(if (s.mode.pod) 0.5 else 1.0) }   // (a race dulls the music half as deep)
         lastImpact = s.impact
 

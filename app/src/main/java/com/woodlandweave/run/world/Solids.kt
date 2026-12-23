@@ -26,6 +26,8 @@ enum class Stuff {
     RIBBON,
     /** The glass of a pipe: it holds the orb too. */
     GLASS,
+    /** Lava (only drawn: what touches it is burnt, world/Lava.kt). */
+    LAVA,
 }
 
 /** A mesh in world space. [data]: per vertex across the way (1 = its edge, 2 or more = off it), metres along it, how dark it is there (a cave), 0. */
@@ -81,7 +83,7 @@ object SolidBuilder {
     fun build(spec: CourseSpec, route: Route, ground: Ground): List<Solid> {
         val out = ArrayList<Solid>()
         for (l in route.lines) {
-            for (r in l.runs(Way.CAVE)) cave(spec, l, r, ground, out)
+            for (r in l.vaults()) cave(spec, l, r, ground, out)
             for (r in l.runs(Way.DECK)) pieces(r) { a, b, first, last -> out += deck(spec, l, a, b, r, first, last, ground) }
             for (r in l.runs(Way.RIBBON)) pieces(r) { a, b, first, last -> out += ribbon(l, a, b, first, last) }
             for (r in l.runs(Way.PIPE)) pieces(r) { a, b, _, _ -> out += pipe(l, a, b) }

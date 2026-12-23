@@ -9,6 +9,7 @@ package com.woodlandweave.run.sim
 
 import com.woodlandweave.run.world.Sight
 import com.woodlandweave.run.world.SightKind
+import com.woodlandweave.run.world.Volcano
 import com.woodlandweave.run.world.Sights
 import com.woodlandweave.run.world.WildCave
 import com.woodlandweave.run.world.Wilds
@@ -81,6 +82,10 @@ class SightTour {
             fun turn(k: Double): Double { val mx = sx - ax * e * k; val mz = sz - az * e * k; val h1 = atan2(-(mx - s.fox), -(mz - s.foz)); return abs(wrapPi(h1 - s.heading)) + 1.6 * abs(wrapPi(atan2(-ax * k, -az * k) - h1)) + hypot(mx - s.fox, mz - s.foz) / 500 }
             turned = turn(-1.0) < turn(1.0); val k = if (turned) -1.0 else 1.0
             way = DoubleArray(2 * AXIS) { val u = -e + 2 * e * (it / 2) / (AXIS - 1); if (it % 2 == 0) sx + ax * k * u else sz + az * k * u }
+        } else if (q.kind == SightKind.CRATER) {
+            // up to the rim and a good part of the way round on it, the lake of lava below on the one side; the way round that bends less from where it comes
+            val a0 = atan2(-dz, -dx); val left = -sin(s.heading) * -sin(a0) + -cos(s.heading) * cos(a0) >= 0
+            way = DoubleArray(2 * ROUND) { val a = a0 + (if (left) 1 else -1) * (it / 2) * RIM_WAY / (ROUND - 1); if (it % 2 == 0) sx + cos(a) * q.r else sz + sin(a) * q.r }
         } else {
             // straight over it; a wide water is crossed off its middle, so its shore stays in the picture
             val ux = dx / d; val uz = dz / d; val half = if (q.kind == SightKind.WATER) min(q.r * .8, 130.0) else 24.0
@@ -128,7 +133,7 @@ class SightTour {
             }
             val dx = gx - s.fox; val dz = gz - s.foz
             // (a water, a summit, a gorge: he has seen it once they were by it, whichever way they then went on)
-            if (c == null && Sights.distance(q, s.x, s.z) < (if (q.kind == SightKind.WATER) maxOf(q.r * .7, 34.0) else 34.0)) near = true
+            if (c == null && Sights.distance(q, s.x, s.z) < (when (q.kind) { SightKind.WATER -> maxOf(q.r * .7, 34.0); SightKind.CRATER -> q.r + 12; else -> 34.0 })) near = true
             if (at >= n - 2) leave(true)
             else {
                 val off = wrapPi(atan2(-dx, -dz) - awayH)
@@ -142,7 +147,7 @@ class SightTour {
         return bend
     }
 
-    private companion object { const val AXIS = 9; const val CAVE_LEAD = 66.0 }
+    private companion object { const val AXIS = 9; const val CAVE_LEAD = 66.0; const val ROUND = 20; const val RIM_WAY = 2.2 }
 }
 
 // ---- Freeroam: the black holes as portals ---------------------------------------------------
@@ -164,7 +169,7 @@ fun portalStops(s: Simulation, pace: Double, left: Double, past: List<Int>): Lis
     for (k in 0..1) {
         val far = Sights.all.filter { q -> Sights.distance(q, x, z) > PORTAL_APART && Sights.distance(q, s.x, s.z) > PORTAL_APART && out.none { it.sight === q } }
         fun rank(q: Sight): Double {
-            val showy = when (q.kind) { SightKind.FALL -> 1.0; SightKind.CAVE, SightKind.WATER -> .8; SightKind.SUMMIT -> .45; SightKind.GORGE -> .3 }
+            val showy = when (q.kind) { SightKind.FALL, SightKind.CRATER -> 1.0; SightKind.CAVE, SightKind.WATER -> .8; SightKind.SUMMIT -> .45; SightKind.GORGE -> .3 }
             // (a draw by weight: each comes as often as it is showy)
             return ln(hash(q.number, seed, 1210 + k).coerceAtLeast(1e-6)) / (showy * (if (q.number in past) .15 else 1.0) * (if (q.land == land) .4 else 1.0) * (if (out.any { it.sight.kind == q.kind }) .5 else 1.0))
         }
@@ -182,6 +187,7 @@ private fun placeBefore(q: Sight, back: Double, seed: Int, nearX: Double, nearZ:
     fun clear(x: Double, z: Double, dx: Double, dz: Double): Boolean {
         for (i in 0..5) { val a = x + dx * back * i / 5; val b = z + dz * back * i / 5
             if (holesAround(a, b).any { hypot(it.x - a, it.z - b) < 24 } || gatesAround(a, b).any { hypot(it.x - a, it.z - b) < 20 } || dayGatesAround(a, b).any { hypot(it.x - a, it.z - b) < 20 }) return false
+            if (Volcano.gap(a, b) < 8) return false
             if (Wilds.caves.any { it !== q.cave && hypot(Wilds.near(it.x - a), Wilds.near(it.z - b)) < it.len / 2 + 45 }) return false }
         return true
     }
@@ -193,7 +199,7 @@ private fun placeBefore(q: Sight, back: Double, seed: Int, nearX: Double, nearZ:
             if (clear(c.x + ox - ax * e, c.z + oz - az * e, ax, az)) return PortalStop(c.x + ox - ax * e, c.z + oz - az * e, atan2(-ax, -az), q) }
         return null
     }
-    val from = hash(q.number, seed, 1214) * 2 * PI; val shore = if (q.kind == SightKind.WATER) min(q.r * .45, 150.0) else 0.0
+    val from = hash(q.number, seed, 1214) * 2 * PI; val shore = if (q.kind == SightKind.WATER) min(q.r * .45, 150.0) else if (q.kind == SightKind.CRATER) q.r - 12 else 0.0
     for (k in 0 until 12) { val a = from + k * PI / 6; val ux = cos(a); val uz = sin(a); val e = shore + back
         val x = q.x + ox - ux * e; val z = q.z + oz - uz * e
         if (clear(x, z, ux, uz)) return PortalStop(x, z, atan2(-ux, -uz), q) }

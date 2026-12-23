@@ -10,6 +10,9 @@
 package com.woodlandweave.run.world
 
 import kotlin.math.abs
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -56,7 +59,7 @@ class Terrain(val x0: Double, val z0: Double, val nx: Int, val nz: Int) {
 }
 
 /** The ground and the country it was made from ([bare]: before the ways were cut into it, for the tops of the caves and the trees). */
-class Ground(val terrain: Terrain, val bare: FloatArray) {
+class Ground(val terrain: Terrain, val bare: FloatArray, val lava: LavaField? = null) {
     fun bareHeight(x: Double, z: Double): Double {
         val t = terrain
         val a = ((x - t.x0) / Terrain.STEP).coerceIn(0.0, t.nx - 1.0001); val b = ((z - t.z0) / Terrain.STEP).coerceIn(0.0, t.nz - 1.0001)
@@ -89,12 +92,14 @@ object TerrainBuilder {
         val x0 = floor((ax - margin) / block) * block; val z0 = floor((az - margin) / block) * block
         val nx = ceil((bx + margin - x0) / block).toInt() * Terrain.CHUNK + 1; val nz = ceil((bz + margin - z0) / block).toInt() * Terrain.CHUNK + 1
         val t = Terrain(x0, z0, nx, nz)
-        val bare = if (land == null) country(spec, route, t) else over(spec, route, t, land)
+        val rivers = ArrayList<LavaRun>(); val seeds = ArrayList<DoubleArray>()
+        val bare = if (land == null) country(spec, route, t, MARGIN, rivers, seeds) else over(spec, route, t, land)
         cut(route, t, bare)
+        spec.lava?.let { v -> for (q in v.streams) LavaBuilder.gutter(t, route.main, q) }
         var lo = 1e9; var hi = -1e9
         for (v in t.h) { if (v < lo) lo = v.toDouble(); if (v > hi) hi = v.toDouble() }
         t.low = lo; t.high = hi
-        return Ground(t, bare)
+        return Ground(t, bare, spec.lava?.let { LavaBuilder.build(spec, route, t, rivers, seeds) })
     }
 
     /** A given country, and the massifs over the caves that go through it. */
@@ -110,7 +115,7 @@ object TerrainBuilder {
     }
 
     /** The land as if no way had been cut into it (on [t]'s grid, whose rim is [margin] m wide). */
-    fun country(spec: CourseSpec, route: Route, t: Terrain, margin: Double = MARGIN): FloatArray {
+    fun country(spec: CourseSpec, route: Route, t: Terrain, margin: Double = MARGIN, rivers: MutableList<LavaRun>? = null, seeds: MutableList<DoubleArray>? = null): FloatArray {
         val c = spec.country
         val cx = (t.nx - 1) / COARSE + 1; val cz = (t.nz - 1) / COARSE + 1
         // the heights the line has every 30 m: the land goes through them
@@ -146,6 +151,11 @@ object TerrainBuilder {
             out[k] = (if (q < 1) mix(l.level + 1.2, l.level - l.depth, (1 - q * q).pow(0.8) * (1 - 0.10 * Noise.fbm(x / 30, z / 30, c.seed + 3, 3)))
                 else mix(y, l.level + 1.2, 1 - ramp(1.0, 1.0 + 30 / l.radius, q))).toFloat()
         }
+        // the volcano's mouth: a wall in ledges down to the lava
+        spec.lava?.let { v -> for (k in v.craters) each(t, k.x, k.z, k.radius * 1.12) { n, x, z ->
+            val a = atan2(z - k.z, x - k.x); val q = hypot(x - k.x, z - k.z) / (k.radius * (1 + .05 * Noise.fbm(cos(a) * 2.6 + 7, sin(a) * 2.6, c.seed + 71, 3)))
+            if (q < 1) { val u = ramp(.70, 1.0, q); val step = u + .055 * sin(u * 19 + 2 * Noise.value(a * 5, 3.3, c.seed + 72)); val floor = k.level - 6 + 2 * Noise.fbm(x / 20, z / 20, c.seed + 73, 2); out[n] = min(out[n].toDouble(), mix(floor, out[n].toDouble(), step.coerceIn(0.0, 1.0))).toFloat() }
+        } }
         // the massifs over the caves: the mountain stands over the roof, thick enough to carry it
         for (l in route.lines) for (r in roofs(l)) mound(t, l, r, out, c.seed)
         // the ravines
@@ -155,6 +165,8 @@ object TerrainBuilder {
             spec.jumps.filter { it.depth > 0 }.map { j -> val i = m.atKnot(j.at); Cut(i, m.at(m.s[i] + j.gap), j.depth, j.reach) }
         for ((ri, r) in cuts.withIndex()) {
             val i0 = r.i0; val i1 = r.i1; val mid = m.wrap((i0 + i1) / 2)
+            spec.lava?.let { v -> seeds?.add(doubleArrayOf(m.x[mid], m.z[mid], min(m.y[i0], m.y[i1]) - r.depth + v.fill, if (m.pit[mid] > 0) 60.0 else r.reach)) }
+            if (m.pit[mid] > 0) continue   // (under the mountain: cut() digs it)
             val dl = hypot(m.tx[mid], m.tz[mid]); val dx = m.tx[mid] / dl; val dz = m.tz[mid] / dl
             val hx = (m.x[i0] + m.x[i1]) / 2; val hz = (m.z[i0] + m.z[i1]) / 2
             val a = hypot(m.x[i1] - m.x[i0], m.z[i1] - m.z[i0]) / 2
@@ -171,6 +183,8 @@ object TerrainBuilder {
                 if (w > 0) out[k] = min(out[k].toDouble(), mix(out[k].toDouble(), floorY + 4 * Noise.fbm(x / 14, z / 14, c.seed + 33, 2), w)).toFloat()
             }
         }
+        // the rivers of lava cut their beds
+        spec.lava?.let { v -> for ((k, r) in v.rivers.withIndex()) { val run = LavaBuilder.river(r, t, out, c.seed + k); rivers?.add(run) } }
         return out
     }
 
@@ -239,6 +253,12 @@ object TerrainBuilder {
                 val p = who[k * slots + s]; if (p < 0) continue
                 val l = route.lines[p / Route.STRIDE]; val i = p % Route.STRIDE
                 val wy = l.way[i]
+                if (l.pit[i] > 0) {   // a pit in a cave: from wall to wall
+                    val a = dist[k * slots + s].toDouble()
+                    f[c] = l.y[i] - l.pit[i] + 2 * Noise.fbm(x / 9, z / 9, 78, 2); w[c] = 1 - rampUp((a - l.half[i] - 2.5) / 9.0); q[c] = a / l.half[i]
+                    if (l.dark[i] > 0 && w[c] > 0.02) dark = max(dark, l.dark[i])
+                    c++; continue
+                }
                 if (wy != Way.GROUND && wy != Way.CAVE && wy != Way.PIPE) {
                     // under a deck, a ribbon or a leap the ground keeps clear of it
                     val d = dist[k * slots + s]; val clear = l.half[i] + 3.0; val gone = off[p / Route.STRIDE][i]

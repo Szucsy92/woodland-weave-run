@@ -20,6 +20,8 @@ class CourseWorld(val index: Int, val spec: CourseSpec) {
         collision = Collision(ground.terrain, solids)
     }
     val main: Line get() = route.main
+    /** The lava of a volcano (null: none). */
+    val lava: LavaField? get() = ground.lava
     /** Where the race ends along the main line: the line itself for laps, the finish for a run. */
     val goal: Double get() = if (spec.closed) main.length else main.length - Placer.FINISH_RUN
     val lake: LakeSpec? get() = spec.lakes.firstOrNull()

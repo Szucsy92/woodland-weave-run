@@ -28,10 +28,10 @@ bright orb you chase has a mind of its own: it weaves round the trunks, flees wh
 - **Follow:** a living light runs ahead of you through the trees. It flees from one of the world's sights to the next: through caves, behind waterfalls, across the water, over the summits. Keep it in sight, and see what it does when you get close. *(Ouroboros: follow it far enough and you find it was following you.)*
 - **Survive:** the lights die, and something comes for you in the dark. Keep running. *(Doppelgänger: something behind you keeps your pace, and perhaps your face.)*
 - **Free roam:** no rules; wander, and find the secrets, gates and black holes the forest keeps. Run into a black hole (a lens kick and a flash) and for 10 s it tosses you left and right at your own pace while you steer, through the trees without a hit, your view too. It is a portal: for three seconds you are still where you were, then the picture tears and bends and you are in another part of the world, three seconds later in yet another, each time by one of its sights. There it lets you go (a lens kick and a flash again), in the next universe: the world's colours change, the power-ups keep theirs. *(Paradox: you can see it standing right there, and it could not possibly be.)*
-- **Racer:** the fifth tab. Out of the wood and into the light: you are the orb now, on seven built courses through the very same lands (a gorge, a canyon and its lake, a mountain, caves, loops), against three others or your friends.
+- **Racer:** the fifth tab. Out of the wood and into the light: you are the orb now, on eight built courses through the very same lands (a gorge, a canyon and its lake, a mountain, caves, loops, a volcano inside and out), against three others or your friends.
 
-**Where it is:** the forest has grown into a world. Four kilometres of old wood, dunes, red gorges, a canyon with a lake you can wade, a snowed-in mountain and
-the high cave country, all of it untouched, joined so that it has no end: run straight on for long enough and you come back to where you woke. There are caves to run through, and water falling over their mouths.
+**Where it is:** the forest has grown into a world. Four kilometres of old wood, dunes, red gorges, a canyon with a lake you can wade, a snowed-in mountain,
+the high cave country and a smoking volcano with a lake of fire in its mouth, all of it untouched, joined so that it has no end: run straight on for long enough and you come back to where you woke. There are caves to run through, and water falling over their mouths.
 
 It runs fully native and offline (only races with friends need the network), and adapts its effects to your phone, so it stays smooth on a modest one.
 
@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 5.4.1); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 5.5.0); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once a friend is added).

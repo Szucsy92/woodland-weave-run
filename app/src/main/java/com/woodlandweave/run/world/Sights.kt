@@ -12,7 +12,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-enum class SightKind { CAVE, FALL, WATER, SUMMIT, GORGE }
+enum class SightKind { CAVE, FALL, WATER, SUMMIT, GORGE, CRATER }
 
 /** One sight, on the world's own square. [r]: how far round (x, z) it is (m); [cave]: which cave it is, or null; [land]: the land it lies in. */
 class Sight(val number: Int, val kind: SightKind, val x: Double, val z: Double, val r: Double, val land: Int, val cave: WildCave? = null) {
@@ -29,8 +29,9 @@ object Sights {
 
     private fun find(): List<Sight> {
         val out = ArrayList<Sight>()
-        for (c in Wilds.caves) out += Sight(out.size, if (c.number % 2 == 0) SightKind.FALL else SightKind.CAVE, c.x, c.z, c.len / 2, Wilds.kind(c.x, c.z), c)
+        for (c in Wilds.caves) out += Sight(out.size, if (c.number % 2 == 0 && Wilds.kind(c.x, c.z) != Wilds.VOLCANIC) SightKind.FALL else SightKind.CAVE, c.x, c.z, c.len / 2, Wilds.kind(c.x, c.z), c)
         for (p in Wilds.ponds) out += Sight(out.size, SightKind.WATER, p.x, p.z, p.reach, Wilds.kind(p.x, p.z))
+        out += Sight(out.size, SightKind.CRATER, Volcano.X, Volcano.Z, Volcano.RIM + 9, Wilds.VOLCANIC)   // (the volcano's mouth: one goes round on its rim)
         val m = Wilds.N / STEP; val d = Wilds.CELL * STEP
         fun at(i: Int) = (i - m / 2) * d
         val h = DoubleArray(m * m) { Wilds.land(at(it % m), at(it / m)) }
@@ -44,7 +45,7 @@ object Sights {
             }
             if (!high && !low) continue
             val x = at(i); val z = at(j); val land = Wilds.kind(x, z)
-            if (land == Wilds.WOOD || !Wilds.free(x, z) || low && Wilds.pondAt(x, z) != null) continue
+            if (land == Wilds.WOOD || !Wilds.free(x, z) || hypot(x - Volcano.X, z - Volcano.Z) < 200 || low && Wilds.pondAt(x, z) != null) continue
             var ring = 0.0; for (k in 0 until 16) ring += Wilds.land(x + RING * cos(k * PI / 8), z + RING * sin(k * PI / 8)) / 16
             if (high && y - ring > RISE) out += Sight(out.size, SightKind.SUMMIT, x, z, 30.0, land)
             if (low && ring - y > RISE) out += Sight(out.size, SightKind.GORGE, x, z, 30.0, land)

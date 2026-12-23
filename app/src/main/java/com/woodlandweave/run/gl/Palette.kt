@@ -8,6 +8,8 @@ import kotlin.math.pow
 
 /** The forest palette from styles.css. Lighting runs in linear space, output is gamma 2.2. */
 object Palette {
+    /** A volcano: its smoke, the light of its lava on it, its ash. */
+    val soot = floatArrayOf(.085f, .072f, .066f); val smog = floatArrayOf(.50f, .27f, .17f); val smokeSun = floatArrayOf(1.0f, .52f, .26f); val lavaGlow = floatArrayOf(1.0f, .30f, .05f); val ash = floatArrayOf(.20f, .19f, .18f)
     // Match Three.js ColorManagement's IEC 61966-2-1 sRGB transfer curve.
     // A simple pow(2.2) approximation shifts dark forest tones noticeably.
     private fun decodeSrgb(v: Float) = if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).pow(2.4f)

@@ -47,6 +47,8 @@ class Line(val closed: Boolean, val branch: BranchSpec?, val n: Int) {
     val main = DoubleArray(n)
     /** The height of the cave's roof over the floor (m; 0 in the open), and how dark it is there (0 at a mouth or an opening, 1 well inside). */
     val roof = DoubleArray(n); val dark = DoubleArray(n)
+    /** Whether the cave is open to the sky there; and how deep a pit goes down in it (a leap or a bridge in a cave; 0: none). */
+    val hole = BooleanArray(n); val pit = DoubleArray(n)
     /** Within how many metres the banks rise to the country. */
     val shoulder = DoubleArray(n)
     /** On a loop's ring: it stands over ground that belongs to its way in and out. */
@@ -89,15 +91,18 @@ class Line(val closed: Boolean, val branch: BranchSpec?, val n: Int) {
         return out.set(x[i] + rx * l + ux[i] * h, y[i] + ry * l + uy[i] * h, z[i] + rz * l + uz[i] * h)
     }
     /** The runs of samples whose way is [w] (on a closed line a run may pass the start: its end is then past n). */
-    fun runs(w: Way): List<IntRange> {
+    fun runs(w: Way): List<IntRange> = runs { way[it] == w }
+    /** The runs that have a roof of rock over them. */
+    fun vaults(): List<IntRange> = runs { roof[it] > 0 && !hole[it] }
+    private inline fun runs(ok: (Int) -> Boolean): List<IntRange> {
         val out = ArrayList<IntRange>()
-        if ((0 until n).all { way[it] == w }) return listOf(0 until n)
+        if ((0 until n).all { ok(it) }) return listOf(0 until n)
         var i = 0
-        val from = if (closed) (0 until n).first { way[it] != w } else 0
+        val from = if (closed) (0 until n).first { !ok(it) } else 0
         while (i < n) {
             val a = from + i
             if (a >= n && !closed) break
-            if (way[a % n] == w) { var b = a; while (b + 1 < from + n && way[(b + 1) % n] == w && (closed || b + 1 < n)) b++; out += a..b; i = b - from + 1 } else i++
+            if (ok(a % n)) { var b = a; while (b + 1 < from + n && ok((b + 1) % n) && (closed || b + 1 < n)) b++; out += a..b; i = b - from + 1 } else i++
         }
         return out
     }
@@ -323,7 +328,8 @@ object LineBuilder {
                 line.half[i] = c.half * (1 + c.vary * w * e); line.roof[i] = c.high * (1 + c.vary * h * e)
                 line.shoulder[i] = 9.0
                 val hole = open.any { abs(i - it) * LINE_STEP < 13.0 }
-                line.way[i] = if (hole) Way.GROUND else Way.CAVE
+                line.hole[i] = hole
+                if (line.way[i] != Way.AIR && line.way[i] != Way.DECK) line.way[i] = if (hole) Way.GROUND else Way.CAVE
                 var d = min(a - line.s[i0], line.s[i1] - a)
                 for (g in open) d = min(d, max(0.0, abs(i - g) * LINE_STEP - 13.0))
                 line.dark[i] = ramp(0.0, 26.0, d)
@@ -331,6 +337,9 @@ object LineBuilder {
             // the cutting that leads to each mouth
             for (i in 0 until n) { val d = min(abs(line.s[i] - line.s[i0]), abs(line.s[i] - line.s[min(i1, n - 1)])); if (line.roof[i] == 0.0 && d < 60) { val w = 1 - ramp(10.0, 60.0, d); line.shoulder[i] = mix(line.shoulder[i], 12.0, w); line.half[i] = mix(line.half[i], min(line.half[i], c.half), w) } }
         }
+        // the pits: a leap or a bridge in a cave
+        for (j in jumps) { val a = line.atKnot(j.at); var i = a + 1; while (i < n && line.s[i] - line.s[a] < j.gap) { if (line.roof[i] > 0) line.pit[i] = j.depth; i++ } }
+        if (branch == null) for (r in spec.ravines) for (i in line.atKnot(r.from)..line.atKnot(r.to)) if (line.roof[i] > 0 && line.way[i] == Way.DECK) line.pit[i] = r.depth
         // a pipe's mouths: the way narrows to them
         for (r in line.runs(Way.PIPE)) for (i in 0 until n) { var d = min(abs(i - r.first), abs(i - r.last)); if (closed) d = min(d, min(abs(i + n - r.first), abs(i + n - r.last))); if (line.way[i] == Way.PIPE) line.half[i] = PIPE_HALF else { line.mouth[i] = max(line.mouth[i], 1 - ramp(1.0, 24.0, d * LINE_STEP)); line.half[i] = mix(line.half[i], PIPE_HALF, 1 - ramp(8.0, 70.0, d * LINE_STEP)) } }
         line.kicks = kicks.map { Kick(line.s[line.atKnot(it.at)], it.rise, it.run, it.lane, it.half) } + jumps.map { Kick(line.s[line.atKnot(it.at)] + 0.5, it.rise, it.run, 0.0, 0.0) }

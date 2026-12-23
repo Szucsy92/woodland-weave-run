@@ -15,6 +15,7 @@ import com.woodlandweave.run.world.LakeSpec
 import com.woodlandweave.run.world.LookSpec
 import com.woodlandweave.run.world.Pond
 import com.woodlandweave.run.world.Stuff
+import com.woodlandweave.run.world.Volcano
 import com.woodlandweave.run.world.Wilds
 import java.nio.ByteBuffer
 import kotlin.math.hypot
@@ -25,18 +26,21 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
         val solids = near.cave.built.solids.map { CourseRenderer.Part(it.stuff, it) }
         val crystals = near.cave.built.placed.crystals?.let { CourseRenderer.Part(Stuff.ROCK, it) }
         val falls = near.cave.built.placed.falls.map { CourseRenderer.Part(Stuff.GLASS, it.sheet) }
+        val lava = near.cave.built.ground.lava?.solids?.map { CourseRenderer.Part(Stuff.LAVA, it) } ?: emptyList()
         val tint = Palette.linear(near.cave.built.spec.look.crystal)
-        fun release() { solids.forEach { it.release() }; crystals?.release(); falls.forEach { it.release() } }
+        fun release() { solids.forEach { it.release() }; crystals?.release(); lava.forEach { it.release() }; falls.forEach { it.release() } }
     }
     private var solidProg: CourseRenderer.Prog? = null; private val groundProgs = HashMap<Int, CourseRenderer.Prog>()
     private val caves = LinkedHashMap<Int, CaveParts>()
     private val water = HashMap<Pond, CourseRenderer.Part>(); private var dry = 0
     private var patch: WildPatch? = null
+    /** The volcano's lake and rivers, brought up when it is near. */
+    private var lava: List<CourseRenderer.Part>? = null
     /** The water nearest to the runner, moved to his round of the world. */
     private var pond: Pond? = null; private var pondAt: LakeSpec? = null
 
     /** A new GL context: everything of the old one is gone. */
-    fun create() { solidProg = null; groundProgs.clear(); caves.clear(); water.clear(); dry = 0; patch = null }
+    fun create() { solidProg = null; groundProgs.clear(); caves.clear(); water.clear(); dry = 0; patch = null; lava = null }
 
     /** The shader of the vaults and hills, made with the ground's defines (they change with the graphics tier). */
     fun tier(defines: String) { groundProgs.clear(); solidProg?.let { GL.glDeleteProgram(it.id) }; solidProg = GlUtil.programOrNull(CourseShaders.WILD_SOLID_VS, Shaders.litFs(defines + DEFINE + "#define ONLY 3\n#define PLAIN\n")).takeIf { it != 0 }?.let { CourseRenderer.Prog(it) } }
@@ -58,7 +62,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
         fun soil(n: String, l: LookSpec) { val g = Palette.linear(l.ground); val r = Palette.linear(l.growth); GL.glUniform3fv(p.loc("$n[0]"), 3, floatArrayOf(g[0], g[1], g[2], r[0], r[1], r[2], (1.0 / l.soilScale).toFloat(), 0f, 0f), 0) }
         soil("uWB", b); soil("uWC", c)
         val r1 = Palette.linear(b.rock); val r2 = Palette.linear(b.rockDark); GL.glUniform3fv(p.loc("uWRock[0]"), 2, floatArrayOf(r1[0], r1[1], r1[2], r2[0], r2[1], r2[2]), 0)
-        p.v3("uVein", Palette.linear(b.crystal)); p.f("uRockAll", rock)
+        p.v3("uVein", Palette.linear(b.crystal)); p.f("uRockAll", rock); p.f("uHot", if (w.hot) 1f else 0f)
         val l = pondAt; if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), l.radius.toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
         GL.glActiveTexture(GL.GL_TEXTURE0)
     }
@@ -82,6 +86,17 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
             for (s in arrayOf(Stuff.ROCK, Stuff.LAND)) { lay(p, w, if (s == Stuff.ROCK) 1f else 0f); for (part in q.solids) if (part.stuff == s && course.near(f, part, c.sx.toFloat(), c.sz.toFloat())) part.draw() }
         }
         GL.glBindVertexArray(0)
+    }
+
+    /** The volcano's lava: its lake, its rivers, the streams in its caves. */
+    fun drawLava(f: CourseFrame, w: WildPatch) {
+        if (!w.hot) return
+        val all = lava ?: Volcano.built.field.solids.map { CourseRenderer.Part(Stuff.LAVA, it) }.also { lava = it }
+        val p = course.lavaP; course.use(p, f, null); p.i("uRock", 1); p.f("uShine", .82f); course.tex(1, course.rock()); GL.glDisable(GL.GL_CULL_FACE)   // (the running modes' fog is thick: it glows through it)
+        fun draw(parts: List<CourseRenderer.Part>, x: Float, z: Float) { GL.glUniform3f(p.loc("uShift"), x, 0f, z); for (q in parts) if (course.near(f, q, x, z)) q.draw() }
+        draw(all, Volcano.shiftX(f.camX.toDouble()).toFloat(), Volcano.shiftZ(f.camZ.toDouble()).toFloat())
+        for (c in w.caves) if (near(f, c)) caves[c.cave.number]?.let { if (it.lava.isNotEmpty()) draw(it.lava, c.sx.toFloat(), c.sz.toFloat()) }
+        GL.glUniform3f(p.loc("uShift"), 0f, 0f, 0f); GL.glBindVertexArray(0); GL.glActiveTexture(GL.GL_TEXTURE0)
     }
 
     /** The crystals (solid), then the water and the falls (seen through), after everything solid. */

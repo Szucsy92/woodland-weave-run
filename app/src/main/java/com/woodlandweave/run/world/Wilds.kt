@@ -1,6 +1,6 @@
 /*
  * Woodland Weave Run - world/Wilds.kt
- * The one world the running modes play in: the landscapes of the seven courses as they were before anything was built on them, joined into a square of
+ * The one world the running modes play in: the landscapes of the eight courses as they were before anything was built on them, joined into a square of
  * 4096 m whose edges fit each other, so it has no end (run on straight and one comes round again). The old wood lies in the middle, where a run starts; the mountain and the high
  * cave country to the north, red gorges, dunes, the canyon and its lake round it.
  *
@@ -32,9 +32,9 @@ object Wilds {
     const val SIZE = N * CELL
     /** How deep the water stands (m), and how many caves the baker looks for. */
     const val WADE = 0.32
-    const val CAVES = 26
+    const val CAVES = 26; const val VOLCANO_CAVES = 4
     /** The lands, by the number of the course each was taken from (CourseCatalog). */
-    const val WOOD = 0; const val DUNES = 1; const val GORGE = 2; const val CANYON = 3; const val MOUNTAIN = 4; const val HIGHLAND = 5; const val DUSK = 6; const val LANDS = 7
+    const val WOOD = 0; const val DUNES = 1; const val GORGE = 2; const val CANYON = 3; const val MOUNTAIN = 4; const val HIGHLAND = 5; const val DUSK = 6; const val VOLCANIC = 7; const val LANDS = 8
 
     private class Data(val h: FloatArray, val kind: ByteArray, val ponds: List<Pond>, val caves: List<WildCave>)
     private val data: Data by lazy {
@@ -75,6 +75,7 @@ object Wilds {
     }
     /** The ground one runs on (the caves apart: they are cut into it, see [WildCave]). In the water it lies [WADE] m deep at most, here and there a dry hump. */
     fun floor(x: Double, z: Double): Double {
+        if (Volcano.near(x, z)) return Volcano.floor(x, z)
         val y = land(x, z); val b = bumps(x, z)
         val p = pondAt(x, z) ?: return y + b
         val wet = 1 - ramp(p.level - .05, p.level + .7, y)
@@ -100,7 +101,7 @@ object Wilds {
     fun snow(y: Double, s: FloatArray, x: Double, z: Double): Double { val k = s[MOUNTAIN] + s[HIGHLAND]; return if (k <= 0f || y < 80) 0.0 else k * ramp(96.0, 132.0, y + 14 * Noise.value(x / 34, z / 34, 77)) }
 
     /** Of what would be a tree, how many stand there as a rock instead, by the land. */
-    private val STONES = doubleArrayOf(.03, .22, .50, .46, .34, .50, .28)
+    private val STONES = doubleArrayOf(.03, .22, .50, .46, .34, .50, .28, 1.0)
     /** Whether the wood's tree at (x, z) is a standing stone here (the wood of the start has nearly none). */
     fun stoneAt(x: Double, z: Double): Boolean {
         if (x * x + z * z < 110.0 * 110.0) return false
@@ -109,9 +110,10 @@ object Wilds {
 
     /** The caves whose hill comes within [r] m of (x, z). */
     fun cavesNear(x: Double, z: Double, r: Double): List<WildCave> = data.caves.filter { hypot(near(x - it.x), near(z - it.z)) < r + it.len / 2 + WildCave.HILL }
-    /** Free for a gate, a black hole or a relic: not in a cave or on its hill, not in the water. */
+    /** Free for a gate, a black hole or a relic: not in a cave or on its hill, not in the water, not by the lava. */
     fun free(x: Double, z: Double): Boolean {
         if (x * x + z * z < 110.0 * 110.0) return true
+        if (Volcano.gap(x, z) < 45) return false
         for (c in data.caves) if (hypot(near(x - c.x), near(z - c.z)) < c.len / 2 + 60) return false
         val p = pondAt(x, z); return p == null || land(x, z) > p.level + .4
     }
@@ -135,6 +137,7 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
         val spec: CourseSpec; val route: Route; val ground: Ground; val solids: List<Solid>; val placed: Placement
         val line: Line; val first: Int; val last: Int
         init {
+            val hot = Wilds.kind(x, z) == Wilds.VOLCANIC
             val seed = 300 + number; val look = CourseCatalog.specs[Wilds.kind(x, z)].look; val inner = Math.round(len / STEP).toInt()
             val count = inner + 2 * LEAD + 1; val e = len / 2 + LEAD * STEP; val step = 2 * e / (count - 1)
             val bend = (Noise.dice(number, 1, 5) - .5) * 26
@@ -148,7 +151,9 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
                 look = LookSpec(look.soil, look.ground, look.growth, look.path, look.rock, look.rockDark, look.sky, look.horizon, 100.0, 600.0, crystal = look.crystal, trees = 0.0, boulders = 0.0),
                 caves = listOf(CaveSpec(from, to, 9.0, 11.0 + 3 * Noise.dice(number, 2, 5), 0.30, if (len > 120) listOf((from + to) / 2 + .6 * (Noise.dice(number, 3, 5) - .5)) else emptyList(), 12.0)),
                 // every other cave has water over one of its mouths
-                falls = if (number % 2 == 0) listOf(from - 0.22) else emptyList(), bank = 0.0)
+                falls = if (!hot && number % 2 == 0) listOf(from - 0.22) else emptyList(), bank = 0.0,
+                // (in the volcano a stream of lava runs down one of its sides)
+                lava = if (hot) LavaSpec(emptyList(), streams = listOf(StreamSpec(from + .5, to - .6, if (Noise.dice(number, 4, 5) < .5) -1 else 1, true))) else null)
             route = LineBuilder.route(spec); line = route.main
             ground = TerrainBuilder.build(spec, route, 96.0) { a, b -> Wilds.floor(a, b) }
             val rock = SolidBuilder.build(spec, route, ground)

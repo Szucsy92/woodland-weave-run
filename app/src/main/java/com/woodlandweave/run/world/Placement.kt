@@ -70,6 +70,7 @@ object Placer {
             // on the way itself only towards its sides, sparse; just outside its edge a clear verge
             val share = if (lat < 1.0) (if (lat > 0.50) look.treesOn else 0.0) else if (gap < 3.0) 0.0 else look.trees * (if (gap < 18.0) edge * (0.45 + 0.55 * grove) else grove)   // (a denser edge: trunks that go by close are half of the speed)
             if (d > share) continue
+            if (ground.lava != null && ground.lava.warm(x, z) > .12) continue
             if (spec.lakes.any { hypot(x - it.x, z - it.z) < it.radius + 26 && h < it.level + 0.8 }) continue
             t.normal(x, z, n)
             if (n.y < 0.80) continue
@@ -93,7 +94,7 @@ object Placer {
                     val r = 1.2 + 3.6 * Noise.dice(k, li, seed + 31).let { it * it }
                     val side = sideSign * (l.half[i] + r + 1.0 + 9 * Noise.dice(k, li, seed + 37))
                     l.point(i, side, 0.0, p)
-                    if (!clash(route, p.x, p.z, r + 0.5)) set(maker(p.x, p.z), t, p.x, p.z, r, r * 0.8, 0.30, seed + k, false, l.dark[i], n)
+                    if (!clash(route, p.x, p.z, r + 0.5) && (ground.lava == null || ground.lava.at(p.x, p.z) < LavaField.NONE + 1)) set(maker(p.x, p.z), t, p.x, p.z, r, r * 0.8, 0.30, seed + k, false, l.dark[i], n)
                 } else if (open && dice > 0.90 && l.half[i] > 13 && s > 150 && (l.closed || s < l.length - 150) && l.kicks.none { abs(it.s - s) < 70 } && l.roof[i] == 0.0 && spec.loops.isEmpty()) {
                     // a rideable one: broad, low and round
                     val r = 5.0 + 2.5 * Noise.dice(k, li, seed + 41); val side = sideSign * l.half[i] * (0.45 + 0.3 * Noise.dice(k, li, seed + 43))
@@ -111,7 +112,8 @@ object Placer {
             while (s < l.length - 6) {
                 val i = l.at(s); k++
                 if (l.roof[i] > 0 && l.way[i] == Way.CAVE) {
-                    if (k % 2 == 0) {
+                    val run = if (li == 0) spec.lava?.streams?.firstOrNull { l.u[i] in it.from - .15..it.to + .05 } else null
+                    if (k % 2 == 0 && run?.side != (if (k % 4 == 0) -1 else 1)) {
                         val sg = if (k % 4 == 0) -1.0 else 1.0; val side = sg * (l.half[i] + 1.7)
                         l.point(i, side, 0.0, p)
                         val y = t.height(p.x, p.z)
@@ -138,6 +140,7 @@ object Placer {
         val whole = if (solids.isEmpty()) touch else Collision(t, base + solids)
         val falls = spec.falls.mapNotNull { u -> val l = route.main; Falls.build(l, l.atKnot(u), whole) }
         val pads = spec.pads.map { (u, lane) -> val i = route.main.atKnot(u); Pad(0, route.main.s[i], lane, route.main.s[i]) }
+        ground.lava?.let { glows += it.springs }
         return Placement(plants, solids, if (glass.size > 0) glass.done(false) else null, marks(spec, route, t, pads), glows, falls, pads, posts(route, t))
     }
 

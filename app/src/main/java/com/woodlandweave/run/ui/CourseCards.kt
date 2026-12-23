@@ -78,7 +78,7 @@ fun CourseCarousel(modifier: Modifier = Modifier, onCourse: (Int) -> Unit = {}) 
     var length by remember { mutableIntStateOf(0) }           // of the course on show (m), 0 until it is built
     var width by remember { mutableIntStateOf(1) }
     val slide = remember { Animatable(0f) }                   // where the cards stand (px), 0: the card on show in the middle
-    // the pictures: all seven stay decoded while the menu is up
+    // the pictures: all of them stay decoded while the menu is up
     val pictures by produceState<Map<String, ImageBitmap>>(emptyMap()) {
         value = withContext(Dispatchers.IO) {
             val out = HashMap<String, ImageBitmap>()

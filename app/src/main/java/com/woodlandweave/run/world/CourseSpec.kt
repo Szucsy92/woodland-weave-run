@@ -37,7 +37,7 @@ class KickSpec(val at: Double, val rise: Double, val run: Double, val lane: Doub
 
 /**
  * A leap: at knot [at] the ground rises [rise] m over [run] m to a lip and is gone for [gap] m; beyond, the way goes on [drop] m lower than the line and comes back to it within a
- * couple of hundred metres. A ravine [depth] m deep, reaching [reach] m to each side, is cut under it (depth 0: none).
+ * couple of hundred metres. A ravine [depth] m deep, reaching [reach] m to each side, is cut under it (depth 0: none). In a cave it is a pit from wall to wall.
  */
 class JumpSpec(val at: Double, val gap: Double, val rise: Double = 4.5, val run: Double = 28.0, val drop: Double = 5.0, val depth: Double = 50.0, val reach: Double = 120.0)
 
@@ -58,6 +58,18 @@ class LakeSpec(val x: Double, val z: Double, val radius: Double, val level: Doub
 
 /** Land added to (or taken from, height < 0) the country: a massif, a peak, a hollow. */
 class LandSpec(val x: Double, val z: Double, val radius: Double, val height: Double, val sharp: Double = 1.0)
+
+/** The mouth of a volcano round (x, z): how wide it is and how high the lava stands in it. */
+class CraterSpec(val x: Double, val z: Double, val radius: Double, val level: Double)
+
+/** A river of lava through [points] (x, z), [half] m to each side: it starts at the height [level] (where it comes from) and runs down, no lower than [end] (where it goes). */
+class RiverSpec(val points: List<Pair<Double, Double>>, val half: Double, val level: Double, val end: Double)
+
+/** A stream of lava in a cave: it breaks out of the wall at knot [from], runs beside the way ([side] 1 right, -1 left) and falls into the pit at knot [to] ([shaft]: into a shaft of its own, dug there). */
+class StreamSpec(val from: Double, val to: Double, val side: Int, val shaft: Boolean = false)
+
+/** The lava of a course (world/Lava.kt): the craters, what runs out of them, the streams in the caves; and lava stands in every chasm of its leaps and bridges, up to [fill] m deep. */
+class LavaSpec(val craters: List<CraterSpec>, val rivers: List<RiverSpec> = emptyList(), val streams: List<StreamSpec> = emptyList(), val fill: Double = 9.0)
 
 enum class Level { HIGH, LOW, COVERED }
 
@@ -96,6 +108,7 @@ class CourseSpec(
     val pads: List<Pair<Double, Double>> = emptyList(),
     /** Waterfalls across the way (knot numbers): sheets of water the orb goes through. */
     val falls: List<Double> = emptyList(),
+    val lava: LavaSpec? = null,
     /** How strongly the corners are banked (1 as the speed asks). */
     val bank: Double = 0.7,
     /** What the card says is on it. */

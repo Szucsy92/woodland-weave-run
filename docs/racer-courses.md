@@ -29,7 +29,7 @@ What uses it, outside the package:
 Write a `CourseSpec` in `CourseCatalog.kt` (and into its list), put a picture into `assets/courses/<id>.jpg` and a soil texture into the assets if it should have one of its own. The tests ride it at once: `CourseWorldTest` (from start to finish on three lanes, no
 stop, no sinking, trees rooted, forks announced), `CameraRigTest`, `OrbMotionTest`.
 
-## The seven courses
+## The eight courses
 
 | Course | Laps | What it is |
 |---|---|---|
@@ -40,3 +40,11 @@ stop, no sinking, trees rooted, forks announced), `CameraRigTest`, `OrbMotionTes
 | Mountains | 1 | from the summit's snow down 430 m: four leaps, two bridges, two caves, waterfalls |
 | Underground Ascent | 1 | up 300 m through five caverns, with a gallery on a second level and leaps over chasms |
 | Rollercoaster | 1 | two loops, a corkscrew, a launch out of a cave, three levels |
+| Volcano | 2 | up the smoking flank over two chasms, through a narrow tunnel, half round the crater's rim with leaps from ledge to ledge over the lake of lava, and down through a great cave where lava runs beside the way |
+
+## Lava (5.5.0)
+`LavaSpec` gives a course its lava: craters (`CraterSpec`), rivers that run out of them (`RiverSpec`), streams in the caves (`StreamSpec`), and it stands in every chasm of the course's leaps and bridges. `world/Lava.kt`
+lays it on the finished ground: a **pool** fills the ground from its lowest place up to its level, a **river** cuts its own bed and only ever runs downhill, a **stream** breaks out of a cave's wall and falls into the next
+pit. So none of it comes from nowhere or ends nowhere. `LavaField` knows for every node how high the lava stands and how warm the rock is; the warmth goes to the GPU in the look byte that is dampness elsewhere
+(`uFire`): rock by the lava is lit by it, and red-hot at its very edge. The surface is `CourseShaders.LAVA_FS` (plates that part, bubbles that swell and burst); smoke, sparks and falling ash are `GameRenderer.lavaAir`.
+An orb that touches it for 0.45 s is burnt and put back on the way (`OrbState.burnt`).

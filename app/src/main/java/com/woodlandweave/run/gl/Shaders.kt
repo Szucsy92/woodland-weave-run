@@ -116,15 +116,17 @@ flat in float vStand; uniform vec3 uSwap;
 #ifdef HILL
 in float vHill;
 ${Light.HILL_FS}#endif
+uniform float uBare;       // 1: the volcano's land, where no moss grows on the stones
 uniform vec2 uTreeFade;   // radial distances: trees are fully solid up to x and fully dissolved at y
 
 uniform sampler2D uTex, uNorm, uRoughTex;
 uniform float uTime;
 #ifdef WILD
 // The wilds (gl/WildsRenderer.kt): the ground and the caves' rock. What lies there: the share of land B, of land C (the rest is the old wood's floor), snow, how dark (a cave).
-in vec4 vWild;
+in vec4 vWild; in float vCaveAir;   // (vCaveAir: how much of the air on the way to it is a cave's)
 uniform sampler2D uSoilB, uSoilC, uRockT;       // rg: the bumps' slope, b: how light
 uniform vec3 uWB[3], uWC[3], uWRock[2], uVein;  // a land: its soil, what grows on it, (its scale, -, -); the rock: lit, dark; the crystals' light
+uniform highp float uHot;                             // 1: the volcano is near, and vWild.b is no snow but how warm it is by the lava
 uniform vec4 uWater; uniform float uRockAll;    // the water nearby: middle x, z, reach, level (reach 0: none); 1: this is a vault, rock all over
 void soilOf(sampler2D t, vec3 k[3], float patches, vec3 g, float near, out vec3 col, out vec3 n) {
   vec3 a = texture(t, vW.xz * k[2].x).rgb, b = texture(t, vW.zx * k[2].x * 0.29 + 0.21).rgb;
@@ -269,7 +271,7 @@ void main() {
   if (gMist > 0.004) {
     gBehind = behind(-v);
 #ifdef WILD
-    gBehind = mix(gBehind, uFog * 0.10 + uWRock[1] * 0.012 + uVein * 0.006, smoothstep(0.05, 0.75, vWild.a));   // (in a cave the air is dark)
+    gBehind = mix(gBehind, uFog * 0.10 + uWRock[1] * 0.012 + uVein * 0.006, vCaveAir);   // (in a cave the air is dark)
 #endif
     // What the air already covers has its colour whatever the light does: none of it is worked out.
     if (uFogOn > 0.5 && gMist > 0.995) { o = vec4(finish(gBehind), uAlpha); return; }
@@ -328,7 +330,7 @@ void main() {
   vec3 emissive = uEmissive;
   float outA = uAlpha;
 #ifdef WILD
-  float wildDark = vWild.a, wildA = 1.0, wildSnow = 0.0;
+  float wildDark = vWild.a, wildA = 1.0, wildSnow = 0.0, wildHot = uHot * vWild.b, wildEmber = 0.0;
   {
     vec3 g = normalize(vN); if (uRockAll > 0.5 && dot(g, v) < 0.0) g = -g;
     float near = 1.0 - smoothstep(20.0, 48.0, dist); float patches = texture(uRockT, vW.xz * 0.013 + 0.37).b;
@@ -357,7 +359,8 @@ void main() {
       }
     }
     n = normalize(m); 
-    wildSnow = vWild.b * (1.0 - wildDark) * smoothstep(0.60, 0.86, n.y); a = mix(a, vec3(0.46, 0.52, 0.62), wildSnow); ro = mix(ro, 0.7, wildSnow);
+    wildEmber = smoothstep(0.80, 0.99, wildHot + (patches - 0.5) * 0.26 + (texture(uRockT, vW.xz * 0.105).b - 0.5) * 0.18);
+    wildSnow = (1.0 - uHot) * vWild.b * (1.0 - wildDark) * smoothstep(0.60, 0.86, n.y); a = mix(a, vec3(0.46, 0.52, 0.62), wildSnow); ro = mix(ro, 0.7, wildSnow);
     // the water's edge is wet, and what lies in the water darker still
     if (uWater.z > 0.0 && distance(vW.xz, uWater.xy) < uWater.z) { float w = 1.0 - smoothstep(uWater.w + 0.02, uWater.w + 0.45, vW.y + (patches - 0.5) * 0.3); a *= 1.0 - 0.55 * w; ro = mix(ro, 0.32, w * 0.8); }
     albedo = a; rough = ro;
@@ -401,7 +404,7 @@ void main() {
     float bed = vW.y * 1.7 + (q2.b - 0.5) * 4.0; float strata = 0.5 + 0.5 * sin(bed) * (0.6 + 0.4 * sin(bed * 2.7 + 1.0));
     albedo = mix(uColor * 0.34, uColor, clamp(0.10 + 1.05 * q.b + (q2.b - 0.5) * 0.5, 0.0, 1.0)) * (0.62 + 0.55 * strata);
     vec3 side = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4)); n = normalize(n + side * (q.r - 0.5) * 1.5 + vec3(0.0, (q.g - 0.5) * 1.5, 0.0));
-    float moss = max(1.0 - smoothstep(.6, 2.2, vLY), smoothstep(.55, .9, n.y)) * smoothstep(.42, .66, q2.b) * (1.0 - uDim);
+    float moss = max(1.0 - smoothstep(.6, 2.2, vLY), smoothstep(.55, .9, n.y)) * smoothstep(.42, .66, q2.b) * (1.0 - uDim) * (1.0 - uBare);
     albedo = mix(albedo, vec3(.055, .085, .030), moss * .75);
   } else if (uMode == 6) {
     // Bushes: a soft silhouette rim so undergrowth reads against the dark floor.
@@ -413,9 +416,9 @@ void main() {
   // Christmas: snow on everything that faces up (the whole ground, the tops of the crowns, bushes and branches).
   if (uSnow > 0.001 && uMode >= 3) {
     float up = uMode == 3 ? .86 : smoothstep(.12, .55, n.y) * (uMode == 4 ? .7 : .92);
-    up *= uSnow;
+    up *= uSnow * (1.0 - 0.72 * uBare);   // (on the volcano most of it is ash)
 #ifdef WILD
-    up *= (1.0 - wildDark) * (1.0 - wildSnow);
+    up *= (1.0 - wildDark) * (1.0 - wildSnow) * (1.0 - smoothstep(0.10, 0.45, wildHot));   // (it melts by the lava)
 #endif
     albedo = mix(albedo, vec3(.88, .93, 1.), up);
     rough = mix(rough, .7, up);
@@ -425,6 +428,11 @@ void main() {
   vec3 col = albedo / PI * (mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi);
 #ifdef WILD
   col = col * (1.0 - 0.80 * wildDark) + albedo * (uVein * 0.10 + uSky * 0.05 + 0.030) * wildDark;   // a cave has little light of the sky, and some of its own
+  if (wildHot > 0.01) {   // the light of the lava on the rock, breathing; and at its very edge the rock itself is red-hot (as in CourseShaders)
+    float breath = 0.84 + 0.16 * sin(uTime * 1.7 + vW.x * 0.09 + vW.z * 0.07);
+    col += albedo * vec3(3.4, 0.86, 0.16) * (wildHot * wildHot * breath) * (0.90 + 0.40 * max(0.35 - n.y * 0.35 + abs(n.x + n.z) * 0.4, 0.0));
+    emissive += vec3(1.5, 0.26, 0.03) * wildEmber * breath * 0.8;
+  }
 #endif
   float sh = 1.0;
   vec3 keyL = uMoonDir;

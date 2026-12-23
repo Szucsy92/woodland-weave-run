@@ -37,7 +37,7 @@ const val ORB_STEP = 1.0 / 120.0
 private const val SLOPE = 0.78
 /** On a ribbon and in a pipe the slope pulls less, and the ribbon never lets it get slower than this (m/s). */
 private const val HELD_SLOPE = 0.40
-private const val HELD_PACE = 24.0
+private const val HELD_PACE = 24.0 * RACE_SPEED
 /** How fast the way it goes swings round to the nose (1/s): on the ground nearly at once (no drift), in the air slower. */
 private const val GRIP_GROUND = 15.0
 private const val GRIP_AIR = 5.0
@@ -63,6 +63,8 @@ class OrbState {
     /** What the last step ran into: the speed into it (m/s), the direction out of it; and how hard it came down (m/s, 0: it did not). */
     var hit = 0.0; val hitN = V3(); var landed = 0.0
     var splash = false
+    /** It has touched lava. */
+    var burnt = false
     val speed get() = v.len()
 }
 
@@ -85,7 +87,7 @@ object OrbMotion {
 
     fun step(b: PodBody, o: OrbState, d: Drive, dt: Double, world: CourseWorld, work: MotionWork) {
         val n = max(1, kotlin.math.ceil(dt / ORB_STEP - 1e-9).toInt()); val h = dt / n
-        o.hit = 0.0; o.landed = 0.0; o.splash = false
+        o.hit = 0.0; o.landed = 0.0; o.splash = false; o.burnt = false
         for (i in 0 until n) sub(b, o, d, h, world, work)
         // the heading the rest of the game knows: the nose seen from above (kept while the nose points at the sky)
         val f = o.nose; val flat = f.x * f.x + f.z * f.z
@@ -180,6 +182,8 @@ object OrbMotion {
             if (o.air > 0.05 || !o.splash && o.on != null) o.splash = o.air > 0.05
             y = lake.level + ORB_R; if (v.y < 0) { if (o.air > 0.10 && -v.y > 2.5) o.landed = max(o.landed, -v.y); v.y = 0.0 }; wet = true; floor = true
         }
+        val fire = world.lava?.at(x, z) ?: -1e6
+        if (y < fire + ORB_R * .7) { y = fire + ORB_R * .7; o.burnt = true; v.scale(exp(-3.5 * h)); if (v.y < 0) v.y = 0.0; wet = true; floor = true }   // (thick: it sticks in it; see Race.kt)
         // ---- is there still ground under it? It stays on as long as the ground falls away no faster than the orb would
         val p = k.probe
         var on: Stuff? = null

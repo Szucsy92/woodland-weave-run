@@ -1,6 +1,6 @@
 /*
  * Woodland Weave Run - WildsTest.kt (unit test)
- * Tests: the world of the running modes (world/Wilds.kt, sim/Footing.kt): it closes on itself, it can be run everywhere, the start is the old level wood, all seven lands
+ * Tests: the world of the running modes (world/Wilds.kt, sim/Footing.kt): it closes on itself, it can be run everywhere, the start is the old level wood, all eight lands
  * are there, the waters are shallow and lie in their shores, the caves are open from end to end and keep the runner inside, their hills carry him.
  */
 package com.woodlandweave.run
@@ -53,7 +53,7 @@ class WildsTest {
         for (t in treesAround(0, 0)) if (hypot(t.x, t.z) < 100) assertFalse(Wilds.stoneAt(t.x, t.z))
     }
 
-    @Test fun allSevenLandsAreThere() {
+    @Test fun allEightLandsAreThere() {
         val n = IntArray(Wilds.LANDS); for (j in 0 until 256) for (i in 0 until 256) n[Wilds.kind(i * 16.0 - 2048, j * 16.0 - 2048)]++
         for (q in n.indices) assertTrue("land $q has only ${n[q]} of 65536", n[q] > 65536 / 14)
         val s = FloatArray(Wilds.LANDS); for (k in 0 until 3000) { Wilds.shares(k * 13.7 - 2048, k * 7.9 - 2048, s); assertEquals(1f, s.sum(), 1e-4f) }

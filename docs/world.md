@@ -1,14 +1,17 @@
 # The world of the running modes (the wilds)
 
-Since 5.0.0 Classic, Survive, Follow and Freeroam are played in one world joined from the landscapes of the Racer's seven courses, as they were before any
+Since 5.0.0 Classic, Survive, Follow and Freeroam are played in one world joined from the landscapes of the Racer's courses, as they were before any
 way was cut into them: no roads, no lights, no pipes, loops or bridges. The runner's physics, the trees' rule, the gates, holes, relics, the orbs are those of 4.2.1; the fog and the light too, until 5.2.0 gave the whole game one air with a panorama in it (docs/light.md).
 
 ## What it is
 * A square of 4096 m whose edges fit each other: it has no end, run straight on and you come round again.
 * 3 x 3 places: red gorges, the mountain (its summit is 245 m over the start) and the high cave country in the north; dunes, **the old wood (the start)** and the canyon with its lake in the
-  middle; a second wood, the dusk land and dunes in the south. The start's wood is level for 140 m (its ground is to the bit that of 4.2.1) and ends after about 400 m.
+  middle; a second wood, the dusk land and **the volcano** in the south (5.5.0; until then a second stretch of dunes). The start's wood is level for 140 m (its ground is to the bit that of 4.2.1) and ends after about 400 m.
 * 15 waters: the canyon's lake (some 400 m across) and 14 tarns in the hollows. They are at most half a metre deep: one wades through.
-* 26 caves, 96-160 m long, each through its own hill: pillars and stalactites, crystals that light their surroundings, veins in the rock, most with an opening in the middle; at every other one water
+* The volcano (`world/Volcano.kt`): a cone 96 m high in an ash land some 1850 m south-east of the start, standing stones instead of trees, brown smoke for air. In its mouth a lake of lava, 13 m under a level rim one can run round; three rivers
+  break out of its flank and run down into pools, each under a crust at two places, where one can cross. Nobody gets into the lava: the shore holds the runner (`Volcano.SHORE`) and the Follow orb as a cave's wall does, and they slide along it.
+  Three caves go through its spurs, a stream of lava down one side of each, out of reach.
+* 29 caves, 96-160 m long, each through its own hill: pillars and stalactites, crystals that light their surroundings, veins in the rock, most with an opening in the middle; at every other one water
   falls over a mouth. One runs in at one end and out at the other, or over the hill.
 * What would be a tree is a standing stone here and there, by the land (3 % in the wood, half of them in the gorge): it is as thick as the trunk would be and is run into just the same.
 * Snow on the mountain and the highland from about 100-130 m up.
@@ -16,13 +19,13 @@ way was cut into them: no roads, no lights, no pipes, loops or bridges. The runn
 ## The parts
 | File | What it does |
 |---|---|
-| `test/.../WildsBaker.kt` | Makes `resources/world/wilds.bin` (300 KB: a height every 8 m, the land, the waters, the caves). A tool: run its `main` only to change the landscapes. It takes every course's bare country (`TerrainBuilder.country`), lays them out, lets them flow into each other, eases what is too steep to run, digs the waters and looks for ridges a cave can go through. |
+| `test/.../WildsBaker.kt` | Makes `resources/world/wilds.bin` (300 KB: a height every 8 m, the land, the waters, the caves). A tool: run its `main` only to change the landscapes (with an older file as its second argument it only lays the volcano on that world: so 5.5.0's was made, and the other lands did not move by a hand's breadth). It takes every course's bare country (`TerrainBuilder.country`), lays them out, lets them flow into each other, eases what is too steep to run, digs the waters and looks for ridges a cave can go through. |
 | `world/Wilds.kt` | Reads it: `land`, `floor` (with the forest floor's bumps, which are 4.2.1's formula), `kind`, `shares`, `snow`, `pondAt`, `stoneAt`, `free`. `WildCave` builds a cave with the courses' own systems from a small spec when somebody comes near. |
 | `sim/Footing.kt` | The runner's side: a patch of 384 m round him, baked off the game's thread (`forest`), what is drawn and stood on (`groundHeight`); whether he is in a cave or on its hill, and the walls (`track`); which trees stand where at a cave (`stand`). |
 | `gl/WildsRenderer.kt` | Draws it with the forest floor's own shader (`Shaders.LIT_FS`, its `WILD` part): soils, rock where it is steep, snow, wet shores, the dark of a cave. The vaults and hills go through the same shader, so there is no seam. |
 
 ## The sights
-`world/Sights.kt` finds what is worth going to in the baked world itself (61 now): the 26 caves (13 with water falling over a mouth), the 15 waters, 9 summits and crests, 11 gorge floors
+`world/Sights.kt` finds what is worth going to in the baked world itself (65 now): the 29 caves (13 with water falling over a mouth), the 15 waters, the volcano's mouth (the orb leads up to the rim and a good part of the way round on it), 9 summits and crests, 11 gorge floors
 (the highest / lowest place within 208 m, 15 m over / under its surroundings). Bake other landscapes and the sights are the new ones. Two things use them (`sim/Sightseeing.kt`):
 * **Follow:** the orb flees from sight to sight (`SightTour`; `docs/follow-orb.md`, "Where it flees to").
 * **Black holes are portals** (`portalStops`, `stepPortal`): 3 s and 6 s after he runs in he is thrown to two sights at least 700 m away, in other lands where possible, none twice in a row;

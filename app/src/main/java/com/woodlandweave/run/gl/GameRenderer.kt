@@ -8,6 +8,7 @@ package com.woodlandweave.run.gl
 
 import com.woodlandweave.run.world.Wilds
 import com.woodlandweave.run.world.Horizon
+import com.woodlandweave.run.world.LavaField
 import com.woodlandweave.run.world.CourseCatalog
 import com.woodlandweave.run.gallery.Gallery
 import android.content.Context
@@ -26,6 +27,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
@@ -217,8 +219,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // The Race mode (0.1.0): the course's patches on the ground (start line, boost pads: alpha-blended, lying flat) and its lights and the
     // pod's engines (additive, fogged so the far edge lights sink into the mist).
     private val bRaceFlat = Sprites(160, { forestLightTex }, false, false, true)
+    /** A volcano's smoke: big soft clouds, alpha-blended. */
+    private val bSmoke = Sprites(96, { mistTex }, false, false)
     private val bRace = Sprites(2800, { forestLightTex }, true, true)
-    private val spriteBatches = arrayOf(bSnowGlow, bRaceFlat, bMist, bPollenCore, bForestLights, bPollenGlow, bRace, bOrbHalo, bHoleGlow, bWarpSpores)
+    private val spriteBatches = arrayOf(bSnowGlow, bRaceFlat, bSmoke, bMist, bPollenCore, bForestLights, bPollenGlow, bRace, bOrbHalo, bHoleGlow, bWarpSpores)
     // The key-light shadow map is re-rendered every SHADOW_EVERY-th frame (the light is fixed and the map snaps to whole texels, so a
     // one-frame-old map is still exactly consistent with itself); the first frame after it (re)appears is always rendered.
     private var shadowTick = 0
@@ -774,7 +778,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 // shader's own gate is uShadowOn. High with its shadows slider at zero keeps everything off, as before.
                 u1(p, "uShadowOn", if (feat.shadows) 0f else 1f); u1(p, "uShadowK", min(1f, pp.tune.shadows))
             }
-            u3(p, "uFog", fog); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar)
+            u3(p, "uFog", fog); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar); u1(p, "uBare", landShare[Wilds.VOLCANIC])
             u3(p, "uZenith", zenith); u3(p, "uSunGlow", sunGlow(0), sunGlow(1), sunGlow(2)); GL.glUniform4f(loc(p, "uAir"), air[0], air[1], air[2], air[3])
             GL.glUniform3fv(loc(p, "uRidge[0]"), 3, ridge, 0); GL.glUniform1i(loc(p, "uHorizon"), Light.HORIZON_UNIT)
             // Trees are culled beyond FOG_END + 8. They thin out only inside the fully fogged band: from the distance where the fog is
@@ -827,6 +831,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 bindMaps(floorTex, floorN, floorR); GL.glDisable(GL.GL_CULL_FACE)
                 wilds.drawSolid(cf, here)
             }
+            if (here.hot && !Gallery.active) { wilds.drawLava(cf, here); GL.glUseProgram(litProg) }
         }
         // The near trees first, all their kinds, with the program that has no discard; then those that may dissolve.
         fun trees(first: Int, kinds: IntArray, sway: Boolean, material: (Int) -> Unit) {
@@ -1981,7 +1986,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // ---- sprites ----
     private fun buildSprites(s: Simulation, e: GameEngine) {
         bForestLights.clear(); bPollenGlow.clear(); bPollenCore.clear(); bMist.clear(); bOrbHalo.clear(); bHoleGlow.clear(); bSnowGlow.clear()
-        bRace.clear(); bRaceFlat.clear()
+        bRace.clear(); bRaceFlat.clear(); bSmoke.clear()
         val t = s.elapsed
         if (s.mode.pod && !Gallery.active) { buildRace(s, e, t) }
         // (the element viewer builds only the sprites of the layers on show; outside it every layer is on)
@@ -1990,6 +1995,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (Gallery.shows("atmos")) { if (xmas) buildSnow(s, t) else if (Visuals.Pollen.ON) buildPollen(s, e, t) }
         if (xmas && Gallery.shows("trees")) buildXmasLights(s, t)
         if (Visuals.OrbHalo.ON && Gallery.shows("orbs")) buildOrbHalos(e)
+        if (onVolcano()) { val v = com.woodlandweave.run.world.Volcano; lavaAir(v.built.field.pools, v.shiftX(s.x), v.shiftZ(s.z), 150.0, caveHere, e.camera, t) }
         if (Visuals.Mist.ON && Gallery.shows("atmos")) buildMist(s, t)
         if (Visuals.BlackHole.GLOW && Gallery.shows("holes")) buildBlackHoleGlow(s, t)
         if (Visuals.GateRing.ON && Visuals.GateRing.GLOW && Gallery.shows("gates")) buildGateGlow(s, e, t)
@@ -2011,7 +2017,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             for (q in 1 until landShare.size) { val a = landShare[q] / open; if (a < .002f) continue; val o = Air.open(CourseCatalog.specs[q].look, k, tw); for (c in 0..2) { hz[c] += a * o.fog[c]; sk[c] += a * o.shade[c]; gr[c] += a * o.ground[c] } }
             // (Survive's red dark is its own everywhere)
             val w = open * (1f - red)
-            fog = Air.tint(fog, Air.deepen(hz, 2.6f), .11f * w); sky = Air.tint(sky, Air.deepen(sk, 1.6f), .24f * w); groundC = Air.tint(groundC, gr, .45f * w)
+            val ash = landShare[Wilds.VOLCANIC] * (1f - red)   // (smoke and soot hang over the volcano's land)
+            fog = Air.tint(fog, Air.deepen(hz, 2.6f), .11f * w * (1f - ash)); fog = Air.tint(fog, Palette.smog, .85f * ash); sky = Air.tint(sky, Palette.smog, .55f * ash); for (c in 0..2) { fog[c] *= 1f - .40f * ash; sky[c] *= 1f - .20f * ash }; if (ash > .003f) { val m = Air.tint(moonCol, Palette.smokeSun, .75f * ash); moonCol = FloatArray(3) { m[it] * (1f - .25f * ash) } };  sky = Air.tint(sky, Air.deepen(sk, 1.6f), .24f * w); groundC = Air.tint(groundC, gr, .45f * w)
             // out of the wood the shade is lighter: a slope in the shadow stays a slope
             hemi *= 1f + (.70f + .60f * snowHere) * w
         }
@@ -2106,10 +2113,47 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (hypot(f.x - s.x, f.z - s.z) > 170) continue
             for (k in 0 until 7) { val u = (k - 3) / 3.0 * f.half * .8; bRace.add(f.x - f.dz * u, f.y + 1.0 + .4 * sin(t * 2 + k), f.z + f.dx * u, 6.0, 3.4, Palette.spray, .13, 1.0) }
         }
+        w.lava?.let { lavaAir(it.pools, 0.0, 0.0, 1500.0, engine.rig.dark, e.camera, t) }
         // the orbs are drawn by drawFlowOrbsPass, their halos by buildOrbHalos; here the comet tail of light each leaves behind (orange while boosting)
         if (!e.ownOrbHidden) orbTail(s, s, Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1.0, 0, t)
         for (rv in s.rivals) if (hypot(rv.x - s.x, rv.z - s.z) < RIVAL_SEE) orbTail(s, rv, rivalColour(rv), if (rv.out) .3 else 1.0, rv.spec.slot, t)
     }
+
+    private fun onVolcano() = !onCourse && !Gallery.active && Footing.patch?.hot == true
+    /**
+     * The air of a volcano: smoke that rises out of the crater and the chasms, leans with the wind and thins out; sparks over the lava near by; and flakes of ash sinking round the eye.
+     */
+    private fun lavaAir(pools: List<DoubleArray>, sx: Double, sz: Double, seen: Double, under: Double, cam: CameraPose, t: Double) {
+        val few = if (pp.lite >= 2) .5 else 1.0
+        for ((k, p) in pools.withIndex()) {
+            val px = p[0] + sx; val pz = p[2] + sz; val d = hypot(px - cam.ex, pz - cam.ez); val big = p[3] > 70
+            if (!big && d > 420 || d > seen + p[3]) continue
+            // the smoke (a cloud lives 26 s in the crater's column, 11 s over a chasm); one that is right at the eye is let go: it would only cover the picture
+            val n = ((if (big) 40 else 6) * few).toInt(); val life = if (big) 26.0 else 11.0; val high = if (big) 330.0 else 62.0; val wide = if (big) 58.0 else 17.0
+            if (under < .5) for (i in 0 until n) {
+                val u = (t / life + i / n.toDouble() + hash(i, k, 911)) % 1.0; val a0 = hash(i, k, 912) * 2 * PI; val r0 = p[3] * .88 * sqrt(hash(i, k, 913)); val lean = u * u * high * .55
+                val x = px + cos(a0) * r0 * (1 - .4 * u) + lean * .8 + sin(t * .11 + i) * 6 * u; val y = p[1] + 8 + u * high; val z = pz + sin(a0) * r0 * (1 - .4 * u) + lean * .35
+                val size = wide * (.7 + 1.9 * u) * (.8 + .5 * hash(i, k, 914)); val near = hypot(hypot(x - cam.ex, z - cam.ez), y - cam.ey)
+                val a = (if (big) .92 else .55) * smoothRange(u, 0.0, .12) * (1 - smoothRange(u, .45, 1.0)) * smoothRange(near, size * .5, size * 1.3) * (1 - smoothRange(near, seen * .3, seen))
+                // (lit from below by the lava at its foot, soot further up)
+                val mist = (.42 * (1 - exp(-near / 520.0))).toFloat()
+                val warm = (1 - smoothRange(u, 0.0, .30)).toFloat(); val day = (.25f + .75f * dayLevel.toFloat()); for (c in 0..2) { val own = Palette.soot[c] * day + Palette.lavaGlow[c] * .42f * warm; smoke[c] = own + (fog[c] * .72f - own) * mist }
+                bSmoke.add(x, y, z, size, size, smoke, a)
+            }
+            // the sparks
+            if (d < p[3] + 150) for (i in 0 until (46 * few).toInt()) {
+                val u = (t * (.16 + .12 * hash(i, k, 921)) + hash(i, k, 922)) % 1.0; val a0 = hash(i, k, 923) * 2 * PI; val r0 = p[3] * sqrt(hash(i, k, 924)); val sway = sin(t * 1.3 + i * 1.7) * 2.2 * u
+                bRace.add(px + cos(a0) * r0 + sway, p[1] + .5 + u * (16 + 26 * hash(i, k, 925)), pz + sin(a0) * r0 + sway * .6, .34, .34, Palette.lavaGlow, (1 - u) * smoothRange(u, 0.0, .06) * .95)
+            }
+        }
+        // the ash
+        if (under < .4) { val box = 34.0; val range = box / 2; for (i in 0 until (70 * few).toInt()) {
+            val hx = hash(i, 9, 931); val hz = hash(i, 9, 932); val hy = hash(i, 9, 933); fun wrap(v: Double) = ((v % box) + box) % box
+            val x = cam.ex + wrap(hx * box - cam.ex) - range + sin(t * .5 + hy * 6.28) * .6; val z = cam.ez + wrap(hz * box - cam.ez) - range + cos(t * .43 + hx * 6.28) * .6; val y = cam.ey - 7 + wrap(hy * 16 * box / 16 - t * (.5 + .5 * hx) - cam.ey) / box * 16
+            val d2 = (x - cam.ex) * (x - cam.ex) + (z - cam.ez) * (z - cam.ez); bPollenCore.add(x, y, z, .05 + .05 * hz, .05 + .05 * hz, Palette.ash, .75 * min(1.0, d2 / 4) * (1 - d2 / (range * range)).coerceIn(0.0, 1.0))
+        } }
+    }
+    private val smoke = FloatArray(3)
 
     /** The comet tail of an orb: dots back along the way it came, longer with the speed. */
     private fun orbTail(s: Simulation, b: PodBody, col: FloatArray, dim: Double, slot: Int, t: Double) {
@@ -2384,7 +2428,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val haloDay = 1.0 - dayLevel * v.DAY_DIM     // the lights' halos stay visible by day
         val cols = forestLightColors
         for (light in forestLightsFor(s.mode, s.x, s.z)) {
-            val lx = light.x; val lz = light.z; val lg = groundHeight(lx, lz) + v.HEIGHT
+            val lx = light.x; val lz = light.z; if (onVolcano() && com.woodlandweave.run.world.Volcano.gap(lx, lz) < 30) continue   // (none over the lava)
+            val lg = groundHeight(lx, lz) + v.HEIGHT
             for (i in 0 until 5) {
                 val own = min(1.0, max(0.0, e.dieRef * 1.6 - i * .15))
                 // The stutter-out keeps its rhythm, but each beat eases on and off instead of cutting.
@@ -2659,6 +2704,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val d = v.DISTANCE_FIRST + i * v.DISTANCE_STEP
             val a = s.heading + sin(t * .05 + i * 2.1) * .5 + (if (i % 2 == 1) .35 else -.35)
             val mx = s.x - sin(a) * d; val mz = s.z - cos(a) * d
+            if (onVolcano() && com.woodlandweave.run.world.Volcano.gap(mx, mz) < 12) continue   // (over the lava lies smoke, not mist)
             if (!sheltered) bMist.add(mx, groundHeight(mx, mz) + v.LIFT + i * v.LIFT_STEP, mz, v.WIDTH_BASE + i * v.WIDTH_STEP, v.HEIGHT, Palette.moon, v.ALPHA)
         }
     }

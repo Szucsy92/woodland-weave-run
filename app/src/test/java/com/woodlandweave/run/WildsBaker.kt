@@ -9,8 +9,10 @@ package com.woodlandweave.run
 
 import com.woodlandweave.run.world.*
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlin.math.*
 
@@ -42,7 +44,7 @@ object WildsBaker {
         val lands = board.map { it.course }.distinct().associateWith { c ->
             val s = CourseCatalog.specs[c]
             val open = CourseSpec(s.id, s.name, s.line, s.closed, s.laps, s.half, s.knots, CountrySpec(s.country.relief, s.country.scale, s.country.crag, 0.0, s.country.shoulder, s.country.seed), s.look,
-                s.stretches, s.caves, s.kicks, s.jumps, s.ravines, s.loops, s.rolls, s.shoulders, s.lakes, s.lands, s.branches, s.pads, s.falls, s.bank, s.tags)
+                s.stretches, s.caves, s.kicks, s.jumps, s.ravines, s.loops, s.rolls, s.shoulders, s.lakes, s.lands, s.branches, s.pads, s.falls, s.lava, s.bank, s.tags)
             val r = LineBuilder.route(open); val m = r.main
             val cx = (m.x.min() + m.x.max()) / 2; val cz = (m.z.min() + m.z.max()) / 2; val n = 1024 + 1; val half = 512 * Terrain.STEP
             val t = Terrain(cx - half, cz - half, n, n); val h = TerrainBuilder.country(open, r, t)
@@ -99,9 +101,7 @@ if (!at.isNaN()) { if (q < 1.0) h[k] = mix(level - Wilds.WADE, max(h[k], level -
         ease(h, steep); soften(h); for (p in ponds.toList()) pond(p[0], p[1], p[2], p[3])
         for (p in ponds) p[2] = p[2] * 1.12 + 12
         // ---- the caves: straight through a ridge, from one open side to the other
-        class Site(val x: Double, val z: Double, val a: Double, val len: Double, val gain: Double)
-        fun y(x: Double, z: Double): Double { val u = x / CELL + N / 2; val v = z / CELL + N / 2; val i = floor(u).toInt(); val j = floor(v).toInt(); val fx = u - i; val fz = v - j
-            return mix(mix(h[w(j) * N + w(i)], h[w(j) * N + w(i + 1)], fx), mix(h[w(j + 1) * N + w(i)], h[w(j + 1) * N + w(i + 1)], fx), fz) }
+        fun y(x: Double, z: Double) = height(h, x, z)
         val sites = ArrayList<Site>()
         for (j in 0 until N step 5) for (i in 0 until N step 5) for (d in 0 until 12) for (len in doubleArrayOf(96.0, 128.0, 160.0)) {
             val x = (i - N / 2) * CELL; val z = (j - N / 2) * CELL; if (hypot(x, z) < 340) continue
@@ -116,7 +116,38 @@ if (!at.isNaN()) { if (q < 1.0) h[k] = mix(level - Wilds.WADE, max(h[k], level -
         val caves = ArrayList<Site>()
         for (s in sites.sortedByDescending { it.gain }) { if (caves.size >= Wilds.CAVES) break
             if (s.gain < 5 || caves.any { hypot(near(it.x - s.x), near(it.z - s.z)) < 430 }) continue; caves += s }
+        volcano(h, kind, caves)
         println("ponds ${ponds.size}  caves ${caves.size} of ${sites.size}: ${caves.map { "%.0f,%.0f gain %.1f".format(it.x, it.z, it.gain) }}")
+        return write(h, kind, ponds, caves)
+    }
+    private class Site(val x: Double, val z: Double, val a: Double, val len: Double, val gain: Double)
+    private fun height(h: DoubleArray, x: Double, z: Double): Double { val u = x / CELL + N / 2; val v = z / CELL + N / 2; val i = floor(u).toInt(); val j = floor(v).toInt(); val fx = u - i; val fz = v - j
+        return mix(mix(h[w(j) * N + w(i)], h[w(j) * N + w(i + 1)], fx), mix(h[w(j + 1) * N + w(i)], h[w(j + 1) * N + w(i + 1)], fx), fz) }
+    /**
+     * The volcano (5.5.0), laid on the finished land of the second dunes, and the caves in its flanks: nothing else of the world moves for it.
+     */
+    private fun volcano(h: DoubleArray, kind: ByteArray, caves: ArrayList<Site>) {
+        fun y(x: Double, z: Double) = height(h, x, z)
+        val third = SIZE / 3
+        for (k in kind.indices) if (kind[k].toInt() == Wilds.DUNES) { val x = (k % N - N / 2) * CELL; val z = (k / N - N / 2) * CELL; if (hypot(near(x - third), near(z - third)) < hypot(near(x + third), near(z))) kind[k] = Wilds.VOLCANIC.toByte() }
+        for (k in h.indices) { val x = (k % N - N / 2) * CELL; val z = (k / N - N / 2) * CELL; val d = hypot(x - Volcano.X, z - Volcano.Z); if (d > Volcano.FOOT + 90) continue
+            val a = atan2(z - Volcano.Z, x - Volcano.X); h[k] = mix(Volcano.BASE + (h[k] - Volcano.BASE) * .25, h[k], ramp(Volcano.FOOT - 170, Volcano.FOOT + 80, d)) + Volcano.cone(d, a) + Volcano.spur(x, z) + 7 * ring(x, z, 71, 14) * ramp(Volcano.RIM + 20, 200.0, d) * ramp(Volcano.FOOT, 300.0, d) }
+        val dug = ArrayList<Site>()
+        for (j in 0 until N step 2) for (i in 0 until N step 2) for (d in 0 until 12) for (len in doubleArrayOf(96.0, 128.0, 160.0)) {
+            val x = (i - N / 2) * CELL; val z = (j - N / 2) * CELL; val far = hypot(x - Volcano.X, z - Volcano.Z); if (far > Volcano.FOOT + 60 || far < 170) continue
+            val a = PI * d / 12; val dx = cos(a); val dz = sin(a); val e = len / 2; val y1 = y(x - dx * e, z - dz * e); val y2 = y(x + dx * e, z + dz * e); if (abs(y1 - y2) > len * .16) continue
+            val o1 = y(x - dx * (e + 34), z - dz * (e + 34)) - y1; val o2 = y(x + dx * (e + 34), z + dz * (e + 34)) - y2; if (o1 > 2.5 || o2 > 2.5 || o1 < -16 || o2 < -16) continue
+            var cover = 0.0; for (q in 1..5) { val t = q / 6.0; cover += min(26.0, y(x + dx * (t - .5) * len, z + dz * (t - .5) * len) - mix(y1, y2, t)) }; cover /= 5
+            // (and to both sides of it the hill is as high as its roof: none lies open along the slope)
+            if ((2..4).any { q -> val t = q / 6.0 - .5; val f = mix(y1, y2, t + .5) + 7.5; for (k in doubleArrayOf(-30.0, 30.0)) if (y(x + dx * t * len - dz * k, z + dz * t * len + dx * k) < f) return@any true; false }) continue
+            if (Volcano.course.any { hypot(it.first - x, it.second - z) < e + 62 } || caves.any { hypot(near(it.x - x), near(it.z - z)) < 330 }) continue
+            dug += Site(x, z, a, len, cover - abs(y1 - y2) * .2 + len * .02)
+        }
+        val own = ArrayList<Site>()
+        for (s in dug.sortedByDescending { it.gain }) { if (own.size >= Wilds.VOLCANO_CAVES) break; if (s.gain < 3 || own.any { hypot(it.x - s.x, it.z - s.z) < 230 }) continue; own += s }
+        println("the volcano's caves ${own.size} of ${dug.size}: ${own.map { "%.0f,%.0f gain %.1f len %.0f".format(it.x, it.z, it.gain, it.len) }}"); caves += own
+    }
+    private fun write(h: DoubleArray, kind: ByteArray, ponds: List<DoubleArray>, caves: List<Site>): ByteArray {
         // ---- written: the heights in centimetres (as differences: they pack well), the lands, the water, the caves
         val raw = ByteArrayOutputStream(); val o = DataOutputStream(GZIPOutputStream(raw))
         o.writeInt(N); for (j in 0 until N) { var p = 0; for (i in 0 until N) { val v = (h[j * N + i] * 50).roundToInt(); o.writeShort(v - p); p = v } }
@@ -125,6 +156,14 @@ if (!at.isNaN()) { if (q < 1.0) h[k] = mix(level - Wilds.WADE, max(h[k], level -
         o.writeInt(caves.size); for (c in caves) { o.writeFloat(c.x.toFloat()); o.writeFloat(c.z.toFloat()); o.writeFloat(c.a.toFloat()); o.writeFloat(c.len.toFloat()) }
         o.close(); println("height ${h.min()} .. ${h.max()}, ${raw.size()} bytes")
         return raw.toByteArray()
+    }
+    /** Lays the volcano on a world baked before there was one (that is how 5.5.0's was made: the seven lands are to the node those of 5.0.0). */
+    fun lay(old: ByteArray): ByteArray = DataInputStream(GZIPInputStream(old.inputStream())).use { d ->
+        require(d.readInt() == N); val h = DoubleArray(N * N); for (j in 0 until N) { var v = 0; for (i in 0 until N) { v += d.readShort(); h[j * N + i] = v / 50.0 } }
+        val kind = ByteArray(N * N); d.readFully(kind); require(kind.none { it.toInt() == Wilds.VOLCANIC }) { "it has its volcano already" }
+        val ponds = List(d.readInt()) { DoubleArray(4) { d.readFloat().toDouble() } }
+        val caves = ArrayList<Site>(); repeat(d.readInt()) { caves += Site(d.readFloat().toDouble(), d.readFloat().toDouble(), d.readFloat().toDouble(), d.readFloat().toDouble(), 0.0) }
+        volcano(h, kind, caves); write(h, kind, ponds, caves)
     }
     /** No slope over its own limit: half way between the land worn down to it and the land filled up to it. */
     private fun ease(h: DoubleArray, s: DoubleArray) {
@@ -135,5 +174,6 @@ if (!at.isNaN()) { if (q < 1.0) h[k] = mix(level - Wilds.WADE, max(h[k], level -
     }
     private fun soften(h: DoubleArray) { val a = h.copyOf(); for (j in 0 until N) for (i in 0 until N) { var v = 0.0; for (b in -1..1) for (c in -1..1) v += a[w(j + b) * N + w(i + c)] * (if (b == 0) 2 else 1) * (if (c == 0) 2 else 1); h[j * N + i] = v / 16 } }
 
-    @JvmStatic fun main(a: Array<String>) { File(a.getOrElse(0) { "app/src/main/resources/world/wilds.bin" }).writeBytes(bake()) }
+    /** With a second file: only the volcano is laid on the world in that one. */
+    @JvmStatic fun main(a: Array<String>) { File(a.getOrElse(0) { "app/src/main/resources/world/wilds.bin" }).writeBytes(if (a.size > 1) lay(File(a[1]).readBytes()) else bake()) }
 }

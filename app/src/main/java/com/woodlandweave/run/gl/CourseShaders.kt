@@ -42,14 +42,34 @@ void main() {
   gl_Position = uVP * vec4(vW, 1.0);
 }
 """
+    /**
+     * How much of the air between the eye and a place is a cave's dark one. Walked from the place towards the eye: as soon as the way comes out into the open (a mouth, an opening of the
+     * roof) all that is nearer counts as day, so a piece of cave behind an opening lies in the day's fog like everything round it and is no dark frame that floats in it.
+     */
+    private const val CAVE_AIR = """
+uniform highp vec3 uCam; uniform highp float uFogNear, uFogFar;
+float mistV(float r) { float f = smoothstep(uFogNear, uFogFar, r); return f * (0.55 + 0.45 * f); }
+float caveAir(vec3 w, float dark) {
+  float run = smoothstep(0.05, 0.75, dark); if (run < 0.004) return 0.0;
+  float r = distance(w, uCam), all = mistV(r); if (all < 0.004) return run;
+  float last = all, part = 0.0;
+  for (int i = 1; i <= 8; i++) {
+    float t = 1.0 - float(i) / 8.0, m = mistV(r * t); part += run * (last - m); last = m;
+    vec2 g = (mix(uCam.xz, w.xz, t) - uGrid.xy) / uGrid.z; ivec2 q = clamp(ivec2(g), ivec2(0), ivec2(uNodes) - 2); vec2 f = clamp(g - vec2(q), 0.0, 1.0);
+    float a = mix(mix(texelFetch(uLook, q, 0).a, texelFetch(uLook, q + ivec2(1, 0), 0).a, f.x), mix(texelFetch(uLook, q + ivec2(0, 1), 0).a, texelFetch(uLook, q + 1, 0).a, f.x), f.y);
+    run = min(run, smoothstep(0.05, 0.60, a + 0.10));
+  }
+  return part / all;
+}
+"""
     /** The wilds' ground for the same lit shader with its WILD part: what lies there comes along (WildPatch: the shares of two lands, snow, darkness). */
-    val WILD_VS = CHUNK_HEAD + """
-out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; out vec4 vWild;
+    val WILD_VS = CHUNK_HEAD + CAVE_AIR + """
+out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; out vec4 vWild; out float vCaveAir;
 void main() {
   ivec2 p = ivec2(iChunk.xy + aNode.xy * iChunk.z + 0.5); int d = int(iChunk.z);
   vN = normalize(vec3(hAt(p - ivec2(d, 0)) - hAt(p + ivec2(d, 0)), 2.0 * uGrid.z * iChunk.z, hAt(p - ivec2(0, d)) - hAt(p + ivec2(0, d))));
   vW = vec3(uGrid.x + float(p.x) * uGrid.z, hAt(p) - aNode.z * 4.0 * iChunk.z, uGrid.y + float(p.y) * uGrid.z);
-  vUv = vW.xz / 4.5; vLY = 0.0; vWild = texelFetch(uLook, clamp(p, ivec2(0), ivec2(uNodes) - 1), 0);
+  vUv = vW.xz / 4.5; vLY = 0.0; vWild = texelFetch(uLook, clamp(p, ivec2(0), ivec2(uNodes) - 1), 0); vCaveAir = caveAir(vW, vWild.a);
   gl_Position = uVP * vec4(vW, 1.0);
 }
 """
@@ -59,11 +79,14 @@ precision highp float; precision highp sampler2D;
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
 layout(location=2) in vec3 aData;
-uniform mat4 uVP; uniform vec3 uShift; uniform sampler2D uLook; uniform vec4 uGrid; uniform vec2 uNodes;
-out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; out vec4 vWild;
+uniform mat4 uVP; uniform vec3 uShift; uniform sampler2D uLook, uHeight; uniform highp float uHot; uniform vec4 uGrid; uniform vec2 uNodes;
+$CAVE_AIR
+out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; out vec4 vWild; out float vCaveAir;
 void main() {
   vW = aPos + uShift; vN = aNor; vUv = vW.xz / 4.5; vLY = 0.0;
   vWild = texelFetch(uLook, clamp(ivec2((vW.xz - uGrid.xy) / uGrid.z + 0.5), ivec2(0), ivec2(uNodes) - 1), 0); vWild.a = min(aData.z, vWild.a + 0.15);   // (what hangs near a mouth is no darker than the mouth)
+  if (uHot > 0.5) vWild.b *= exp(-max(vW.y - texelFetch(uHeight, clamp(ivec2((vW.xz - uGrid.xy) / uGrid.z + 0.5), ivec2(0), ivec2(uNodes) - 1), 0).r - 1.0, 0.0) / 9.0);   // (the lava warms the wall at its foot, not the roof)
+  vCaveAir = caveAir(vW, vWild.a);
   gl_Position = uVP * vec4(vW, 1.0);
 }
 """
@@ -71,12 +94,13 @@ void main() {
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
 layout(location=2) in vec3 aData;   // across the way (1 = its edge), along it (m), how dark
-uniform mat4 uVP;
+uniform mat4 uVP; uniform float uFire; uniform highp sampler2D uLook, uHeight; uniform vec4 uGrid; uniform vec2 uNodes;
 ${Light.HILL_VS}centroid out float vHill;
 centroid out vec3 vN; centroid out vec3 vW; centroid out vec4 vLook; centroid out float vAlong;
 void main() {
   vN = aNor; vW = aPos; vLook = vec4(aData.x, aData.z, 1.0 - smoothstep(0.55, 1.25, aData.x), 0.35); vAlong = aData.y;
   vHill = hillAt(aPos);
+  if (uFire > 0.5) { ivec2 q = clamp(ivec2((aPos.xz - uGrid.xy) / uGrid.z + 0.5), ivec2(0), ivec2(uNodes) - 1); vLook.w = texelFetch(uLook, q, 0).a * exp(-max(aPos.y - texelFetch(uHeight, q, 0).r - 4.0, 0.0) / 24.0); }   // (how warm it is over the ground there)
   gl_Position = uVP * vec4(aPos, 1.0);
 }
 """
@@ -125,7 +149,8 @@ uniform sampler2D uSoil, uRock;   // rg: the bumps' slope, b: how light
 uniform vec3 uCSoil, uCGrow, uCPath, uCRock, uCDark, uEdge;
 uniform vec4 uKind;               // x: 0 ground, 1 rock, 2 ribbon; y: the soil's scale (1/m), z: the snow line (m), w: how strata show
 uniform vec4 uLocalPos[4], uLocalColor[4];
-uniform float uLampSoft, uSnow, uPulse; uniform vec3 uCaveGlow, uVein;   // the light a cave has of itself: the crystals', the stone's
+uniform float uFire; uniform float uLampSoft, uSnow, uPulse;   // (uFire 1: there is lava here, and vLook.w says how near)
+ uniform vec3 uCaveGlow, uVein;   // the light a cave has of itself: the crystals', the stone's
 ${Light.SHADOW}${Light.HILL_FS}
 out vec4 o;
 float onWay(float lat) { return 1.0 - smoothstep(0.95, 1.12, abs(lat)); }
@@ -157,7 +182,7 @@ void main() {
     lum = l;
   }
   // ---- the soil: what grows on it, what is worn bare
-  float worn = vLook.z, damp = vLook.w;
+  float worn = vLook.z, damp = mix(vLook.w, 0.30, uFire), hot = uFire * vLook.w;
   vec3 s1 = texture(uSoil, vW.xz * uKind.y).rgb; vec3 s2 = texture(uSoil, vW.zx * uKind.y * 0.29 + 0.21).rgb;
   float sl = mix(s1.b, s2.b, 0.38);
   float grow = smoothstep(0.32, 0.72, big.b * 0.62 + s2.b * 0.42 + damp * 0.22 - worn * 0.62 - steep * 1.0 + 0.06);
@@ -170,7 +195,7 @@ void main() {
   // a deck's top is trodden too
   if (uKind.x > 0.5 && uKind.x < 1.5) albedo = mix(albedo, uCPath * (0.5 + 0.9 * sl), worn * step(0.6, g.y) * 0.75);
   // ---- snow
-  float cold = max(smoothstep(uKind.z - 26.0, uKind.z + 16.0, vW.y + (big.b - 0.5) * 60.0), uSnow) * smoothstep(0.52, 0.74, n.y + (sl - 0.5) * 0.35) * (1.0 - 0.72 * worn) * (1.0 - vLook.y);
+  float cold = max(smoothstep(uKind.z - 26.0, uKind.z + 16.0, vW.y + (big.b - 0.5) * 60.0), uSnow * (1.0 - 0.72 * uFire)) * (1.0 - smoothstep(0.10, 0.45, uFire * vLook.w)) * smoothstep(0.52, 0.74, n.y + (sl - 0.5) * 0.35) * (1.0 - 0.72 * worn) * (1.0 - vLook.y);
   if (uWater.z > 0.0 && distance(vW.xz, uWater.xy) < uWater.z) cold *= smoothstep(-0.2, 0.8, vW.y - uWater.w);   // (none lies under water)
   albedo = mix(albedo, vec3(0.50, 0.56, 0.66), cold); gloss = mix(gloss, 0.12, cold);
   vec3 glowing = vec3(0.0);
@@ -192,8 +217,14 @@ void main() {
   if (nl > 0.0 && sh > 0.0 && dist < 70.0 && hill < 0.99) sh *= mix(shadowAt(vW, g), HILL_LEFT, hill); else sh *= mix(1.0, HILL_LEFT, hill);
 #endif
   vec3 amb = mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * mix(open * 0.86, 0.05, dark) + (uCaveGlow * (0.80 + 0.20 * n.y) + uSky * 0.02) * dark;
+  amb += uFire * (uSky + uFog + vec3(0.10, 0.05, 0.02)) * uHemi * 0.55 * open * (1.0 - dark);   // smoke in the air throws the day back into the shade
   amb += (uSky + uFog) * uHemi * (0.55 * dark * (1.0 - dark)) * (0.65 + 0.35 * n.y);   // the day falls in at a mouth, at an opening of the roof
   vec3 col = albedo * (amb + uMoon * nl * sh * 0.42);
+  if (hot > 0.01) {   // the light of the lava on the rock, breathing; and at its very edge the rock itself is red-hot
+    float breath = 0.84 + 0.16 * sin(uTime * 1.7 + big.b * 9.0 + vW.x * 0.05);
+    col += albedo * vec3(3.4, 0.86, 0.16) * (hot * hot * breath) * (0.55 + 0.45 * max(0.35 - n.y * 0.35 + abs(n.x + n.z) * 0.4, 0.0) + 0.35);
+    float ember = smoothstep(0.80, 0.99, hot + (lum + sl - 1.0) * 0.16); glowing += vec3(1.5, 0.26, 0.03) * ember * breath * (0.35 + 0.65 * smoothstep(0.45, 0.62, 1.0 - sl));
+  }
   // the lamp the orb carries, and the glows near it
   vec3 tl = uLampPos - vW; float d = length(tl);
   float reach = mix(27.0, 46.0, dark);
@@ -300,6 +331,36 @@ void main() {
   // The depth itself is in what lies under it (wetWay): the surface is only its shine, clear when looked into, a mirror when looked along; its edge runs out thin
   float thin = smoothstep(0.0, 0.9 + dist * 0.012, deep);
   o = show(air(col, vW + vec3(0.0, 0.2, 0.0)), clamp((0.14 + fr * 0.88) * thin + shore, 0.0, 0.96));
+}
+"""
+    /** Lava: vD = across (-1..1), metres along it, LavaKind (0 a pool, 1 a flow). Dark plates of crust adrift on the glow; in a pool bubbles rise and burst. */
+    val LAVA_FS = """#version 300 es
+precision highp float; precision highp sampler2D;
+in vec3 vW; in vec3 vD; in vec3 vN; in float vDark;
+$COMMON
+uniform sampler2D uRock; uniform float uShine;
+out vec4 o;
+vec2 dice(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+void main() {
+  float dist = distance(vW, uCam); float flow = step(0.5, vD.z); float t = uTime;
+  vec2 p = flow > 0.5 ? vec2(vD.x * 3.2, vD.y - t * (4.2 - 1.6 * vD.x * vD.x)) : vW.xz + vec2(sin(t * 0.05 + vW.z * 0.03), cos(t * 0.043 + vW.x * 0.03)) * 2.6;
+  vec2 q = flow > 0.5 ? p * vec2(0.055, 0.020) : p * 0.017;
+  float a = texture(uRock, q + vec2(t * 0.0030, 0.0) * (1.0 - flow)).b, b = texture(uRock, q.yx * 2.7 + vec2(0.31, t * 0.0050 * (1.0 - flow))).b, c = texture(uRock, q * 6.1 + 0.17).b;
+  float seam = abs(a * 0.62 + b * 0.38 - 0.5) + (c - 0.5) * 0.10;           // where the plates part
+  float fine = fwidth(seam) * 0.7;
+  float open = 1.0 - smoothstep(0.004, 0.050 + fine, seam); float glow = 1.0 - smoothstep(0.01, 0.20, seam);
+  float heat = 0.10 + 0.24 * glow + 0.56 * open + 0.30 * (texture(uRock, q * 0.31 + 0.6).b - 0.5);
+  if (flow > 0.5) { float mid = 1.0 - vD.x * vD.x; heat = mix(0.18, heat + 0.30, smoothstep(0.0, 0.55, mid)) + 0.25 * smoothstep(0.55, 0.2, abs(vN.y)); }   // (it cools at its banks; where it falls it is torn open)
+  else if (dist < 190.0) {
+    vec2 g = vW.xz / 6.5; vec2 id = floor(g); vec2 r = dice(id); float life = fract(t * (0.16 + 0.12 * r.x) + r.y);
+    float d = length(g - id - 0.3 - 0.4 * r.yx) * 6.5; float size = 0.35 + 1.5 * life * r.x;
+    float dome = (1.0 - smoothstep(size - 0.35, size, d)) * step(life, 0.82); float ring = exp(-pow((d - 0.6 - (life - 0.82) * 14.0) * 1.6, 2.0)) * step(0.82, life) * (1.0 - life) * 5.5;
+    heat += (dome * (0.20 + 0.55 * smoothstep(0.55, 0.82, life)) + ring * 0.5) * step(0.45, r.y + r.x * 0.5) * (1.0 - smoothstep(110.0, 190.0, dist));
+  }
+  heat = clamp(heat * (0.94 + 0.06 * sin(t * 1.3 + a * 20.0)), 0.0, 1.35);
+  vec3 col = mix(vec3(0.035, 0.012, 0.009), vec3(0.85, 0.075, 0.008), smoothstep(0.10, 0.45, heat)); col = mix(col, vec3(2.3, 0.50, 0.045), smoothstep(0.40, 0.80, heat)); col = mix(col, vec3(3.9, 1.75, 0.28), smoothstep(0.78, 1.25, heat));
+  vec3 seen = air(col, vW, vDark);
+  o = show(mix(seen, col, uShine * exp(-dist * 0.004)), 1.0);   // (it shines through its own smoke)
 }
 """
     /** Falling water: vD = across (-1..1), metres fallen, 0. */
