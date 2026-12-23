@@ -51,12 +51,14 @@ class SightsTest {
     /** Whole runs in the wilds, a runner who steers after the orb (he goes through the trunks: only the orb is on trial). */
     @Test fun theFollowOrbLeadsHimToSights() {
         var led = 0
+        // (the game's clock runs far quicker here than the thread that bakes the ground: it is waited for, or every run would be another one)
+        val ground = Footing::class.java.getDeclaredField("coming").also { it.isAccessible = true }
         for (run in 0 until 8) {
             Footing.none(); val s = Simulation(); s.reset(if (run % 2 == 0) Difficulty.NORMAL else Difficulty.HARD, GameMode.FOLLOW, Phase.MENU); beginRun(s)
             s.foPhase = run * .71 + .2; s.foPlan = run % FOLLOW_PLANS
             var kx = Int.MIN_VALUE; var kz = 0; var lv = -1; var steer = 0.0; var behind = 0; val dt = 1.0 / 60
             for (i in 0 until 60 * 200) {
-                Footing.forest(s.x, s.z); val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
+                Footing.forest(s.x, s.z); (ground.get(Footing) as java.util.concurrent.Future<*>?)?.get(); val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
                 if (cx != kx || cz != kz || lv != Footing.level) { kx = cx; kz = cz; lv = Footing.level; s.trees = Footing.stand(treesAround(cx, cz, levelOf(s.difficulty).treeGap)).round }
                 s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0
                 val b = wrap(atan2(-(s.fox - s.x), -(s.foz - s.z)) - s.heading)

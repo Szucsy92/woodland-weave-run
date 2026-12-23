@@ -19,6 +19,7 @@ uniform vec2 uNodes;                 // how many nodes there are
 float hAt(ivec2 p) { return texelFetch(uHeight, clamp(p, ivec2(0), ivec2(uNodes) - 1), 0).r; }
 """
     val TERRAIN_VS = CHUNK_HEAD + """
+${Light.HILL_VS}centroid out float vHill;
 centroid out vec3 vN; centroid out vec3 vW; centroid out vec4 vLook; centroid out float vAlong;
 void main() {
   ivec2 p = ivec2(iChunk.xy + aNode.xy * iChunk.z + 0.5); int d = int(iChunk.z);
@@ -26,6 +27,7 @@ void main() {
   vN = normalize(vec3(hAt(p - ivec2(d, 0)) - hAt(p + ivec2(d, 0)), 2.0 * uGrid.z * iChunk.z, hAt(p - ivec2(0, d)) - hAt(p + ivec2(0, d))));
   vW = vec3(uGrid.x + float(p.x) * uGrid.z, h - aNode.z * 4.0 * iChunk.z, uGrid.y + float(p.y) * uGrid.z);
   vLook = texelFetch(uLook, clamp(p, ivec2(0), ivec2(uNodes) - 1), 0); vLook.x *= 2.0; vAlong = 0.0;
+  vHill = hillAt(vec3(vW.x, h, vW.z));
   gl_Position = uVP * vec4(vW, 1.0);
 }
 """
@@ -70,9 +72,11 @@ layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
 layout(location=2) in vec3 aData;   // across the way (1 = its edge), along it (m), how dark
 uniform mat4 uVP;
+${Light.HILL_VS}centroid out float vHill;
 centroid out vec3 vN; centroid out vec3 vW; centroid out vec4 vLook; centroid out float vAlong;
 void main() {
   vN = aNor; vW = aPos; vLook = vec4(aData.x, aData.z, 1.0 - smoothstep(0.55, 1.25, aData.x), 0.35); vAlong = aData.y;
+  vHill = hillAt(aPos);
   gl_Position = uVP * vec4(aPos, 1.0);
 }
 """
@@ -110,14 +114,14 @@ vec4 show(vec3 col, float a) { return vec4(uEncode > 0.5 ? linearToSrgb(clamp(co
     fun groundFs(defines: String) = """#version 300 es
 precision highp float; precision highp sampler2D; precision highp sampler2DShadow;
 $defines
-centroid in vec3 vN; centroid in vec3 vW; centroid in vec4 vLook; centroid in float vAlong;
+centroid in vec3 vN; centroid in vec3 vW; centroid in vec4 vLook; centroid in float vAlong; centroid in float vHill;
 $COMMON
 uniform sampler2D uSoil, uRock;   // rg: the bumps' slope, b: how light
 uniform vec3 uCSoil, uCGrow, uCPath, uCRock, uCDark, uEdge;
 uniform vec4 uKind;               // x: 0 ground, 1 rock, 2 ribbon; y: the soil's scale (1/m), z: the snow line (m), w: how strata show
 uniform vec4 uLocalPos[4], uLocalColor[4];
 uniform float uLampSoft, uSnow, uPulse; uniform vec3 uCaveGlow, uVein;   // the light a cave has of itself: the crystals', the stone's
-${Light.SHADOW}
+${Light.SHADOW}${Light.HILL_FS}
 out vec4 o;
 float onWay(float lat) { return 1.0 - smoothstep(0.95, 1.12, abs(lat)); }
 void main() {
@@ -178,9 +182,9 @@ void main() {
   float dark = vLook.y;
   float open = clamp(1.12 - damp * 0.55, 0.45, 1.05);
   vec3 L = uMoonDir; float nl = max(dot(n, L), 0.0);
-  float sh = 1.0 - smoothstep(0.02, 0.55, dark);
+  float sh = 1.0 - smoothstep(0.02, 0.55, dark); float hill = inHill(vHill) * (1.0 - smoothstep(0.01, 0.10, dark));   // (under a roof the rock's own shadow says it)
 #ifdef Q_SHADOW
-  if (nl > 0.0 && sh > 0.0 && dist < 70.0) sh *= shadowAt(vW, g);
+  if (nl > 0.0 && sh > 0.0 && dist < 70.0 && hill < 0.99) sh *= mix(shadowAt(vW, g), HILL_LEFT, hill); else sh *= mix(1.0, HILL_LEFT, hill);
 #endif
   vec3 amb = mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * mix(open * 0.86, 0.10, dark) + (uCaveGlow * (0.80 + 0.20 * n.y) + uSky * 0.05) * dark;
   vec3 col = albedo * (amb + uMoon * nl * sh * 0.42);
@@ -384,22 +388,23 @@ layout(location=3) in vec4 iB;
 layout(location=4) in vec4 iC;
 layout(location=5) in vec2 iT;       // the trunk's girth against the crown's, its shade
 uniform mat4 uVP; uniform vec3 uCam; uniform vec4 uRange;
+${Light.HILL_VS}out float vHill;
 out vec3 vN; out vec3 vW; out vec2 vC;
 void main() {
   vec3 p = aPos.xyz; if (aPos.w < 0.5) p.xz *= iT.x;
   vW = vec3(dot(iA, vec4(p, 1.0)), dot(iB, vec4(p, 1.0)), dot(iC, vec4(p, 1.0)));
   vec3 ax = vec3(iA.x, iB.x, iC.x), ay = vec3(iA.y, iB.y, iC.y), az = vec3(iA.z, iB.z, iC.z);
   vN = ax * aNor.x / dot(ax, ax) + ay * aNor.y / dot(ay, ay) + az * aNor.z / dot(az, az);
-  vC = vec2(aPos.w, iT.y);
+  vC = vec2(aPos.w, iT.y); vHill = hillAt(vW);
   float d = distance(uCam, vec3(iA.w, iB.w, iC.w));
   gl_Position = d < uRange.x - 24.0 || d > uRange.w + 24.0 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(vW, 1.0);
 }
 """
     val FAR_TREE_FS = """#version 300 es
 precision highp float;
-in vec3 vN; in vec3 vW; in vec2 vC;
+in vec3 vN; in vec3 vW; in vec2 vC; in float vHill;
 $COMMON
-uniform vec3 uCrown, uTrunk, uLeafCol; uniform float uSnow; uniform float uSnowLine; uniform vec4 uRange;   // it comes in from x to y, it goes out from z to w (m)
+${Light.HILL_FS}uniform vec3 uCrown, uTrunk, uLeafCol; uniform float uSnow; uniform float uSnowLine; uniform vec4 uRange;   // it comes in from x to y, it goes out from z to w (m)
 out vec4 o;
 void main() {
   // (the same dots, the same distance and the same curve as the whole trees': Shaders.LIT_FS)
@@ -408,13 +413,13 @@ void main() {
   if (1.0 - smoothstep(uRange.z, uRange.w, dist) <= dots) discard;
   vec3 v = (uCam - vW) / max(dist, 1e-3); vec3 n = normalize(vN); vec3 L = uMoonDir; float knl = dot(n, L);
   float up = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine, vW.y) * 0.75) * smoothstep(0.12, 0.55, n.y);
-  vec3 col;
+  vec3 col; float sun = 1.0 - (1.0 - HILL_LEAF) * inHill(vHill);
   if (vC.x > 0.5) {
     vec3 albedo = mix(uCrown, vec3(0.88, 0.93, 1.0), up * 0.92);
     float wrapD = clamp((knl + 0.45) / 1.45, 0.0, 1.0), back = pow(clamp(dot(-v, L), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0);
     float dap = mix(0.60, 1.30, smoothstep(-0.55, 0.65, sin(vW.x * 0.9 + sin(vW.z * 0.7) * 1.6) * sin(vW.z * 0.8 + sin(vW.x * 0.6) * 1.4))) * 0.7 + 0.3;
-    col = albedo / 3.14159 * mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi + (albedo + uLeafCol) / 3.14159 * uMoon * dap * (wrapD * 0.9 + back * 1.6);
-  } else col = uTrunk * (mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * 0.45 + uMoon * clamp((knl + 0.2) / 1.2, 0.0, 1.0) * 0.32);
+    col = albedo / 3.14159 * mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi + (albedo + uLeafCol) / 3.14159 * uMoon * dap * sun * (wrapD * 0.9 + back * 1.6);
+  } else col = uTrunk * (mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * 0.45 + uMoon * sun * clamp((knl + 0.2) / 1.2, 0.0, 1.0) * 0.32);
   o = show(air(col, vW), 1.0);
 }
 """

@@ -73,6 +73,7 @@ layout(location=6) in vec4 iD;
 uniform mat4 uVP;
 out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; flat out float vStand;   // (vStand: how far off the tree itself stands)
 uniform vec3 uCam;
+${Light.HILL_VS}out float vHill;
 $WIND_FN
 void main() {
   mat4 m = mat4(iA, iB, iC, iD);
@@ -80,7 +81,7 @@ void main() {
   vec4 w = placeVertex(m, aPos);
   vec3 s2 = vec3(dot(m[0].xyz, m[0].xyz), dot(m[1].xyz, m[1].xyz), dot(m[2].xyz, m[2].xyz));
   vN = mat3(m) * (aNor / max(s2, vec3(1e-6)));
-  vW = w.xyz; vUv = aUv; vStand = distance(m[3].xz, uCam.xz);
+  vW = w.xyz; vUv = aUv; vStand = distance(m[3].xz, uCam.xz); vHill = hillAt(vW);
   gl_Position = uVP * w;
 }
 """
@@ -112,6 +113,9 @@ uniform vec4 uLeaf;   // what the light finds in the leaves (rgb), and how much 
 // A tree goes over from its whole shape to the one with fewer faces (5.2.2): between uSwap.x and .y metres both are drawn, and each fills exactly the dots the other leaves. z: 1 the whole one, -1 the other.
 flat in float vStand; uniform vec3 uSwap;
 #endif
+#ifdef HILL
+in float vHill;
+${Light.HILL_FS}#endif
 uniform vec2 uTreeFade;   // radial distances: trees are fully solid up to x and fully dissolved at y
 
 uniform sampler2D uTex, uNorm, uRoughTex;
@@ -429,8 +433,13 @@ void main() {
   // Canopy blobs overlap by design, so they sample the shadow map from a point well above their own surface (outside
   // their own blob): they then only see shadows cast by other crowns and trunks, never self-shadow acne.
   // Foliage takes no map shadow: the crowns are the canopy top and stay in the light (saves the shadow lookups on the most overdrawn surface).
-  if (uMode == 5) sh = 1.0;
-  else sh = shadowAt(vW, n);
+#ifdef HILL
+  float hill = inHill(vHill);
+#else
+  const float hill = 0.0, HILL_LEAF = 1.0;
+#endif
+  if (uMode == 5) sh = 1.0 - (1.0 - HILL_LEAF) * hill;
+  else sh = hill < 0.99 ? mix(shadowAt(vW, n), HILL_LEAF, hill) : HILL_LEAF;
   shSolid = sh;
 #endif
 #ifdef WILD

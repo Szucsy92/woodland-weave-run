@@ -8,6 +8,7 @@ package com.woodlandweave.run.gl
 import android.content.Context
 import android.opengl.GLES30 as GL
 import com.woodlandweave.run.world.CourseWorld
+import com.woodlandweave.run.world.HillShade
 import com.woodlandweave.run.world.LakeSpec
 import com.woodlandweave.run.world.MeshMaker
 import com.woodlandweave.run.world.Noise
@@ -138,7 +139,7 @@ class CourseRenderer(private val context: Context) {
 
     /** A new GL context: everything of the old one is gone. */
     fun create() {
-        ground = null; solid = null; viewers.clear(); soils.clear(); rockTex = 0; shown = null; heightTex = 0; lookTex = 0; world = null
+        ground = null; solid = null; viewers.clear(); soils.clear(); rockTex = 0; shown = null; heightTex = 0; lookTex = 0; world = null; hillTex = 0
         parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); water = null; groves = emptyList(); treeVao.fill(0); maskTex = 0
         skyP = Prog(GlUtil.program(CourseShaders.SKY_VS, CourseShaders.SKY_FS))
         waterP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.WATER_FS)); fallP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.FALL_FS))
@@ -262,6 +263,29 @@ class CourseRenderer(private val context: Context) {
         p.v3("uZenith", f.zenith); p.v4("uAir", f.air[0], f.air[1], f.air[2], f.air[3]); GL.glUniform3fv(p.loc("uRidge[0]"), 3, f.ridge, 0); p.i("uHorizon", Light.HORIZON_UNIT)
         val l = w?.lake; if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
     }
+    // ---- the hills' shadow (world/HillShade.kt) ----
+    private val hills = HillShade(); private var hillTex = 0; private var hillVersion = -1; private val hillAt = FloatArray(4); private var hillMid = 0f; private var hillK = 0f
+    /** Once a frame, before anything of the course [w] is drawn: the shade of the light that comes from [sun], [k] of it. */
+    fun shadeOfHills(w: CourseWorld, sun: FloatArray, k: Float, dt: Double) {
+        if (k <= 0f) { hillK = 0f; return }
+        hills.follow(w, sun, dt); val h = hills.heights
+        if (h == null || hills.world !== w) { hillK = 0f; return }
+        if (hillVersion != hills.version || hillTex == 0) {
+            hillVersion = hills.version; val t = w.terrain; hillMid = ((t.low + t.high) / 2).toFloat()
+            val b = GlUtil.floatBuffer(h.size); for (v in h) b.put(v - hillMid); b.position(0)
+            GL.glActiveTexture(GL.GL_TEXTURE0 + Light.HILL_UNIT); if (hillTex != 0) GL.glDeleteTextures(1, intArrayOf(hillTex), 0)
+            val id = IntArray(1); GL.glGenTextures(1, id, 0); hillTex = id[0]; GL.glBindTexture(GL.GL_TEXTURE_2D, hillTex); GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4)
+            GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_R16F, t.nx, t.nz, 0, GL.GL_RED, GL.GL_FLOAT, b); nearest()
+            GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR); GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR); GL.glActiveTexture(GL.GL_TEXTURE0)
+            val e = Terrain.STEP; hillAt[0] = (t.x0 - e / 2).toFloat(); hillAt[1] = (t.z0 - e / 2).toFloat(); hillAt[2] = (1 / (t.nx * e)).toFloat(); hillAt[3] = (1 / (t.nz * e)).toFloat()
+        }
+        hillK = k * hills.strength
+    }
+    /** The uniforms of Light.HILL_VS and HILL_FS ([on] false: no hill shades it). */
+    fun hill(at: Int, sampler: Int, k: Int, on: Boolean = true) {
+        GL.glUniform1i(sampler, Light.HILL_UNIT); GL.glUniform2f(k, hillMid, if (on) hillK else 0f)
+        if (on && hillK > 0f) { GL.glUniform4f(at, hillAt[0], hillAt[1], hillAt[2], hillAt[3]); GL.glActiveTexture(GL.GL_TEXTURE0 + Light.HILL_UNIT); GL.glBindTexture(GL.GL_TEXTURE_2D, hillTex); GL.glActiveTexture(GL.GL_TEXTURE0) }
+    }
     internal fun tex(unit: Int, id: Int) { GL.glActiveTexture(GL.GL_TEXTURE0 + unit); GL.glBindTexture(GL.GL_TEXTURE_2D, id) }
     internal fun grid(p: Prog, t: Terrain) { p.i("uHeight", HEIGHT_UNIT); p.i("uLook", LOOK_UNIT); p.v4("uGrid", t.x0.toFloat(), t.z0.toFloat(), Terrain.STEP.toFloat(), 0f); p.v2("uNodes", t.nx.toFloat(), t.nz.toFloat()); tex(HEIGHT_UNIT, heightTex); tex(LOOK_UNIT, lookTex) }
 
@@ -311,7 +335,7 @@ class CourseRenderer(private val context: Context) {
         for (pass in 0..1) {
             val p = (if (pass == 0) solid else ground) ?: continue
             use(p, f, w)
-            p.i("uSoil", 0); p.i("uRock", 1); p.i("uShadow0", 5)
+            p.i("uSoil", 0); p.i("uRock", 1); p.i("uShadow0", 5); hill(p.loc("uHillAt"), p.loc("uHill"), p.loc("uHillK"))
             p.v3("uCSoil", cSoil); p.v3("uCGrow", cGrow); p.v3("uCPath", cPath); p.v3("uCRock", cRock); p.v3("uCDark", cDark); p.v3("uEdge", Palette.raceEdge)
             p.f("uPulse", f.pulse)
             p.v3("uVein", crystal); p.v3("uCaveGlow", FloatArray(3) { .15f + .17f * crystal[it] + .10f * cRock[it] })
@@ -339,7 +363,7 @@ class CourseRenderer(private val context: Context) {
 
     private fun farTrees(f: CourseFrame, w: CourseWorld) {
         if (treeVao[0] == 0) return
-        use(treeP, f, w); treeP.v3("uCrown", crown); treeP.v3("uLeafCol", leaf); treeP.v3("uTrunk", FloatArray(3) { Palette.trunk[it] * .30f }); treeP.f("uSnowLine", w.spec.look.snow.toFloat())
+        use(treeP, f, w); treeP.v3("uCrown", crown); treeP.v3("uLeafCol", leaf); treeP.v3("uTrunk", FloatArray(3) { Palette.trunk[it] * .30f }); treeP.f("uSnowLine", w.spec.look.snow.toFloat()); hill(treeP.loc("uHillAt"), treeP.loc("uHill"), treeP.loc("uHillK"))
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, treeBuf[12])
         val half = min(f.treeNear + 9f + TREE_LEVEL * f.detail, f.treeFar * .8f)
         for (level in 0..1) {

@@ -18,6 +18,11 @@ paling downwards as fog lies in valleys. The same function paints the background
 `world/Horizon.kt` works out how high the land stands all round (384 directions, a few milliseconds on its own thread, again every 12 m) and goes over softly to each new one; a jump (a portal, a new run) shows its
 own at once. On the GPU it is one small texture. No land beyond the fog is ever drawn.
 
+## The hills' shadow (the Racer, 5.4.0)
+`world/HillShade.kt` walks the course's grid once from the sun's side: at every node the height the shadow of the land stands at. `Light.HILL_VS` reads it at a vertex (metres under the shade's top), `Light.HILL_FS`
+turns it into 0..1; `HILL_LEFT` (.13) of the key light is left on the ground in it, `HILL_LEAF` (.50) on trees, so nothing turns black. In it the shadow map is not asked: no shadow lies on a shadow.
+Under a roof (the ground's darkness) the rock's own shadow says it, as ever.
+
 ## Colours
 `gl/Air.kt` makes the colours of an hour over a land. The Racer's courses stand wholly in their own; the wilds keep the wood's fog and lean a little towards the land's horizon the farther they are from the wood
 (`GameRenderer.landAir`), and the shade out there is lighter, most of all on snow and at dusk.

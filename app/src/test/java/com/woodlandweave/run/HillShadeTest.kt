@@ -1,0 +1,50 @@
+/*
+ * Woodland Weave Run - HillShadeTest.kt (unit test)
+ * Tests: the hills' shadow (world/HillShade.kt): as long as the sun is low, away from the sun, whichever way that is, and none on open ground.
+ */
+package com.woodlandweave.run
+
+import com.woodlandweave.run.world.CourseCatalog
+import com.woodlandweave.run.world.CourseWorld
+import com.woodlandweave.run.world.HillShade
+import com.woodlandweave.run.world.Terrain
+import com.woodlandweave.run.world.TerrainPatch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.tan
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HillShadeTest {
+    private fun sun(compass: Double, high: Double) = floatArrayOf((sin(compass) * cos(high)).toFloat(), sin(high).toFloat(), (cos(compass) * cos(high)).toFloat())
+    private fun deep(t: Terrain, s: FloatArray, x: Double, z: Double): Double { val i = Math.rint((x - t.x0) / Terrain.STEP).toInt(); val j = Math.rint((z - t.z0) / Terrain.STEP).toInt(); return s[j * t.nx + i] - t.h[j * t.nx + i].toDouble() }
+
+    @Test fun openGroundHasNone() {
+        val t = TerrainPatch.bake(0.0, 0.0, 4) { x, z -> 3 * sin(x / 60) + 2 * cos(z / 50) }
+        for (c in 0 until 12) { val s = HillShade.bake(t, null, sun(c * PI / 6, .35)); for (i in s.indices) assertTrue(s[i] < t.h[i]) }
+    }
+
+    /** A round hill 20 m high: behind it, seen from the sun, its shadow ends where the sun looks over it; before and beside it there is none. */
+    @Test fun aHillsShadowIsAsLongAsTheSunIsLow() {
+        val t = TerrainPatch.bake(0.0, 0.0, 6) { x, z -> if (hypot(x, z) < 12) 20.0 else 0.0 }
+        for (c in 0 until 16) for (high in doubleArrayOf(.25, .4)) {
+            val a = c * PI / 8 + .1; val s = HillShade.bake(t, null, sun(a, high)); val long = 11 + 20 / tan(high)
+            assertTrue("$c $high in", deep(t, s, -sin(a) * long * .85, -cos(a) * long * .85) > 0)
+            assertTrue("$c $high out", deep(t, s, -sin(a) * long * 1.12, -cos(a) * long * 1.12) < 0)
+            assertTrue("$c $high before", deep(t, s, sin(a) * 30, cos(a) * 30) < 0)
+            assertTrue("$c $high beside", deep(t, s, cos(a) * 24, -sin(a) * 24) < 0)
+            // (how high the shade stands: a tree at the hill's foot has its crown in the light when it looks out over it)
+            assertEquals(20 - 18 * tan(high), deep(t, s, -sin(a) * 29, -cos(a) * 29), 2.0)
+        }
+    }
+
+    /** On a real course at the hour it comes with: some of the way lies in the shade, most of it in the light, and it is quickly made. */
+    @Test fun theForestCourseAtItsOwnHour() {
+        val w = CourseWorld(0, CourseCatalog.specs[0]); val t = w.terrain; val s = HillShade.bake(w, floatArrayOf(.4508f, .3527f, -.8200f)); var way = 0; var shade = 0
+        for (i in s.indices) if ((t.look[i * 4].toInt() and 255) < 120 && (t.look[i * 4 + 1].toInt() and 255) < 20) { way++; if (s[i] > t.h[i] + .3f) shade++ }
+        assertTrue("$shade of $way", shade > way / 50 && shade < way / 4)
+    }
+}

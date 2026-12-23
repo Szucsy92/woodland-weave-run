@@ -85,7 +85,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val ALL_CROWNS = CROWN_KINDS + CROWN_FAR_KINDS
         /** The programs in [only]: bark near, bark far, crowns near, crowns far, the stones, the ground with no day gate in it. */
         const val BARK = 0; const val CROWN = 2; const val STONE = 4; const val GROUND = 5
-        val ONLY = arrayOf("#define ONLY 4\n#define PLAIN\n#define NEAR\n", "#define ONLY 4\n#define PLAIN\n#define FAR\n", "#define ONLY 5\n#define PLAIN\n#define NEAR\n", "#define ONLY 5\n#define PLAIN\n#define FAR\n", "#define ONLY 7\n#define PLAIN\n", WildsRenderer.DEFINE + "#define ONLY 3\n#define PLAIN\n")
+        val ONLY = arrayOf("#define ONLY 4\n#define HILL\n#define PLAIN\n#define NEAR\n", "#define ONLY 4\n#define HILL\n#define PLAIN\n#define FAR\n", "#define ONLY 5\n#define HILL\n#define PLAIN\n#define NEAR\n", "#define ONLY 5\n#define HILL\n#define PLAIN\n#define FAR\n", "#define ONLY 7\n#define PLAIN\n", WildsRenderer.DEFINE + "#define ONLY 3\n#define PLAIN\n")
         val STONE_KINDS = intArrayOf(K_STONE, K_STONE_1, K_PILLAR)
         const val TREE_PARTS = 3
         const val XMAS_FLAKES = 240
@@ -152,7 +152,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var feat = Features(Quality.LOW)
     private var appliedQuality: Quality? = null
     private var qualityCap = Quality.HIGH
-    private var shadowActive = false
+    private var shadowActive = false; private var frameDt = 0.0
     private var shadow: ShadowMap? = null
     private var shadowProg = 0
     private val pp = PostParams()
@@ -593,6 +593,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
 
     private fun draw(dt: Double) {
+        frameDt = dt
         val e = engine; val s = e.sim; val cam = e.camera
         trackGlass(dt)
         pp.idle = idleCap
@@ -780,6 +781,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val fadeEnd = if (onCourse) TREES_WHOLE.toFloat() else (fogReach() + 8).toFloat() + Gallery.fogPush
             GL.glUniform2f(loc(p, "uTreeFade"), if (onCourse) fadeEnd - 9f else min(fogFar, fadeEnd - 3f), fadeEnd)
             if (onCourse) { val lf = course.leaf; GL.glUniform4f(loc(p, "uLeaf"), lf[0], lf[1], lf[2], .22f) } else GL.glUniform4f(loc(p, "uLeaf"), leafCol[0], leafCol[1], leafCol[2], 1f)
+            course.hill(loc(p, "uHillAt"), loc(p, "uHill"), loc(p, "uHillK"), onCourse)
             u3(p, "uSky", sky); u3(p, "uGroundC", groundC); u1(p, "uHemi", hemi)
             u3(p, "uMoonDir", moonDirV[0], moonDirV[1], moonDirV[2])
             u3(p, "uMoon", moonCol[0] * moonI, moonCol[1] * moonI, moonCol[2] * moonI)
@@ -2078,6 +2080,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         f.localPos = localLightPositions; f.localColor = localLightColors
         val sm = shadow
         if (sm != null && shadowActive) { f.shadowTex = sm.tex[0]; f.shadowVp = sm.vp[0]; f.shadowTexel = 1f / sm.res; f.shadowK = min(1f, pp.tune.shadows) } else { f.shadowTex = 0; f.shadowVp = null }
+        if (onCourse) course.shadeOfHills(RaceTrack.world, moonDirV, if (shadowActive) f.shadowK else 0f, frameDt)
         f.detail = if (pp.lite >= 3) .45f else if (pp.lite >= 2) .65f else 1f
         f.treeNear = TREES_WHOLE.toFloat() - 9f; f.treeFar = min(fogFar * .92f, if (pp.lite >= 3) 280f else if (pp.lite >= 2) 400f else 720f)
     }

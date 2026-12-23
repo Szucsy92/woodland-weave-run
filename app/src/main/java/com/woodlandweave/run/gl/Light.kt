@@ -14,6 +14,23 @@ package com.woodlandweave.run.gl
 object Light {
     /** The unit the silhouettes' texture lives on: nothing else uses it. */
     const val HORIZON_UNIT = 12
+    /** And the one of the hills' shadow. */
+    const val HILL_UNIT = 13
+
+    /** For a vertex shader: how deep (m) a place stands in the shadow of the hills (world/HillShade.kt); under 0: in the light. */
+    const val HILL_VS = """
+uniform highp sampler2D uHill; uniform vec4 uHillAt; uniform vec2 uHillK;   // the height of the shadow by the map (xy: its corner, zw: 1 / its size); x: its middle height, y: how much of it there is
+float hillAt(vec3 w) { return uHillK.y <= 0.0 ? -6.0 : textureLod(uHill, (w.xz - uHillAt.xy) * uHillAt.zw, 0.0).r + uHillK.x - w.y; }
+"""
+    /**
+     * For its fragment shader: how deep in the hills' shade a place is (0..1), and what is left of the key light in it: a hill's shade is wide, the sky lights it, so it is never as
+     * dark as a trunk's; and what stands in it throws no shadow of its own.
+     */
+    const val HILL_FS = """
+uniform highp vec2 uHillK;
+const float HILL_LEFT = 0.13, HILL_LEAF = 0.50;
+float inHill(float deep) { return uHillK.y * smoothstep(0.05, 1.4, deep); }
+"""
 
     /** Needs uCam, uFog, uMoonDir (unit length) of the shader it goes into. */
     const val AIR = """

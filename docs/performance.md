@@ -2,6 +2,12 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 5.4.0: a dombok árnyéka a Racerben
+
+A domb nem kerül az árnyéktérképbe: a `HillShade` egyetlen végigmenéssel kiszámolja a pálya minden csomópontjára, milyen magasan áll fölötte a domb árnyéka (577 x 513 csomópont: kb. 10 ms, külön szálon,
+csak ha a nap elmozdult). Egy R16F textúra, amelyet a talaj, a sziklák és a fák **csúcspontjai** olvasnak, így pixelenként nincs költsége; ahol mély az árnyék, ott a négy árnyéktérkép-minta is elmarad.
+Szoftveres mérés (három kör legjobbjainak átlaga): erdei pálya 372 -> 367 ms (zajon belül), hegyi pálya két helyen 254 -> 269 és 335 -> 312 ms: összességében nem mérhető különbség. A fák továbbra is mind bekerülnek az árnyéktérképbe, mert a fénysugarak abból készülnek.
+
 ## 5.3.0: a fák csak a szükséges háromszögekből
 
 A `Geo` egyenletes rácson építi a fákat: a sima, egyenes törzsre ugyanannyi lap jutott, mint egy gyökérre. A `TreeBaker` (a tesztek között, eszköz) előre kiszámolja, mely lapok
