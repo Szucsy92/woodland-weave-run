@@ -1272,8 +1272,6 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         DevSlider("Survive gates", s.dev.surviveGates) { a.setDev("survivegates", it) }
         DevSlider("Black holes", s.dev.blackHoles) { a.setDev("blackholes", it) }
         DevSlider("Secrets", s.dev.secrets) { a.setDev("secrets", it) }
-        Text("Follow orb", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
-        ColourSlider("Colour", s.dev.followColour) { a.setDev("followcolour", it) }
         // How dense the air is: the running modes' forest (100% = as designed, less: one sees farther), and the Racer's courses (0% = clear)
         Text("Fog", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
         DevSlider("Forest fog", s.dev.forestFog, max = 100f) { a.setDev("forestfog", it) }
@@ -1287,7 +1285,6 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
                     for (k in listOf("freezer", "ghost", "shockwave", "boost", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
                     a.setDev("forestfog", DEFAULT_FOREST_FOG); a.setDev("racefog", DEFAULT_RACE_FOG); a.setDev("racetrees", 100f)
                     a.setDev("daygates", DEFAULT_DAY_GATES)
-                    a.setDev("followcolour", OrbColour.DEFAULT)
                 }.padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
@@ -1326,43 +1323,6 @@ private fun DevSlider(label: String, value: Float, max: Float = 300f, onChange: 
             colors = SliderDefaults.colors(thumbColor = TextC, activeTrackColor = TextC, inactiveTrackColor = Edge),
         )
         Text("${v.toInt()}%", color = Muted, fontSize = 10.sp, modifier = Modifier.width(40.dp), textAlign = TextAlign.End)
-    }
-}
-
-/**
- * The Follow orb's colour (4.2.0): a slider over the colour scale itself (ui.OrbColour: its own red round the wheel, then to white), and the
- * result beside it as a lit orb, live while dragging; the game draws the orb with it from the next frame. [value] is 0..100 %.
- */
-@Composable
-private fun ColourSlider(label: String, value: Float, onChange: (Float) -> Unit) {
-    var drag by remember { mutableStateOf<Float?>(null) }
-    val v = (drag ?: value).coerceIn(0f, 100f)
-    val track = remember { OrbColour.stops(25).map { Color(0xFF000000.toInt() or it) } }
-    val now = Color(0xFF000000.toInt() or OrbColour.rgb(v / 100f))
-    Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = TextC, fontSize = 11.sp, modifier = Modifier.width(96.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Brush.horizontalGradient(track)))
-            Slider(
-                value = v / 100f, onValueChange = { val x = (it * 100f).coerceIn(0f, 100f); drag = x; onChange(x) }, onValueChangeFinished = { drag = null },
-                valueRange = 0f..1f, modifier = Modifier.fillMaxWidth(),
-                colors = SliderDefaults.colors(thumbColor = now, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent),
-            )
-        }
-        // the orb as it will look: lit from the upper left, darker at its rim
-        Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) {
-            val rim = now.copy(red = now.red * .45f, green = now.green * .45f, blue = now.blue * .45f)
-            Box(
-                Modifier.size(24.dp).border(1.dp, Edge, RoundedCornerShape(12.dp)).drawBehind {
-                    drawCircle(
-                        Brush.radialGradient(
-                            0f to Color.White.copy(alpha = .9f), .25f to now, 1f to rim,
-                            center = androidx.compose.ui.geometry.Offset(size.width * .36f, size.height * .3f), radius = size.minDimension * .85f,
-                        ),
-                    )
-                },
-            )
-        }
     }
 }
 

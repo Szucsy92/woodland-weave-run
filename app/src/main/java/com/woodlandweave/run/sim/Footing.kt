@@ -9,6 +9,7 @@
  */
 package com.woodlandweave.run.sim
 
+import com.woodlandweave.run.world.Pond
 import com.woodlandweave.run.world.Terrain
 import com.woodlandweave.run.world.TerrainPatch
 import com.woodlandweave.run.world.Volcano
@@ -88,6 +89,9 @@ object Footing {
     }
     /** Whether he could be put to (x, z) now without waiting for its ground. */
     fun ready(x: Double, z: Double): Boolean = patch == null || ordered.all { it.first != x || it.second != z || it.third.isDone }
+
+    /** Whoever looks at a place next stands on its open ground, or in the cave there (the element viewer). */
+    fun low() { top = false; at = null; lastY = Double.NaN }
 
     /** In the wilds round (x, z). */
     fun forest(x: Double, z: Double) {
@@ -220,7 +224,8 @@ object Footing {
             val l = c.built.line; val room = l.half[k] - .1
             if (abs(c.side) > room) { val over = min((abs(c.side) - room) * min(1.0, dt * 8), 6.0 * dt) * (if (c.side > 0) 1 else -1); val h = hypot(l.tx[k], l.tz[k]); s.fox -= -l.tz[k] / h * over; s.foz -= l.tx[k] / h * over }
         }
-        shore(s, dt)
+        shore(s)
+        Harm.track(s, dt)
         if (top != was) level++
         lastX = s.x; lastZ = s.z; lastY = groundHeight(s.x, s.z)
     }
@@ -266,6 +271,7 @@ object Footing {
             if (low) now += q.rock else if (q.pit.isNotEmpty()) now += q.pit
         }
         if (p.hot) now += lavaRock(s)
+        deepWater(s)?.let { now += it }
         val had = s.props; if (now.size != had.size || now.indices.any { now[it] !== had[it] }) s.props = now
     }
     private var lava: List<Tree>? = null; private var lavaX = 0.0; private var lavaZ = 0.0
@@ -274,13 +280,19 @@ object Footing {
         lavaX = sx; lavaZ = sz; return Volcano.rim.mapIndexed { k, r -> Tree(r[0] + sx, r[1] + sz, 1.0, "l$k", r[2]) }.also { lava = it }
     }
 
+    private var deeps: List<Tree>? = null; private var deepsOf: Pond? = null; private var deepsX = 0.0; private var deepsZ = 0.0
+    /** The deep of the water by the orb: it leads him round it. */
+    private fun deepWater(s: Simulation): List<Tree>? {
+        val q = Wilds.ponds.firstOrNull { hypot(Wilds.near(it.x - s.fox), Wilds.near(it.z - s.foz)) < it.reach + 50 } ?: return null
+        val sx = Wilds.SIZE * Math.rint((s.fox - q.x) / Wilds.SIZE); val sz = Wilds.SIZE * Math.rint((s.foz - q.z) / Wilds.SIZE); deeps?.let { if (deepsOf === q && deepsX == sx && deepsZ == sz) return it }
+        deepsOf = q; deepsX = sx; deepsZ = sz; return q.rim.mapIndexed { k, r -> Tree(r[0] + sx, r[1] + sz, 1.0, "d$k", r[2]) }.also { deeps = it }
+    }
+
     private val off = DoubleArray(2)
     /**
-     * The lava's shore: neither he nor the Follow orb gets into it. He is held off it as by a cave's wall and slides along.
+     * The lava's shore: the Follow orb does not get into it (the runner does, and is burnt: sim/Harm.kt).
      */
-    private fun shore(s: Simulation, dt: Double) {
-        val g = Volcano.gap(s.x, s.z)
-        if (g < Volcano.SHORE) { Volcano.off(s.x, s.z, off); val k = (Volcano.SHORE - g) * min(1.0, dt * 14); s.x += off[0] * k; s.z += off[1] * k }
+    private fun shore(s: Simulation) {
         if (s.mode != GameMode.FOLLOW) return
         val f = Volcano.gap(s.fox, s.foz)
         // (it goes round the shore like round everything else, see [orbLevel]; this is only for when it was squeezed over it between two trunks: back on the shore at once, before it is a step in)
@@ -294,7 +306,7 @@ object Footing {
     class Stand(val round: List<Tree>, val over: List<Tree>)
     /** Sorts [all] trees by the caves: none stands in a mouth, those over a cave stand on its hill, and in the cave itself every third is a pillar of stone (its id begins with 'p'). */
     fun stand(all: List<Tree>): Stand {
-        val p = patch; val trees = if (p != null && p.hot) all.filter { Volcano.open(it.x, it.z) && !it.bare() } else all   // (none by the lava, few on the rim)
+        val p = patch; val trees = all.filter { !it.sunk() && (p == null || !p.hot || Volcano.open(it.x, it.z) && !it.bare()) }   // (none in deep water, none by the lava, few on the rim)
         if (p == null || p.caves.isEmpty()) return Stand(trees, emptyList())
         val round = ArrayList<Tree>(trees.size); val over = ArrayList<Tree>()
         next@ for (t in trees) {
@@ -317,12 +329,18 @@ fun Tree.stone() = standsAsStone
 /** A place of the volcano's land where a stone would stand if another did not stand too near: there it is bare (elsewhere a tree grows there). */
 fun Tree.bare() = !standsAsStone && Wilds.kind(x, z) == Wilds.VOLCANIC && Wilds.stoneAt(x, z)
 
+/** A place in the deep of a water: nothing stands there. */
+fun Tree.sunk() = Wilds.deep(x, z) > -2.0
+
 /** The ground's height at (x, z): on the very triangles that are drawn (on the hill over a cave when he is on it). */
 fun groundHeight(x: Double, z: Double): Double {
     val t = Footing.terrain ?: return Wilds.floor(x, z)
     if (Footing.top) { val h = Footing.hill(x, z); if (!h.isNaN()) return h }
-    return t.height(x, z)
+    val y = t.height(x, z)
+    if (Footing.patch?.hot == true) { val l = Volcano.level(x, z); if (!l.isNaN() && l - LAVA_SINK > y) return l - LAVA_SINK }   // (on the lava he goes on its crust, a little sunk in)
+    return y
 }
+private const val LAVA_SINK = .35
 /** Where a tree stands: over a cave always on its hill. */
 fun treeGround(x: Double, z: Double, pillar: Boolean): Double {
     if (!pillar) { val h = Footing.hill(x, z); if (!h.isNaN()) return h }

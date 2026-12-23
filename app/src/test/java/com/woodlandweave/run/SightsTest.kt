@@ -71,6 +71,6 @@ class SightsTest {
             led += s.tour.reached
         }
         println("Follow: $led sights in 1600 s")
-        assertTrue("it led him to $led sights in 1600 s", led >= 5)   // (5.7.0: was 8; the hill and the rock by a cave's mouth are solid for it now, so it goes by more of them)
+        assertTrue("it led him to $led sights in 1600 s", led >= 10)
     }
 }

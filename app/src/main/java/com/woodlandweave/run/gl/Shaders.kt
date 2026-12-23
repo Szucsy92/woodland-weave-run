@@ -362,7 +362,9 @@ void main() {
     wildEmber = smoothstep(0.80, 0.99, wildHot + (patches - 0.5) * 0.26 + (texture(uRockT, vW.xz * 0.105).b - 0.5) * 0.18);
     wildSnow = (1.0 - uHot) * vWild.b * (1.0 - wildDark) * smoothstep(0.60, 0.86, n.y); a = mix(a, vec3(0.46, 0.52, 0.62), wildSnow); ro = mix(ro, 0.7, wildSnow);
     // the water's edge is wet, and what lies in the water darker still
-    if (uWater.z > 0.0 && distance(vW.xz, uWater.xy) < uWater.z) { float w = 1.0 - smoothstep(uWater.w + 0.02, uWater.w + 0.45, vW.y + (patches - 0.5) * 0.3); a *= 1.0 - 0.55 * w; ro = mix(ro, 0.32, w * 0.8); }
+    if (uWater.z > 0.0 && distance(vW.xz, uWater.xy) < uWater.z) { float w = 1.0 - smoothstep(uWater.w + 0.02, uWater.w + 0.45, vW.y + (patches - 0.5) * 0.3); a *= 1.0 - 0.55 * w; ro = mix(ro, 0.32, w * 0.8);
+      // the deep: the light goes out of it, the red first, and the water's own colour comes up
+      float dp = max(uWater.w - vW.y - 0.55, 0.0); if (dp > 0.0) { a *= exp(-dp * vec3(1.15, 0.50, 0.42)); emissive += (vec3(0.004, 0.055, 0.075) + uSky * vec3(0.01, 0.05, 0.05)) * (0.12 + 0.5 * uHemi) * (1.0 - exp(-dp * 0.8)); } }
     albedo = a; rough = ro;
   }
 #endif

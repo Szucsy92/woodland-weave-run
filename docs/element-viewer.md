@@ -8,8 +8,13 @@ Tested by `GalleryTest` (the elements, the camera, the layers); the picture itse
 - **How it is placed:** the engine puts the (never stepped) simulation at the element (`Gallery.locate`: the nearest gate, day gate, relic of the type, black hole by walking the
   lattice round the origin; a lone tree of the species asked; the power-up orbs on cleared ground), shows only that element in the lists, and clears every trunk within 18 m, so
   the camera can turn all round it. The camera orbits the element: one finger turns, two fingers zoom (limits per element).
-- **Elements:** Forest (everything), Oak / Pine / Ancient, the four power-up orbs, the Follow orb, Gate, Day gate, Spore spiral, Fairy ring, Black hole. The buttons use the settings' own
-  chip look with a small picture drawn from the game's colours and shapes (the orb's glass sphere, the gate's ring, ...).
+- **Elements** (5.8.0: 42, in five tabs, each with a line on what it is): *Forest* (the wood, Oak, Pine, Ancient, Christmas), *Orbs* (the four power-ups, the Follow orb, the pursuer of Survive), *Secrets* (Gate, Day gate,
+  Spore spiral, Fairy ring, Black hole), *World* (a standing stone, cave, crystals, waterfall, lake, under water, the volcano, a lava river, a lava cave, and the six lands), *Racer* (the five orbs on the start line, loop,
+  corkscrew, glass pipe, leap, bridge, summit, cavern, through a fall, crater rim, fire cave). Add one in `Gallery.items`, and its glyph in `GalleryUi.glyphOf`.
+- **How they are shown** (`GalleryView`): ELEMENT, a lone thing in the old wood as before; PLACE, a place of the wilds as it lies there (`Gallery.scenic`: sky, water, lava, the land's own air), the camera turns round it and stays
+  out of the hills, under the vault or under the water; CAVE, the camera goes through a cave and back by itself, a finger looks round, a tap stops it; RACE, five orbs race through a piece of a course again and again
+  with the race's own motion and camera (`GameEngine.galleryRace`), a finger turns the view round mine, a tap is a boost; GRID, the orbs on the start line.
+- A far place's ground, a cave or a course is made off the game's thread; what was on show stays until it is there.
 - **Tap:** a tap on the screen touches the element as in the game: a power-up orb stays where it hovers and its pickup runs as in a run (its sound, the frame,
   its screen effects, the Shockwave's rings with their sound, for `POWERUP_DURATION`, then its fading and sound), and on the trees round it as in a run: the
   Shockwave shoves the trunks ahead of it (away from the camera) into the depth (`sweepShockwave`; they come back once it is over), the Ghost turns the

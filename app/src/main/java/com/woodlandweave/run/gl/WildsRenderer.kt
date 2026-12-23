@@ -8,6 +8,7 @@ package com.woodlandweave.run.gl
 
 import android.content.Context
 import android.opengl.GLES30 as GL
+import com.woodlandweave.run.CameraPose
 import com.woodlandweave.run.sim.NearCave
 import com.woodlandweave.run.sim.WildPatch
 import com.woodlandweave.run.world.CourseCatalog
@@ -53,6 +54,9 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
         for (q in Wilds.ponds) { val d = hypot(Wilds.near(q.x - x), Wilds.near(q.z - z)) - q.reach; if (d < best) { best = d; pond = q } }
         pondAt = pond?.let { LakeSpec(x + Wilds.near(it.x - x), z + Wilds.near(it.z - z), it.reach, it.level, Wilds.WADE) }
     }
+
+    /** How far (m) the eye is under the surface of the water by it, less than 0 over it. */
+    fun over(c: CameraPose): Double { val l = pondAt ?: return -9.0; return if (hypot(c.ex - l.x, c.ez - l.z) < l.radius && Wilds.land(c.ex, c.ez) < l.level) l.level - c.ey else -9.0 }
 
     /** The uniforms of the WILD part of the lit shader, for the ground ([rock] 0) or a cave's vault ([rock] 1). */
     private fun lay(p: CourseRenderer.Prog, w: WildPatch, rock: Float) {

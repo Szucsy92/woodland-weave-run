@@ -5,6 +5,11 @@
 package com.woodlandweave.run
 
 import com.woodlandweave.run.gallery.Gallery
+import com.woodlandweave.run.gallery.GalleryGroup
+import com.woodlandweave.run.gallery.GalleryView
+import com.woodlandweave.run.world.CourseCatalog
+import com.woodlandweave.run.world.Volcano
+import com.woodlandweave.run.world.Wilds
 import com.woodlandweave.run.sim.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -36,6 +41,30 @@ class GalleryTest {
     @Test fun everyItemHasAUniqueIdAndAPlaceInTheWorld() {
         assertEquals(Gallery.items.size, Gallery.items.map { it.id }.toSet().size)
         for (item in Gallery.items) assertNotNull("no place for ${item.id}", Gallery.locate(item.id))
+    }
+
+    @Test fun everyTabHasItsElementsAndEveryElementItsLine() {
+        for (g in GalleryGroup.values()) assertTrue("only ${Gallery.of(g).size} in ${g.label}", Gallery.of(g).size >= 5)
+        for (item in Gallery.items) { assertTrue("nothing is said of ${item.id}", item.about.length in 10..100); assertTrue(item.id, item.dist > 0) }
+        for (item in Gallery.items) if (item.course >= 0) { assertTrue(item.id, item.mode.pod && item.course < CourseCatalog.count); if (item.view == GalleryView.RACE) assertTrue(item.id, item.from in 0.0..CourseCatalog.specs[item.course].knots.size.toDouble() && item.secs > 3) } else assertTrue(item.id, !item.mode.pod)
+    }
+
+    @Test fun thePlacesAreWhatTheyAreCalled() {
+        fun at(id: String) = Gallery.locate(id)!!
+        for ((id, land) in listOf("dunes" to Wilds.DUNES, "gorge" to Wilds.GORGE, "canyon" to Wilds.CANYON, "mountain" to Wilds.MOUNTAIN, "highland" to Wilds.HIGHLAND, "dusk" to Wilds.DUSK, "volcano" to Wilds.VOLCANIC)) assertEquals(id, land, Wilds.kind(at(id).x, at(id).z))
+        assertTrue("no deep water", Wilds.deep(at("deep").x, at("deep").z) > 8); assertTrue("no lava", Volcano.gap(at("lava").x, at("lava").z) < 6)
+        assertTrue("no snow", at("mountain").let { Wilds.land(it.x, it.z) } > 125)
+        val c = Gallery.caveOf("firecave"); assertEquals(Wilds.VOLCANIC, Wilds.kind(c.x, c.z)); assertTrue(Gallery.caveOf("fall").built.placed.falls.isNotEmpty())
+    }
+
+    @Test fun theOrbsGetThroughEveryPieceOfTheCourses() {
+        for (item in Gallery.items) if (item.view == GalleryView.RACE) {
+            val s = Simulation(); s.trackId = item.course; s.raceField = emptyList(); s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.RUNNING); s.race.countdown = 0.0; s.throttle = true
+            val l = RaceTrack.line; val i = l.atKnot(item.from); putOnLine(s, 0, i, 0.0, raceTop(Difficulty.NORMAL) * .82); val from = s.race.arc; val had = s.race.resets
+            for (k in 0 until (item.secs * 60).toInt()) { s.elapsed += 1.0 / 60; stepRace(s, lineSteer(s, 0.0, 30.0, 1.9).coerceIn(-1.0, 1.0), 1.0 / 60) }
+            assertEquals("${item.id}: put back", had, s.race.resets); assertTrue("${item.id}: only ${s.race.arc - from} m", s.race.arc - from > 120)
+        }
+        RaceTrack.select(0)
     }
 
     @Test fun theTreeSpotGivesTheSpeciesAsked() {

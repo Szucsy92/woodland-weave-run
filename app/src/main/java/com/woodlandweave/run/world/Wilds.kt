@@ -22,9 +22,49 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
-/** Standing water: one wades through it. [reach] is how far from the middle its bed may go; the shore is where the land comes up through [level]. */
-class Pond(val x: Double, val z: Double, val reach: Double, val level: Double)
+/**
+ * Standing water. Along its shores one wades through it; its middle is deep (5.8.0): there it closes over one's head. A broad water has shoals through its deeps, so there is a way across.
+ * [reach] is how far from the middle its bed may go; the shore is where the land comes up through [level].
+ */
+class Pond(val x: Double, val z: Double, val reach: Double, val level: Double) {
+    private val n = 2 * (reach / GRID).toInt() + 3; private val low = -(n - 1) / 2 * GRID
+    /** How far (m) every node is inside the deep (less than 0: outside it). */
+    private val field: FloatArray by lazy {
+        fun at(k: Int) = low + k * GRID
+        val wet = BooleanArray(n * n) { val a = at(it % n); val b = at(it / n); a * a + b * b < reach * reach && Wilds.land(x + a, z + b) < level - .05 }
+        val shore = signed(wet)
+        val broad = reach > 100
+        signed(BooleanArray(n * n) { val a = at(it % n); val b = at(it / n); shore[it] > WADING && (!broad || abs(Noise.fbm((x + a) / 85, (z + b) / 85, 881, 2)) > .13) })
+    }
+    /** The distance (m) of every node to the edge of [inn], more than 0 inside it. */
+    private fun signed(inn: BooleanArray): FloatArray {
+        fun far(of: Boolean): FloatArray {
+            val src = IntArray(n * n) { if (inn[it] == of) it else -1 }; val d = FloatArray(n * n) { if (src[it] >= 0) 0f else 1e9f }
+            fun ask(k: Int, i: Int, j: Int) { if (i < 0 || j < 0 || i >= n || j >= n) return; val s = src[j * n + i]; if (s < 0) return; val a = (k % n - s % n).toFloat(); val b = (k / n - s / n).toFloat(); val q = a * a + b * b; if (q < d[k]) { d[k] = q; src[k] = s } }
+            for (turn in 0 until 2) { val down = turn == 0; for (r in 0 until n) { val j = if (down) r else n - 1 - r; val e = if (down) -1 else 1
+                for (i in 0 until n) { val k = j * n + i; ask(k, i - 1, j); ask(k, i - 1, j + e); ask(k, i, j + e); ask(k, i + 1, j + e) }
+                for (i in n - 1 downTo 0) ask(j * n + i, i + 1, j) } }
+            return FloatArray(n * n) { sqrt(min(d[it], 1e6f)) * GRID.toFloat() }
+        }
+        val a = far(false); val b = far(true); return FloatArray(n * n) { a[it] - b[it] }
+    }
+    /** How far (m) the place [dx], [dz] from its middle is inside the deep, less than 0 outside it. */
+    fun inside(dx: Double, dz: Double): Double {
+        val u = ((dx - low) / GRID).coerceIn(0.0, n - 1.001); val v = ((dz - low) / GRID).coerceIn(0.0, n - 1.001); val i = u.toInt(); val j = v.toInt(); val fx = u - i; val fz = v - j; val f = field; val k = j * n + i
+        return (f[k] * (1 - fx) + f[k + 1] * fx) * (1 - fz) + (f[k + n] * (1 - fx) + f[k + n + 1] * fx) * fz
+    }
+    /** How much lower than where one wades its bed lies there (m). */
+    fun deep(dx: Double, dz: Double) = DEEP * ramp(-1.0, SLOPE, inside(dx, dz))
+    /** The deep as round outlines (x, z, radius), their edge where it begins to go down: for who goes round it (the Follow orb). */
+    val rim: List<DoubleArray> by lazy { val out = ArrayList<DoubleArray>(); for (k in field.indices) if (field[k] > 3.0 && field[k] < 9.5) out += doubleArrayOf(x + low + (k % n) * GRID, z + low + (k / n) * GRID, field[k].toDouble() - .5); out }
+    companion object {
+        const val GRID = 4.0
+        /** From the shore on so far (m) one wades; the bed of the deep lies so much lower (m), and goes down over so many metres. */
+        const val WADING = 11.0; const val DEEP = 3.7; const val SLOPE = 12.0
+    }
+}
 
 object Wilds {
     const val N = 512
@@ -73,16 +113,18 @@ object Wilds {
         val w3 = sin((x + z) * 0.47 + sin(x * 0.3) * 1.2)
         return (w1 * 1.15 + w2 * 0.55 + w3 * 0.35) * 0.3
     }
-    /** The ground one runs on (the caves apart: they are cut into it, see [WildCave]). In the water it lies [WADE] m deep at most, here and there a dry hump. */
+    /** The ground one runs on (the caves apart: they are cut into it, see [WildCave]). Along a water's shores it lies [WADE] m deep at most, here and there a dry hump; in its middle it goes down ([Pond]). */
     fun floor(x: Double, z: Double): Double {
         if (Volcano.near(x, z)) return Volcano.floor(x, z)
         val y = land(x, z); val b = bumps(x, z)
         val p = pondAt(x, z) ?: return y + b
         val wet = 1 - ramp(p.level - .05, p.level + .7, y)
-        return mix(y + b, max(y + b * .30, p.level - WADE * 1.5), wet)
+        return mix(y + b, max(y + b * .30, p.level - WADE * 1.5) - p.deep(near(x - p.x), near(z - p.z)), wet)
     }
     /** The water whose bed (x, z) may be, or null. */
     fun pondAt(x: Double, z: Double): Pond? { for (p in data.ponds) { val dx = near(x - p.x); if (abs(dx) > p.reach) continue; val dz = near(z - p.z); if (dx * dx + dz * dz < p.reach * p.reach) return p }; return null }
+    /** Where the deep of a water is: how far (m) one is inside it, less than 0 outside (-99: no water about). */
+    fun deep(x: Double, z: Double): Double { val p = pondAt(x, z) ?: return -99.0; return p.inside(near(x - p.x), near(z - p.z)) }
     /** The land at (x, z). */
     fun kind(x: Double, z: Double): Int = data.kind[(floor(z / CELL + N / 2 + .5).toInt() and (N - 1)) * N + (floor(x / CELL + N / 2 + .5).toInt() and (N - 1))].toInt()
     /** How much of each land there is at (x, z) (they run into each other over some 30 m): fills [out], sum 1. */
@@ -132,6 +174,8 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
         const val COVER = 17.0; const val WALL = 1.2
         /** [rim]: how far outside the way's edge the wall counts from, and how big its pieces are (m). */
         const val CLEAR = 1.0; const val RIM = 3.0
+        /** How far (m) the glade before a mouth goes. */
+        const val GLADE = 66.0
     }
     private val dx = cos(a); private val dz = sin(a)
 
@@ -204,11 +248,11 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
     var side = 0.0; private set
     /** Abreast of the vault, on whichever side and however far off. */
     fun beside(px: Double, pz: Double) = abs((px - x) * dx + (pz - z) * dz) < len / 2 - 4
-    /** On the last metres of the way before a mouth, where no tree may stand. */
+    /** On the glade before a mouth, where no tree and no stone may stand: it is as wide as the way at the mouth and opens outwards (5.8.0), so one sees the mouth and can run into it. */
     fun beforeMouth(px: Double, pz: Double): Boolean {
-        val s = abs((px - x) * dx + (pz - z) * dz) - len / 2; if (s < -16 || s > 34) return false
-        val l = built.line
-        for (k in 0 until l.n step 2) { if (k in built.first..built.last) continue; val ox = px - l.x[k]; val oz = pz - l.z[k]; val w = l.half[k] - 1.5; if (ox * ox + oz * oz < w * w) return true }
+        val s = abs((px - x) * dx + (pz - z) * dz) - len / 2; if (s < -16 || s > GLADE) return false
+        val l = built.line; val more = (if (s > 6) (s - 6) * .22 else 0.0) * ramp(GLADE, GLADE - 14, s)
+        for (k in 0 until l.n step 2) { if (k in built.first..built.last) continue; val ox = px - l.x[k]; val oz = pz - l.z[k]; val w = l.half[k] - 1.5 + more; if (ox * ox + oz * oz < w * w) return true }
         return false
     }
 

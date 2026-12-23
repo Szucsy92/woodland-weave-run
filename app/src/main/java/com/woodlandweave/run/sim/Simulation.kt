@@ -947,6 +947,8 @@ class Simulation : PodBody {
     var foSoftT = 0.0; var foSoftK = 0.0   // the escape (soft) mode: time left (s) and how much of it is in force (0 = v7's ordinary run, 1 = the whole escape model)
     var foClear = FOLLOW_CLEAR; var foGhost = 0.0                           // its present berth round a trunk (m), and the last-resort time it may slip through trunks (s)
     var foGhostThrough = false   // the dash found the trunks touching (pinned between them): only then does it go through the wood itself
+    /** What water and lava do to him. */
+    val harm = Harm()
     var foNook = false           // ...and it is wedged between a trunk and a rock: the rock lets nothing through, so the trunk does, to its middle
     var foGhostPinN = 0          // wedge checks in the dash in which it was pinned (1: it aims again; 2: through the wood)
     var foGhostOutT = 0.0        // how long (s) it has been out of the bark while going through the wood
@@ -966,7 +968,7 @@ class Simulation : PodBody {
     fun reset(difficulty: Difficulty = this.difficulty, mode: GameMode = this.mode, phase: Phase = Phase.MENU, elapsed: Double = 0.0) {
         x = start.x; z = start.z; heading = start.heading; distance = 0.0; this.elapsed = elapsed; phaseTime = 0.0
         this.phase = phase; hits = 0; cooldown = 0.0; impact = 0.0; impactSide = 1
-        pushX = 0.0; pushZ = 0.0; lastTree = ""; cell = ""; trees = emptyList()
+        pushX = 0.0; pushZ = 0.0; harm.reset(); lastTree = ""; cell = ""; trees = emptyList()
         this.difficulty = difficulty; stride = 0.0
         pause = PauseState.NONE; pauseTime = 0.0
         this.mode = mode; powerUp = null; powerUpTime = 0.0; waveSpeed = BASE_SPEED
@@ -1111,14 +1113,19 @@ fun collide(s: Simulation, tree: Tree): Boolean {
     s.pushX += rightX * side * impulse
     s.pushZ += rightZ * side * impulse
     if (s.cooldown > 0 || s.lastTree == tree.id) return false
-    s.hits++
     s.cooldown = 0.9
     s.lastTree = tree.id
+    hurt(s, side.toInt())
+    return true
+}
+
+/** He is hurt once, as by a trunk ([side]: which way it throws him): the last one ends the run. */
+fun hurt(s: Simulation, side: Int) {
+    s.hits++
     s.impact = IMPACT_DURATION
-    s.impactSide = side.toInt()
+    s.impactSide = side
     if (s.hits >= MAX_IMPACTS) { s.phase = Phase.FALLING; s.phaseTime = 0.0 }
     if (surviveOn(s)) s.threat = 1.0
-    return true
 }
 
 // ---- shockwave ----------------------------------------------------------------------------------
@@ -1553,7 +1560,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // out sideways (74 deg in the tests): it went off out of his sight at its full pace and was lost. Now it winds within his view and stays in front.
     // And it flees somewhere: to the next sight of the wilds (5.1.0, sim/Sightseeing.kt). Its "away" is bent softly towards it while it is free to choose: not out of his
     // sight, not in a catch or the run off after it, and less the farther he lags, so it never leads him a way he cannot follow.
-    val doorway = if (s.tour.door) 0.3 else 0.0   // (by a cave's mouth it may turn off farther: beside it is rock)
+    val doorway = if (s.tour.door) 0.45 else 0.0   // (by a cave's mouth it may turn off farther: beside it is rock)
     val sightFree = if (regaining || s.foPathN > 0) 0.0 else (1.0 - runOff) * (1.0 - smooth01((gap - 22.0) / 9.0)) * smooth01((s.foAge - 1.0) / 3.0) *
         (1.0 - smooth01((abs(bearing) - 0.3 - doorway) / 0.4)) * (1.0 - smooth01((abs(wrapPi(s.foh - s.heading)) - 0.3 - doorway) / 0.3))   // (and it turns off no faster than he turns after it: does he run straight on, it stays before him)
     val sight = s.tour.step(s, dt, awayH0, sightFree)
@@ -1577,7 +1584,10 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         // takes the one that is free the longest, leads least back towards the runner and fits the route's wish and its present turn: so it
         // avoids a trunk in good time and never runs into a bay it could not get out of (every way out of it would be short).
         s.foPlanT -= dt
-        if (s.foPlanT <= 0.0) { s.foPlanT = FOLLOW_REPLAN; val epi = if (runOff > 0.5 || s.tour.door) 0.0 else followTurnEpisode(s, t, FOLLOW_REPLAN, awayH, gap)
+        if (s.foPlanT <= 0.0) { s.foPlanT = FOLLOW_REPLAN; 
+            // (on its curve to a cave's mouth, and well off it, it makes no swing of its own)
+            val bound = s.tour.door || !s.tour.goalH.isNaN() && abs(s.tour.turn) > 0.3; if (bound && s.foEpi != 0) { s.foEpi = 0; s.foEpiBig = false; s.foEpiW = 0.0; s.foEpiNext = t + FOLLOW_EPI_PAUSE }
+            val epi = if (runOff > 0.5 || bound) 0.0 else followTurnEpisode(s, t, FOLLOW_REPLAN, awayH, gap)
             // (while a big swing is on, the route's own wave is cut as the pull is: a route wave the other way cancelled the swing, and the orb went on straight for 10-13 s)
             val bigCut = if (s.foEpiBig && s.foEpi != 0) 1.0 - FOLLOW_BIG_PULL_CUT else 1.0
             // (well off its sight's way it lets the route's waves be, or they cancelled the turn towards it for ten seconds on end; on its way to it it winds as ever)
@@ -1611,7 +1621,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         val planned = if (ew != 0.0 && s.foGoal * ew >= 0.0) sign(ew) * max(abs(s.foGoal), abs(ew)) else s.foGoal
         // (and so is its turn towards a sight; near a trunk the look-ahead alone steers)
         // (before a cave's mouth no swing off, and the rock beside it, which it is to go by, does not take its aim from it)
-        val toSight = if (s.foEpi != 0 && !s.tour.door || regaining || s.foEscapeT > 0.0) 0.0 else s.tour.turn * smooth01((s.foFree - (if (s.tour.door) 5.0 else 14.0)) / (if (s.tour.door) 7.0 else 10.0))
+        val toSight = if (s.foEpi != 0 && !s.tour.door || regaining || s.foEscapeT > 0.0 && !s.tour.door) 0.0 else s.tour.turn * smooth01((s.foFree - (if (s.tour.door) 5.0 else 14.0)) / (if (s.tour.door) 7.0 else 10.0))
         val goal = (if (toSight != 0.0) (if (planned * toSight >= 0.0) sign(toSight) * max(abs(planned), abs(toSight)) else planned + toSight) + weave else planned + weave).coerceIn(-calm * settle, calm * settle)
         val maxStep = FOLLOW_TURN_ACCEL * dt
         s.foOmega += ((goal - s.foOmega) * min(1.0, dt / FOLLOW_OMEGA_TAU)).coerceIn(-maxStep, maxStep)
@@ -2555,7 +2565,7 @@ private fun orbPlanEscape(s: Simulation): Boolean {
                 if (hypot(px - s.fox, pz - s.foz) < 13.0) continue
                 val off = abs(wrapPi(atan2(-(px - s.fox), -(pz - s.foz)) - away))
                 if (off > cone) continue                           // never a way that leads back past the runner
-                val sc = dist[idx] + 12.0 * off
+                val sc = dist[idx] + 12.0 * off + (if (s.tour.goalH.isNaN()) 0.0 else 16.0 * abs(wrapPi(atan2(-(px - s.fox), -(pz - s.foz)) - s.tour.goalH)))
                 if (sc < bestScore) { bestScore = sc; best = idx }
             }
             if (best >= 0) break

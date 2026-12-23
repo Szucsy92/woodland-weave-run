@@ -7,6 +7,7 @@
 package com.woodlandweave.run.gl
 
 import com.woodlandweave.run.world.Wilds
+import com.woodlandweave.run.world.ramp
 import com.woodlandweave.run.world.Horizon
 import com.woodlandweave.run.world.LavaField
 import com.woodlandweave.run.world.CourseCatalog
@@ -138,7 +139,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val wilds = WildsRenderer(context, course)
     private val cf = CourseFrame()
     /** On a course (a race, the free ride), not in the element viewer. */
-    private val onCourse get() = engine.sim.mode.pod && !Gallery.active
+    /** The world is drawn as wide as it is: everywhere but round a lone element in the viewer. */
+    private val wide get() = !Gallery.active || Gallery.scenic
+    private val onCourse get() = engine.sim.mode.pod
     private var barkTex = 0; private var barkN = 0; private var barkR = 0
     private var floorTex = 0; private var floorN = 0; private var floorR = 0
     private var glowLow = 0; private var glowSmooth = 0
@@ -472,7 +475,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 holes.all { hypot(x - it.x, z - it.z) > HOLE_CLEARING })
         if (!s.mode.pod) for (t in treesAround(cx, cz, levelOf(s.difficulty).treeGap, SHADOW_RADIUS, skipInner = RADIUS)) {   // (a course's own trees are all in the window)
             if (abs(floor(t.x / CELL).toInt() - cx) <= RADIUS && abs(floor(t.z / CELL).toInt() - cz) <= RADIUS) continue   // inside the window: already a real tree (or removed on purpose)
-            if (!open(t.x, t.z) || t.bare()) continue
+            if (!open(t.x, t.z) || t.bare() || t.sunk()) continue
             ring += cache.getOrPut(t.id) { treeProp(t) }; alive += t.id
         }
         cache.keys.retainAll(alive)
@@ -607,7 +610,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (builtVersion != e.worldVersion) { rebuildProps(); builtVersion = e.worldVersion }
         syncCleared(s)
         animT += dt
-        xmas = christmasOn(e.settings.christmas)   // the element viewer too: the elements as they look in the game when it is on (set, or 24-31 December)
+        xmas = Gallery.item?.xmas == true || christmasOn(e.settings.christmas)   // the element viewer too: the elements as they look in the game when it is on (set, or 24-31 December)
         val tune = e.settings.fx
         pp.tune = tune
         pp.sharpen = feat.sharpen * tune.sharp
@@ -831,7 +834,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 bindMaps(floorTex, floorN, floorR); GL.glDisable(GL.GL_CULL_FACE)
                 wilds.drawSolid(cf, here)
             }
-            if (here.hot && !Gallery.active) { wilds.drawLava(cf, here); GL.glUseProgram(litProg) }
+            if (here.hot && wide) { wilds.drawLava(cf, here); GL.glUseProgram(litProg) }
         }
         // The near trees first, all their kinds, with the program that has no discard; then those that may dissolve.
         fun trees(first: Int, kinds: IntArray, sway: Boolean, material: (Int) -> Unit) {
@@ -991,7 +994,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (portalOn) { GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, portal.tex); GL.glActiveTexture(GL.GL_TEXTURE0) }
         // Trunks and crowns first, so the ground is shaded only where it shows (ghost trees are blended, they need the ground under them).
         // what is behind it all, where nothing stands (on a course it is part of its solid world)
-        fun sky() { if (!onCourse && !Gallery.active) course.drawSky(cf, null) }
+        fun sky() { if (!onCourse && wide) course.drawSky(cf, null) }
         if (e.ghostK > 0) { ground(); sky(); forest() } else { forest(); ground(); sky(); GL.glUseProgram(litProg) }   // the code that follows (landmarks, black holes, spores) expects litProg bound, not the ground's
         if (onCourse) { course.drawClear(cf, RaceTrack.world, eyeInPipe(cam)); GL.glUseProgram(litProg) }
         else Footing.patch?.let { wilds.drawClear(cf, it); GL.glUseProgram(litProg) }
@@ -2012,7 +2015,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         pp.cave = 0f; cf.cave = 0f
         if (onCourse) { courseAir(k, tw); return }
         val wood = landShare[0]; val open = 1f - wood
-        if (open > .003f && !Gallery.active) {
+        if (open > .003f && wide) {
             var hz = FloatArray(3); var sk = FloatArray(3); var gr = FloatArray(3)
             for (q in 1 until landShare.size) { val a = landShare[q] / open; if (a < .002f) continue; val o = Air.open(CourseCatalog.specs[q].look, k, tw); for (c in 0..2) { hz[c] += a * o.fog[c]; sk[c] += a * o.shade[c]; gr[c] += a * o.ground[c] } }
             // (Survive's red dark is its own everywhere)
@@ -2023,7 +2026,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             hemi *= 1f + (.70f + .60f * snowHere) * w
         }
         airLight = sky; zenith = FloatArray(3) { fog[it] + (sky[it] * .80f - fog[it]) * .75f }
-        air[1] = (.10f + .75f * open) * (1f - .8f * red); air[2] = 2.4f; air[3] = if (Gallery.active) 0f else (1f - .75f * red)
+        air[1] = (.10f + .75f * open) * (1f - .8f * red); air[2] = 2.4f; air[3] = if (!wide) 0f else (1f - .75f * red)
+        // his head under water: it is the water he looks through, blue-green and near
+        val wet = if (!wide) 0.0 else ramp(-.05, .30, wilds.over(engine.camera))
+        if (wet > 0) {
+            val w = wet.toFloat(); val l = .16f + hemi * .80f; val deep = floatArrayOf((.006f + sky[0] * .02f) * l, (.105f + sky[1] * .10f) * l, (.135f + sky[2] * .10f) * l)
+            fog = Palette.mix(fog, deep, w); sky = Palette.mix(sky, FloatArray(3) { deep[it] * 1.5f }, w); airLight = sky; zenith = Palette.mix(zenith, deep, w); groundC = Palette.mix(groundC, deep, w * .7f)
+            moonI *= 1f - .55f * w; fogNear += (.6f - fogNear) * w; fogFar += (15f - fogFar) * w; air[1] *= 1f - w; air[3] *= 1f - w
+        }
         Air.ridges(fog, sky, 1f, ridge)
     }
 
@@ -2119,7 +2129,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (rv in s.rivals) if (hypot(rv.x - s.x, rv.z - s.z) < RIVAL_SEE) orbTail(s, rv, rivalColour(rv), if (rv.out) .3 else 1.0, rv.spec.slot, t)
     }
 
-    private fun onVolcano() = !onCourse && !Gallery.active && Footing.patch?.hot == true
+    private fun onVolcano() = !onCourse && wide && Footing.patch?.hot == true
     /**
      * The air of a volcano: smoke that rises out of the crater and the chasms, leans with the wind and thins out; sparks over the lava near by; and flakes of ash sinking round the eye.
      */

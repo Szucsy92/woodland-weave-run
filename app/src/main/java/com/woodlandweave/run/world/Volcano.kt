@@ -2,7 +2,7 @@
  * Woodland Weave Run - world/Volcano.kt
  * The volcano of the wilds (5.5.0): a cone in the ash land south-east of the start, with a lake of lava in its mouth and a level rim one can run round. Its broad shape is baked with the rest
  * of the world (tests' WildsBaker); what is finer than the bake's 8 m is made here, on the grid that is drawn: the rivers that break out of its flank and run down into their pools (now and
- * then under a crust one can cross by), the pools, and how far it is from anywhere to the nearest lava. Nobody gets into it: [hold] keeps the runner and the Follow orb on the shore.
+ * then under a crust one can cross by), the pools, and how far it is from anywhere to the nearest lava. The Follow orb keeps to its shores; the runner can get into it (5.8.0), and it burns him (sim/Harm.kt).
  */
 package com.woodlandweave.run.world
 
@@ -22,8 +22,8 @@ object Volcano {
     const val X = 1288.0; const val Z = 1328.0; const val RIM = 82.0; const val HIGH = 96.0; const val DEEP = 13.0; const val FOOT = 430.0
     /** How far from the middle its own grid goes, each way (m). */
     const val REACH = 512.0
-    /** Nearer to lava than this (m) the runner and the orb do not come. */
-    const val SHORE = 3.0; const val SHORE_ORB = 0.9
+    /** Nearer to lava than this (m) the Follow orb does not come. */
+    const val SHORE_ORB = 0.9
     /** Sea level of the cone: what the land is brought to under it. */
     const val BASE = 8.0
 
@@ -104,6 +104,8 @@ object Volcano {
     fun floor(x: Double, z: Double) = built.terrain.height(X + Wilds.near(x - X), Z + Wilds.near(z - Z))
     /** How far (x, z) is from lava (m), 99 where there is none about. */
     fun gap(x: Double, z: Double): Double = if (!near(x, z)) 99.0 else built.gap(X + Wilds.near(x - X), Z + Wilds.near(z - Z))
+    /** The height of the lava at (x, z), NaN where there is none. */
+    fun level(x: Double, z: Double): Double { if (!near(x, z)) return Double.NaN; val y = built.field.at(X + Wilds.near(x - X), Z + Wilds.near(z - Z)); return if (y < -1e5) Double.NaN else y }
     /** The way off the lava at (x, z), as a unit vector in [out]. */
     fun off(x: Double, z: Double, out: DoubleArray) { val e = 2.0; val a = gap(x + e, z) - gap(x - e, z); val b = gap(x, z + e) - gap(x, z - e); val l = sqrt(a * a + b * b).coerceAtLeast(1e-6); out[0] = a / l; out[1] = b / l }
     /** Whether something may stand at (x, z): not by the lava, and on the rim only here and there (one is to see down into the lake). */

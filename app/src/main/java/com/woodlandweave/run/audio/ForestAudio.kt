@@ -29,7 +29,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 enum class Sting { START, END, THREAT }
-enum class Cue { GHOST, RING, END, SECRET, ORB }
+enum class Cue { GHOST, RING, END, SECRET, ORB, SPLASH, BURN }
 
 /**
  * Native audio engine (AudioTrack only, no web audio). The forest loop streams through a
@@ -61,6 +61,7 @@ class ForestAudio(private val context: Context) {
     @Volatile private var christmas = false
     @Volatile private var foreground = true
     @Volatile private var muffled = false
+    @Volatile private var under = false
     @Volatile private var hitNs = Long.MIN_VALUE / 2       // the last hit on a trunk (Daze), and the one before it, so a second hit
     @Volatile private var hitBeforeNs = Long.MIN_VALUE / 2 // never cuts the first one's curve short
     @Volatile private var released = false
@@ -115,6 +116,8 @@ class ForestAudio(private val context: Context) {
         }
     }
     fun setMuffled(value: Boolean) { muffled = value }
+    /** His head is under water: everything is dull. */
+    fun setUnder(value: Boolean) { under = value }
     /** The Follow orb's drone: [level] 0..1 by how near it is, [pan] -1..1 by which side it is on. 0 level = silent. */
     fun setOrb(level: Float, pan: Float) { orbLevel = level; orbPan = pan }
     /** Race: the orbs that are heard now, each always in the same slot (null: silent). A new array each time. */
@@ -254,8 +257,8 @@ class ForestAudio(private val context: Context) {
                     }
                     val now = System.nanoTime()
                     // (the music off: the loop fades out, the drone in the same stream goes on)
-                    val targetGain = if (!music) 0f else if (running) (if (muffled) 0.26f else 0.45f) else 0.3f
-                    val stateHz = if (running) (if (muffled) MUFFLED_HZ else RUN_HZ) else MENU_HZ
+                    val targetGain = if (!music) 0f else if (running) (if (muffled || under) 0.26f else 0.45f) else 0.3f
+                    val stateHz = if (running) (if (muffled || under) MUFFLED_HZ else RUN_HZ) else MENU_HZ
                     gain += (targetGain - gain) * (1 - exp(-dt / 0.8f))
                     cutoff += (stateHz - cutoff) * (1 - exp(-dt / 0.65f))
                     // The daze: its depth at the end of this chunk; the cutoff, the reverb's share and the level glide to it sample by sample
@@ -461,6 +464,9 @@ class ForestAudio(private val context: Context) {
             Cue.END -> listOf(Blip(300f, 150f, .45f, .065f))
             // The Follow orb's lens kick: the power-up pickup sound (GHOST), given a long reverb tail that lasts as long as the kick.
             Cue.ORB -> listOf(Blip(220f, 440f, .75f, .08f), Blip(330f, 660f, .75f, .045f, 0, .08f))
+            // water closing over his head: a deep plunge, and bubbles after it; the lava: a low thump under the hiss
+            Cue.SPLASH -> listOf(Blip(150f, 45f, .5f, .16f), Blip(420f, 760f, .09f, .03f, 0, .28f), Blip(360f, 700f, .08f, .028f, 0, .40f), Blip(520f, 900f, .07f, .022f, 0, .53f))
+            Cue.BURN -> listOf(Blip(95f, 38f, .6f, .2f))
         }
         val total = b.maxOf { it.delay + it.seconds } + 0.06f + (if (cue == Cue.ORB) 1.9f else 0f)
         val mix = FloatArray((total * RATE).toInt())
@@ -484,6 +490,10 @@ class ForestAudio(private val context: Context) {
                 else bl.peak * (0.0001f / bl.peak).pow((t - attack) / (bl.seconds - attack))
                 mix[start + i] += osc * env
             }
+        }
+        if (cue == Cue.SPLASH || cue == Cue.BURN) {   // (and noise: a wave's rush, dull; a hiss, bright)
+            val r = java.util.Random(7); var low = 0f; val dull = if (cue == Cue.SPLASH) .10f else .55f; val loud = if (cue == Cue.SPLASH) .30f else .055f; val last = if (cue == Cue.SPLASH) .5f else .75f
+            for (i in mix.indices) { val t = i.toFloat() / RATE; if (t > last) break; low += dull * (r.nextFloat() * 2 - 1 - low); mix[i] += low * loud * min(1f, t / .02f) * (1 - t / last).pow(2) }
         }
         val heard = if (cue == Cue.ORB) reverb(mix) else mix
         return ShortArray(heard.size) { (heard[it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }

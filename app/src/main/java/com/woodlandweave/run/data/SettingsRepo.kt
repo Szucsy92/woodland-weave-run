@@ -39,8 +39,7 @@ const val DEFAULT_RACE_FOG = 50f
 const val DEFAULT_FOREST_FOG = 100f
 
 /**
- * Developer tab: how often each thing occurs, in percent of the built-in rate (100 = as designed, 0 = never), and the Follow orb's colour
- * ([followColour]: where it is on the colour scale, 0..100 %, see ui.OrbColour; 0 = its own red).
+ * Developer tab: how often each thing occurs, in percent of the built-in rate (100 = as designed, 0 = never).
  */
 data class DevTuning(
     val freezer: Float = 100f,
@@ -55,7 +54,6 @@ data class DevTuning(
     val raceFog: Float = DEFAULT_RACE_FOG,
     val raceTrees: Float = 100f,
     val forestFog: Float = DEFAULT_FOREST_FOG,
-    val followColour: Float = 0f,
 )
 
 data class Settings(
@@ -162,7 +160,6 @@ class SettingsRepo(private val context: Context) {
                 shockwave = p[devKey("shockwave")] ?: 100f, boost = p[devKey("boost")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
                 blackHoles = p[devKey("blackholes")] ?: 100f, secrets = p[devKey("secrets")] ?: 100f,
                 raceFog = (p[devKey("racefog")] ?: DEFAULT_RACE_FOG).coerceIn(0f, 100f), forestFog = (p[devKey("forestfog")] ?: DEFAULT_FOREST_FOG).coerceIn(0f, 100f), raceTrees = (p[devKey("racetrees")] ?: 100f).coerceIn(0f, 100f),
-                followColour = (p[devKey("followcolour")] ?: 0f).coerceIn(0f, 100f),
             ),
             best = p[K.best] ?: 0,
             last = p[K.last] ?: 0,

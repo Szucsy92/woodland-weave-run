@@ -59,22 +59,6 @@ class VolcanoTest {
 
     private fun ground(s: Simulation, x: Double, z: Double) { Footing.forest(x, z); s.x = x; s.z = z }
 
-    /** He runs at it from everywhere, straight ahead: he never gets in, and he always gets by. */
-    @Test fun nobodyRunsIntoTheLava() {
-        val pace = 13.0; val dt = 1.0 / 60; var worst = 99.0; var held = 0; var crossed = 0
-        for (k in 0 until 24) {
-            Footing.none(); val a = k * PI / 12; val s = Simulation(); s.mode = GameMode.CLASSIC; s.heading = atan2(-cos(a + .12), -sin(a + .12)); ground(s, Volcano.X - cos(a) * 440, Volcano.Z - sin(a) * 440)
-            for (i in 0 until 60 * 70) {
-                // (blind, but he turns a little when he is held)
-                val x = s.x; val z = s.z; s.x -= sin(s.heading) * pace * dt; s.z -= cos(s.heading) * pace * dt
-                Footing.forest(s.x, s.z); Footing.track(s, dt); worst = min(worst, Volcano.gap(s.x, s.z))
-                if (hypot(s.x - x, s.z - z) < pace * dt * .7) { held++; s.heading += .8 * dt }
-            }
-            if (hypot(s.x - Volcano.X, s.z - Volcano.Z) > 380) crossed++
-        }
-        println("nearest to the lava $worst m, held for ${held / 60} s, $crossed of 24 got across"); assertTrue("he came to $worst m from the lava", worst > 1.2); assertTrue("only $crossed of 24 got away from it", crossed >= 18)
-    }
-
     /** Follow: the orb leads up to the rim, some way round on it, and away again; it never goes over the lava. */
     @Test fun theOrbLeadsRoundTheRim() {
         val ground = Footing::class.java.getDeclaredField("coming").also { it.isAccessible = true }; var onRim = 0; var worst = 99.0

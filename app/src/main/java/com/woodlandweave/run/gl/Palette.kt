@@ -43,8 +43,6 @@ object Palette {
     val freezerVeil = lin(0xeaff61); val ghostVeil = lin(0xeaff61); val shockVeil = lin(0xeaff61); val boostVeil = lin(0xeaff61)
     // The Follow orb (the red one) has its own colour and ripples as well; its colour was the gate/black-hole ember before, now they are told apart.
     val followOrb = lin(0xff1a10); val followVeil = lin(0xeaff61)   // a strong red with the lemon ripples (and the black ink, see ORB_FS)
-    /** The Follow orb's colour as set in the developer settings (0xRRGGBB, sRGB; 4.2.0): written into [followOrb] in place, read live. */
-    fun setFollowOrb(hex: Int) { val c = lin(hex); followOrb[0] = c[0]; followOrb[1] = c[1]; followOrb[2] = c[2] }
 
     // The race: the edges of the way, the ways that part from it, a jump's lip, an orb's tail while it boosts.
     val raceEdge = lin(0x8f00ff)   // electric violet: the edges of the way, on every course
@@ -59,15 +57,8 @@ object Palette {
     val raceTurbo = lin(0xff7a1a)
 
     // Survive: the light the pursuer throws from behind him (pursuer, the flood and the ground tint), the rim it lights on the trunks
-    // (pursuerRim, sRGB-like, the shader's own mix) and the motes once it is there (pursuerMotes). They follow the orb's colour (4.2.1).
+    // (pursuerRim, sRGB-like, the shader's own mix) and the motes once it is there (pursuerMotes).
     val pursuerRim = floatArrayOf(.95f, .12f, .06f); val pursuerMotes = lin(0xff2a1a)
-    /** The pursuer's light in the orb's colour [hex] (0xRRGGBB, sRGB), or its own red ones when [hex] is null (the orb at its default). */
-    fun setPursuer(hex: Int?) {
-        val c = lin(hex ?: 0xff1e10); for (k in 0..2) pursuer[k] = c[k]
-        val m = lin(hex ?: 0xff2a1a); for (k in 0..2) pursuerMotes[k] = m[k]
-        if (hex == null) { pursuerRim[0] = .95f; pursuerRim[1] = .12f; pursuerRim[2] = .06f }
-        else { val r = srgb(hex); for (k in 0..2) pursuerRim[k] = r[k] * .95f }
-    }
     // Relics: the six sphere colours of the fairy ring, and the three odd spores that drift in a spore spiral.
     val fairy = intArrayOf(0x1650ff, 0x1eea4a, 0xa818ff, 0xff7a3d, 0xf6ff4f, 0xff6bd6).map { lin(it) }
     val spiralTrio = intArrayOf(0xff6bd6, 0x6bffe1, 0xffd36b).map { lin(it) }

@@ -6,6 +6,9 @@
 package com.woodlandweave.run.gallery
 
 import com.woodlandweave.run.sim.*
+import com.woodlandweave.run.world.Volcano
+import com.woodlandweave.run.world.WildCave
+import com.woodlandweave.run.world.Wilds
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -37,28 +40,92 @@ class GalleryItem(
     val pitch: Double,
     val lookY: Double,
     val power: PowerUpType? = null,
-)
+    val group: GalleryGroup = GalleryGroup.WOOD,
+    /** One line on it, shown over the buttons. */
+    val about: String = "",
+    val view: GalleryView = GalleryView.ELEMENT,
+    /** The Racer's: the course, the knot a little before what is to be seen, and how long the orbs run from there (s). */
+    val course: Int = -1, val from: Double = 0.0, val secs: Double = 0.0,
+    val xmas: Boolean = false, val red: Boolean = false,
+) {
+    /** A piece of the world as it lies there, sky, water, lava and all. */
+    val scenic get() = view == GalleryView.PLACE || view == GalleryView.CAVE
+}
+
+/** The tabs over the buttons. */
+enum class GalleryGroup(val label: String) { WOOD("Forest"), ORBS("Orbs"), SECRETS("Secrets"), WORLD("World"), RACER("Racer") }
+
+/**
+ * How an element is shown. ELEMENT: on its own in the wood, the camera turns round it. PLACE: a place of the wilds as it is, the camera turns round it. CAVE: the camera goes through a cave and
+ * back by itself, a finger looks round. RACE: orbs race through a piece of a course, over and over, the camera behind one of them. GRID: they stand on the start line.
+ */
+enum class GalleryView { ELEMENT, PLACE, CAVE, RACE, GRID }
 
 object Gallery {
+    private val EVERYTHING = setOf("trees", "shadows", "orbs", "gates", "relics", "daygates", "holes", "lights", "atmos")
+    private val PLACE = setOf("trees", "shadows", "lights", "atmos")
+    private fun place(id: String, label: String, about: String, dist: Double, pitch: Double, lookY: Double, view: GalleryView = GalleryView.PLACE) =
+        GalleryItem(id, label, id, PLACE, GameMode.FREEROAM, dist, pitch, lookY, group = GalleryGroup.WORLD, about = about, view = view)
+    private fun race(id: String, label: String, course: Int, from: Double, secs: Double, about: String) =
+        GalleryItem(id, label, id, EVERYTHING, GameMode.RACE, 9.0, 0.2, 1.0, group = GalleryGroup.RACER, about = about, view = GalleryView.RACE, course = course, from = from, secs = secs)
+    private fun element(id: String, label: String, group: GalleryGroup, dist: Double, pitch: Double, lookY: Double, layer: String?, about: String, power: PowerUpType? = null, mode: GameMode = GameMode.FREEROAM) =
+        GalleryItem(id, label, id, setOf("trees", "shadows") + setOfNotNull(layer), mode, dist, pitch, lookY, power, group, about)
+
     val items: List<GalleryItem> = listOf(
         // (where the camera stands: as the GameStudio game view frames each element)
-        GalleryItem("forest", "Forest", "forest", setOf("trees", "shadows", "orbs", "gates", "relics", "daygates", "holes", "lights", "atmos"), GameMode.FREEROAM, 24.0, 0.32, 4.0),
-        GalleryItem("oak", "Oak", "tree0", setOf("trees", "shadows"), GameMode.FREEROAM, 32.0, 0.06, 10.0),
-        GalleryItem("pine", "Pine", "tree1", setOf("trees", "shadows"), GameMode.FREEROAM, 32.0, 0.06, 10.0),
-        GalleryItem("ancient", "Ancient", "tree2", setOf("trees", "shadows"), GameMode.FREEROAM, 36.8, 0.06, 11.5),
-        GalleryItem("orb-boost", "Boost", "orb-boost", setOf("trees", "shadows", "orbs"), GameMode.FREEROAM, 3.6, 0.12, 1.2, PowerUpType.BOOST),
-        GalleryItem("orb-freezer", "Freezer", "orb-freezer", setOf("trees", "shadows", "orbs"), GameMode.FREEROAM, 3.6, 0.12, 1.2, PowerUpType.FREEZER),
-        GalleryItem("orb-ghost", "Ghost", "orb-ghost", setOf("trees", "shadows", "orbs"), GameMode.FREEROAM, 3.6, 0.12, 1.2, PowerUpType.GHOST),
-        GalleryItem("orb-shock", "Shockwave", "orb-shock", setOf("trees", "shadows", "orbs"), GameMode.FREEROAM, 3.6, 0.12, 1.2, PowerUpType.SHOCKWAVE),
-        GalleryItem("follow", "Follow orb", "follow", setOf("trees", "shadows", "orbs"), GameMode.FOLLOW, 4.2, 0.12, 1.2),
-        GalleryItem("gate", "Gate", "gate", setOf("trees", "shadows", "gates"), GameMode.FREEROAM, 15.0, 0.10, 4.6),
-        GalleryItem("daygate", "Day gate", "daygate", setOf("trees", "shadows", "daygates"), GameMode.FREEROAM, 15.0, 0.62, 0.5),
-        GalleryItem("relic-spiral", "Spore spiral", "relic-spiral", setOf("trees", "shadows", "relics"), GameMode.FREEROAM, 12.0, 0.30, 1.5),
-        GalleryItem("relic-ring", "Fairy ring", "relic-ring", setOf("trees", "shadows", "relics"), GameMode.FREEROAM, 12.0, 0.30, 1.5),
-        GalleryItem("hole", "Black hole", "hole", setOf("trees", "shadows", "holes"), GameMode.FREEROAM, 24.0, 0.12, 1.6),
+        GalleryItem("forest", "Forest", "forest", EVERYTHING, GameMode.FREEROAM, 24.0, 0.32, 4.0, about = "The old wood, where every run used to begin."),
+        GalleryItem("oak", "Oak", "tree0", setOf("trees", "shadows"), GameMode.FREEROAM, 32.0, 0.06, 10.0, about = "A broad crown on a straight trunk."),
+        GalleryItem("pine", "Pine", "tree1", setOf("trees", "shadows"), GameMode.FREEROAM, 32.0, 0.06, 10.0, about = "Branches in rings, almost down to the ground."),
+        GalleryItem("ancient", "Ancient", "tree2", setOf("trees", "shadows"), GameMode.FREEROAM, 36.8, 0.06, 11.5, about = "The oldest and the widest: leave it room."),
+        GalleryItem("xmas", "Christmas", "xmas", EVERYTHING, GameMode.FREEROAM, 20.0, 0.20, 3.5, about = "Snow and lights: 24-31 December, or whenever you switch it on.", xmas = true),
+
+        element("orb-boost", "Boost", GalleryGroup.ORBS, 3.6, 0.12, 1.2, "orbs", "30% faster for five seconds. With it you can catch the Follow orb.", PowerUpType.BOOST),
+        element("orb-freezer", "Freezer", GalleryGroup.ORBS, 3.6, 0.12, 1.2, "orbs", "Slows you down for five seconds.", PowerUpType.FREEZER),
+        element("orb-ghost", "Ghost", GalleryGroup.ORBS, 3.6, 0.12, 1.2, "orbs", "Straight through the trunks. Lava and water leave you alone too.", PowerUpType.GHOST),
+        element("orb-shock", "Shockwave", GalleryGroup.ORBS, 3.6, 0.12, 1.2, "orbs", "Its rings sweep the trunks out of your way.", PowerUpType.SHOCKWAVE),
+        element("follow", "Follow orb", GalleryGroup.ORBS, 4.2, 0.12, 1.2, "orbs", "Stay after it. Tap it: it slips away round a trunk and comes back.", mode = GameMode.FOLLOW),
+        GalleryItem("pursuer", "Pursuer", "pursuer", setOf("trees", "shadows", "atmos"), GameMode.FREEROAM, 9.0, 0.10, 2.2, group = GalleryGroup.ORBS, about = "Survive: when the lights die, this is the light behind you.", red = true),
+
+        element("gate", "Gate", GalleryGroup.SECRETS, 15.0, 0.10, 4.6, "gates", "Run through it: into Survive, and out again."),
+        element("daygate", "Day gate", GalleryGroup.SECRETS, 15.0, 0.62, 0.5, "daygates", "Dive in: on the other side it is another time of day."),
+        element("relic-spiral", "Spore spiral", GalleryGroup.SECRETS, 12.0, 0.30, 1.5, "relics", "A secret of the forest."),
+        element("relic-ring", "Fairy ring", GalleryGroup.SECRETS, 12.0, 0.30, 1.5, "relics", "Six lights, each with its own colour."),
+        element("hole", "Black hole", GalleryGroup.SECRETS, 24.0, 0.12, 1.6, "holes", "It throws you to two other places of the world."),
+
+        place("stone", "Standing stone", "Many a tree is a stone in the other lands. The Follow orb goes round it.", 7.0, 0.12, 1.8),
+        place("cave", "Cave", "Through a hill, from mouth to mouth. Turn your head with a finger.", 1.0, 0.0, 1.8, GalleryView.CAVE),
+        place("crystal", "Crystals", "They grow along the walls of the caves and light them.", 5.0, 0.16, 1.1),
+        place("fall", "Waterfall", "It hides the mouth of a cave.", 27.0, 0.16, 5.0),
+        place("lake", "Lake", "You can wade along the shore. The middle is deep.", 46.0, 0.20, 1.0),
+        place("deep", "Under water", "Over your head: it hurts at once, and then every three seconds.", 5.5, 0.05, 1.3),
+        place("volcano", "Volcano", "The lake of lava in its mouth. The rim is wide enough to run on.", 118.0, 0.40, 0.0),
+        place("lava", "Lava river", "It burns at the first touch, and then every three seconds. Look for the crusts.", 19.0, 0.55, 0.8),
+        place("firecave", "Lava cave", "A stream of lava runs down one side.", 1.0, 0.0, 1.8, GalleryView.CAVE),
+        place("dunes", "Dunes", "Sand in long waves, few trees.", 20.0, 0.20, 2.5),
+        place("gorge", "Red gorge", "Red walls and more stones than trees.", 20.0, 0.20, 2.5),
+        place("canyon", "Canyon", "The widest lake lies here.", 20.0, 0.20, 2.5),
+        place("mountain", "Mountain", "Snow over the tree line.", 20.0, 0.20, 2.5),
+        place("highland", "Highland", "The roof of the world.", 20.0, 0.20, 2.5),
+        place("dusk", "Dusk land", "It always looks a little late here.", 20.0, 0.20, 2.5),
+
+        GalleryItem("racers", "The five orbs", "racers", EVERYTHING, GameMode.RACE, 11.0, 0.24, 0.9, group = GalleryGroup.RACER, about = "Red, blue, green, gold, violet: yours is set in the settings.", view = GalleryView.GRID, course = 0),
+        race("loop", "Loop", 6, 8.95, 7.0, "Rollercoaster: over the top, head down."),
+        race("corkscrew", "Corkscrew", 6, 19.5, 7.0, "Rollercoaster: once round over the void."),
+        race("pipe", "Glass pipe", 3, 11.0, 10.0, "Canyon Run: under the lake, all the way round is road."),
+        race("leap", "Canyon leap", 1, 15.0, 6.0, "Wave Hopper: 40 metres of nothing."),
+        race("bridge", "Bridge", 4, 16.4, 6.0, "Mountains: a rock deck over the drop."),
+        race("snow", "Summit", 4, 1.0, 8.0, "Mountains: from the snow down to the valley."),
+        race("cavern", "Cavern", 5, 1.9, 11.0, "Underground Ascent: the biggest hall in the mountain."),
+        race("racefall", "Through a fall", 2, 6.9, 7.0, "Gorge Run: the water stays on the glass for a moment."),
+        race("rim", "Crater rim", 7, 18.9, 9.0, "Volcano: round the lake of lava."),
+        race("fire", "Fire cave", 7, 28.0, 9.0, "Volcano: a leap over the fire, inside the mountain."),
     )
 
+    fun of(group: GalleryGroup) = items.filter { it.group == group }
+
     @Volatile var item: GalleryItem? = null
+    /** The element is a piece of the world as it lies there: its sky, water and lava are drawn too. */
+    val scenic: Boolean get() = item?.scenic == true
 
     /**
      * How much farther the fog starts and ends (and the trees are drawn) while the viewer is open: the camera's distance from the element, less 8 m,
@@ -101,8 +168,50 @@ object Gallery {
                 }
                 found
             }
-            else -> Spot(0.0, 0.0)
+            else -> locatePlace(id) ?: Spot(0.0, 0.0)
         }
+    }
+
+    /** The places of the wilds that are shown as they are (it looks through the world for some of them: not on the game's thread). */
+    private fun locatePlace(id: String): Spot? {
+        fun land(k: StartPlace) = Starts.pick(k, -1, kotlin.random.Random(11 + k.ordinal)).let { Spot(it.x, it.z, it.heading) }
+        return when (id) {
+            "stone" -> {
+                // a stone that stands by itself on level ground
+                for (k in 0 until 400) {
+                    val c = land3(k) ?: continue; val near = Footing.stand(treesAround(floor(c.x / CELL).toInt(), floor(c.z / CELL).toInt(), .57, 3)).round
+                    val t = near.filter { it.standsAsStone && it.scale > 1.35 && Wilds.free(it.x, it.z) && abs(Wilds.floor(it.x + 5, it.z) - Wilds.floor(it.x - 5, it.z)) < 1.6 }.minByOrNull { hypot(it.x - c.x, it.z - c.z) } ?: continue
+                    return Spot(t.x, t.z)
+                }
+                null
+            }
+            "cave", "firecave", "crystal", "fall" -> {
+                val c = caveOf(id); val l = c.built.line
+                when (id) {
+                    // (the camera stands on the way, the crystals by the wall before it)
+                    "crystal" -> c.built.placed.rocks.filter { it.crystal }.maxByOrNull { r -> val i = c.place(r.x, r.z, 6.0); if (i < 0 || !c.roofed(i)) -1.0 else r.r }?.let { Spot(it.x, it.z) }
+                    "fall" -> c.built.placed.falls.firstOrNull()?.let { Spot(it.x, it.z, atan2(-it.dx, -it.dz)) }
+                    else -> Spot(l.x[c.built.first], l.z[c.built.first])
+                }
+            }
+            "lake" -> Wilds.ponds.filter { it.reach < 100 && Wilds.kind(it.x, it.z) != Wilds.HIGHLAND }.maxByOrNull { it.reach }?.let { Spot(it.x, it.z) }
+            "deep" -> Wilds.ponds.filter { it.reach < 100 }.minByOrNull { it.reach }?.let { Spot(it.x, it.z) }
+            "volcano" -> Spot(Volcano.X, Volcano.Z)
+            "lava" -> Volcano.course.let { it[it.size / 6] }.let { Spot(it.first, it.second) }
+            "dunes" -> land(StartPlace.DUNES); "gorge" -> land(StartPlace.GORGE); "canyon" -> land(StartPlace.CANYON)
+            // (over the tree line's snow)
+            "mountain" -> (0 until 60).map { Starts.pick(StartPlace.MOUNTAIN, -1, kotlin.random.Random(40 + it)) }.maxBy { Wilds.land(it.x, it.z) }.let { Spot(it.x, it.z, it.heading) }
+            "highland" -> land(StartPlace.HIGHLAND); "dusk" -> land(StartPlace.DUSK)
+            else -> null
+        }
+    }
+    private fun land3(k: Int): Spot? { val x = (hash(k, 3, 901) - .5) * Wilds.SIZE; val z = (hash(k, 5, 902) - .5) * Wilds.SIZE; return if (Wilds.kind(x, z).let { it == Wilds.GORGE || it == Wilds.CANYON } && Wilds.free(x, z)) Spot(x, z) else null }
+    /** The cave an element is shown in: the longest, the one with the volcano's stream, one with water over its mouth. */
+    fun caveOf(id: String): WildCave = when (id) {
+        "firecave" -> Wilds.caves.filter { Wilds.kind(it.x, it.z) == Wilds.VOLCANIC }.maxBy { it.len }
+        "crystal" -> Wilds.caves.filter { Wilds.kind(it.x, it.z) == Wilds.MOUNTAIN || Wilds.kind(it.x, it.z) == Wilds.HIGHLAND }.maxBy { it.len }
+        "fall" -> Wilds.caves.filter { it.number % 2 == 0 && Wilds.kind(it.x, it.z) != Wilds.VOLCANIC }.maxBy { it.len }
+        else -> Wilds.caves.filter { it.number % 2 == 1 && Wilds.kind(it.x, it.z) != Wilds.VOLCANIC }.maxBy { it.len }
     }
 
 

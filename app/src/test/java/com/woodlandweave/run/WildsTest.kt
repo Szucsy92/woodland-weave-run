@@ -60,13 +60,13 @@ class WildsTest {
         var high = -1e9; for (j in 0 until 256) for (i in 0 until 256) high = max(high, Wilds.land(i * 16.0 - 2048, j * 16.0 - 2048)); assertTrue("the summit is at $high m", high > 200)
     }
 
-    @Test fun theWatersAreShallowAndLieInTheirShores() {
+    @Test fun theWatersAreShallowByTheirShoresAndDeepInTheMiddle() {
         assertTrue(Wilds.ponds.size >= 10)
         for (p in Wilds.ponds) {
-            var wet = 0
+            var wet = 0; var under = 0
             for (i in -40..40) for (j in -40..40) { val x = p.x + i * p.reach / 40; val z = p.z + j * p.reach / 40; val d = hypot(x - p.x, z - p.z); if (d >= p.reach - .5) continue
-                val deep = p.level - Wilds.floor(x, z); assertTrue("$deep m deep", deep < .55); if (deep > 0) wet++ }
-            assertTrue("hardly any water at ${p.x}, ${p.z}", wet > 1000)
+                val deep = p.level - Wilds.floor(x, z); val inn = Wilds.deep(x, z); if (inn < -1) assertTrue("$deep m deep where one wades", deep < .55); assertTrue("$deep m deep", deep < 5); if (deep > 0) wet++; if (deep > com.woodlandweave.run.sim.Harm.EYE) under++ }
+            assertTrue("hardly any water at ${p.x}, ${p.z}", wet > 1000); assertTrue("no deep at ${p.x}, ${p.z}", under > 200)
             for (k in 0 until 90) { val a = k * .0698; assertTrue("the water at ${p.x}, ${p.z} is cut off at its reach", Wilds.floor(p.x + cos(a) * (p.reach - 1), p.z + sin(a) * (p.reach - 1)) > p.level - .1) }
         }
     }

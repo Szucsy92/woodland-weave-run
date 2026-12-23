@@ -21,10 +21,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.woodlandweave.run.GameEngine
 import com.woodlandweave.run.gallery.Gallery
+import com.woodlandweave.run.gallery.GalleryGroup
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -67,6 +74,7 @@ private val Bark = Color(0xFF8A6A4A)
 /**
  * The element viewer's screen (developer settings, bottom tab): nothing but the picture and the elements to pick at the bottom. One finger turns the
  * camera round the element, two fingers zoom, a tap on the screen touches it (the game's own pickup sounds). No settings, nothing to tune.
+ * 5.8.0: the elements lie in tabs, with a line on what is on show; the world's places and the Racer's pieces are here too.
  */
 @Composable
 fun GalleryOverlay(engine: GameEngine, selected: String, onClose: () -> Unit) {
@@ -81,12 +89,31 @@ fun GalleryOverlay(engine: GameEngine, selected: String, onClose: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) { Text("✕", color = GMuted, fontSize = 16.sp) }
 
-        Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(GBar).navigationBarsPadding()
-                .horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (item in Gallery.items) GalleryButton(item.label, item.glyph, item.id == selected) { engine.galleryOpen(item.id) }
+        val shown = Gallery.byId(selected)
+        var group by remember { mutableStateOf(shown?.group ?: GalleryGroup.WOOD) }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            // what it is, in a line
+            if (shown != null && shown.about.isNotEmpty()) Column(
+                Modifier.padding(horizontal = 14.dp).padding(bottom = 8.dp).widthIn(max = 460.dp).clip(RoundedCornerShape(10.dp)).background(GBar).padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(shown.label, color = GTextC, fontSize = 13.sp, textAlign = TextAlign.Center)
+                Text(shown.about, color = GMuted, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 1.dp))
+            }
+            Column(Modifier.fillMaxWidth().background(GBar).navigationBarsPadding().padding(vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+                    for (g in GalleryGroup.values()) Text(
+                        g.label, color = if (g == group) GTextC else GMuted, fontSize = 12.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(if (g == group) GLit else Color.Transparent).clickable { group = g }.padding(horizontal = 11.dp, vertical = 7.dp),
+                    )
+                }
+                key(group) {   // (every tab scrolls from its own beginning)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp).padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    ) { for (item in Gallery.of(group)) GalleryButton(item.label, item.glyph, item.id == selected) { engine.galleryOpen(item.id) } }
+                }
+            }
         }
     }
 }
@@ -160,5 +187,60 @@ private fun DrawScope.glyphOf(id: String, s: Float) {
             drawCircle(Color.Black, s * .20f, c)
             drawCircle(Color.White.copy(alpha = .35f), s * .20f, c, style = Stroke(width = s * .015f))
         }
+        "xmas" -> {
+            tri(s * .5f, s * .08f, s * .48f, s * .20f, Leaf); tri(s * .5f, s * .30f, s * .84f, s * .30f, Leaf); drawRect(Bark, Offset(s * .47f, s * .84f), Size(s * .06f, s * .10f))
+            for ((x, y, c1) in listOf(Triple(.42f, .40f, Red), Triple(.58f, .56f, Lemon), Triple(.38f, .72f, Freezer), Triple(.62f, .76f, Red))) drawCircle(c1, s * .035f, Offset(s * x, s * y))
+            for (k in 0 until 7) drawCircle(Color.White.copy(alpha = .8f), s * .02f, Offset(s * (.08f + k * .14f), s * (.12f + (k * 37 % 10) * .06f)))
+        }
+        "pursuer" -> { drawCircle(Brush.radialGradient(listOf(Ember.copy(alpha = .9f), Ember.copy(alpha = 0f)), center = Offset(s * .5f, s * .9f), radius = s * .85f), s * .85f, Offset(s * .5f, s * .9f)); for (x in listOf(.22f, .5f, .8f)) drawRect(Color(0xFF14080A), Offset(s * x - s * .05f, s * .1f), Size(s * .1f, s * .8f)) }
+        "stone" -> { drawPath(blob(s, .34f, .10f, .66f, .92f), Color(0xFF8C8B92)); drawPath(blob(s, .12f, .52f, .32f, .92f), Color(0xFF66656E)) }
+        "cave", "firecave", "cavern", "fire" -> {
+            val hot = id == "firecave" || id == "fire"
+            drawArc(if (hot) Color(0xFF5A2A1E) else Color(0xFF6E6A74), 180f, 180f, true, Offset(s * .04f, s * .14f), Size(s * .92f, s * 1.5f)); drawArc(Color(0xFF0A0A12), 180f, 180f, true, Offset(s * .26f, s * .38f), Size(s * .48f, s * 1.04f))
+            if (hot) wave(s, .80f, Fire, .07f) else drawCircle(Freezer.copy(alpha = .9f), s * .05f, Offset(s * .72f, s * .78f))
+            if (id == "cavern" || id == "fire") orb(Red, s * .09f, Offset(s * .5f, s * .74f))
+        }
+        "crystal" -> for ((x, h, w) in listOf(Triple(.30f, .46f, .09f), Triple(.50f, .74f, .11f), Triple(.70f, .54f, .09f))) {
+            val p = Path().apply { moveTo(s * x, s * (.90f - h)); lineTo(s * (x + w), s * (1.02f - h)); lineTo(s * (x + w * .8f), s * .90f); lineTo(s * (x - w * .8f), s * .90f); lineTo(s * (x - w), s * (1.02f - h)); close() }
+            drawPath(p, Brush.verticalGradient(listOf(Color(0xFFBDF3FF), Color(0xFF2E9BE0)), 0f, s))
+        }
+        "fall", "racefall" -> {
+            for (k in 0 until 5) drawLine(Water.copy(alpha = .55f + .1f * (k % 3)), Offset(s * (.26f + k * .12f), s * .10f), Offset(s * (.26f + k * .12f), s * (.74f + .05f * (k % 2))), s * .055f)
+            drawOval(Water.copy(alpha = .45f), Offset(s * .10f, s * .72f), Size(s * .80f, s * .20f)); if (id == "racefall") orb(Red, s * .10f, Offset(s * .5f, s * .76f))
+        }
+        "lake" -> { drawOval(Water, Offset(s * .06f, s * .36f), Size(s * .88f, s * .44f)); drawOval(Color(0xFF0C4F86), Offset(s * .26f, s * .46f), Size(s * .48f, s * .24f)) }
+        "deep" -> { drawRect(Brush.verticalGradient(listOf(Water, Color(0xFF062C52)), s * .16f, s), Offset(s * .06f, s * .22f), Size(s * .88f, s * .70f)); wave(s, .22f, Color(0xFFBDEBFF), .05f); for ((x, y) in listOf(.40f to .70f, .52f to .54f, .46f to .40f)) drawCircle(Color.White.copy(alpha = .6f), s * .045f, Offset(s * x, s * y), style = Stroke(width = s * .02f)) }
+        "volcano", "rim" -> {
+            val p = Path().apply { moveTo(s * .04f, s * .90f); lineTo(s * .36f, s * .34f); lineTo(s * .64f, s * .34f); lineTo(s * .96f, s * .90f); close() }
+            drawPath(p, Color(0xFF4E4348)); drawOval(Fire, Offset(s * .35f, s * .27f), Size(s * .30f, s * .13f)); drawLine(Fire, Offset(s * .54f, s * .38f), Offset(s * .64f, s * .88f), s * .05f)
+            if (id == "rim") orb(Red, s * .09f, Offset(s * .30f, s * .26f))
+        }
+        "lava" -> { for ((y, a) in listOf(.34f to .6f, .52f to 1f, .70f to .8f)) wave(s, y, Fire.copy(alpha = a), .10f) }
+        "dunes" -> { wave(s, .50f, Color(0xFFE3C07C), .10f); wave(s, .68f, Color(0xFFC79D58), .12f); drawCircle(Color(0xFFFFE2A6), s * .10f, Offset(s * .74f, s * .24f)) }
+        "gorge" -> { drawPath(poly(s, .04f, .16f, .34f, .16f, .44f, .92f, .04f, .92f), Color(0xFFA4502E)); drawPath(poly(s, .96f, .10f, .64f, .10f, .56f, .92f, .96f, .92f), Color(0xFF7E3A22)) }
+        "canyon" -> { drawPath(poly(s, .04f, .30f, .34f, .30f, .42f, .92f, .04f, .92f), Color(0xFFB0713E)); drawPath(poly(s, .96f, .30f, .66f, .30f, .58f, .92f, .96f, .92f), Color(0xFF8E552C)); drawPath(poly(s, .40f, .76f, .60f, .76f, .58f, .92f, .42f, .92f), Water) }
+        "mountain", "snow" -> { tri(s * .5f, s * .12f, s * .90f, s * .44f, Color(0xFF5C6680)); drawPath(poly(s, .50f, .12f, .66f, .40f, .56f, .36f, .49f, .46f, .42f, .37f, .34f, .40f), Color.White); if (id == "snow") orb(Red, s * .09f, Offset(s * .72f, s * .60f)) }
+        "highland" -> { tri(s * .30f, s * .34f, s * .90f, s * .28f, Color(0xFF6A7C8C)); tri(s * .66f, s * .20f, s * .90f, s * .34f, Color(0xFF50606E)); drawLine(Color.White.copy(alpha = .5f), Offset(s * .06f, s * .56f), Offset(s * .94f, s * .56f), s * .04f) }
+        "dusk" -> { drawCircle(Brush.verticalGradient(listOf(Color(0xFFFF9A5C), Color(0xFF8A4DFF)), s * .2f, s * .8f), s * .24f, Offset(s * .5f, s * .48f)); drawRect(Color(0xFF2A1E3C), Offset(s * .06f, s * .62f), Size(s * .88f, s * .26f)) }
+        "racers" -> for ((k, c1) in listOf(Shock, Ghost, Red, Freezer, Boost).withIndex()) orb(c1, s * .085f, Offset(s * (.12f + k * .19f), s * (.50f + (if (k % 2 == 0) .08f else -.08f))))
+        "loop" -> { drawCircle(Violet, s * .30f, Offset(s * .5f, s * .46f), style = Stroke(width = s * .07f)); drawLine(Violet, Offset(s * .04f, s * .78f), Offset(s * .96f, s * .78f), s * .06f); orb(Red, s * .08f, Offset(s * .5f, s * .22f)) }
+        "corkscrew" -> { for (k in 0 until 3) drawOval(Violet.copy(alpha = .6f + .2f * k), Offset(s * (.08f + k * .24f), s * .26f), Size(s * .34f, s * .48f), style = Stroke(width = s * .05f)); orb(Red, s * .08f, Offset(s * .5f, s * .30f)) }
+        "pipe" -> { for ((r1, a) in listOf(.42f to .9f, .28f to .6f, .16f to .4f)) drawCircle(Color(0xFFBFE8FF).copy(alpha = a), s * r1, c, style = Stroke(width = s * .04f)); orb(Red, s * .08f, Offset(s * .5f, s * .80f)) }
+        "leap" -> { drawPath(poly(s, .02f, .56f, .34f, .46f, .34f, .92f, .02f, .92f), Color(0xFFB99A69)); drawPath(poly(s, .70f, .62f, .98f, .62f, .98f, .92f, .70f, .92f), Color(0xFFB99A69)); orb(Red, s * .10f, Offset(s * .54f, s * .28f)) }
+        "bridge" -> { drawRect(Color(0xFF8C8B92), Offset(s * .02f, s * .46f), Size(s * .96f, s * .10f)); drawPath(poly(s, .02f, .56f, .20f, .56f, .10f, .92f, .02f, .92f), Color(0xFF5E5D66)); drawPath(poly(s, .98f, .56f, .80f, .56f, .90f, .92f, .98f, .92f), Color(0xFF5E5D66)); orb(Red, s * .09f, Offset(s * .5f, s * .34f)) }
     }
+}
+
+private val Fire = Color(0xFFFF7A1A)
+private val Water = Color(0xFF3FA9E0)
+private val Violet = Color(0xFFB03DFF)
+
+/** A closed shape through the points (x, y by turns, 0..1 of the picture). */
+private fun poly(s: Float, vararg q: Float) = Path().apply { for (k in 0 until q.size / 2) { val x = q[2 * k] * s; val y = q[2 * k + 1] * s; if (k == 0) moveTo(x, y) else lineTo(x, y) }; close() }
+/** A stone: round at the top, broad at its foot. */
+private fun blob(s: Float, l: Float, t: Float, r: Float, b: Float) = Path().apply { moveTo(l * s, b * s); cubicTo(l * s, t * s, (l + r) / 2 * s, t * s, (l + r) / 2 * s, t * s); cubicTo((l + r) / 2 * s, t * s, r * s, t * s, r * s, b * s); close() }
+/** A wavy line across the picture at the height [y]. */
+private fun DrawScope.wave(s: Float, y: Float, color: Color, thick: Float) {
+    val p = Path().apply { moveTo(s * .04f, s * y); cubicTo(s * .20f, s * (y - .10f), s * .34f, s * (y - .10f), s * .50f, s * y); cubicTo(s * .66f, s * (y + .10f), s * .80f, s * (y + .10f), s * .96f, s * y) }
+    drawPath(p, color, style = Stroke(width = s * thick))
 }

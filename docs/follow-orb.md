@@ -45,7 +45,16 @@ All its avoiding (look-ahead, berth, planned ways, dashes, `orbWall`) works on `
 
 These last three come from `Footing` as `Simulation.props`, next to the trees. Rock differs from bark: its outline is its wall in every mode (soft, dash, through). A dash held in a nook between a rock and a trunk goes out by the most open way and, if it must, through the trunk (`leaveNook`, `foNook`). The drawn orb is eased against rock (`easeDrawnOrb`), so touching one is no jerk.
 
-Measured in `ObstaclesTest` and in sweeps of 288 runs of 90 s over all eight lands: never in a stone, a crystal or lava; under 1 s in a hill's wall in 53 minutes per land; not lost and not stuck once. It leads through fewer caves than in 5.6.0 (about a fifth of those it makes for, was 29 %): before it often went in through the rock beside the mouth. On the last stretch to a mouth it now turns more sharply and does not swing off (`SightTour.door`).
+Measured in `ObstaclesTest` and in sweeps of 288 runs of 90 s over all eight lands: never in a stone, a crystal or lava; under 1 s in a hill's wall in 53 minutes per land; not lost and not stuck once. (5.7.0 led through fewer caves than 5.6.0; 5.8.0 puts that right, see below.)
+
+## Into the caves (5.8.0)
+A mouth has to be met since the rock beside it is solid. So a cave is not aimed at from afar any more, it is approached (`SightTour.approach`): a curve no sharper than 42 m from where the orb is to a point 52 m before the mouth on the cave's axis, then straight in. It is drawn anew twice a second when the wood has turned the orb aside. On that curve it makes no swings of its own, and a planned way out of a pocket (`orbPlanEscape`) prefers the side the mouth lies on. Before every mouth is a glade without trees and stones (`WildCave.beforeMouth`, 66 m, opening outwards). A cave is worth a longer way than another sight (`CAVE_LURE`).
+
+In the cave it does not run down the middle: its way there swings from wall to wall (`lay`: two waves of 47 and 29 m, other ones in every run and cave, up to 7 m aside), and it still dodges, keeps its gap and flees as everywhere.
+
+It goes round the deep of a water as round a stone (`Pond.rim`), and shows a water by running along its shore.
+
+Measured (240 runs of 90 s over all lands, and the runs of the tests): about three times as many caves led through and three times as long in them as in 5.7.0; not lost once in 600 runs, never in deep water or lava.
 
 ## Goal
 A living light ahead of the runner: it winds and turns, plays, flees when he comes close, never comes at him or behind him on purpose, never wedges,
@@ -84,14 +93,8 @@ plane (0.1 m) never cuts it open.
 Not while he has the Ghost orb: then the eye goes through the trunk with him (the push threw the view aside and read as a bounce); the push fades back
 in with the effect (`ghostK`), so there is no jump when it runs out.
 
-## Its colour (developer settings, 4.2.0)
-Settings -> tap the version five times -> Developer settings -> **Follow orb / Colour**: one slider over the colour scale itself
-(`ui/OrbColour.kt`): from the orb's own red (0xff1a10, the left end and the default) round the whole wheel (orange, yellow, green, cyan,
-blue, purple, pink) back to red at 90 %, then on to pure white. Beside it a small lit orb shows the result live while dragging; the game
-draws the orb (its glass, halo and light) with it from the next frame (`Palette.setFollowOrb`, read live). Its ripples (lemon) and black ink
-stay. Kept as `dev2_followcolour` (0-100 %); "Reset to default" sets it back to red.
-Survive follows it (4.2.1): the light the pursuer throws from behind (and its flood, the ground's tint, the rim it lights on the
-trunks and the motes once it is there) takes the same colour (`Palette.setPursuer`); at the default they are their own reds, as before.
+## Its colour
+Its own red, always (0xff1a10). The colour slider of the developer settings (4.2.0) is gone since 5.8.0, and with it the pursuer's changing light in Survive.
 
 ## Run log (developer settings)
 Off by default. Settings -> tap the version five times -> Developer settings -> **Run log** On; then *Save .txt* / *Clear*. While it is off nothing is
