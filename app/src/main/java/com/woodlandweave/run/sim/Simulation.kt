@@ -424,7 +424,7 @@ object Tuning {
     @Volatile var secrets = 1.0
     /** The Racer: the share of a course's trees that stand (1 = all), and how thick its fog is (0 clear .. 1 as thick as the running modes'). */
     @Volatile var raceTrees = 1.0
-    @Volatile var raceFog = 0.30
+    @Volatile var raceFog = 0.50
     /** The running modes' fog: 1 = as designed, 0 = the thinnest (see [fogReach]). */
     @Volatile var forestFog = 1.0
 }

@@ -1,0 +1,62 @@
+/*
+ * Woodland Weave Run - gl/Light.kt
+ * One light and one air for the whole game (5.2.0): the pieces of GLSL that every world shader is put together from, in the wood and on the Racer's courses alike.
+ *
+ *  AIR      the fog and what is seen in it. A thing far off does not fade into one flat colour but into what lies behind it in that direction (behind()): the sky, and the
+ *           silhouettes of the land out to 1.6 km. So the fog can close as early as it ever did - nothing is drawn beyond it, that is what makes it cheap - and one still sees far.
+ *  SHADOW   the key light's shadow map, faded out towards its border (no line on the ground where the map ends).
+ *  POINT    a light with a place: the lamp, the pickups, a cave's crystals, the pursuer.
+ *
+ * The silhouettes come from world/Horizon.kt, the colours of an hour and a land from gl/Air.kt.
+ */
+package com.woodlandweave.run.gl
+
+object Light {
+    /** The unit the silhouettes' texture lives on: nothing else uses it. */
+    const val HORIZON_UNIT = 12
+
+    /** Needs uCam, uFog, uMoonDir (unit length) of the shader it goes into. */
+    const val AIR = """
+uniform float uFogNear, uFogFar;
+uniform sampler2D uHorizon;        // by the compass (s), two bakes (t): how high (the sine) the land stands against the sky, 46-130 m, -420 m, -1600 m away
+uniform vec4 uAir;                 // x: between the two bakes, y: how open the sky is over the fog, z: how deep the fog stands at the horizon, w: how much of the silhouettes is seen
+uniform vec3 uRidge[3], uZenith, uSunGlow;
+// How much of the air's colour a thing r metres away has taken: clear near, then ever quicker, whole at uFogFar.
+float mist(float r) { float f = smoothstep(uFogNear, uFogFar, r); return f * (0.55 + 0.45 * f); }
+// What one sees in direction d where nothing stands.
+vec3 behind(vec3 d) {
+  float h = max(d.y, 0.0) * uAir.z;
+  vec3 col = mix(uFog, uZenith, uAir.y * h / (1.0 + h));
+  float c = max(dot(d, uMoonDir), 0.0); float c2 = c * c; c2 *= c2; col += uSunGlow * (c2 * c2);
+  if (uAir.w > 0.0 && d.y < 0.75) {
+    vec3 e = texture(uHorizon, vec2(atan(d.x, d.z) * 0.15915494, uAir.x)).rgb - d.y;    // under the crest (> 0) or over it
+    vec3 k = smoothstep(vec3(-0.006, -0.004, -0.003), vec3(0.006, 0.004, 0.003), e) * (0.25 + 0.75 / (1.0 + max(e, 0.0) * vec3(5.0, 9.0, 14.0))) * uAir.w;   // (the fog lies in the valleys: each ridge pales downwards)
+    col = mix(col, uRidge[2], k.z); col = mix(col, uRidge[1], k.y); col = mix(col, uRidge[0], k.x);
+  }
+  return col;
+}
+"""
+
+    const val SHADOW = """
+uniform float uShadowOn, uShadowK;   // (without a shadow map they only gate the canopy's light)
+#ifdef Q_SHADOW
+uniform mat4 uLightVP0; uniform sampler2DShadow uShadow0; uniform float uShadowTexel;
+// Four taps, each a bilinear compare in hardware: about as soft as nine, and tight enough for the shadow of a thin branch.
+float shadowAt(vec3 wp, vec3 n) {
+  if (uShadowOn < 0.5) return 1.0;
+  vec3 s = (uLightVP0 * vec4(wp + n * 0.07, 1.0)).xyz * 0.5 + 0.5;
+  vec2 e = min(s.xy, 1.0 - s.xy); float in_ = min(e.x, e.y); if (in_ < 0.004 || s.z > 1.0) return 1.0;
+  float o = 0.5 * uShadowTexel, z = s.z - 0.0009;
+  float v = 0.25 * (texture(uShadow0, vec3(s.xy + vec2(-o, -o), z)) + texture(uShadow0, vec3(s.xy + vec2(o, -o), z)) + texture(uShadow0, vec3(s.xy + vec2(-o, o), z)) + texture(uShadow0, vec3(s.xy + vec2(o, o), z)));
+  return mix(1.0, v, uShadowK * smoothstep(0.004, 0.06, in_));
+}
+#endif
+"""
+
+    const val POINT = """
+// 1 at the light, exactly 0 from r metres on: beyond that a light is not worked out at all.
+float falloff(float d, float r) { float q = d / r; q *= q; float k = clamp(1.0 - q * q, 0.0, 1.0); return k * k; }
+// What of a light coming along l falls on a surface facing n; w: how far it reaches round it.
+float facing(vec3 n, vec3 l, float w) { return w + (1.0 - w) * max(dot(n, l), 0.0); }
+"""
+}

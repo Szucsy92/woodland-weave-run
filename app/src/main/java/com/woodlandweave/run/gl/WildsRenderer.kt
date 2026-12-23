@@ -28,7 +28,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
         val tint = Palette.linear(near.cave.built.spec.look.crystal)
         fun release() { solids.forEach { it.release() }; crystals?.release(); falls.forEach { it.release() } }
     }
-    private var solidProg: CourseRenderer.Prog? = null; private var groundProg: CourseRenderer.Prog? = null
+    private var solidProg: CourseRenderer.Prog? = null; private val groundProgs = HashMap<Int, CourseRenderer.Prog>()
     private val caves = LinkedHashMap<Int, CaveParts>()
     private val water = HashMap<Pond, CourseRenderer.Part>(); private var dry = 0
     private var patch: WildPatch? = null
@@ -36,10 +36,10 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     private var pond: Pond? = null; private var pondAt: LakeSpec? = null
 
     /** A new GL context: everything of the old one is gone. */
-    fun create() { solidProg = null; groundProg = null; caves.clear(); water.clear(); dry = 0; patch = null }
+    fun create() { solidProg = null; groundProgs.clear(); caves.clear(); water.clear(); dry = 0; patch = null }
 
     /** The shader of the vaults and hills, made with the ground's defines (they change with the graphics tier). */
-    fun tier(defines: String) { solidProg?.let { GL.glDeleteProgram(it.id) }; solidProg = GlUtil.programOrNull(CourseShaders.WILD_SOLID_VS, Shaders.litFs(defines + DEFINE)).takeIf { it != 0 }?.let { CourseRenderer.Prog(it) } }
+    fun tier(defines: String) { groundProgs.clear(); solidProg?.let { GL.glDeleteProgram(it.id) }; solidProg = GlUtil.programOrNull(CourseShaders.WILD_SOLID_VS, Shaders.litFs(defines + DEFINE + "#define ONLY 3\n#define PLAIN\n")).takeIf { it != 0 }?.let { CourseRenderer.Prog(it) } }
 
     /** Brings the piece of the wilds the runner is on to the GPU: its caves one a frame, so no frame has much to do. */
     fun show(p: WildPatch, x: Double, z: Double) {
@@ -65,7 +65,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
 
     /** The ground, with [program] (Shaders.LIT_FS with WILD) whose own uniforms are set already. */
     fun drawGround(f: CourseFrame, program: Int, w: WildPatch) {
-        val p = groundProg?.takeIf { it.id == program } ?: CourseRenderer.Prog(program).also { groundProg = it }
+        val p = groundProgs.getOrPut(program) { CourseRenderer.Prog(program) }
         lay(p, w, 0f); course.drawViewerGround(f, program, w.terrain)
     }
 

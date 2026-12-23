@@ -79,10 +79,11 @@ void main() {
 
     /** What every course shader shares: the light, the air. */
     private const val COMMON = """
-uniform vec3 uCam, uFog, uSky, uGroundC, uMoonDir, uMoon, uLampPos, uLampCol, uSunGlow;
-uniform float uFogNear, uFogFar, uHemi, uLampI, uTime, uEncode, uLights;
+${Light.POINT}uniform vec3 uCam, uFog, uSky, uGroundC, uMoonDir, uMoon, uLampPos, uLampCol;
+uniform float uHemi, uLampI, uTime, uEncode, uLights;
 uniform vec4 uWater;      // a lake: middle x, z, radius, level (radius 0: none)
 vec3 linearToSrgb(vec3 c) { c = max(c, vec3(0.0)); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
+${Light.AIR}
 // How far (m) the look from the eye to w goes through the lake. (A pipe's inside is dry, but what is behind its glass is not.)
 float wetWay(vec3 w) {
   if (uWater.z <= 0.0) return 0.0;
@@ -93,17 +94,15 @@ float wetWay(vec3 w) {
   return min(distance(w, uCam) * part, 240.0);
 }
 vec3 lakeCol() { return (vec3(0.006, 0.105, 0.135) + uSky * vec3(0.02, 0.10, 0.10)) * (0.16 + uHemi * 0.80); }
-// The air: clear near, then the horizon's colour, warmer towards the sun, thicker down in the valleys. Under a lake it is the water.
+// The air over it (gl/Light.kt); under a lake it is the water.
 vec3 air(vec3 col, vec3 w) {
-  vec3 d = w - uCam; float r = length(d); d /= max(r, 1e-3);
-  float f = smoothstep(uFogNear, uFogFar, r); f = f * (0.55 + 0.45 * f);
-  float glow = pow(max(dot(d, normalize(uMoonDir)), 0.0), 7.0);
-  col = mix(col, uFog + uSunGlow * glow, f);
+  vec3 d = w - uCam; float r = length(d); float f = mist(r);
+  if (f > 0.004) col = mix(col, behind(d / max(r, 1e-3)), f);
   float k = 1.0 - exp(-wetWay(w) * 0.024);
   col = mix(col, lakeCol(), k);
   return col;
 }
-vec3 dry(vec3 col, vec3 w) { vec3 d = w - uCam; float r = length(d); float f = smoothstep(uFogNear, uFogFar, r); return mix(col, uFog, f * (0.55 + 0.45 * f)); }
+vec3 dry(vec3 col, vec3 w) { return mix(col, uFog, mist(distance(w, uCam))); }
 vec4 show(vec3 col, float a) { return vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : clamp(col, vec3(0.0), vec3(200.0)), a); }
 """
 
@@ -118,23 +117,12 @@ uniform vec3 uCSoil, uCGrow, uCPath, uCRock, uCDark, uEdge;
 uniform vec4 uKind;               // x: 0 ground, 1 rock, 2 ribbon; y: the soil's scale (1/m), z: the snow line (m), w: how strata show
 uniform vec4 uLocalPos[4], uLocalColor[4];
 uniform float uLampSoft, uSnow, uPulse; uniform vec3 uCaveGlow, uVein;   // the light a cave has of itself: the crystals', the stone's
-uniform float uShadowOn, uShadowK;
-#ifdef Q_SHADOW
-uniform mat4 uLightVP0; uniform sampler2DShadow uShadow0; uniform float uShadowTexel;
-float shadowAt(vec3 wp, vec3 n) {
-  if (uShadowOn < 0.5) return 1.0;
-  vec4 l = uLightVP0 * vec4(wp + n * 0.10, 1.0); vec3 s = l.xyz / l.w * 0.5 + 0.5;
-  vec2 e = min(s.xy, 1.0 - s.xy); if (min(e.x, e.y) < 0.004 || s.z > 1.0) return 1.0;
-  float o = 0.6 * uShadowTexel, z = s.z - 0.0011;
-  float v = 0.25 * (texture(uShadow0, vec3(s.xy + vec2(-o, -o), z)) + texture(uShadow0, vec3(s.xy + vec2(o, -o), z)) + texture(uShadow0, vec3(s.xy + vec2(-o, o), z)) + texture(uShadow0, vec3(s.xy + vec2(o, o), z)));
-  return mix(1.0, v, uShadowK * smoothstep(0.004, 0.06, min(e.x, e.y)));
-}
-#endif
+${Light.SHADOW}
 out vec4 o;
 float onWay(float lat) { return 1.0 - smoothstep(0.95, 1.12, abs(lat)); }
-float falloff(float d, float r) { float q = d / r; q *= q; float k = clamp(1.0 - q * q, 0.0, 1.0); return k * k; }
 void main() {
   vec3 toCam = uCam - vW; float dist = length(toCam); vec3 v = toCam / max(dist, 1e-3);
+  if (mist(dist) > 0.997) { o = show(air(vec3(0.0), vW), 1.0); return; }   // (it is air already: no rock, no soil, no light is worked out)
   vec3 g = normalize(vN);
 #ifdef SOLID
   if (dot(g, v) < 0.0 && uKind.x < 1.5) g = -g * step(0.5, uKind.x) + g * (1.0 - step(0.5, uKind.x));
@@ -189,7 +177,7 @@ void main() {
   // ---- the light
   float dark = vLook.y;
   float open = clamp(1.12 - damp * 0.55, 0.45, 1.05);
-  vec3 L = normalize(uMoonDir); float nl = max(dot(n, L), 0.0);
+  vec3 L = uMoonDir; float nl = max(dot(n, L), 0.0);
   float sh = 1.0 - smoothstep(0.02, 0.55, dark);
 #ifdef Q_SHADOW
   if (nl > 0.0 && sh > 0.0 && dist < 70.0) sh *= shadowAt(vW, g);
@@ -199,11 +187,11 @@ void main() {
   // the lamp the orb carries, and the glows near it
   vec3 tl = uLampPos - vW; float d = length(tl);
   float reach = mix(27.0, 46.0, dark);
-  if (uLampI > 0.0 && d < reach) { tl /= max(d, 1e-3); float k = uLampI * (1.0 + 1.6 * dark) / (pow(d, 1.6) + uLampSoft + 2.0) * falloff(d, reach); col += albedo * uLampCol * k * (0.25 + 0.75 * max(dot(n, tl), 0.0)) * 0.36; }
+  if (uLampI > 0.0 && d < reach) { tl /= max(d, 1e-3); float k = uLampI * (1.0 + 1.6 * dark) / (pow(d, 1.6) + uLampSoft + 2.0) * falloff(d, reach); col += albedo * uLampCol * k * facing(n, tl, 0.25) * 0.36; }
   for (int i = 0; i < LOCAL_LIGHT_COUNT; ++i) {
     if (uLocalPos[i].w <= 0.001) continue;
     tl = uLocalPos[i].xyz - vW; d = length(tl); if (d >= uLocalColor[i].w) continue; tl /= max(d, 1e-3);
-    col += albedo * uLocalColor[i].rgb * uLocalPos[i].w / (0.9 + 0.10 * d * d) * falloff(d, uLocalColor[i].w) * (0.3 + 0.7 * max(dot(n, tl), 0.0));
+    col += albedo * uLocalColor[i].rgb * uLocalPos[i].w / (0.9 + 0.10 * d * d) * falloff(d, uLocalColor[i].w) * facing(n, tl, 0.3);
   }
   // a sheen: wet rock in a cave, ice, the ribbon
   vec3 hv = normalize(v + L); float sp = pow(max(dot(n, hv), 0.0), mix(18.0, 90.0, gloss)) * gloss * sh; col += uMoon * sp * 0.30;
@@ -239,16 +227,14 @@ void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2
 precision highp float; precision highp sampler2D;
 in vec2 vP;
 $COMMON
-uniform mat4 uInvVp; uniform vec3 uZenith, uSunCol; uniform float uNight, uCloud, uHaze; uniform sampler2D uRock;
+uniform mat4 uInvVp; uniform vec3 uSunCol; uniform float uNight, uCloud; uniform sampler2D uRock;
 out vec4 o;
 void main() {
   vec4 q = uInvVp * vec4(vP, 1.0, 1.0); vec3 d = normalize(q.xyz / q.w - uCam);
-  vec3 L = normalize(uMoonDir); float c = max(dot(d, L), 0.0);
-  float h = max(d.y, 0.0);
-  vec3 col = mix(uFog, uZenith, 1.0 - exp(-h * 3.4));
-  col += uSunGlow * pow(c, 7.0) * exp(-h * 1.4);
-  col += uSunCol * (pow(c, 60.0) * 0.16 + pow(c, 600.0) * 0.7 + smoothstep(0.99955, 0.9998, c) * 6.0);
-  if (d.y > 0.015) {   // two slow sheets of cloud
+  float c = max(dot(d, uMoonDir), 0.0); float h = max(d.y, 0.0);
+  vec3 col = behind(d);
+  if (c > 0.9) { float up = smoothstep(-0.004, 0.004, d.y - max(texture(uHorizon, vec2(atan(d.x, d.z) * 0.15915494, uAir.x)).b, 0.0) * uAir.w); col += uSunCol * (pow(c, 60.0) * 0.16 + (pow(c, 600.0) * 0.7 + smoothstep(0.99955, 0.9998, c) * 6.0) * up); }   // (the sun goes down behind the land)
+  if (d.y > 0.015 && uCloud > 0.0) {   // two slow sheets of cloud
     vec2 u = d.xz / (d.y + 0.10);
     float a = texture(uRock, u * 0.021 + vec2(uTime * 0.0006, 0.0)).b, b = texture(uRock, u * 0.057 + vec2(0.3, uTime * 0.0011)).b, e = texture(uRock, u * 0.16 - vec2(uTime * 0.0016, 0.1)).b;
     float m = a * 0.60 + b * 0.30 + e * 0.16;
@@ -258,8 +244,6 @@ void main() {
   }
   vec3 s = floor(d * 190.0); float star = step(0.9972, fract(sin(dot(s, vec3(12.9898, 78.233, 37.719))) * 43758.5453));
   col += vec3(0.8, 0.85, 1.0) * star * uNight * smoothstep(0.05, 0.35, h);
-  // the Racer fog: it stands over the land like a bank, thickest at the horizon, and closes overhead only when it is at its densest
-  col = mix(col, uFog + uSunGlow * pow(c, 7.0), clamp(uHaze * 1.7 * exp(-h * mix(7.0, 0.9, uHaze)), 0.0, 1.0));
 if (uWater.z > 0.0 && uCam.y < uWater.w && distance(uCam.xz, uWater.xy) < uWater.z) col = mix(col, lakeCol(), 1.0 - exp(-min((uWater.w - uCam.y) / max(d.y, 0.004), 240.0) * 0.024));
   o = show(col, 1.0);
 }
@@ -299,7 +283,7 @@ void main() {
   }
   float fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   vec3 r = reflect(-v, n); vec3 sky = mix(uFog, uSky, clamp(abs(r.y) * 1.6, 0.0, 1.0));
-  float c = max(dot(r, normalize(uMoonDir)), 0.0);
+  float c = max(dot(r, uMoonDir), 0.0);
   float shore = (1.0 - smoothstep(0.0, 0.5, deep + (a.x + b.y) * 1.1 / (1.0 + uWade * 0.2))) * 0.42 * (1.0 - smoothstep(50.0, 130.0, dist)) + round_ * 0.5;
   vec3 col = mix(lakeCol() * 1.15, sky, fr) + uSunCol * (pow(c, 220.0) * 1.8 + pow(c, 30.0) * 0.10) + shore * (0.35 + uHemi * 0.6);
   // The depth itself is in what lies under it (wetWay): the surface is only its shine, clear when looked into, a mirror when looked along; its edge runs out thin
@@ -422,7 +406,7 @@ void main() {
   float dist = distance(uCam, vW); float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (1.0 - smoothstep(uRange.x, uRange.y, dist) > dots) discard;
   if (1.0 - smoothstep(uRange.z, uRange.w, dist) <= dots) discard;
-  vec3 v = (uCam - vW) / max(dist, 1e-3); vec3 n = normalize(vN); vec3 L = normalize(uMoonDir); float knl = dot(n, L);
+  vec3 v = (uCam - vW) / max(dist, 1e-3); vec3 n = normalize(vN); vec3 L = uMoonDir; float knl = dot(n, L);
   float up = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine, vW.y) * 0.75) * smoothstep(0.12, 0.55, n.y);
   vec3 col;
   if (vC.x > 0.5) {

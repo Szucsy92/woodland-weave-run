@@ -29,7 +29,9 @@ class CourseFrame {
     val vp = FloatArray(16); val invVp = FloatArray(16); val planes = FloatArray(20)
     var camX = 0f; var camY = 0f; var camZ = 0f; var time = 0f; var encode = 0f
     var fog = FloatArray(3); var sky = FloatArray(3); var zenith = FloatArray(3); var bounce = FloatArray(3); var sunGlow = FloatArray(3); var sun = FloatArray(3); val sunDir = FloatArray(3)
-    var fogNear = 100f; var fogFar = 600f; var hemi = 1f; var night = 0f; var cloud = 1f; var haze = 0f; var snow = 0f; var pulse = 0f; var lights = 1f
+    var fogNear = 100f; var fogFar = 600f; var hemi = 1f; var night = 0f; var cloud = 1f; var snow = 0f; var pulse = 0f; var lights = 1f
+    /** The panorama (gl/Light.kt, AIR): its texture, its numbers, the silhouettes' colours; how much of the sun's own disc is seen. */
+    var horizonTex = 0; val air = FloatArray(4); val ridge = FloatArray(9); var disc = 1f
     val lamp = FloatArray(3); var lampI = 0f; var lampSoft = 0f
     var localPos = FloatArray(16); var localColor = FloatArray(16)
     var shadowTex = 0; var shadowVp: FloatArray? = null; var shadowTexel = 0f; var shadowK = 0f
@@ -115,7 +117,7 @@ class CourseRenderer(private val context: Context) {
         fun hex(c: Int) = Palette.linear(c)
     }
 
-    private var ground: Prog? = null; private var solid: Prog? = null; private var viewer: Prog? = null
+    private var ground: Prog? = null; private var solid: Prog? = null; private val viewers = HashMap<Int, Prog>()
     private lateinit var skyP: Prog; internal lateinit var waterP: Prog; internal lateinit var fallP: Prog; private lateinit var glassP: Prog; private lateinit var markP: Prog; internal lateinit var crystalP: Prog; private lateinit var treeP: Prog
     private lateinit var lattices: List<Lattice>
     private var emptyVao = 0
@@ -136,7 +138,7 @@ class CourseRenderer(private val context: Context) {
 
     /** A new GL context: everything of the old one is gone. */
     fun create() {
-        ground = null; solid = null; viewer = null; soils.clear(); rockTex = 0; shown = null; heightTex = 0; lookTex = 0; world = null
+        ground = null; solid = null; viewers.clear(); soils.clear(); rockTex = 0; shown = null; heightTex = 0; lookTex = 0; world = null
         parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); water = null; groves = emptyList(); treeVao.fill(0); maskTex = 0
         skyP = Prog(GlUtil.program(CourseShaders.SKY_VS, CourseShaders.SKY_FS))
         waterP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.WATER_FS)); fallP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.FALL_FS))
@@ -150,10 +152,10 @@ class CourseRenderer(private val context: Context) {
 
     /** The ground's shaders for a graphics tier (its defines are the lit shader's). */
     fun tier(defines: String) {
-        ground?.let { GL.glDeleteProgram(it.id) }; solid?.let { GL.glDeleteProgram(it.id) }; viewer?.let { GL.glDeleteProgram(it.id) }
+        ground?.let { GL.glDeleteProgram(it.id) }; solid?.let { GL.glDeleteProgram(it.id) }
         ground = Prog(GlUtil.program(CourseShaders.TERRAIN_VS, CourseShaders.groundFs(defines)))
         solid = Prog(GlUtil.program(CourseShaders.SOLID_VS, CourseShaders.groundFs(defines + "#define SOLID\n")))
-        viewer = null
+        viewers.clear()
     }
 
     // ---- uploads ----
@@ -257,6 +259,7 @@ class CourseRenderer(private val context: Context) {
         p.v3("uFog", f.fog); p.v3("uSky", f.sky); p.v3("uGroundC", f.bounce); p.v3("uMoonDir", f.sunDir); p.v3("uMoon", f.sun); p.v3("uSunGlow", f.sunGlow); p.v3("uSunCol", f.sun)
         p.v3("uLampPos", f.lamp); p.v3("uLampCol", Palette.lamp); p.f("uLampI", f.lampI); p.f("uLampSoft", f.lampSoft); p.f("uLights", f.lights)
         p.f("uFogNear", f.fogNear); p.f("uFogFar", f.fogFar); p.f("uHemi", f.hemi); p.f("uTime", f.time); p.f("uEncode", f.encode); p.f("uSnow", f.snow)
+        p.v3("uZenith", f.zenith); p.v4("uAir", f.air[0], f.air[1], f.air[2], f.air[3]); GL.glUniform3fv(p.loc("uRidge[0]"), 3, f.ridge, 0); p.i("uHorizon", Light.HORIZON_UNIT)
         val l = w?.lake; if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
     }
     internal fun tex(unit: Int, id: Int) { GL.glActiveTexture(GL.GL_TEXTURE0 + unit); GL.glBindTexture(GL.GL_TEXTURE_2D, id) }
@@ -292,7 +295,7 @@ class CourseRenderer(private val context: Context) {
     /** The element viewer's ground: the lit shader's own material over the baked grid; [set] fills its uniforms. */
     fun drawViewerGround(f: CourseFrame, program: Int, t: Terrain) {
         show(t); choose(f, t)
-        val p = viewer?.takeIf { it.id == program } ?: Prog(program).also { viewer = it }
+        val p = viewers.getOrPut(program) { Prog(program) }
         grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0)
         for (l in lattices) l.draw()
         GL.glBindVertexArray(0)
@@ -324,7 +327,12 @@ class CourseRenderer(private val context: Context) {
         posts?.let { use(crystalP, f, w); crystalP.v3("uCrystal", POST); it.draw() }
         farTrees(f, w)
         // the sky, where nothing stands
-        use(skyP, f, w); skyP.m("uInvVp", f.invVp); skyP.v3("uZenith", f.zenith); skyP.f("uNight", f.night); skyP.f("uCloud", f.cloud); skyP.f("uHaze", f.haze); skyP.i("uRock", 1)
+        drawSky(f, w)
+    }
+
+    /** What lies behind everything, where nothing stands: the panorama and the sky over it (the wilds' too, with no [w]). */
+    fun drawSky(f: CourseFrame, w: CourseWorld?) {
+        use(skyP, f, w); skyP.m("uInvVp", f.invVp); skyP.f("uNight", f.night); skyP.f("uCloud", f.cloud); skyP.i("uRock", 1); tex(1, rockTex); GL.glUniform3f(skyP.loc("uSunCol"), f.sun[0] * f.disc, f.sun[1] * f.disc, f.sun[2] * f.disc)
         GL.glDepthFunc(GL.GL_LEQUAL); GL.glDepthMask(false); GL.glBindVertexArray(emptyVao); GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3); GL.glDepthMask(true); GL.glDepthFunc(GL.GL_LESS)
         GL.glBindVertexArray(0); GL.glActiveTexture(GL.GL_TEXTURE0)
     }

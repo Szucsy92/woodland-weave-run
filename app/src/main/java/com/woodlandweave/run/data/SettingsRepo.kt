@@ -33,7 +33,7 @@ private fun fxIn(v: Float?): Float = min(v ?: FX_NEUTRAL, FX_MAX)
 /** The built-in occurrence of the day gates, in percent (like every other rate: 100 = as designed). */
 const val DEFAULT_DAY_GATES = 100f
 /** The Racer's fog (developer slider): 0 = the clear air of Weave Racer 3, 100 = as thick as the running modes' own. */
-const val DEFAULT_RACE_FOG = 30f
+const val DEFAULT_RACE_FOG = 50f
 /** The running modes' fog (developer slider): 100 = as designed (one sees about 40 m), 0 = the thinnest (about 75 m). */
 const val DEFAULT_FOREST_FOG = 100f
 

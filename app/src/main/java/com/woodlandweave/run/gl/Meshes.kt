@@ -1210,8 +1210,10 @@ class Mesh(data: MeshData, private val instanceCapacity: Int) {
         GL.glBindVertexArray(0)
     }
 
-    fun draw(matrices: FloatBuffer, count: Int) {
+    /** Draws [count] instances, the first of them the [from]th in [matrices]. */
+    fun draw(matrices: FloatBuffer, count: Int, from: Int = 0) {
         if (count <= 0) return
+        if (from > 0) { matrices.position(from * 16); draw(matrices.slice(), count); matrices.position(0); return }
         val n = minOf(count, instanceCapacity)
         if (n == 1) {
             matrices.position(0); matrices.limit(16)

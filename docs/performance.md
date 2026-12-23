@@ -2,6 +2,10 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 5.2.0: egy fény, egy levegő
+
+A mérés és a részletek: `docs/light.md`. Röviden: a köd ugyanott zár, a messzi táj sziluettje egyetlen kis textúra; anyagonként külön, rövidebb shader; a közeli fákban és a talajban nincs `discard`; a ködbe veszett felületre nem számol fényt; a mélységélesség 8 mintás (volt 12).
+
 ## 5.0.0: a nagy világ
 
 Mérve a valódi rendererrel (rajzolási hívások és háromszögek, nem telefonon):

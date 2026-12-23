@@ -1,7 +1,7 @@
 # The world of the running modes (the wilds)
 
 Since 5.0.0 Classic, Survive, Follow and Freeroam are played in one world joined from the landscapes of the Racer's seven courses, as they were before any
-way was cut into them: no roads, no lights, no pipes, loops or bridges. The runner's physics, the trees' rule, the gates, holes, relics, the orbs, the fog and the light are those of 4.2.1.
+way was cut into them: no roads, no lights, no pipes, loops or bridges. The runner's physics, the trees' rule, the gates, holes, relics, the orbs are those of 4.2.1; the fog and the light too, until 5.2.0 gave the whole game one air with a panorama in it (docs/light.md).
 
 ## What it is
 * A square of 4096 m whose edges fit each other: it has no end, run straight on and you come round again.

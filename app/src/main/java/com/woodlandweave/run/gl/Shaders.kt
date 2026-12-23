@@ -98,11 +98,15 @@ uniform vec4 uOcc[30];      // trunks that can block a light: xz, radius (6 per 
 uniform float uLodBias;
 uniform vec4 uLocalColor[4]; // rgb = light colour, w = radius
 uniform float uLampSoft;
-uniform float uAlpha, uMaps, uFogNear, uFogFar, uHemi, uLampI, uRedI, uNormalScale, uRough, uLights, uRed, uFogOn, uEncode, uMetal, uSnow;
+uniform float uAlpha, uMaps, uHemi, uLampI, uRedI, uNormalScale, uRough, uLights, uRed, uFogOn, uEncode, uMetal, uSnow;
+#ifdef ONLY
+#define uMode ONLY   // (a program for one material: the compiler throws everything else out)
+#else
 uniform int uMode;
+#endif
 uniform vec2 uUvScale;
 uniform float uDim;   // how much of the sky's light does not get there (a pillar in a cave)
-uniform float uTreeVeil; uniform vec4 uLeaf;   // what the light finds in the leaves (rgb), and how much of the wood's purple-green shimmer they have (a)
+uniform vec4 uLeaf;   // what the light finds in the leaves (rgb), and how much of the wood's purple-green shimmer they have (a)
 uniform vec2 uTreeFade;   // radial distances: trees are fully solid up to x and fully dissolved at y
 
 uniform sampler2D uTex, uNorm, uRoughTex;
@@ -128,32 +132,7 @@ uniform vec3 uHoleLens;   // the membrane's lens: the middle of the hole on scre
 // (what is below uClip.y before it is mirrored) is dropped.
 uniform vec2 uClip;
 $SUN_GAP_FN
-#ifndef Q_SHADOW
-uniform float uShadowOn, uShadowK;   // no shadow map: they only gate the canopy light (pools, dimming under the foliage)
-#endif
-#ifdef Q_SHADOW
-uniform float uShadowOn, uShadowK;
-uniform mat4 uLightVP0;
-uniform sampler2DShadow uShadow0;
-uniform float uShadowTexel;
-float pcf3(sampler2DShadow s, vec3 c, float tx) {
-  // Four taps, each already a bilinear compare in hardware: about the same soft edge as nine point taps.
-  // Keep the 1024 map's penumbra tight enough to retain thin branch silhouettes (~18 cm).
-  float o = 0.50 * tx;
-  return 0.25 * (texture(s, vec3(c.xy + vec2(-o, -o), c.z)) + texture(s, vec3(c.xy + vec2(o, -o), c.z)) +
-                 texture(s, vec3(c.xy + vec2(-o, o), c.z)) + texture(s, vec3(c.xy + vec2(o, o), c.z)));
-}
-float shadowRaw(vec3 wp, vec3 n) {
-  if (uShadowOn < 0.5) return 1.0;
-  vec3 p = wp + n * 0.06;
-  vec4 l0 = uLightVP0 * vec4(p, 1.0);
-  vec3 s0 = l0.xyz / l0.w * 0.5 + 0.5;
-  if (s0.x > 0.01 && s0.x < 0.99 && s0.y > 0.01 && s0.y < 0.99 && s0.z < 1.0)
-    return pcf3(uShadow0, vec3(s0.xy, s0.z - 0.0008), uShadowTexel);
-  return 1.0;
-}
-float shadowAt(vec3 wp, vec3 n) { return mix(1.0, shadowRaw(wp, n), uShadowK); }
-#endif
+${Light.AIR}${Light.SHADOW}
 out vec4 o;
 const float PI = 3.14159265;
 vec3 srgbToLinear(vec3 c) {
@@ -175,7 +154,7 @@ vec3 linearToSrgb(vec3 c) {
     c.b <= 0.0031308 ? lo.b : hi.b
   );
 }
-float falloff(float d, float cutoff) { float r = d / cutoff; return pow(clamp(1.0 - r * r * r * r, 0.0, 1.0), 2.0); }
+${Light.POINT}
 // Analytic shadow of the nearby trunks (vertical cylinders) for a point light: the ray from the light to the shaded
 // point must clear every listed trunk. Soft edges; a point on the trunk itself is never blocked by its own trunk.
 float trunkShadow(int slot, vec3 lp, vec3 p) {
@@ -211,6 +190,14 @@ vec3 light(vec3 n, vec3 v, vec3 l, vec3 irradiance, vec3 albedo, float alpha) {
   vec3 F = f0 + (vec3(1.0) - f0) * pow(1.0 - vh, 5.0);
   return (albedo * (1.0 - uMetal) / PI + F * vGGX(alpha, nl, nv) * dGGX(alpha, nh)) * irradiance * nl;
 }
+// The lights with a place (the lamp, the pickups, the pursuer): on a rough surface their highlight is so broad that it is an even sheen (fitted to the full model below).
+vec3 near_(vec3 n, vec3 v, vec3 l, vec3 irradiance, vec3 albedo, float alpha) {
+#ifdef ONLY
+  float nl = max(dot(n, l), 0.0); return (albedo / PI * nl + 0.0040 * min(nl * 4.0, 1.0)) * irradiance;
+#else
+  return light(n, v, l, irradiance, albedo, alpha);
+#endif
+}
 vec3 perturb(vec3 n, vec3 pos, vec2 uv, vec3 m) {
   vec3 q0 = dFdx(pos), q1 = dFdy(pos);
   vec2 s0 = dFdx(uv), s1 = dFdy(uv);
@@ -221,40 +208,35 @@ vec3 perturb(vec3 n, vec3 pos, vec2 uv, vec3 m) {
   float sc = det == 0.0 ? 0.0 : inversesqrt(det);
   return normalize(T * (m.x * sc) + B * (m.y * sc) + n * m.z);
 }
-// Extra fog for trees at the far edge of the draw range (see main): fully fogged by the time they start to dissolve.
-float gTreeFog = 0.0;
-vec3 gAir;   // the fog's colour here (dark inside a cave)
-// three.js Fog is smoothstep(near, far, depth) on the view-space depth (not the radial distance).
-vec3 finish(vec3 col, float depth) {
-  float f = max(smoothstep(uFogNear, uFogFar, depth), gTreeFog) * uFogOn;
-  col = mix(col, gAir, f);
+// The air in front of it (gl/Light.kt). By the true distance: it stays the same when the head turns.
+vec3 gBehind; float gMist = 0.0;
+vec3 finish(vec3 col) {
+  col = mix(col, gBehind, gMist * uFogOn);
   // Linear HDR target: keep highlights above 1 (the effect pass encodes). Fallback RGBA8 target: encode here.
   if (uEncode > 0.5) return linearToSrgb(clamp(col, 0.0, 1.0));
   return clamp(col, vec3(0.0), vec3(60000.0));
 }
 void main() {
-  gAir = uFog;
-#ifdef WILD
-  gAir = mix(uFog, uFog * 0.10 + uWRock[1] * 0.012 + uVein * 0.006, smoothstep(0.05, 0.75, vWild.a));
-#endif
   vec3 toCam = uCam - vW;
   float dist = length(toCam);
   vec3 v = toCam / max(dist, 1e-4);
-  float depth = dot(vW - uCam, uFwd);
+  gMist = mist(dist); gBehind = uFog;
   // Trunks (4) and crowns (5) dissolve into the fog at the far edge of the draw range with a screen-door
   // dither instead of popping in as solid fog-coloured shapes that suddenly hide the distant lights behind them.
   // The whole trunk and crown thins out together; the holes close up as the tree comes nearer.
+#ifndef NEAR   // (the near trees have a program without a discard: a phone's GPU then rejects what they hide before it is shaded)
   if (uMode == 4 || uMode == 5 || uMode == 7) {
-    // The screen-door holes must show fog-coloured trees against fog: a tree that is still only partly fogged (the fog is
-    // measured on the forward depth, so one at the side of the view is nearer to full fog than it looks) shows as a dark mesh of dots
-    // on the bright haze. So the fog is pushed to full over the 10 m before the dissolve starts, by the radial distance.
-    gTreeFog = uTreeVeil * smoothstep(uTreeFade.x - 10.0, uTreeFade.x, dist);   // (on a course the far trees stand behind: nothing is veiled)
+    // (they have the very colour of what is behind them by then: the holes cannot be told from the rest)
     float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist);
     if (cover < 1.0 && cover <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
   }
-  if (uMode == 1) { o = vec4(finish(uColor, depth), texture(uTex, vUv).a * uAlpha); return; }
+#endif
+  if (uMode == 1) { o = vec4(finish(uColor), texture(uTex, vUv).a * uAlpha); return; }
+#ifndef PLAIN
   if (uClip.x > 0.0 && vW.y < uClip.y) discard;
-  if (uMode == 2) { o = vec4(finish(uColor, depth), uAlpha); return; }
+#endif
+  if (uMode == 2) { o = vec4(finish(uColor), uAlpha); return; }
+#ifndef PLAIN   // (nor this without a day gate near: no discard, no other world)
   if (uMode == 3 && uHole.w != 0.0) {
     float hd = length(vW.xz - uHole.xy);
     if (hd < uHole.z) {
@@ -271,8 +253,15 @@ void main() {
       return;
     }
   }
-  // Ground that the fog already covers completely: it is fog colour whatever the light does, so skip all of its lighting.
-  if (uMode == 3 && uFogOn > 0.5 && depth >= uFogFar) { o = vec4(finish(vec3(0.0), depth), uAlpha); return; }
+#endif
+  if (gMist > 0.004) {
+    gBehind = behind(-v);
+#ifdef WILD
+    gBehind = mix(gBehind, uFog * 0.10 + uWRock[1] * 0.012 + uVein * 0.006, smoothstep(0.05, 0.75, vWild.a));   // (in a cave the air is dark)
+#endif
+    // What the air already covers has its colour whatever the light does: none of it is worked out.
+    if (uFogOn > 0.5 && gMist > 0.995) { o = vec4(finish(gBehind), uAlpha); return; }
+  }
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
   // Specular anti-aliasing like three.js: rougher where the geometric normal changes quickly.
@@ -312,7 +301,12 @@ void main() {
     albedo *= textureGrad(uTex, tuv, gx, gy).rgb;
     rough *= textureGrad(uRoughTex, tuv, gx, gy).g;
     // Ground: the normal map fades out with distance (it is lost in the fog anyway) and is not even sampled once gone.
-    float nw = uMode == 3 ? 1.0 - smoothstep(18.0, 34.0, dist) : 1.0;
+    // (a trunk's by 26 m: from there on half of what is seen of it is air)
+#ifdef FAR
+    float nw = 0.0;
+#else
+    float nw = uMode == 3 ? 1.0 - smoothstep(18.0, 34.0, dist) : uMode == 4 ? 1.0 - smoothstep(14.0, 26.0, dist) : 1.0;
+#endif
     if (nw > 0.001) {
       vec3 mn = textureGrad(uNorm, tuv, gx, gy).xyz * 2.0 - 1.0;
       mn.xy *= uNormalScale * nw;
@@ -421,7 +415,7 @@ void main() {
   col = col * (1.0 - 0.80 * wildDark) + albedo * (uVein * 0.10 + uSky * 0.05 + 0.030) * wildDark;   // a cave has little light of the sky, and some of its own
 #endif
   float sh = 1.0;
-  vec3 keyL = normalize(uMoonDir);
+  vec3 keyL = uMoonDir;
   float poolCore = 0.0, poolHalo = 0.0, shSolid = 1.0;
 #ifdef Q_SHADOW
   // Canopy blobs overlap by design, so they sample the shadow map from a point well above their own surface (outside
@@ -465,6 +459,10 @@ void main() {
     // A modest ground-only irradiance lift makes sun/moon pools visible on the forest floor
     // without raising exposure or bleaching trunks and leaves.
     float keyBoost = (uMode == 3) ? 1.12 : 1.0;
+    // (its highlight only where the surface is smooth enough to have one: puddles, wet edges)
+#ifdef ONLY
+    if (uMode != 3 || rough > 0.55) col += near_(n, v, keyL, uMoon * sh * keyBoost, albedo, alpha); else
+#endif
     col += light(n, v, keyL, uMoon * sh * keyBoost, albedo, alpha);
     if (uMode == 3) {
       // Pool glow: strongest in the middle, fading to nothing at the rim; trunk / bush shadows (shSolid) still cut into it.
@@ -477,7 +475,7 @@ void main() {
   // (falloff() is exactly 0 beyond its cutoff, and the lamp is dark away from the start: the whole lighting model is skipped then, same picture)
   if (uLampI > 0.0 && d < 27.0) {
     vec3 lampIrr = uLampCol * (uLampI / max(pow(d, 1.6) + uLampSoft, 0.01)) * falloff(d, 27.0) * trunkShadow(4, uLampPos, vW);
-    col += light(n, v, tl / max(d, 1e-3), lampIrr, albedo, alpha);
+    col += near_(n, v, tl / max(d, 1e-3), lampIrr, albedo, alpha);
   }
   // A small, quality-tiered set of nearby pickups contributes coloured local illumination.
   // The fixed compile-time loop keeps GLES 3.0 work predictable; inactive slots have zero intensity.
@@ -489,7 +487,7 @@ void main() {
       // Light stays low and is blocked by trunks: it no longer glows through a tree or lights the crowns far above.
       float gate = trunkShadow(i, uLocalPos[i].xyz, vW) * (1.0 - smoothstep(3.5, 8.5, vW.y - uLocalPos[i].y));
       localAtten *= gate;
-      col += light(n, v, tl / max(d, 1e-3), uLocalColor[i].rgb * localAtten, albedo, alpha);
+      col += near_(n, v, tl / max(d, 1e-3), uLocalColor[i].rgb * localAtten, albedo, alpha);
       if (uMode == 3) {
         // Ground pool under the light, like the beams of the sun: a bright core right below it that fades smoothly outwards.
         float hr = length(tl.xz) / max(uLocalColor[i].w * 0.62, 0.1);
@@ -499,7 +497,7 @@ void main() {
       }
     }
   }
-#ifdef Q_ENV
+#if defined(Q_ENV) && !defined(FAR)
   {
     // Cheap image-based specular: the sky/ground gradient mirrored by the surface (wet bark, puddles, leaves).
     vec3 rv = reflect(-v, n);
@@ -516,10 +514,10 @@ void main() {
   // The pursuer light and the flood light are off almost all the time: skip their whole lighting model then.
   if (uRedI > 0.001) {
     tl = uRedPos - vW; d = length(tl);
-    col += light(n, v, tl / max(d, 1e-3), uRedCol * (uRedI / max(pow(d, 1.1), 0.01)) * falloff(d, 70.0), albedo, alpha);
+    col += near_(n, v, tl / max(d, 1e-3), uRedCol * (uRedI / max(pow(d, 1.1), 0.01)) * falloff(d, 70.0), albedo, alpha);
   }
-  if (dot(uFloodCol, vec3(1.0)) > 0.001) col += light(n, v, normalize(uFloodDir), uFloodCol, albedo, alpha);
-  o = vec4(finish(col + emissive, depth), outA);
+  if (dot(uFloodCol, vec3(1.0)) > 0.001) col += near_(n, v, normalize(uFloodDir), uFloodCol, albedo, alpha);
+  o = vec4(finish(col + emissive), outA);
 }
 """
 
@@ -589,8 +587,8 @@ void main() {
   vec3 w = uFlat > 0.5 ? aPos + vec3(c.x * aSize.x * 0.5, 0.0, c.y * aSize.y * 0.5)
                        : aPos + uRight * c.x * aSize.x * 0.5 + uUp * c.y * aSize.y * 0.5;
   vUv = vec2(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5); vCol = aCol;
-  // three.js sprites fog on the view depth of their centre.
-  vDepth = dot(aPos - uCam, uFwd);
+  // a sprite takes the air of its centre
+  vDepth = distance(aPos, uCam);
   // Passing through a light must not flash or pop: a sprite dissolves over its whole radius as the camera enters it
   // (and returns the same way on the far side).
   float nearR = uFlat > 0.5 ? 0.6 : clamp(aSize.x * 0.5, 0.3, 18.0);   // a patch on the ground does not dissolve as you run over it
@@ -626,7 +624,7 @@ void main() {
   float a = texture(uTex, vUv).a * vCol.a * vFade * smoothstep(0.0, vSoft, vWY - vGY);
   vec3 col = vCol.rgb;
   // SpriteMaterial fogs by default; the glow clusters, spores and black-hole halos switch it off.
-  col = mix(col, uFog, smoothstep(uFogNear, uFogFar, vDepth) * uFogOn);
+  float f = smoothstep(uFogNear, uFogFar, vDepth); col = mix(col, uFog, f * (0.55 + 0.45 * f) * uFogOn);
   o = vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : col, a);
 }
 """
@@ -720,7 +718,7 @@ void main() {
   emit *= 1.0 - ink; a = mix(a, 1.0, ink);                            // the ink is black and opaque
   emit *= uFade; a *= uFade;                                          // a picked-up orb fades out (premultiplied: both go down together)
   vec3 col = emit + base * 0.04 * a * (1.0 - ink);
-  float f = smoothstep(uFogNear, uFogFar, distance(vW, uCam));
+  float f = smoothstep(uFogNear, uFogFar, distance(vW, uCam)); f *= 0.55 + 0.45 * f;
   col = mix(col, uFog * a, f);
   o = vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : col, a);
 }
@@ -869,8 +867,8 @@ vec3 dofGather(vec2 uv, vec3 c0) {
   // a rotated spiral turns that into fine noise that the dither hides.
   float rot = hpn(gl_FragCoord.xy) * 6.2831853;
   vec3 acc = c0; float ws = 1.0;
-  for (int i = 0; i < 12; i++) {
-    float fi = (float(i) + 0.5) / 12.0;
+  for (int i = 0; i < 8; i++) {   // (8 since 5.2.0, 12 before: on this small radius they cannot be told apart)
+    float fi = (float(i) + 0.5) / 8.0;
     float a = float(i) * 2.39996323 + rot;
     vec2 suv = uv + vec2(cos(a), sin(a)) * sqrt(fi) * rad * vec2(1.0 / asp, 1.0);
     float sz = linZ(texture(uDepth, suv).r);

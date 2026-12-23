@@ -1,0 +1,41 @@
+# Light, shadow and fog: one code for the whole game (5.2.0)
+
+Until 5.1.0 there were two: the wood's (`Shaders.LIT_FS`) and the Racer's (`CourseShaders`), each with its own fog, shadow lookup and point lights. Now the pieces are written once, in
+`gl/Light.kt`, and both are put together from them.
+
+## Which was kept
+| Part | From | Why |
+|---|---|---|
+| Canopy pools, beams, dapple, the lamp's colours, the glowing fog of the old wood | the wood | they are its look |
+| Fog by true distance, with its slow start; the shadow map that fades out at its border; the simple point lights; the pale shade | the Racer | cleaner and cheaper; the wood's fog went by depth, so it changed when the head turned |
+| Fog that takes the colour of what is behind it, and the panorama | new | see below |
+
+## Fog and panorama
+The fog closes where it always did (about 43 m in the wood, trees are drawn to 46 m), and that is what makes the picture cheap. But a thing far off no longer fades into one flat colour: it fades into
+**what lies behind it in that direction** (`behind()` in `Light.AIR`): the sky, the sun's glow, and the silhouettes of the land in three distances (46-130, -420, -1600 m), each paler than the one before, each
+paling downwards as fog lies in valleys. The same function paints the background, so where a tree dissolves nothing can be told.
+
+`world/Horizon.kt` works out how high the land stands all round (384 directions, a few milliseconds on its own thread, again every 12 m) and goes over softly to each new one; a jump (a portal, a new run) shows its
+own at once. On the GPU it is one small texture. No land beyond the fog is ever drawn.
+
+## Colours
+`gl/Air.kt` makes the colours of an hour over a land. The Racer's courses stand wholly in their own; the wilds keep the wood's fog and lean a little towards the land's horizon the farther they are from the wood
+(`GameRenderer.landAir`), and the shade out there is lighter, most of all on snow and at dusk.
+
+## What it costs
+Measured with the real renderer's calls replayed on a software GPU (960 x 540, best of 20 frames, three rounds; **not a phone**; about 5-10 % of noise):
+
+| | 4.2.1 | 5.1.0 | 5.2.0 |
+|---|---|---|---|
+| The wood and the wilds, average of three places | 342 ms | 327 ms | 311 ms |
+| Racer, Forest Loop, two places | - | 379 / 473 ms | 309 / 367 ms |
+
+Where it comes from:
+* **A program for each big material** (`GameRenderer.only`: near and far bark, near and far crowns, stones, ground): the same light without what that material never uses. To the pixel the same picture.
+* **No `discard` in the near trees and the ground** (`NEAR`, `PLAIN`): a phone's GPU can then drop what is hidden before shading it. The software GPU does not show this gain.
+* What the fog covers is not lit at all; beyond some 29 m a trunk has no fine bark relief.
+* The broad highlight of the lamp and the pickups on rough surfaces is an even sheen, fitted to the full model.
+* Depth of field with 8 taps instead of 12.
+* The Racer's fog stands at 50 instead of 30: fewer far trees, and one sees farther than before because of the panorama.
+
+`AirTest` holds the panorama, the colours, and that no shader grows a second fog.

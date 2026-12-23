@@ -1,6 +1,6 @@
 # The race (Weave Racer)
 
-(The Racer tab of Woodland Weave Run since 5.0.0: the whole of Weave Racer 3.0.1. Its fog is a slider in the developer settings, `courseSky` / `Tuning.raceFog`: 0 = the clear air of 3.0.1, 100 = about 60 m of sight, 30 as it comes. It keeps its own time of day.)
+(The Racer tab of Woodland Weave Run since 5.0.0: the whole of Weave Racer 3.0.1. Its fog is a slider in the developer settings, `courseAir` / `Tuning.raceFog`: 0 = the clear air of 3.0.1, 100 = about 60 m of sight, 50 as it comes (30 before 5.2.0). Its light, shadow and fog are the wood's own code since 5.2.0: docs/light.md. It keeps its own time of day.)
 
 ## The course
 See `docs/racer-courses.md`. `RaceTrack` (sim/Race.kt) holds the one in play. A closed course has laps (`CourseSpec.laps`), an open one is a single run from the start line to the finish (`RaceTrack.start`, `goal`); the HUD shows laps or per cent. Records are kept per course.
