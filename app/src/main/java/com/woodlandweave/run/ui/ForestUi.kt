@@ -1199,8 +1199,8 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
             Column(Modifier.fillMaxWidth().animateContentSize(tween(320, easing = FastOutSlowInEasing))) {
                 TimeOfDayRow(s, a)                  // Forest: the time-of-day slider and Auto
                 GraphicsBlock(s, a, onFxDrag)
-                // the Racer's own two, only on its tab
-                if (s.mode.pod) SettingRow("Orb colour", "Others see it in a race with friends") { OrbPicker(s.orbColour, a.setOrbColour) }
+                SettingRow("Orb colour", "The app's icon, and your orb in the Racer") { OrbPicker(s.orbColour, a.setOrbColour) }
+                // the Racer's own, only on its tab
                 if (s.mode.pod) SettingRow("Camera", "Race: where the eye is") { Seg(listOf(CameraView.WOODLAND to "Woodland", CameraView.NEAR to "Close", CameraView.CHASE to "Far"), s.cameraView, a.setCameraView) }
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
                 // Two switches (4.0.8): the sound effects and the forest music apart, so the game's sounds can stay while other music plays.

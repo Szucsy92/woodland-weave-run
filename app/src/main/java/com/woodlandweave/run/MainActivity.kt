@@ -6,8 +6,10 @@
  */
 package com.woodlandweave.run
 
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
@@ -32,6 +34,7 @@ import com.woodlandweave.run.net.TurnConfig
 import com.woodlandweave.run.sim.pod
 import com.woodlandweave.run.ui.Actions
 import com.woodlandweave.run.ui.ForestApp
+import com.woodlandweave.run.ui.OrbChoice
 import com.woodlandweave.run.update.UpdateController
 import kotlinx.coroutines.launch
 
@@ -79,7 +82,7 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             repo.flow.collect { s ->
-                engine.applySettings(s); syncNet()
+                engine.applySettings(s); settingsRead = true; syncNet()
                 requestedOrientation = if (s.anyOrientation) ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                 else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
@@ -129,6 +132,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private var inFront = false
+    private var settingsRead = false
     /** The multiplayer is only reached for by who uses it: on the Racer's tab, or with friends added (their invites come on every tab). */
     private fun syncNet() { if (inFront && (engine.settings.mode.pod || net.hasFriends)) net.start() }
 
@@ -154,6 +158,31 @@ class MainActivity : ComponentActivity() {
         updates.resumePending()
         updates.lookQuietly()
         inFront = true; syncNet()
+    }
+
+    override fun onStop() { super.onStop(); syncLauncherIcon() }
+
+    /**
+     * The launcher icon follows the orb colour (as OurPlace's follows its colour theme): the manifest has one activity-alias per colour, exactly
+     * one enabled. Switched only when the game goes to the background (the launcher refreshes then, and the system may restart the process);
+     * the marker is written first, so even a restart cannot repeat it. The new alias is enabled before the old ones are disabled: never without an icon.
+     */
+    private fun syncLauncherIcon() {
+        if (!settingsRead) return   // (closed before the choice was read: not known yet)
+        val sp = getSharedPreferences("launcher", MODE_PRIVATE)
+        val want = engine.settings.orbColour.coerceIn(0, OrbChoice.COUNT - 1)
+        val have = sp.getInt("icon", 0)
+        if (have == want) return
+        sp.edit().putInt("icon", want).commit()
+        runCatching {
+            val pm = packageManager
+            pm.setComponentEnabledSetting(ComponentName(packageName, "$packageName.${OrbChoice.ALIASES[want]}"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            OrbChoice.ALIASES.forEachIndexed { i, alias ->
+                if (i != want) pm.setComponentEnabledSetting(ComponentName(packageName, "$packageName.$alias"),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            }
+        }.onFailure { sp.edit().putInt("icon", have).apply() }
     }
 
     override fun onPause() {
