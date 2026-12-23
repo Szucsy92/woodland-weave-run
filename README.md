@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 5.6.0); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 5.7.0); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once a friend is added).
@@ -179,6 +179,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `MeshesTest`, `GalleryTest` | The trees' geometry; the element viewer. |
 | `HillShadeTest` | The hills' shadow in the Racer: its length, its side, none on open ground. |
 | `TreeFacesTest` | The trees without the faces that shape nothing: `trees.bin` belongs to today's shapes (run `TreeBaker`'s `main` after changing `Geo.treeBody` or `treeCanopy`), and the surface stays where it was. |
+| `ObstaclesTest` | What the orbs cannot go through (5.7.0): whole Follow runs with the drawn orb never in a stone, a crystal or the lava and hardly touching a hill's wall; a gap between two stones always lets it by; the computer's orbs of the Racer and the boulders by the way. |
 | `StartsTest` | Where a run begins: in the land asked for, on free ground with a free way ahead, another land each time when random; every mode gets off from there. |
 | `RiddlesTest`, `RiddleLayoutTest`, `StartTapTest`, `TouchSteerTest` | The riddles and their place, the start tap, touch steering. |
 | `UpdaterTest` | Tag parsing, update selection, the trusted-URL rule and the kept download (offered again, never downloaded twice, stale ones deleted). |

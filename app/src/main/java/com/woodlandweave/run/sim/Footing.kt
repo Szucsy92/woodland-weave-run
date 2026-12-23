@@ -29,7 +29,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** A cave near the runner, and how far the runner's round of the world is from the cave's own (m). */
-class NearCave(val cave: WildCave, val sx: Double, val sz: Double)
+class NearCave(val cave: WildCave, val sx: Double, val sz: Double) {
+    /** Its rock as the Follow orb goes round it (WildCave.rim), where it lies for him. */
+    val rock: List<Tree> by lazy { cave.rim.mapIndexed { k, r -> Tree(r[0] + sx, r[1] + sz, 1.0, "w${cave.number}:$k", r[2]) } }
+    /** The faces at the ends of the hole in its roof, for the orb up on its hill. */
+    val pit: List<Tree> by lazy { cave.pit.mapIndexed { k, r -> Tree(r[0] + sx, r[1] + sz, 1.0, "h${cave.number}:$k", r[2]) } }
+}
 
 /**
  * A piece of the wilds as it is stood on and drawn. Its terrain's look bytes: the share of the land [b], the share of the land [c] (the rest is the old wood), snow, and
@@ -104,7 +109,7 @@ object Footing {
         if (coming == null) coming = baker.submit(Callable { bake(x, z) })
     }
     private fun put(p: WildPatch) { patch = p; terrain = p.terrain }
-    fun none() { terrain = null; patch = null; top = false; at = null; lastY = Double.NaN }
+    fun none() { terrain = null; patch = null; top = false; at = null; lastY = Double.NaN; orbTop = false; orbAt = null; orbY = Double.NaN; orbLow.clear() }
 
     /** Makes the patch round (x, z): the world's heights, level spots under the gates, the caves' own ground, and the look. */
     fun bake(x: Double, z: Double): WildPatch {
@@ -176,7 +181,14 @@ object Footing {
             if (!top) {
                 val room = l.half[i] + WildCave.WALL
                 // (5.1.0: beside a cave's open roof he may be coming down the bank: only who is between the walls is kept there. He was swept 15 m sideways into the cave.)
-                if (abs(c.side) > room && (c.roofed(i) || abs(c.side) < room + 2.5)) { val over = (abs(c.side) - room) * min(1.0, dt * 14) * (if (c.side > 0) 1 else -1); val h = hypot(l.tx[i], l.tz[i]); s.x -= -l.tz[i] / h * over; s.z -= l.tx[i] / h * over }
+                val h = hypot(l.tx[i], l.tz[i]); val tx = l.tx[i] / h; val tz = l.tz[i] / h; val out = abs(c.side) - room; val sg = if (c.side > 0) 1 else -1
+                // (5.7.0: comes he from the bank or from before the mouth against the rock beside the way, it stops him there and he slides along it to the way; he used to be swept in, up to 15 m in a blink)
+                var way = 0; if (out > 1.0 && c.roofed(i)) for (d in 1..3) { if (way == 0 && (i - d < c.built.first || !c.roofed(i - d))) way = -d; if (way == 0 && (i + d > c.built.last || !c.roofed(i + d))) way = d }
+                if (way != 0) {
+                    val j = (i + way).coerceIn(0, l.n - 1); val on = (s.x - here.sx - l.x[i]) * tx + (s.z - here.sz - l.z[i]) * tz; val edge = (abs(l.s[j] - l.s[i]) - .5 * abs(l.s[j] - l.s[(j - (if (way > 0) 1 else -1)).coerceIn(0, l.n - 1)]) + .1) * (if (way > 0) 1 else -1)
+                    val back = (edge - on).coerceIn(-14 * dt, 14 * dt); val slide = min(out, 5.0 * dt) * sg
+                    s.x += tx * back + tz * slide; s.z += tz * back - tx * slide
+                } else if (out > 0 && (c.roofed(i) || out < 2.5)) { val over = min(out * min(1.0, dt * 14), 12.0 * dt) * sg; s.x += tz * over; s.z -= tx * over }
             }
             at = here
         } else {
@@ -186,43 +198,94 @@ object Footing {
             for (q in p.caves) { val l = q.cave.built.line; val y = if (lastY.isNaN()) continue else lastY
                 for (k in intArrayOf(q.cave.built.first, q.cave.built.last, (q.cave.built.first + q.cave.built.last) / 2)) { val dx = l.x[k] + q.sx - s.x; val dz = l.z[k] + q.sz - s.z; val d = dx * dx + dz * dz; if (d < best) { best = d; top = y > l.y[k] + l.roof[k] * .8 && d < 60.0 * 60.0 } } }
         }
+        val mine = here?.cave?.side ?: 0.0
+        if (followOrbUp(s)) orbLevel(s, p, here, i)
         // Follow: he is between the walls and the orb is not (it went on over the hill as he came down through the open roof): behind the rock, where he cannot see it, it goes
         // in after all and is before him in the cave (5.1.0: the run ended there, the orb lost through a wall).
         val h = here
         if (s.mode == GameMode.FOLLOW && !top && h != null && i >= 0 && !s.foIntro && s.phase == Phase.RUNNING) {
             val c = h.cave; val l = c.built.line; val gap = hypot(s.fox - s.x, s.foz - s.z)
-            if (abs(c.side) < l.half[i] + 2 && (c.roofed(i) || gap > 22) && c.beside(s.fox - h.sx, s.foz - h.sz) && c.place(s.fox - h.sx, s.foz - h.sz, 3.0) < 0) {
+            // (or it went another way round and there is rock between them)
+            fun hidden(): Boolean { val n = (gap / 2).toInt(); for (e in 1 until n) { val u = e / n.toDouble(); val k = c.place(s.x + (s.fox - s.x) * u - h.sx, s.z + (s.foz - s.z) * u - h.sz, 6.0); if (k >= 0 && c.roofed(k) && abs(c.side) > l.half[k] + 2.0) return true }; return false }
+            if (abs(mine) < l.half[i] + (if (gap > 20) 12 else 2) && (c.roofed(i) || gap > 20) && (orbTop || c.place(s.fox - h.sx, s.foz - h.sz, 3.0) < 0) && (orbTop || c.beside(s.fox - h.sx, s.foz - h.sz) || gap > 19 && hidden())) {
                 val on = if (-sin(s.heading) * l.tx[i] - cos(s.heading) * l.tz[i] >= 0) 1 else -1
                 var k = i; var d = 0.0; while (d < 15.0 && k + on in 0 until l.n) { d += hypot(l.x[k + on] - l.x[k], l.z[k + on] - l.z[k]); k += on }
+                orbTop = false
                 s.fox = l.x[k] + h.sx; s.foz = l.z[k] + h.sz; s.foh = atan2(-l.tx[k] * on, -l.tz[k] * on); s.foOmega = 0.0; s.foPathN = 0; s.foDrawOn = false
             }
         }
-        if (s.mode == GameMode.FOLLOW && !top) for (q in p.caves) {
-            val c = q.cave; val k = c.place(s.fox - q.sx, s.foz - q.sz, 7.0); if (k < 0) continue
-            val l = c.built.line; val room = l.half[k] - .5
-            if (abs(c.side) > room) { val over = (abs(c.side) - room) * min(1.0, dt * 8) * (if (c.side > 0) 1 else -1); val h = hypot(l.tx[k], l.tz[k]); s.fox -= -l.tz[k] / h * over; s.foz -= l.tx[k] / h * over }
+        if (s.mode == GameMode.FOLLOW && !orbTop) for (q in p.caves) {
+            val c = q.cave; val k = c.place(s.fox - q.sx, s.foz - q.sz, 7.0); if (k < 0 || !c.roofed(k)) continue
+            // (it steers clear of the walls itself, see [orbLevel]; if it was pushed against one it comes off it at an easy pace, not in a jerk)
+            val l = c.built.line; val room = l.half[k] - .1
+            if (abs(c.side) > room) { val over = min((abs(c.side) - room) * min(1.0, dt * 8), 6.0 * dt) * (if (c.side > 0) 1 else -1); val h = hypot(l.tx[k], l.tz[k]); s.fox -= -l.tz[k] / h * over; s.foz -= l.tx[k] / h * over }
         }
         shore(s, dt)
         if (top != was) level++
         lastX = s.x; lastZ = s.z; lastY = groundHeight(s.x, s.z)
     }
 
+    /** The Follow orb is on the hill over a cave, not in it: it has a level of its own (5.7.0; before, it was as high as the runner, so ahead of him it went through the hill's rock). */
+    @Volatile var orbTop = false; private set
+    private var orbOpen = false   // (under the open part of its roof)
+    private val orbLow = HashMap<Int, Boolean>()
+    private var orbAt: NearCave? = null; private var orbY = Double.NaN; private var orbX = 0.0; private var orbZ = 0.0
+    private fun followOrbUp(s: Simulation) = s.mode == GameMode.FOLLOW || s.soOn
+    /** The ground under the Follow orb. */
+    fun orbGround(x: Double, z: Double): Double { if (orbTop) { val h = hill(x, z); if (!h.isNaN()) return h }; return terrain?.height(x, z) ?: Wilds.floor(x, z) }
+    /**
+     * Is the orb in a cave or on its hill: as for him, by how high it comes to it. When both are at the same cave it goes by him ([here], he stands at its sample [i]). And what it has to go round
+     * there: the walls and the faces beside the mouths of the caves it is low at (on the hill there are none), and the lava's shore.
+     */
+    private fun orbLevel(s: Simulation, p: WildPatch, here: NearCave?, i: Int) {
+        if (hypot(s.fox - orbX, s.foz - orbZ) > 12) { orbAt = null; orbY = Double.NaN; orbTop = top; orbLow.clear() }
+        var on: NearCave? = null; var k = -1
+        for (q in p.caves) { val e = q.cave.place(s.fox - q.sx, s.foz - q.sz, WildCave.COVER); if (e >= 0) { on = q; k = e; break } }
+        val y = if (orbY.isNaN()) terrain?.height(s.fox, s.foz) ?: 0.0 else orbY
+        if (on == null) orbTop = false
+        // (he has gone in below it: over the way it comes in with him; further aside there is rock under it, it stays up there until it is fetched in, see [track])
+        else if (on === here && here.cave.roofed(i) && (top || abs(on.cave.side) < on.cave.built.line.half[k] + 1)) orbTop = top
+        else { val c = on.cave; if (!c.roofed(k)) orbTop = false else if (orbAt === on && orbOpen) orbTop = orbLow[c.number] == false else if (orbAt !== on) orbTop = abs(y - c.top(k, c.side, s.fox - on.sx, s.foz - on.sz)) < abs(y - c.built.line.y[k]) }
+        orbOpen = on != null && !on.cave.roofed(k); orbAt = on; orbX = s.fox; orbZ = s.foz; orbY = orbGround(s.fox, s.foz)
+        val now = ArrayList<List<Tree>>()
+        for (q in p.caves) {
+            val c = q.cave; val dx = s.fox - q.sx - c.x; val dz = s.foz - q.sz - c.z; if (hypot(dx, dz) > c.len / 2 + 70) continue
+            val l = c.built.line; val was = orbLow[c.number]
+            val low = if (q === on && c.roofed(k)) !orbTop
+            // (under the open roof: once it is on the way it is in the cave, and the banks are no way out; until then it is on a bank, and may go back up)
+            else if (q === on) was == true || abs(c.side) < l.half[k]
+            else {
+                // (from outside: is it as high as the mouth before it, or as the rock over that?)
+                val e = if (hypot(l.x[c.built.first] - s.fox + q.sx, l.z[c.built.first] - s.foz + q.sz) < hypot(l.x[c.built.last] - s.fox + q.sx, l.z[c.built.last] - s.foz + q.sz)) c.built.first else c.built.last
+                val side = (-(s.fox - q.sx - l.x[e]) * l.tz[e] + (s.foz - q.sz - l.z[e]) * l.tx[e]) / hypot(l.tx[e], l.tz[e]); val lim = l.half[e] + WildCave.COVER
+                val mid = (l.y[e] + c.top(e, side.coerceIn(-lim, lim), l.x[e], l.z[e])) / 2
+                // (once told it stands until it is plainly otherwise, and never turns while it is where the rock would be: it would be thrown out of it)
+                if (was == null) orbY < mid else if (was) orbY < mid + 1.5 else orbY < mid - 1.5 && q.rock.none { hypot(it.x - s.fox, it.z - s.foz) < it.wall + 1.0 }
+            }
+            orbLow[c.number] = low
+            if (low) now += q.rock else if (q.pit.isNotEmpty()) now += q.pit
+        }
+        if (p.hot) now += lavaRock(s)
+        val had = s.props; if (now.size != had.size || now.indices.any { now[it] !== had[it] }) s.props = now
+    }
+    private var lava: List<Tree>? = null; private var lavaX = 0.0; private var lavaZ = 0.0
+    private fun lavaRock(s: Simulation): List<Tree> {
+        val sx = Volcano.shiftX(s.fox); val sz = Volcano.shiftZ(s.foz); lava?.let { if (lavaX == sx && lavaZ == sz) return it }
+        lavaX = sx; lavaZ = sz; return Volcano.rim.mapIndexed { k, r -> Tree(r[0] + sx, r[1] + sz, 1.0, "l$k", r[2]) }.also { lava = it }
+    }
+
     private val off = DoubleArray(2)
     /**
-     * The lava's shore: neither he nor the Follow orb gets into it. He is held off it as by a cave's wall and slides along; the orb also turns along it, whichever way it was going, so it
-     * comes to the next crust (or round the lake) by itself.
+     * The lava's shore: neither he nor the Follow orb gets into it. He is held off it as by a cave's wall and slides along.
      */
     private fun shore(s: Simulation, dt: Double) {
         val g = Volcano.gap(s.x, s.z)
         if (g < Volcano.SHORE) { Volcano.off(s.x, s.z, off); val k = (Volcano.SHORE - g) * min(1.0, dt * 14); s.x += off[0] * k; s.z += off[1] * k }
         if (s.mode != GameMode.FOLLOW) return
         val f = Volcano.gap(s.fox, s.foz)
-        if (f < Volcano.SHORE_ORB + 5) {
-            Volcano.off(s.fox, s.foz, off)
-            val dx = -sin(s.foh); val dz = -cos(s.foh); val into = -(dx * off[0] + dz * off[1])
-            if (into > -.1) { val side = if (dx * -off[1] + dz * off[0] >= 0) 1.0 else -1.0; val tx = -off[1] * side + off[0] * .25; val tz = off[0] * side + off[1] * .25; val turn = atan2(-tx, -tz) - s.foh; s.foh += atan2(sin(turn), cos(turn)) * min(1.0, dt * 3.5) }
-            if (f < Volcano.SHORE_ORB) { val k = (Volcano.SHORE_ORB - f) * min(1.0, dt * 14); s.fox += off[0] * k; s.foz += off[1] * k }
-        }
+        // (it goes round the shore like round everything else, see [orbLevel]; this is only for when it was squeezed over it between two trunks: back on the shore at once, before it is a step in)
+        var g2 = f; for (e in 0 until 4) { if (g2 >= Volcano.SHORE_ORB) break; Volcano.off(s.fox, s.foz, off); s.fox += off[0] * (Volcano.SHORE_ORB - g2); s.foz += off[1] * (Volcano.SHORE_ORB - g2); g2 = Volcano.gap(s.fox, s.foz) }
+        if (s.foDrawOn) { val a = s.foDrawX; val b = s.foDrawZ; val d = Volcano.gap(a, b); if (d < .4) { Volcano.off(a, b, off); s.foDrawRX += off[0] * (.4 - d); s.foDrawRZ += off[1] * (.4 - d) } }
     }
 
     private fun steep(t: Terrain, x: Double, z: Double) = hypot(t.height(x + 1.5, z) - t.height(x - 1.5, z), t.height(x, z + 1.5) - t.height(x, z - 1.5)) > 3.0
@@ -231,7 +294,7 @@ object Footing {
     class Stand(val round: List<Tree>, val over: List<Tree>)
     /** Sorts [all] trees by the caves: none stands in a mouth, those over a cave stand on its hill, and in the cave itself every third is a pillar of stone (its id begins with 'p'). */
     fun stand(all: List<Tree>): Stand {
-        val p = patch; val trees = if (p != null && p.hot) all.filter { Volcano.open(it.x, it.z) } else all   // (none by the lava, few on the rim)
+        val p = patch; val trees = if (p != null && p.hot) all.filter { Volcano.open(it.x, it.z) && !it.bare() } else all   // (none by the lava, few on the rim)
         if (p == null || p.caves.isEmpty()) return Stand(trees, emptyList())
         val round = ArrayList<Tree>(trees.size); val over = ArrayList<Tree>()
         next@ for (t in trees) {
@@ -250,7 +313,9 @@ object Footing {
 }
 
 /** Whether what stands there is a stone and not a tree (it is run into all the same). */
-fun Tree.stone() = id[0] == 'p' || id[0] != 'c' && Wilds.stoneAt(x, z)
+fun Tree.stone() = standsAsStone
+/** A place of the volcano's land where a stone would stand if another did not stand too near: there it is bare (elsewhere a tree grows there). */
+fun Tree.bare() = !standsAsStone && Wilds.kind(x, z) == Wilds.VOLCANIC && Wilds.stoneAt(x, z)
 
 /** The ground's height at (x, z): on the very triangles that are drawn (on the hill over a cave when he is on it). */
 fun groundHeight(x: Double, z: Double): Double {

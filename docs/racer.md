@@ -22,6 +22,8 @@ Countdown 3 s after the 1.15 s wake-up, then the clock runs. A lap counts only i
 Every orb hums with the Follow orb's vibrating hum of Woodland Weave Run (`audio/OrbVoices.kt`): five makes, one for each orb colour (the original, a deep one, a bright one, a hollow one, a purr). The pitch climbs and falls with the speed. The own hum is full at rest and steps back as the orb gets faster; the others are heard from where they are: from their side, louder near, duller behind, higher closing in and lower going away (`OrbEar`). The old twin engines are gone, and so is the hum that swelled up at a tree hit.
 
 ## Rivals (0.2.0)
+Since 5.7.0 the computer's orbs look 58 m ahead (`AI_LOOK`) for boulders, crystals and slower orbs on their line, choose a side in time (`AI_PASS`) and take the bends on the inside. They touch rock less than half as often and are about 1 % faster. Crystal clusters are solid for everyone (`crystal()`): an orb rolls off them.
+
 - The grid: slot 0 and 1 side by side 12 m behind the line (2.8 m left and right of the middle), every further pair 12 m back.
 - Computer pods (`aiField`): 3 in single player, skill round the difficulty (0.62 / 0.74 / 0.86, spread +-); top speed x (0.90 + 0.12 skill)
   of the player's; they follow a line that wanders across the course (`lane`), take the forks now and then, and steer at a point ahead (`lineSteer`); they

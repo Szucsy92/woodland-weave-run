@@ -36,6 +36,17 @@ Until now it fled "away from him" and nowhere in particular. Now it has a goal: 
 
 The sections below are the history, oldest first: why each part is the way it is.
 
+## What it goes round (5.7.0)
+All its avoiding (look-ahead, berth, planned ways, dashes, `orbWall`) works on `Tree`s: a place and an outline (`Tree.outline`). Trunks give theirs from the bark. New things give theirs the same way:
+
+- **Standing stones and pillars** (`Tree.rock`): the width of the drawn stone (`stoneOutline`), a little for its lean. Two stones that no orb could pass between do not both stand (`stoneAlone`).
+- **Hills over the caves**: circles along the walls and round the mouths (`WildCave.rim`) for an orb down by the way, those at the ends of an open roof (`WildCave.pit`) for one up on the hill. `Footing.orbTop` says which; it is the orb's own, not the runner's.
+- **Crystals**, and **the lava's shore** (`Volcano.rim`); on the shore it is also put back at once (`Footing.shore`).
+
+These last three come from `Footing` as `Simulation.props`, next to the trees. Rock differs from bark: its outline is its wall in every mode (soft, dash, through). A dash held in a nook between a rock and a trunk goes out by the most open way and, if it must, through the trunk (`leaveNook`, `foNook`). The drawn orb is eased against rock (`easeDrawnOrb`), so touching one is no jerk.
+
+Measured in `ObstaclesTest` and in sweeps of 288 runs of 90 s over all eight lands: never in a stone, a crystal or lava; under 1 s in a hill's wall in 53 minutes per land; not lost and not stuck once. It leads through fewer caves than in 5.6.0 (about a fifth of those it makes for, was 29 %): before it often went in through the rock beside the mouth. On the last stretch to a mouth it now turns more sharply and does not swing off (`SightTour.door`).
+
 ## Goal
 A living light ahead of the runner: it winds and turns, plays, flees when he comes close, never comes at him or behind him on purpose, never wedges,
 and does not go through a trunk unless it is the last resort. Its speed is never a jerk.

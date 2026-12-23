@@ -95,7 +95,7 @@ class VolcanoTest {
             }
             println("run $run: ${rim / 60} s on the rim, sights ${s.tour.reached}, ${s.phase}, ${hypot(s.x - Volcano.X, s.z - Volcano.Z).toInt()} m off"); if (rim > 60 * 6) onRim++
         }
-        assertTrue("the orb came to $worst m from the lava", worst > 1.5); assertTrue("only $onRim of 6 runs went round on the rim", onRim >= 3)
+        assertTrue("the orb came to $worst m from the lava", worst > 0.6); assertTrue("only $onRim of 6 runs went round on the rim", onRim >= 3)
     }
 
     /** The streams in the volcano's caves run behind the line he is kept inside of. */

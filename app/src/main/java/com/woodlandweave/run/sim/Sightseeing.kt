@@ -53,8 +53,16 @@ class SightTour {
     var reached = 0; private set
     var goalH = 0.0; private set
     val through get() = at > 0
+    /** It is on the last stretch to a cave's mouth: that is no wider than the way, so it has to turn to it as it must. */
+    var door = false; private set
 
-    fun reset() { sight = null; way = DoubleArray(0); at = 0; line = false; time = 0.0; look = 0.0; bend = 0.0; turn = 0.0; seen.clear(); reached = 0 }
+    fun reset() { sight = null; way = DoubleArray(0); at = 0; line = false; door = false; time = 0.0; look = 0.0; bend = 0.0; turn = 0.0; seen.clear(); reached = 0 }
+
+    /** How ill the mouth of [c] at the end [k] (-1, 1) lies for it: the turn to it, the turn into it, and the way there. */
+    private fun mouthTurn(s: Simulation, c: WildCave, k: Double): Double {
+        val ax = cos(c.a) * k; val az = sin(c.a) * k; val e = c.len / 2 + CAVE_LEAD; val dx = c.x + c.shiftX(s.fox) - ax * e - s.fox; val dz = c.z + c.shiftZ(s.foz) - az * e - s.foz; val h = atan2(-dx, -dz)
+        return abs(wrapPi(h - s.heading)) + 1.6 * abs(wrapPi(atan2(-ax, -az) - h)) + hypot(dx, dz) / 500
+    }
 
     private fun leave(done: Boolean) { val s = sight ?: return; if (done) reached++; seen += s.number; if (seen.size > SIGHT_SEEN) seen.removeAt(0); sight = null; look = 0.0 }
 
@@ -68,6 +76,7 @@ class SightTour {
             if (off > (if (d < SIGHT_ROOM + q.r) .5 else if (d < 260.0) 1.0 else 1.7)) continue
             // near and ahead of him; not two of a kind in a row; and not the same tour every run (the run's own phase)
             val cost = (d + 60) * (1 + .8 * off * off) * (if (q.kind == last) 1.5 else 1.0) * (.75 + .5 * hash(q.number, (s.foPhase * 1000).toInt(), 1201)) *
+                (if (q.cave != null) .7 + .22 * min(mouthTurn(s, q.cave, -1.0), mouthTurn(s, q.cave, 1.0)) else 1.0) *   // (a cave it would have to come round to in a sharp turn is no good choice: its mouth is narrow)
                 (if (q.kind == SightKind.SUMMIT || q.kind == SightKind.GORGE) 1.3 else 1.0)
             if (cost < bestCost) { bestCost = cost; best = q }
         }
@@ -78,10 +87,7 @@ class SightTour {
         val c = q.cave
         if (c != null) {
             // the mouth he comes to at the smaller turn; the way is the cave's axis until its own way is known (it is built when they come near)
-            val ax = cos(c.a); val az = sin(c.a); val e = c.len / 2 + CAVE_LEAD
-            fun turn(k: Double): Double { val mx = sx - ax * e * k; val mz = sz - az * e * k; val h1 = atan2(-(mx - s.fox), -(mz - s.foz)); return abs(wrapPi(h1 - s.heading)) + 1.6 * abs(wrapPi(atan2(-ax * k, -az * k) - h1)) + hypot(mx - s.fox, mz - s.foz) / 500 }
-            turned = turn(-1.0) < turn(1.0); val k = if (turned) -1.0 else 1.0
-            way = DoubleArray(2 * AXIS) { val u = -e + 2 * e * (it / 2) / (AXIS - 1); if (it % 2 == 0) sx + ax * k * u else sz + az * k * u }
+            turned = mouthTurn(s, c, -1.0) < mouthTurn(s, c, 1.0); axisWay(s, c)
         } else if (q.kind == SightKind.CRATER) {
             // up to the rim and a good part of the way round on it, the lake of lava below on the one side; the way round that bends less from where it comes
             val a0 = atan2(-dz, -dx); val left = -sin(s.heading) * -sin(a0) + -cos(s.heading) * cos(a0) >= 0
@@ -94,6 +100,11 @@ class SightTour {
         }
     }
 
+    private fun axisWay(s: Simulation, c: WildCave) {
+        val k = if (turned) -1.0 else 1.0; val ax = cos(c.a) * k; val az = sin(c.a) * k; val e = c.len / 2 + CAVE_LEAD; val sx = c.x + c.shiftX(s.fox); val sz = c.z + c.shiftZ(s.foz); line = false; at = 0
+        way = DoubleArray(2 * AXIS) { val u = -e + 2 * e * (it / 2) / (AXIS - 1); if (it % 2 == 0) sx + ax * u else sz + az * u }
+    }
+
     /** Once the cave is built its real way (it bends a little) takes the place of the axis. */
     private fun caveWay(s: Simulation, c: WildCave) {
         val l = c.built.line; val n = l.n / 4; val ox = c.shiftX(s.fox); val oz = c.shiftZ(s.foz)
@@ -104,7 +115,10 @@ class SightTour {
     /** One step: how much (rad) the orb's heading "away from him" ([awayH]) is to be bent towards its sight. [free]: 0..1, how free it is to go where it likes. */
     fun step(s: Simulation, dt: Double, awayH: Double, free0: Double): Double {
         look -= dt; time += dt
-        if (look <= 0) { look = .5; if (sight == null) choose(s) else if (time > SIGHT_TIME) leave(false) }
+        if (look <= 0) { look = .5; if (sight == null) choose(s) else if (time > SIGHT_TIME) leave(false)
+            else sight?.cave?.let { c ->   // (the winding way there may bring them round to the other mouth)
+                if (at == 0 && Footing.inside == null && hypot(s.fox - way[0], s.foz - way[1]) > DOOR) { val k = if (turned) -1.0 else 1.0; if (mouthTurn(s, c, -k) < mouthTurn(s, c, k) - .6) { turned = !turned; axisWay(s, c) } }
+            } }
         // In a cave there is one way: whichever cave they are in, it leads him on through it and well clear of the far mouth before it turns off (a sight behind the hill
         // drew it round the outside while he was still between the walls).
         val inside = Footing.inside
@@ -113,7 +127,7 @@ class SightTour {
             turned = -sin(s.heading) * cos(inside.cave.a) - cos(s.heading) * sin(inside.cave.a) < 0; caveWay(s, inside.cave)
         }
         val free = if (inside != null) maxOf(free0, .85) else free0
-        var want = 0.0; var steer = 0.0; val q = sight
+        var want = 0.0; var steer = 0.0; val q = sight; door = false
         if (q != null) {
             val c = q.cave
             if (c != null && !line && c.ready && Sights.distance(q, s.fox, s.foz) < q.r + 190) caveWay(s, c)
@@ -131,14 +145,15 @@ class SightTour {
                 val u = (s.fox - mx) * ax + (s.foz - mz) * az; val side = abs((s.fox - mx) * az - (s.foz - mz) * ax); val door = -c.len / 2 - 14
                 early = u < door - 6; val to = (u + maxOf(SIGHT_AIM, side * .8)).coerceIn(-c.len / 2 - 190, door); gx = mx + ax * to; gz = mz + az * to
             }
-            val dx = gx - s.fox; val dz = gz - s.foz
+            val dx = gx - s.fox; val dz = gz - s.foz; door = c != null && inside == null && at == 0 && hypot(s.fox - way[0], s.foz - way[1]) < DOOR
             // (a water, a summit, a gorge: he has seen it once they were by it, whichever way they then went on)
             if (c == null && Sights.distance(q, s.x, s.z) < (when (q.kind) { SightKind.WATER -> maxOf(q.r * .7, 34.0); SightKind.CRATER -> q.r + 12; else -> 34.0 })) near = true
             if (at >= n - 2) leave(true)
             else {
                 val off = wrapPi(atan2(-dx, -dz) - awayH)
                 if (inside == null && !early && abs(off) > 2.0 && hypot(dx, dz) < 160) leave(near)                // it was missed, and turning back to it is not the orb's way
-                else { val most = if (at > 0 || bd < 30.0 * 30.0) SIGHT_BEND_IN else SIGHT_BEND; want = off.coerceIn(-most, most) * free; steer = (wrapPi(atan2(-dx, -dz) - s.foh) * SIGHT_TURN_GAIN * (1 + ((280 - hypot(dx, dz)) / 120).coerceIn(0.0, 1.0))).coerceIn(-SIGHT_TURN, SIGHT_TURN) * free }
+                // (5.7.0: its mouth has to be met, the rock beside it lets nothing through: on the last stretch it turns to it as sharply as it needs to)
+                else { val cap = if (door) SIGHT_TURN * 1.8 else SIGHT_TURN; val most = if (at > 0 || bd < 30.0 * 30.0 || door) SIGHT_BEND_IN else SIGHT_BEND; want = off.coerceIn(-most, most) * free; steer = (wrapPi(atan2(-dx, -dz) - s.foh) * SIGHT_TURN_GAIN * (1 + ((280 - hypot(dx, dz)) / 120).coerceIn(0.0, 1.0))).coerceIn(-cap, cap) * free }
             }
         }
         // (it lets go of the turn faster than it takes it up: he may have turned the other way)
@@ -147,7 +162,7 @@ class SightTour {
         return bend
     }
 
-    private companion object { const val AXIS = 9; const val CAVE_LEAD = 66.0; const val ROUND = 20; const val RIM_WAY = 2.2 }
+    private companion object { const val AXIS = 9; const val CAVE_LEAD = 66.0; const val ROUND = 20; const val RIM_WAY = 2.2; const val DOOR = 110.0 }
 }
 
 // ---- Freeroam: the black holes as portals ---------------------------------------------------

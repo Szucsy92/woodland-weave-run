@@ -130,6 +130,8 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
         private const val STEP = 24.0; private const val LEAD = 3
         /** How wide the hill's own surface lies over the vault, each side of the way's edge (m) (SolidBuilder.cave's top), and how near the wall one comes. */
         const val COVER = 17.0; const val WALL = 1.2
+        /** [rim]: how far outside the way's edge the wall counts from, and how big its pieces are (m). */
+        const val CLEAR = 1.0; const val RIM = 3.0
     }
     private val dx = cos(a); private val dz = sin(a)
 
@@ -164,6 +166,29 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
     }
     @Volatile var ready = false; private set
     val built: Built by lazy { Built().also { ready = true } }
+
+    /**
+     * The rock round the way through it, as a string of round outlines (x, z, radius): along both walls from mouth to mouth (under its open roof too: the banks there are no way out), and beside
+     * the mouths, where the rock's face stands across. Their edge is [CLEAR] m outside the way's; the crystals stand out from it. For who must not go through it and wants to see it coming (the
+     * Follow orb).
+     */
+    val rim: List<DoubleArray> by lazy {
+        val l = built.line; val out = ArrayList<DoubleArray>(); var last = -9.0
+        for (i in built.first..built.last) {
+            val edge = i == built.first || i == built.last
+            if (edge || l.s[i] - last >= RIM) { last = l.s[i]; for (q in -1..1 step 2) out += round(i, q * (l.half[i] + CLEAR + RIM), RIM) }
+            if (edge) { var s = l.half[i] + CLEAR + 2 * RIM; while (s < l.half[i] + COVER) { for (q in -1..1 step 2) out += round(i, q * s, RIM); s += RIM } }
+        }
+        for (r in built.placed.rocks) if (r.crystal) out += doubleArrayOf(r.x, r.z, r.r)
+        out
+    }
+    /** The same for who is up on its hill, or on the banks of its open roof: the rock's faces across the two ends of that opening. Between them, over the way, one falls in. */
+    val pit: List<DoubleArray> by lazy {
+        val l = built.line; val out = ArrayList<DoubleArray>()
+        for (i in built.first + 1 until built.last) if (!roofed(i) && (roofed(i - 1) || roofed(i + 1))) { var s = l.half[i] + CLEAR + RIM; while (s < l.half[i] + COVER) { for (q in -1..1 step 2) out += round(i, q * s, RIM); s += RIM } }
+        out
+    }
+    private fun round(i: Int, side: Double, r: Double): DoubleArray { val l = built.line; val h = hypot(l.tx[i], l.tz[i]); return doubleArrayOf(l.x[i] - l.tz[i] / h * side, l.z[i] + l.tx[i] / h * side, r) }
 
     /** Where (x, z) (on the world's own square) is in the cave: the sample of its way, or -1 when it is before or behind it or further than [reach] m from its edge. [side] (m right of the way) is set. */
     fun place(px: Double, pz: Double, reach: Double): Int {

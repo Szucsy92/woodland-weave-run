@@ -20,12 +20,15 @@ class Plant(val x: Double, val z: Double, val scale: Double, val y: Double)
 /** A light in the rock (a crystal), or over a mark. */
 class Glow(val x: Double, val y: Double, val z: Double, val reach: Double)
 
+/** Something that stands in the way of who comes too near, as a round outline (m): a boulder ([low]: a broad one to roll over), a cluster of crystals. [y]: its foot. */
+class Rock(val x: Double, val y: Double, val z: Double, val r: Double, val low: Boolean, val crystal: Boolean)
+
 /** What a mark on the way says. */
 enum class MarkKind { START, FINISH, PAD, LIP, HIGH, LOW, COVERED, CORNER_LEFT, CORNER_RIGHT }
 /** A boost pad where it lies: line, arc along it, metres right of it. */
 class Pad(val line: Int, val s: Double, val lane: Double, val main: Double)
 
-class Placement(val plants: List<Plant>, val solids: List<Solid>, val crystals: Solid?, val marks: Solid, val glows: List<Glow>, val falls: List<Fall>, val pads: List<Pad>, val posts: Solid? = null)
+class Placement(val plants: List<Plant>, val solids: List<Solid>, val crystals: Solid?, val marks: Solid, val glows: List<Glow>, val falls: List<Fall>, val pads: List<Pad>, val posts: Solid? = null, val rocks: List<Rock> = emptyList())
 
 const val PAD_LEN = 12.0
 const val PAD_HALF = 4.0
@@ -79,6 +82,7 @@ object Placer {
             val low = min(h, min(min(t.height(x + r, z), t.height(x - r, z)), min(t.height(x, z + r), t.height(x, z - r))))
             plants += Plant(x, z, scale, low)
         }
+        val stones = ArrayList<Rock>()
         // ---- the boulders: broken rock by the way and on the slopes, and here and there on the way a smooth, low one to roll over
         val rocks = HashMap<Long, MeshMaker>()
         fun maker(x: Double, z: Double) = rocks.getOrPut((floor(x / 128).toLong() shl 32) xor (floor(z / 128).toLong() and 0xffffffffL)) { MeshMaker(Stuff.ROCK) }
@@ -94,12 +98,12 @@ object Placer {
                     val r = 1.2 + 3.6 * Noise.dice(k, li, seed + 31).let { it * it }
                     val side = sideSign * (l.half[i] + r + 1.0 + 9 * Noise.dice(k, li, seed + 37))
                     l.point(i, side, 0.0, p)
-                    if (!clash(route, p.x, p.z, r + 0.5) && (ground.lava == null || ground.lava.at(p.x, p.z) < LavaField.NONE + 1)) set(maker(p.x, p.z), t, p.x, p.z, r, r * 0.8, 0.30, seed + k, false, l.dark[i], n)
+                    if (!clash(route, p.x, p.z, r + 0.5) && (ground.lava == null || ground.lava.at(p.x, p.z) < LavaField.NONE + 1)) set(maker(p.x, p.z), t, p.x, p.z, r, r * 0.8, 0.30, seed + k, false, l.dark[i], n).also { stones += Rock(p.x, t.height(p.x, p.z), p.z, r * 1.12, false, false) }
                 } else if (open && dice > 0.90 && l.half[i] > 13 && s > 150 && (l.closed || s < l.length - 150) && l.kicks.none { abs(it.s - s) < 70 } && l.roof[i] == 0.0 && spec.loops.isEmpty()) {
                     // a rideable one: broad, low and round
                     val r = 5.0 + 2.5 * Noise.dice(k, li, seed + 41); val side = sideSign * l.half[i] * (0.45 + 0.3 * Noise.dice(k, li, seed + 43))
                     l.point(i, side, 0.0, p)
-                    if (route.lines.all { o -> o === l || !close(o, p.x, p.z, o.half[0] + r) }) set(maker(p.x, p.z), t, p.x, p.z, r, r * 0.50, 0.66, seed + k, true, 0.0, n)
+                    if (route.lines.all { o -> o === l || !close(o, p.x, p.z, o.half[0] + r) }) set(maker(p.x, p.z), t, p.x, p.z, r, r * 0.50, 0.66, seed + k, true, 0.0, n).also { stones += Rock(p.x, t.height(p.x, p.z), p.z, r, true, false) }
                 }
                 s += 9.0
             }
@@ -116,11 +120,13 @@ object Placer {
                     if (k % 2 == 0 && run?.side != (if (k % 4 == 0) -1 else 1)) {
                         val sg = if (k % 4 == 0) -1.0 else 1.0; val side = sg * (l.half[i] + 1.7)
                         l.point(i, side, 0.0, p)
-                        val y = t.height(p.x, p.z)
+                        val y = t.height(p.x, p.z); var wide = 0.0
                         for (c in 0 until 4) {
                             val a = Noise.dice(k * 4 + c, li, seed + 47); val b = Noise.dice(k * 4 + c, li, seed + 53)
                             spike(glass, p.x + (a - .5) * 2.4, y - .5, p.z + (b - .5) * 2.4, (a - .5) * 0.9, (b - .5) * 0.9, .22 + .20 * b, 1.4 + 2.4 * a, 6, l.s[i])
+                            wide = max(wide, hypot((a - .5) * 3.3, (b - .5) * 3.3) + .22 + .20 * b)
                         }
+                        stones += Rock(p.x, y, p.z, wide, false, true)
                         glows += Glow(p.x, y + 1.6, p.z, 17.0)
                     }
                     val b = Noise.dice(k, li, seed + 59)
@@ -141,7 +147,7 @@ object Placer {
         val falls = spec.falls.mapNotNull { u -> val l = route.main; Falls.build(l, l.atKnot(u), whole) }
         val pads = spec.pads.map { (u, lane) -> val i = route.main.atKnot(u); Pad(0, route.main.s[i], lane, route.main.s[i]) }
         ground.lava?.let { glows += it.springs }
-        return Placement(plants, solids, if (glass.size > 0) glass.done(false) else null, marks(spec, route, t, pads), glows, falls, pads, posts(route, t))
+        return Placement(plants, solids, if (glass.size > 0) glass.done(false) else null, marks(spec, route, t, pads), glows, falls, pads, posts(route, t), stones)
     }
 
     private fun close(l: Line, x: Double, z: Double, r: Double): Boolean { for (i in 0 until l.n step 2) if (abs(l.x[i] - x) < r && hypot(l.x[i] - x, l.z[i] - z) < r) return true; return false }

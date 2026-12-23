@@ -23,7 +23,7 @@ object Volcano {
     /** How far from the middle its own grid goes, each way (m). */
     const val REACH = 512.0
     /** Nearer to lava than this (m) the runner and the orb do not come. */
-    const val SHORE = 3.0; const val SHORE_ORB = 4.5
+    const val SHORE = 3.0; const val SHORE_ORB = 0.9
     /** Sea level of the cone: what the land is brought to under it. */
     const val BASE = 8.0
 
@@ -90,6 +90,14 @@ object Volcano {
         t.low = h.min().toDouble(); t.high = h.max().toDouble()
         return Built(t, f, LavaBuilder.gaps(f, t))
     }
+
+    /** The lava as round outlines (x, z, radius) along its shores, their edge [BANK] m outside it: for who wants to see it coming (the Follow orb). */
+    val rim: List<DoubleArray> by lazy {
+        val b = built; val t = b.terrain; val out = ArrayList<DoubleArray>()
+        for (j in 0 until t.nz) for (i in 0 until t.nx) { val x = t.x0 + i * Terrain.STEP; val z = t.z0 + j * Terrain.STEP; val g = b.gap(x, z); if (g < -1.9 && g > -3.3) out += doubleArrayOf(x, z, BANK - g) }   // (from inside, so that each of them pushes to the shore and none further in)
+        out
+    }
+    const val BANK = 0.8
 
     fun near(x: Double, z: Double, more: Double = 0.0) = abs(Wilds.near(x - X)) < REACH - 4 + more && abs(Wilds.near(z - Z)) < REACH - 4 + more
     /** The ground's height at (x, z), which is near it ([near]). */

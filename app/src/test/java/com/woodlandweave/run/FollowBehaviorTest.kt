@@ -135,7 +135,7 @@ class FollowBehaviorTest {
             if (s.foCaughtT < 0.0 && s.fov < 0.5 * runnerPace(s)) { st.crawlT += dt; st.longestCrawl = max(st.longestCrawl, st.crawlT) } else st.crawlT = 0.0
             if (s.foGhost <= 0.0) for (tree in s.trees) {
                 if (abs(tree.x - s.fox) > 4.0 || abs(tree.z - s.foz) > 4.0) continue
-                if (hardE(s, tree) < 1.0 - 1e-6) { st.inTrunk++; break }   // (the push leaves it exactly on the wall: e = 0.99999..., that is not inside)
+                if (hardE(s, tree) < 1.0 - 1e-3) { st.inTrunk++; break }   // (the push leaves it on the wall, between two that touch a hair inside one of them: a millimetre is not inside)
             }
             st.behSteps[s.foBeh]++
             if (abs(s.foOmega) < 0.08 && s.foPathN == 0 && s.foGhost <= 0.0) { st.straightSteps++; st.straightT += dt; st.longestStraight = max(st.longestStraight, st.straightT) } else st.straightT = 0.0

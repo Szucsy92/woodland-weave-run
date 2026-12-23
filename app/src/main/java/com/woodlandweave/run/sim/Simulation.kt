@@ -53,7 +53,19 @@ enum class ChristmasMode { AUTO, ON, OFF }
 enum class SecretType { SPIRAL, RING }
 enum class SurviveStage { LIT, DYING, DARK, RED }
 
-class Tree(val x: Double, val z: Double, val scale: Double, val id: String) {
+/**
+ * A tree of the wood, or a stone that stands in its place. [wall] over 0: no tree but a piece of something else the Follow orb (or a racing orb) must not go through, a round
+ * outline of that radius (m) that is not drawn itself: a cave's wall, a cluster of crystals, the lava's shore (Footing.props, RaceTrack's rocks).
+ */
+class Tree(val x: Double, val z: Double, val scale: Double, val id: String, val wall: Double = 0.0) {
+    /** It is a standing stone, or a cave's pillar (asked by [stone]). */
+    val standsAsStone: Boolean by lazy(LazyThreadSafetyMode.NONE) { wall <= 0 && (id[0] == 'p' || id[0] != 'c' && Wilds.stoneAt(x, z) && stoneAlone(this)) }
+    /** Rock through and through: no soft bark, no last way through the middle (a trunk has both for the orb, see [orbWall]). */
+    val rock: Boolean by lazy(LazyThreadSafetyMode.NONE) { wall > 0 || stone() }
+    /** What the Follow orb goes round: for a trunk what the runner runs into; for a stone or a pillar its whole outline as it is drawn, for a [wall] its own. (With the runner's own radius, as [collisionRadii] has it.) */
+    val outline: Pair<Double, Double> by lazy(LazyThreadSafetyMode.NONE) {
+        if (wall > 0) (wall + PLAYER_COLLISION_RADIUS).let { it to it } else if (rock) (stoneOutline(this) + PLAYER_COLLISION_RADIUS).let { it to it } else collisionRadii
+    }
     private var radii: Pair<Double, Double>? = null
     // Calculated once, on first use by a collision check (the shadow ring's trees are never collided with).
     val collisionRadii: Pair<Double, Double> get() = radii ?: treeCollisionRadii(this).also { radii = it }
@@ -64,7 +76,7 @@ class Tree(val x: Double, val z: Double, val scale: Double, val id: String) {
  * in the same order as the loop over all of them did, so nothing in the behaviour changes, but on a dozen trees instead of the whole window.
  * The list is gathered again only when the point is more than [slack] metres from where it was gathered, or the forest itself was replaced.
  */
-class NearTrees(private val reach: Double, private val slack: Double) {
+class NearTrees(private val reach: Double, private val slack: Double, private val props: Boolean = false) {
     /** How far from the asked-about point every tree is guaranteed to be in the list. */
     val need: Double get() = reach - slack
     private val list = ArrayList<Tree>(48)
@@ -82,6 +94,7 @@ class NearTrees(private val reach: Double, private val slack: Double) {
                 val ex = t.x - x; val ez = t.z - z
                 if (ex * ex + ez * ez <= r2) list.add(t)
             }
+            if (props) for (part in s.props) for (i in part.indices) { val t = part[i]; val ex = t.x - x; val ez = t.z - z; if (ex * ex + ez * ez <= r2) list.add(t) }
             cx = x; cz = z; rev = s.treesRev
         }
         return list
@@ -862,14 +875,17 @@ class Simulation : PodBody {
     var pushX = 0.0; var pushZ = 0.0; var lastTree = ""; var cell = ""
     var trees: List<Tree> = emptyList()
         set(value) { field = value; treesRev++ }
+    /** What else the Follow orb goes round (the caves' walls and crystals, the lava's shore), piece by piece: [Footing] sets it. */
+    var props: List<List<Tree>> = emptyList()
+        set(value) { field = value; treesRev++ }
     /** Counts the times [trees] was replaced: the near-tree lists below are stale when it moves. */
     var treesRev = 0; private set
     // The trees that can matter to the runner (his trunk collisions: no trunk reaches him from farther than ~2.2 m) and to the Follow orb
     // (its push-out of trunks and intro berth, and, wide, the steering corridor and the escape searches). Rebuilt only when the point has
     // moved a few metres, not every step. Gathered on demand: nothing here needs resetting.
     val nearRunner = NearTrees(8.0, 3.0)    // every tree within 5 m of the runner
-    val nearOrb = NearTrees(18.0, 4.0)      // ... within 14 m of the orb
-    val wideOrb = NearTrees(48.0, 6.0)      // ... within 42 m of the orb
+    val nearOrb = NearTrees(18.0, 4.0, true)      // ... within 14 m of the orb
+    val wideOrb = NearTrees(48.0, 6.0, true)      // ... within 42 m of the orb
     var difficulty = Difficulty.EASY; var stride = 0.0
     var pause = PauseState.NONE; var pauseTime = 0.0
     /** The Race mode's state: the pod's velocity, the clock, the laps (see Race.kt). */
@@ -902,6 +918,7 @@ class Simulation : PodBody {
     var foIntroGlide = false; var foIntroGX = 0.0; var foIntroGZ = 0.0; var foIntroGVX = 0.0; var foIntroGVZ = 0.0   // the intro orb's glide: how far it is off its nominal pass (m, world axes) and how fast that is changing, see glideIntroOrb
     // Where the Follow/Survive orb is DRAWN (see updateOrbDraw): its offset from the runner, smoothed, so a hard push out of a trunk's berth is a short round move, not a pop.
     var foDrawOn = false; var foDrawRX = 0.0; var foDrawRZ = 0.0; var foDrawVX = 0.0; var foDrawVZ = 0.0
+    var foDrawWX = 0.0; var foDrawWZ = 0.0   // where in the world it was drawn last (see [easeDrawnOrb])
     val foDrawX: Double get() = if (foDrawOn) x + foDrawRX else fox
     val foDrawZ: Double get() = if (foDrawOn) z + foDrawRZ else foz
     // (the intro's own state above: running, lens kick fired, its length so far (s), the lane (to the runner's right) it settles in, where it starts to the side (+ right))
@@ -930,6 +947,7 @@ class Simulation : PodBody {
     var foSoftT = 0.0; var foSoftK = 0.0   // the escape (soft) mode: time left (s) and how much of it is in force (0 = v7's ordinary run, 1 = the whole escape model)
     var foClear = FOLLOW_CLEAR; var foGhost = 0.0                           // its present berth round a trunk (m), and the last-resort time it may slip through trunks (s)
     var foGhostThrough = false   // the dash found the trunks touching (pinned between them): only then does it go through the wood itself
+    var foNook = false           // ...and it is wedged between a trunk and a rock: the rock lets nothing through, so the trunk does, to its middle
     var foGhostPinN = 0          // wedge checks in the dash in which it was pinned (1: it aims again; 2: through the wood)
     var foGhostOutT = 0.0        // how long (s) it has been out of the bark while going through the wood
     var foLostT = 0.0            // how long (s) it has been farther than FOLLOW_FAIL from him (see followOrbLost)
@@ -968,7 +986,7 @@ class Simulation : PodBody {
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
         foOpenK = 0.0; foOpenWant = 0.0; foOpenT = 0.0; foOpenN = 0
-        foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
+        foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foNook = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
         race.reset()
         if (mode.pod) placeOnGrid(this)   // (the menu too shows the pod on the grid)
@@ -1028,6 +1046,28 @@ private fun treeCollisionRadii(tree: Tree): Pair<Double, Double> {
         (0.86 + hash(x, z, 311) * 0.30)
     return (trunkX + PLAYER_COLLISION_RADIUS) to (trunkZ + PLAYER_COLLISION_RADIUS)
 }
+
+/** The radius of a standing stone at its broadest where the orb goes by (0.5 to 1.8 m up), or of a pillar there: Meshes.standingStone as TreeStand.composeStone sets it, with its lean. */
+private fun stoneOutline(tree: Tree): Double {
+    val x = fl(tree.x); val z = fl(tree.z); val species = (hash(x, z, 200) * 3.0).toInt().coerceIn(0, 2)
+    val r = TREE_TRUNK_RADIUS_AT_GRADE[species] * TREE_GIRTH[species] * tree.scale * (0.90 + 0.30 * max(hash(x, z, 310), hash(x, z, 311)))
+    return r * (if (tree.id[0] == 'p') STONE_PILLAR else STONE_BROAD) + 0.14
+}
+/**
+ * Between two standing stones there is always room for an orb ([STONE_ROOM] m; 5.7.0): of two that would stand nearer to each other only one is a stone. Rock is never gone through, so a chain of them
+ * would be a wall, and a ring of them a trap for the Follow orb.
+ */
+private fun stoneAlone(tree: Tree): Boolean {
+    val gx = fl(tree.x / CELL); val gz = fl(tree.z / CELL); val mine = hash(gx, gz, 92); val r = stoneOutline(tree)
+    for (i in -1..1) for (j in -1..1) {
+        if (i == 0 && j == 0 || hash(gx + i, gz + j) > STONE_KEEP) continue
+        val o = TreeStore.tree(gx + i, gz + j) ?: continue; val dx = o.x - tree.x; val dz = o.z - tree.z; val need = r + stoneOutline(o) + STONE_ROOM
+        if (dx * dx + dz * dz < need * need && hash(gx + i, gz + j, 92) < mine && Wilds.stoneAt(o.x, o.z)) return false
+    }
+    return true
+}
+private const val STONE_ROOM = 1.1; private const val STONE_KEEP = 0.70   // (the densest wood of any level has fewer)
+private const val STONE_BROAD = 1.36; private const val STONE_PILLAR = 1.12
 
 /** Whether the runner is inside the collision footprint of a standing trunk (the Ghost orb lets him be). */
 fun runnerInsideTrunk(s: Simulation): Boolean {
@@ -1513,8 +1553,9 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // out sideways (74 deg in the tests): it went off out of his sight at its full pace and was lost. Now it winds within his view and stays in front.
     // And it flees somewhere: to the next sight of the wilds (5.1.0, sim/Sightseeing.kt). Its "away" is bent softly towards it while it is free to choose: not out of his
     // sight, not in a catch or the run off after it, and less the farther he lags, so it never leads him a way he cannot follow.
+    val doorway = if (s.tour.door) 0.3 else 0.0   // (by a cave's mouth it may turn off farther: beside it is rock)
     val sightFree = if (regaining || s.foPathN > 0) 0.0 else (1.0 - runOff) * (1.0 - smooth01((gap - 22.0) / 9.0)) * smooth01((s.foAge - 1.0) / 3.0) *
-        (1.0 - smooth01((abs(bearing) - 0.3) / 0.4)) * (1.0 - smooth01((abs(wrapPi(s.foh - s.heading)) - 0.3) / 0.3))   // (and it turns off no faster than he turns after it: does he run straight on, it stays before him)
+        (1.0 - smooth01((abs(bearing) - 0.3 - doorway) / 0.4)) * (1.0 - smooth01((abs(wrapPi(s.foh - s.heading)) - 0.3 - doorway) / 0.3))   // (and it turns off no faster than he turns after it: does he run straight on, it stays before him)
     val sight = s.tour.step(s, dt, awayH0, sightFree)
     val awayH = s.heading + wrapPi(awayH0 + sight - s.heading).coerceIn(-FOLLOW_AWAY_MAX_OFF, FOLLOW_AWAY_MAX_OFF)
     val dAway = wrapPi(s.foh - awayH)
@@ -1536,7 +1577,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         // takes the one that is free the longest, leads least back towards the runner and fits the route's wish and its present turn: so it
         // avoids a trunk in good time and never runs into a bay it could not get out of (every way out of it would be short).
         s.foPlanT -= dt
-        if (s.foPlanT <= 0.0) { s.foPlanT = FOLLOW_REPLAN; val epi = if (runOff > 0.5) 0.0 else followTurnEpisode(s, t, FOLLOW_REPLAN, awayH, gap)
+        if (s.foPlanT <= 0.0) { s.foPlanT = FOLLOW_REPLAN; val epi = if (runOff > 0.5 || s.tour.door) 0.0 else followTurnEpisode(s, t, FOLLOW_REPLAN, awayH, gap)
             // (while a big swing is on, the route's own wave is cut as the pull is: a route wave the other way cancelled the swing, and the orb went on straight for 10-13 s)
             val bigCut = if (s.foEpiBig && s.foEpi != 0) 1.0 - FOLLOW_BIG_PULL_CUT else 1.0
             // (well off its sight's way it lets the route's waves be, or they cancelled the turn towards it for ten seconds on end; on its way to it it winds as ever)
@@ -1565,11 +1606,12 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         // of free way, from 28 to 22 m). Through the look-ahead alone it was mostly lost: the steadiness and gentleness costs kept the arc straight, and
         // the orb flew a dead straight line through 12 % of an Easy run while it was "turning off" (3.0.0). Turning the same way (or the plan straight)
         // the larger of the two wins; against the plan (a trunk to round) the plan alone steers (added, it was led into the wood on Hard).
-        val epiK = if (s.foEpi != 0 && !regaining && runOff <= 0.5 && s.foEscapeT <= 0.0 && !s.foIntro) smooth01((s.foFree - 22.0) / 6.0) else 0.0
+        val epiK = if (s.foEpi != 0 && !s.tour.door && !regaining && runOff <= 0.5 && s.foEscapeT <= 0.0 && !s.foIntro) smooth01((s.foFree - 22.0) / 6.0) else 0.0
         val ew = s.foEpiW * epiK
         val planned = if (ew != 0.0 && s.foGoal * ew >= 0.0) sign(ew) * max(abs(s.foGoal), abs(ew)) else s.foGoal
         // (and so is its turn towards a sight; near a trunk the look-ahead alone steers)
-        val toSight = if (s.foEpi != 0 || regaining || s.foEscapeT > 0.0) 0.0 else s.tour.turn * smooth01((s.foFree - 14.0) / 10.0)
+        // (before a cave's mouth no swing off, and the rock beside it, which it is to go by, does not take its aim from it)
+        val toSight = if (s.foEpi != 0 && !s.tour.door || regaining || s.foEscapeT > 0.0) 0.0 else s.tour.turn * smooth01((s.foFree - (if (s.tour.door) 5.0 else 14.0)) / (if (s.tour.door) 7.0 else 10.0))
         val goal = (if (toSight != 0.0) (if (planned * toSight >= 0.0) sign(toSight) * max(abs(planned), abs(toSight)) else planned + toSight) + weave else planned + weave).coerceIn(-calm * settle, calm * settle)
         val maxStep = FOLLOW_TURN_ACCEL * dt
         s.foOmega += ((goal - s.foOmega) * min(1.0, dt / FOLLOW_OMEGA_TAU)).coerceIn(-maxStep, maxStep)
@@ -1580,7 +1622,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     // Through the wood only while it is in the bark: out of it for FOLLOW_GHOST_OUT s, the dash slips between the trunks again.
     if (s.foGhostThrough) {
         s.foGhostOutT = if (orbInBark(s)) 0.0 else s.foGhostOutT + dt
-        if (s.foGhostOutT > FOLLOW_GHOST_OUT) { s.foGhostThrough = false; s.foGhostPinN = 0; s.foGhostOutT = 0.0 }
+        if (s.foGhostOutT > FOLLOW_GHOST_OUT) { s.foGhostThrough = false; s.foNook = false; s.foGhostPinN = 0; s.foGhostOutT = 0.0 }
     }
     // After an escape its berth grows back to the usual one (eased: no shove off the bark).
     if (s.foPathN == 0) {
@@ -1622,7 +1664,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
         s.foh = s.foGhostH; s.foOmega = 0.0; s.foSnap = 0.0; s.foSnapV = 0.0
         // (with him this near there is no window to wait for: the replay of the log had the dash pinned at the very spot for another 0.3 s. When even
         // the dash's best line runs into bark within FOLLOW_CORNER_LINE m, it goes through the wood at once; only until it is out of that bark, as any through-mode)
-        if (!s.foGhostThrough && runnerTooNear(s, runner, FOLLOW_GHOST_REAIM_TTC) && ghostLineBlocked(s, s.foGhostH)) { s.foGhostThrough = true; s.foGhostPinN = 2 }
+        if (!s.foGhostThrough && runnerTooNear(s, runner, FOLLOW_GHOST_REAIM_TTC) && ghostLineBlocked(s, s.foGhostH)) { s.foGhostThrough = true; s.foGhostPinN = 2; leaveNook(s) }
     }
     // Wedged between trunks: it has hardly moved although it is going at speed. It swings off the freest way (a wide choice, even back).
     s.foStuckT += dt
@@ -1653,6 +1695,8 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
                     s.foGhostH = h; s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz
                     s.foPathX[1] = s.fox - sin(h) * 14.0; s.foPathZ[1] = s.foz - cos(h) * 14.0
                 } else s.foGhostThrough = true
+                // (and in a nook of the rock, which no dash goes through: out of it the way that is open, any way round, on the spot)
+                if (s.foGhostPinN >= 2) leaveNook(s)
             } else if (!s.foGhostThrough) s.foGhostPinN = 0
         } else if (s.foPathN > 0) {
             if (moved < 0.3 * expected && s.foPathT > 0.5) {          // the way it planned is blocked after all: a roomier plan, or the last resort
@@ -1895,7 +1939,7 @@ private const val ORB_DRAW_SNAP = 3.5  // a jump of more than this (m: a telepor
 fun updateOrbDraw(s: Simulation, dt: Double) {
     val rx = s.fox - s.x; val rz = s.foz - s.z
     if (!s.foDrawOn || hypot(rx - s.foDrawRX, rz - s.foDrawRZ) > ORB_DRAW_SNAP) {
-        s.foDrawOn = true; s.foDrawRX = rx; s.foDrawRZ = rz; s.foDrawVX = 0.0; s.foDrawVZ = 0.0
+        s.foDrawOn = true; s.foDrawRX = rx; s.foDrawRZ = rz; s.foDrawVX = 0.0; s.foDrawVZ = 0.0; s.foDrawWX = s.fox; s.foDrawWZ = s.foz
         return
     }
     var left = dt.coerceIn(0.0, 0.1)
@@ -1908,7 +1952,37 @@ fun updateOrbDraw(s: Simulation, dt: Double) {
         s.foDrawVX += ax * h; s.foDrawVZ += az * h
         s.foDrawRX += s.foDrawVX * h; s.foDrawRZ += s.foDrawVZ * h
     }
+    easeDrawnOrb(s, dt)
     keepDrawnOrbOutOfTrunks(s)
+    s.foDrawWX = s.x + s.foDrawRX; s.foDrawWZ = s.z + s.foDrawRZ
+}
+
+private const val ROCK_AIR = 0.15        // (m) left between the orb and a stone at the very least
+private const val DRAW_EASE = 12.0       // (1/s) how the last bit of the way to a trunk or a stone is taken: each second this many times what is left of it
+private const val DRAW_EASE_REACH = 1.6  // (m) from here on
+
+/**
+ * The drawn orb comes to a surface softly (5.7.0): of its way this step, the part that goes straight at a trunk, a stone or a wall gets smaller with what is left of the way to it, so it curves off
+ * along it before it touches. Before, it ran on until it touched and lost that part at once, which was seen as a jerk.
+ */
+private fun easeDrawnOrb(s: Simulation, dt: Double) {
+    if (dt <= 0.0) return
+    val through = s.foGhost > 0.0 && s.foGhostThrough; val give = 1.0 - exp(-DRAW_EASE * dt)
+    // (only while it is where it is drawn, near enough: if it has gone round the other side meanwhile the picture must follow it, not be held up here)
+    val hold = 1.0 - smooth01((hypot(s.fox - s.x - s.foDrawRX, s.foz - s.z - s.foDrawRZ) - 0.35) / 0.65)
+    if (hold <= 0.0) return
+    val ox = s.foDrawWX; val oz = s.foDrawWZ
+    for (tree in orbTrees(s, 8.0)) {
+        val dx = ox - tree.x; val dz = oz - tree.z; val d = hypot(dx, dz)
+        if (d > 7.0 || d < 1e-3 || through && !tree.rock || !trunkStands(s, tree)) continue
+        val (cx, cz) = tree.outline
+        val ax = cx - PLAYER_COLLISION_RADIUS + ORB_BODY_RADIUS; val az = cz - PLAYER_COLLISION_RADIUS + ORB_BODY_RADIUS
+        val e = sqrt((dx / ax) * (dx / ax) + (dz / az) * (dz / az)); val gap = d * (1.0 - 1.0 / max(e, 1e-6))
+        if (gap < 0.0 || gap > DRAW_EASE_REACH) continue
+        var nx = dx / (ax * ax); var nz = dz / (az * az); val l = hypot(nx, nz); nx /= l; nz /= l
+        val into = -((s.x + s.foDrawRX - ox) * nx + (s.z + s.foDrawRZ - oz) * nz); val over = (into - gap * give) * hold
+        if (over > 0.0) { s.foDrawRX += nx * over; s.foDrawRZ += nz * over }
+    }
 }
 
 /**
@@ -1919,7 +1993,7 @@ fun updateOrbDraw(s: Simulation, dt: Double) {
  * (a continuous move, the push is along the surface) and never through it. Not in the through mode (the true orb is in the wood there, by design).
  */
 private fun keepDrawnOrbOutOfTrunks(s: Simulation) {
-    if (s.foGhost > 0.0 && s.foGhostThrough) return
+    val through = s.foGhost > 0.0 && s.foGhostThrough
     var px = s.x + s.foDrawRX; var pz = s.z + s.foDrawRZ
     val trees = orbTrees(s, 6.0)
     if (trees.isEmpty()) return
@@ -1928,9 +2002,9 @@ private fun keepDrawnOrbOutOfTrunks(s: Simulation) {
         var pushed = false
         for (tree in trees) {
             val dx0 = px - tree.x; val dz0 = pz - tree.z
-            if (dx0 * dx0 + dz0 * dz0 > 16.0) continue
+            if (dx0 * dx0 + dz0 * dz0 > 25.0 || through && !tree.rock) continue
             if (!trunkStands(s, tree)) continue
-            val (cx, cz) = tree.collisionRadii
+            val (cx, cz) = tree.outline
             val ax = cx - PLAYER_COLLISION_RADIUS + ORB_BODY_RADIUS; val az = cz - PLAYER_COLLISION_RADIUS + ORB_BODY_RADIUS   // (the same wall as orbWall's floor)
             var dx = dx0; var dz = dz0
             if (dx == 0.0 && dz == 0.0) { dx = 0.01 * cos(s.foh); dz = -0.01 * sin(s.foh) }
@@ -2076,7 +2150,7 @@ private fun introForecastLead(s: Simulation): Double {
     val trx = ArrayList<DoubleArray>()
     for (tree in orbTrees(s, 44.0)) {
         if (!trunkStands(s, tree)) continue
-        val (cx, cz) = tree.collisionRadii
+        val (cx, cz) = tree.outline
         val r = max(cx, cz) + FOLLOW_CLEAR + 1.0
         // Only trunks the orb can reach: every candidate offset is within INTRO_LEAD_MAX / INTRO_LEAD_FWD_* (+ the nudge) of the runner's own path.
         var near = false
@@ -2142,7 +2216,7 @@ private fun nudgeIntroOrb(s: Simulation, dir: Double = 1.0) {
         if (!trunkStands(s, tree)) continue
         var dx = baseX - tree.x; var dz = baseZ - tree.z
         if (dx * dx + dz * dz > 36.0) continue
-        val (cx, cz) = tree.collisionRadii
+        val (cx, cz) = tree.outline
         val edge = max(cx, cz) + FOLLOW_CLEAR
         val ring = edge + 1.5
         val d = hypot(dx, dz)
@@ -2169,7 +2243,7 @@ private fun nudgeIntroOrb(s: Simulation, dir: Double = 1.0) {
         val ahead = dx * fx + dz * fz
         if (ahead < 1.0 || ahead > 22.0) continue
         val lat = dx * rx + dz * rz
-        val (cx, cz) = tree.collisionRadii
+        val (cx, cz) = tree.outline
         val need = max(cx, cz) + FOLLOW_CLEAR + 1.3
         if (abs(lat) >= need) continue
         // The side it goes round a trunk is chosen once, when the trunk first comes in sight, and kept (the pass moves the base sideways, so the
@@ -2213,7 +2287,7 @@ internal fun wrapPi(a: Double): Double {
 private fun orbTrees(s: Simulation, need: Double): List<Tree> = when {
     need <= s.nearOrb.need -> s.nearOrb.get(s, s.fox, s.foz)
     need <= s.wideOrb.need -> s.wideOrb.get(s, s.fox, s.foz)
-    else -> s.trees
+    else -> if (s.props.isEmpty()) s.trees else s.trees + s.props.flatten()
 }
 
 /** 0 while the runner is [FOLLOW_SAFE_GAP] (15 m) or more away, 1 at 10 m or less: how much the orb must hurry and stop braking. */
@@ -2271,13 +2345,15 @@ fun orbGhostClear(s: Simulation): Double = orbMix(s, FOLLOW_GHOST_CLEAR, FOLLOW_
  * between two close trunks it goes through unless it would have to cross the middle of one. In between the two, while the mode fades.
  */
 fun orbWall(s: Simulation, tree: Tree, air: Double): Pair<Double, Double> {
-    val (cx, cz) = tree.collisionRadii
+    val (cx, cz) = tree.outline
     val k = s.foSoftK
     // The orb's centre never goes closer to the bark than the orb's own radius: its sphere would be seen sunk into the trunk (the playtest: it went
     // through the trunks where it could have gone round them in an arc). Only the through mode (orbThroughWall: a dash pinned twice between trunks
     // that really touch) may break this rule, as the very last resort.
     val floorX = cx - PLAYER_COLLISION_RADIUS + ORB_BODY_RADIUS
     val floorZ = cz - PLAYER_COLLISION_RADIUS + ORB_BODY_RADIUS
+    // (rock has no core to slip by: its outline is its wall in every mode, only the berth outside it gets smaller)
+    if (tree.rock) return max(cx - PLAYER_COLLISION_RADIUS * k + air, floorX + ROCK_AIR) to max(cz - PLAYER_COLLISION_RADIUS * k + air, floorZ + ROCK_AIR)
     if (k <= 0.0) return max(cx + air, floorX) to max(cz + air, floorZ)
     val f = 1.0 - k * (1.0 - FOLLOW_CORE)
     val m = PLAYER_COLLISION_RADIUS * (1.0 - k)
@@ -2286,6 +2362,7 @@ fun orbWall(s: Simulation, tree: Tree, air: Double): Pair<Double, Double> {
 
 /** The wall of the through mode (a dash pinned twice between touching trunks): only the small core of the bark, [FOLLOW_GHOST_CORE] of its radius. */
 fun orbThroughWall(tree: Tree): Pair<Double, Double> {
+    if (tree.rock) return tree.outline.let { (it.first - PLAYER_COLLISION_RADIUS + ORB_BODY_RADIUS) to (it.second - PLAYER_COLLISION_RADIUS + ORB_BODY_RADIUS) }   // (never through rock: it goes round, touching)
     val (cx, cz) = tree.collisionRadii
     return (FOLLOW_GHOST_CORE * (cx - PLAYER_COLLISION_RADIUS)) to (FOLLOW_GHOST_CORE * (cz - PLAYER_COLLISION_RADIUS))
 }
@@ -2555,7 +2632,7 @@ private fun startGhostEscape(s: Simulation, force: Boolean = false) {
     s.foGhostH = away     // the dash keeps this heading: steering for a fixed point 14 m off made it circle that point at full turn (the run log)
     s.foPathN = 2; s.foPathI = 1; s.foPathT = 0.0; s.foPathErrT = 0.0; s.foGhost = FOLLOW_GHOST_TIME
     s.foSoftT = max(s.foSoftT, FOLLOW_SOFT_TIME); s.foSoftK = 1.0   // (the dash is an escape: the soft walls)
-    s.foClear = orbGhostClear(s); s.foGhostThrough = false   // it keeps clear of the bark (see keepOrbOutOfTrunks): a slip between trunks, not through one
+    s.foClear = orbGhostClear(s); s.foGhostThrough = false; s.foNook = false   // it keeps clear of the bark (see keepOrbOutOfTrunks): a slip between trunks, not through one
     // (the wedge check starts afresh with the dash: before, its first window still held the slow going before the dash, it counted as pinned at once and
     // went through the wood for the whole dash; the run log of 07:49, at 980 m, through a trunk where it could have slipped between two)
     s.foGhostPinN = 0; s.foGhostOutT = 0.0; s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz
@@ -2564,7 +2641,7 @@ private fun startGhostEscape(s: Simulation, force: Boolean = false) {
     // (and it turns to the dash's line on the spot: turning round to it at its rate it stood at the trunk it was facing)
     if (runnerTooNear(s, runnerPace(s) * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0), FOLLOW_GHOST_REAIM_TTC)) {
         s.foh = away; s.foOmega = 0.0; s.foSnap = 0.0; s.foSnapV = 0.0
-        if (ghostLineBlocked(s, away)) { s.foGhostThrough = true; s.foGhostPinN = 2 }
+        if (ghostLineBlocked(s, away)) { s.foGhostThrough = true; s.foGhostPinN = 2; leaveNook(s) }
     }
 }
 
@@ -2582,6 +2659,30 @@ private fun ghostLineBlocked(s: Simulation, h: Double): Boolean {
         d += 0.3
     }
     return false
+}
+
+/** A dash held in a nook of the rock: it goes out of it on the spot, the way that is open (see [rockWayOut]). */
+private fun leaveNook(s: Simulation) {
+    val h = rockWayOut(s) ?: return
+    s.foNook = true; s.foGhostH = h; s.foh = h; s.foOmega = 0.0; s.foSnap = 0.0; s.foSnapV = 0.0
+    s.foPathX[0] = s.fox; s.foPathZ[0] = s.foz; s.foPathX[1] = s.fox - sin(h) * 14.0; s.foPathZ[1] = s.foz - cos(h) * 14.0
+}
+
+/** The way out of a nook between rocks (or a rock and a hill): of all headings the one with the most room before the next rock, the nearer to "away from him" the better. Null when no rock is by it. */
+private fun rockWayOut(s: Simulation): Double? {
+    val rock = orbTrees(s, 12.0).filter { it.rock && trunkStands(s, it) && hypot(it.x - s.fox, it.z - s.foz) < 16.0 }
+    if (rock.none { val (ax, az) = orbWall(s, it, 0.3); val ex = (s.fox - it.x) / ax; val ez = (s.foz - it.z) / az; ex * ex + ez * ez < 1.0 }) return null
+    val away = atan2(-(s.fox - s.x), -(s.foz - s.z)); var best = away; var bestV = -1e9
+    for (k in 0 until 32) {
+        val h = away + k * PI / 16; var d = 0.4
+        while (d < 9.0) {
+            val px = s.fox - sin(h) * d; val pz = s.foz - cos(h) * d
+            if (rock.any { val (ax, az) = orbThroughWall(it); val ex = (px - it.x) / ax; val ez = (pz - it.z) / az; ex * ex + ez * ez < 1.0 }) break
+            d += 0.4
+        }
+        val v = d - 0.9 * abs(wrapPi(h - away)); if (v > bestV) { bestV = v; best = h }
+    }
+    return best
 }
 
 /** The heading of a dash from where the orb is now: of those near [awayBase] (never wider than FOLLOW_GHOST_SWING off [lead]), the one that goes into the least bark. */
@@ -2614,7 +2715,8 @@ private fun ghostHeading(s: Simulation, lead: Double, awayBase: Double): Double 
                 val (ex, ez) = orbWall(s, tree, orbGhostClear(s))   // the bark plus the skin (soft walls: the core plus the skin)
                 val (bx, bz) = orbWall(s, tree, orbClearMax(s))
                 val e = sqrt((dx / ex) * (dx / ex) + (dz / ez) * (dz / ez))
-                if (e < 1.0) cost += 6.0 * (1.0 - e) * 0.4 + 0.8                         // into the wood: by how deep
+                if (e < 1.0 && tree.rock) cost += if (d < 9.0) 5.0 else 1.5                 // into rock: hardly ever
+                else if (e < 1.0) cost += 6.0 * (1.0 - e) * 0.4 + 0.8                         // into the wood: by how deep
                 else if (e < min(bx, bz) / min(ex, ez)) cost += 0.05   // a squeeze past the bark: hardly anything
             }
             d += 0.4
@@ -2674,7 +2776,7 @@ private fun followEscapePath(s: Simulation, dt: Double, runner: Double, fast: Do
     if (done) {
         if (s.foPathN == 2) s.foGhostEnd = s.elapsed
         // (its berth is not set back to FOLLOW_CLEAR at once, which shoved it up to 0.8 m off the bark in one step: it grows back, see stepFollowOrb)
-        s.foPathN = 0; s.foPathErrT = 0.0; s.foClear = s.foClear.coerceIn(0.02, orbClearMax(s)); s.foSoftT = max(s.foSoftT, FOLLOW_SOFT_HOLD); s.foGhost = 0.0; s.foGhostThrough = false; s.foEscapeT = FOLLOW_ESCAPE_TIME
+        s.foPathN = 0; s.foPathErrT = 0.0; s.foClear = s.foClear.coerceIn(0.02, orbClearMax(s)); s.foSoftT = max(s.foSoftT, FOLLOW_SOFT_HOLD); s.foGhost = 0.0; s.foGhostThrough = false; s.foNook = false; s.foEscapeT = FOLLOW_ESCAPE_TIME
         s.foPlanT = 0.0; s.foGoal = s.foOmega        // it chooses its way again at once, starting from the turn it is on
         s.foPlanF *= FOLLOW_ESCAPE_PLAN_KEEP   // the turning wish that piled up while it was in the pocket is damped, so it does not swing back into it
         s.foStuckT = 0.0; s.foPx = s.fox; s.foPz = s.foz; restartLoopWindow(s)
@@ -2743,6 +2845,7 @@ private fun keepOrbOutOfTrunksOnce(s: Simulation, near: List<Tree>): Boolean {
         // between touching trunks) only the small core of the trunk keeps it out: it sinks into the bark of the pair to squeeze through the pinch, never into
         // the middle of a trunk.
         val through = s.foGhost > 0.0 && s.foGhostThrough
+        if (through && s.foNook && !tree.rock) continue
         val (ax, az) = if (through) orbThroughWall(tree) else orbWall(s, tree, s.foClear)
         if (ddx == 0.0 && ddz == 0.0) { ddx = 0.01 * cos(s.foh); ddz = -0.01 * sin(s.foh) }
         val e = sqrt((ddx / ax) * (ddx / ax) + (ddz / az) * (ddz / az))
@@ -2757,7 +2860,11 @@ private fun keepOrbOutOfTrunksOnce(s: Simulation, near: List<Tree>): Boolean {
             vx -= vn * ux; vz -= vn * uz
             // Head-on at a core in the through mode: what is left along it is nothing, so the dash would stand on the core. Its heading is turned
             // (at most FOLLOW_GHOST_ROUND off the way it flies) to the tangent on the side it already leans to: it runs round the core.
-            if (through && hypot(vx, vz) < 0.2 * s.fov) {
+            if (s.foGhost > 0.0 && tree.rock && hypot(vx, vz) < 0.45 * s.fov) {
+                // Against rock there is no going through, nor waiting: the dash goes on round it, on the side it leans to (or, dead on, away from him).
+                val tx = -uz; val tz = ux; val lean = tx * vx + tz * vz; val aside = if (abs(lean) > 0.08 * s.fov) lean else tx * (s.fox - s.x) + tz * (s.foz - s.z)
+                val sign = if (aside >= 0.0) 1.0 else -1.0; s.foGhostH = atan2(-(tx * sign + 0.15 * ux), -(tz * sign + 0.15 * uz)); s.foh = s.foGhostH
+            } else if (through && hypot(vx, vz) < 0.2 * s.fov) {
                 val tx = -uz; val tz = ux
                 val h1 = atan2(-tx, -tz); val h2 = atan2(tx, tz)
                 val target = if (abs(wrapPi(h1 - s.foh)) <= abs(wrapPi(h2 - s.foh))) h1 else h2

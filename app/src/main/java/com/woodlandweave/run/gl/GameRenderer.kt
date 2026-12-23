@@ -472,7 +472,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 holes.all { hypot(x - it.x, z - it.z) > HOLE_CLEARING })
         if (!s.mode.pod) for (t in treesAround(cx, cz, levelOf(s.difficulty).treeGap, SHADOW_RADIUS, skipInner = RADIUS)) {   // (a course's own trees are all in the window)
             if (abs(floor(t.x / CELL).toInt() - cx) <= RADIUS && abs(floor(t.z / CELL).toInt() - cz) <= RADIUS) continue   // inside the window: already a real tree (or removed on purpose)
-            if (!open(t.x, t.z)) continue
+            if (!open(t.x, t.z) || t.bare()) continue
             ring += cache.getOrPut(t.id) { treeProp(t) }; alive += t.id
         }
         cache.keys.retainAll(alive)
@@ -1230,7 +1230,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (slot0 == 1) {
             val fdist = hypot(s.foDrawX - cam.ex, s.foDrawZ - cam.ez)
             localLightPositions[0] = s.foDrawX.toFloat()
-            localLightPositions[1] = (groundHeight(s.foDrawX, s.foDrawZ) + 1.15).toFloat()
+            localLightPositions[1] = (Footing.orbGround(s.foDrawX, s.foDrawZ) + 1.15).toFloat()
             localLightPositions[2] = s.foDrawZ.toFloat()
             localLightPositions[3] = baseIntensity * (1.0 + 0.5 * orbGhostAlpha(s) + 1.2 * s.foAlert + 0.14 * s.foPulse).toFloat() * (1.0 - fdist / 48.0).coerceIn(0.0, 1.0).toFloat()   // it is always ahead, a good way off: a longer reach
             val ft = Palette.followOrb
@@ -1572,7 +1572,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
 
     /** The height of the Follow orb's centre: it rises and sinks ([Visuals.OrbSphere.FOLLOW_BOB]; purely visual, the simulation has no height), and its halo follows the same bob. */
-    private fun followOrbY(s: Simulation) = groundHeight(s.foDrawX, s.foDrawZ) + Visuals.OrbSphere.HEIGHT + sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED) * Visuals.OrbSphere.FOLLOW_BOB
+    private fun followOrbY(s: Simulation) = Footing.orbGround(s.foDrawX, s.foDrawZ) + Visuals.OrbSphere.HEIGHT + sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED) * Visuals.OrbSphere.FOLLOW_BOB
 
     private var mirrorPass = false   // true while the day gate's mirrored world draws its landmarks: no x-ray there
 

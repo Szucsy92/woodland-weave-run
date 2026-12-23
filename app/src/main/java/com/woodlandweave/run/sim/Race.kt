@@ -97,6 +97,13 @@ object RaceTrack {
     val size get() = line.n
     val laps get() = world.spec.laps
     val closed get() = world.spec.closed
+    private var rocksOf: CourseWorld? = null; private var stones: List<Tree> = emptyList(); private var glass: List<Tree> = emptyList()
+    private fun outlines() { val c = world; if (rocksOf === c) return; rocksOf = c
+        val l = c.placed.rocks.mapIndexed { k, r -> r to Tree(r.x, r.z, .3, "${if (r.crystal) "g" else if (r.low) "b" else "r"}$k", if (r.low) r.r * .7 else r.r) }
+        stones = l.map { it.second }; glass = l.filter { it.first.crystal }.map { it.second } }
+    /** The round outlines of what lies by the way: every boulder and cluster of crystals (what a computer orb looks out for), and the crystals alone (what an orb rolls off; the boulders are in the course's collision). */
+    val rocks: List<Tree> get() { outlines(); return stones }
+    val crystals: List<Tree> get() { outlines(); return glass }
     /** Counts the courses selected (the renderer uploads the new world when it changes). */
     @Volatile var epoch = 0
         private set
@@ -313,6 +320,8 @@ class Rival(val spec: RivalSpec) : PodBody {
     var bumpAt = -99.0
     /** A computer pod's weave: the trunks near it (collected once a frame), the steering and the pedal its plan gives (see [aiPlan]). */
     val near = ArrayList<Tree>(48)
+    /** And what else is in its way there: boulders and crystals, and the slower orbs before it. */
+    val rocks = ArrayList<Tree>(16); val pods = ArrayList<PodBody>(4)
     var aiSteer = 0.0
     var aiDrive = 1.0
     /** Whom it is playing with (see [aiTease]), since when (s), on which side of it (+1 right) that one is, and how long (s) until it looks for the next. */
@@ -654,13 +663,15 @@ fun aiLane(time: Double, slot: Int, skill: Double): Double {
 }
 
 private const val AI_CLEAR = 1.7    // (m) beside a trunk's bark that a computer pod wants to keep clear
+private const val AI_LOOK = 58.0     // (m) how far it looks ahead at the most
 private const val AI_PROBE = 4.0    // (m) between the points it tries along a way
 
-/** The trunks round and ahead of a computer pod, a few seconds of way. */
+/** The trunks round and ahead of a computer pod, the rocks, and the orbs it is about to run up on, a few seconds of way. */
 private fun aiGather(s: Simulation, rv: Rival) {
     val list = rv.near; list.clear()
     if (rv.race.orb.held) return
-    val reach = (rv.race.speed * 1.1).coerceIn(14.0, 46.0) + 10.0
+    rv.rocks.clear(); rv.pods.clear()
+    val reach = (rv.race.speed * 1.1).coerceIn(14.0, AI_LOOK) + 10.0
     val r2 = reach * reach
     val fx = -sin(rv.heading); val fz = -cos(rv.heading)
     val all = s.trees
@@ -669,9 +680,19 @@ private fun aiGather(s: Simulation, rv: Rival) {
         val ex = t.x - rv.x; val ez = t.z - rv.z
         if (ex * ex + ez * ez <= r2 && ex * fx + ez * fz > -6.0) list.add(t)
     }
+    for (t in RaceTrack.rocks) { val ex = t.x - rv.x; val ez = t.z - rv.z; if (ex * ex + ez * ez <= r2 && ex * fx + ez * fz > -6.0) rv.rocks.add(t) }
+    // (one beside it is no obstacle, and the one it plays with least of all; one before it that it is faster than is)
+    fun look(p: PodBody) {
+        if (p === rv || p === rv.tease || abs(p.race.y - rv.race.y) > 4) return
+        val ex = p.x - rv.x; val ez = p.z - rv.z; val on = ex * fx + ez * fz
+        if (on > 5.0 && on < 45.0 && abs(ex * fz - ez * fx) < 9.0 && (rv.race.vx - p.race.vx) * fx + (rv.race.vz - p.race.vz) * fz > 1.5) rv.pods.add(p)
+    }
+    look(s); for (q in s.rivals) if (!q.out) look(q)
 }
 
-/** How far (m, up to [len]) a straight way from the pod towards [h] runs before a trunk stands on it; [len] when it is clear. */
+private const val AI_PASS = 2 * POD_RADIUS + 0.9   // (m) between its middle and the one it passes
+
+/** How far (m, up to [len]) a straight way from the pod towards [h] runs before a trunk stands on it, a rock or a slower orb; [len] when it is clear. */
 private fun aiBlocked(rv: Rival, h: Double, len: Double): Double {
     val fx = -sin(h); val fz = -cos(h)
     var d = AI_PROBE
@@ -683,6 +704,10 @@ private fun aiBlocked(rv: Rival, h: Double, len: Double): Double {
             val dx = px - t.x; val dz = pz - t.z
             if (dx * dx + dz * dz < need * need) return d
         }
+        for (t in rv.rocks) { val need = t.wall + POD_RADIUS + AI_CLEAR * .5; val dx = px - t.x; val dz = pz - t.z; if (dx * dx + dz * dz < need * need) return d }
+        // (an orb before it: where that one will be when it gets there)
+        val after = d / rv.race.speed.coerceAtLeast(8.0)
+        for (q in rv.pods) { val dx = px - q.x - q.race.vx * after; val dz = pz - q.z - q.race.vz * after; if (dx * dx + dz * dz < AI_PASS * AI_PASS) return d }
         d += AI_PROBE
     }
     return len
@@ -704,6 +729,11 @@ private fun aiPlan(s: Simulation, rv: Rival, skill: Double, dt: Double) {
     val l = route.lines[li]
     val j = l.at(from + ahead + rr.speed * 0.30)
     var lane = rv.lane
+    // it takes a bend on the inside, the more the sharper it is and the better the pilot
+    if (l.way[j] == Way.GROUND || l.way[j] == Way.CAVE) {
+        val e = l.at(from + ahead + rr.speed * 0.30 + 38.0); val bend = -l.tz[j] * l.tx[e] + l.tx[j] * l.tz[e]
+        lane += ((bend * 1.6).coerceIn(-0.62, 0.62) - lane) * (abs(bend) * 2.2).coerceAtMost(1.0) * (0.35 + 0.5 * skill)
+    }
     // a kicker on one side of the way: lined up for it, or clear past it
     for (q in l.kicks) if (q.half > 0) { var e = q.s - from; if (l.closed && e < 0) e += l.length; if (e in 0.0..110.0) lane = (if (rv.spec.slot % 2 == 0) q.lane else -q.lane) / l.half[j] }
     l.point(j, (lane * l.half[j]).coerceIn(-(l.half[j] - 2.2), l.half[j] - 2.2), 0.0, tmpB)
@@ -714,8 +744,8 @@ private fun aiPlan(s: Simulation, rv: Rival, skill: Double, dt: Double) {
         val edge = 1.0 - ease01((abs(sp.side) / here.half[sp.i] - 0.45) / 0.35)
         turn -= rv.life.bias(dt, rr.time, rv.life.free, edge) * (if (o.air > 0) 0.0 else ease01((here.half[sp.i] - 7.0) / 7.0))
         turn += aiTease(s, rv, here, dt)
-        if (rv.near.isNotEmpty()) {
-            val len = (rr.speed * 1.1).coerceIn(14.0, 46.0)
+        if (rv.near.isNotEmpty() || rv.rocks.isNotEmpty() || rv.pods.isNotEmpty()) {
+            val len = (rr.speed * 1.1).coerceIn(14.0, AI_LOOK)
             var best = turn; var bestCost = Double.MAX_VALUE
             for (k in -3..3) {
                 val t = turn + k * 0.16; val f = aiBlocked(rv, rv.heading - t, len)
@@ -775,12 +805,19 @@ private const val TEASE_SWING = 0.20  // (rad)
 /** A computer pod against the trunks it has gathered. */
 private fun aiTrunks(rv: Rival, sub: Double) {
     for (t in rv.near) trunk(rv, t, sub)
+    for (t in rv.rocks) if (t.id[0] == 'g') crystal(rv, t, sub)
+}
+
+/** One orb against a cluster of crystals: it rolls off it to the side of the way, as off a trunk. (Whoever is behind it already, by the cave's wall, gets past it.) */
+private fun crystal(b: PodBody, t: Tree, sub: Double): Double {
+    val sp = b.race.orb.spot; val l = RaceTrack.world.route.lines[sp.line]
+    return if (b.race.orb.held || abs(sp.side) > l.half[sp.i] + 1.4) 0.0 else trunk(b, t, sub)
 }
 
 /** One orb against one trunk: out of the bark and rolled off along it ([OrbMotion.roll]). The speed into it (m/s), 0 when they do not touch. */
 private fun trunk(b: PodBody, t: Tree, sub: Double): Double {
     val (ax, az) = t.collisionRadii
-    val need = (ax + az) * 0.5 + POD_RADIUS
+    val need = (if (t.wall > 0) t.wall else (ax + az) * 0.5) + POD_RADIUS
     val dx = b.x - t.x; val dz = b.z - t.z
     if (abs(dx) >= need || abs(dz) >= need) return 0.0
     val d = hypot(dx, dz)
@@ -806,6 +843,7 @@ private fun podTouchFx(s: Simulation) {
  */
 private fun podCrash(s: Simulation, sub: Double) {
     val r = s.race
+    if (r.orb.spot.let { it.over < RaceTrack.world.route.lines[it.line].roof[it.i] }) for (t in RaceTrack.crystals) if (abs(t.x - s.x) < 5 && abs(t.z - s.z) < 5) crystal(s, t, sub)
     for (t in s.nearRunner.get(s, s.x, s.z)) {
         val n = trunk(s, t, sub)
         if (n > TREE_GLITCH_MIN && r.crashCool <= 0) {

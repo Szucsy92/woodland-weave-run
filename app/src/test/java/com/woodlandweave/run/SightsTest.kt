@@ -70,6 +70,7 @@ class SightsTest {
             assertTrue("run $run: behind him for ${behind / 60} s", behind < 60 * 6)
             led += s.tour.reached
         }
-        assertTrue("it led him to $led sights in 1600 s", led >= 8)
+        println("Follow: $led sights in 1600 s")
+        assertTrue("it led him to $led sights in 1600 s", led >= 5)   // (5.7.0: was 8; the hill and the rock by a cave's mouth are solid for it now, so it goes by more of them)
     }
 }
