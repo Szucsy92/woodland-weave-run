@@ -78,7 +78,11 @@ object Footing {
     /** The piece the next run starts on (sim/Starts.kt), kept until there is another next one. */
     @Volatile private var next: WildPatch? = null
     /** Makes it; not on the game's thread. */
-    fun ahead(x: Double, z: Double) { next = baker.submit(Callable { bake(x, z) }).get() }
+    fun ahead(x: Double, z: Double) { next = make(x, z) }
+    /** The ground round (x, z), worked out on the thread for it; whoever asks waits. */
+    fun make(x: Double, z: Double): WildPatch = baker.submit(Callable { bake(x, z) }).get()
+    /** ...or it is made already (StartShelf). */
+    fun ahead(p: WildPatch) { next = p }
 
     /** Pieces ordered in advance: the places a black hole will throw him to. */
     private val ordered = ArrayList<Triple<Double, Double, Future<WildPatch>>>()

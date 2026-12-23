@@ -19,6 +19,7 @@ import com.woodlandweave.run.world.Stuff
 import com.woodlandweave.run.world.Volcano
 import com.woodlandweave.run.world.Wilds
 import java.nio.ByteBuffer
+import kotlin.math.abs
 import kotlin.math.hypot
 
 class WildsRenderer(private val context: Context, private val course: CourseRenderer) {
@@ -49,8 +50,9 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     /** Brings the piece of the wilds the runner is on to the GPU: its caves one a frame, so no frame has much to do. */
     fun show(p: WildPatch, x: Double, z: Double) {
         course.show(p.terrain)   // (here, before anything is drawn)
+        val far = patch?.let { maxOf(abs(it.x - p.x), abs(it.z - p.z)) > 90 } ?: true   // (thrown somewhere else: all of it at once, nothing of it comes in late)
         if (patch !== p) { patch = p; for (k in caves.keys.filter { k -> p.caves.none { it.cave.number == k } }) caves.remove(k)?.release() }
-        p.caves.firstOrNull { it.cave.number !in caves }?.let { caves[it.cave.number] = CaveParts(it) }
+        for (c in p.caves) if (c.cave.number !in caves) { caves[c.cave.number] = CaveParts(c); if (!far) break }
         var best = 150.0; pond = null
         for (q in Wilds.ponds) { val d = hypot(Wilds.near(q.x - x), Wilds.near(q.z - z)) - q.reach; if (d < best) { best = d; pond = q } }
         pondAt = pond?.let { LakeSpec(x + Wilds.near(it.x - x), z + Wilds.near(it.z - z), it.reach, it.level, Wilds.WADE) }

@@ -8,6 +8,7 @@ import com.woodlandweave.run.sim.*
 import com.woodlandweave.run.world.*
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -68,5 +69,16 @@ class StartsTest {
             assertTrue("in the menu it is before him", (s.fox - s.x) * -sin(h) + (s.foz - s.z) * -cos(h) > 5); beginRun(s)
             assertTrue((s.fox - s.x) * -sin(h) + (s.foz - s.z) * -cos(h) < 0); assertEquals(s.foLat0, (s.fox - s.x) * cos(h) + (s.foz - s.z) * -sin(h), 1e-9)
         }
+    }
+
+    /** The starts that are ready beforehand: one in every land, its ground with it; what is taken is gone and comes again. */
+    @Test fun theShelfHasEveryLandReady() {
+        var made = 0; val shelf = StartShelf { x, z -> made++; Footing.bake(x, z) }
+        assertNull(shelf.take(StartPlace.DUNES, -1)); shelf.fill(StartPlace.DUNES) { true }
+        assertEquals(StartPlace.values().size - 1, shelf.size); assertEquals(shelf.size, made)
+        val a = shelf.take(StartPlace.CANYON, -1)!!; assertEquals(StartPlace.CANYON.land, a.start.land); assertEquals(a.start.x, a.ground.x, 1e-9); assertEquals(a.start.z, a.ground.z, 1e-9); assertNull(shelf.take(StartPlace.CANYON, -1))
+        repeat(4) { val b = shelf.take(StartPlace.RANDOM, StartPlace.MOUNTAIN.land)!!; assertTrue(b.start.land != StartPlace.MOUNTAIN.land) }
+        var more = 2; shelf.fill(StartPlace.CANYON) { more-- > 0 }; assertEquals("it stops when the menu closes", StartPlace.values().size - 1 - 5 + 2, shelf.size)
+        shelf.clear(); assertEquals(0, shelf.size)
     }
 }

@@ -124,4 +124,12 @@ class WildsTest {
         val g = dayGatesAround(-900.0, -1300.0).minByOrNull { hypot(it.x + 900, it.z + 1300) }!!; val p = Footing.bake(g.x, g.z).terrain; val y = p.height(g.x, g.z)
         for (k in 0 until 40) assertEquals(y, p.height(g.x + cos(k * .5) * 4.5, g.z + sin(k * .5) * 4.5), .35)
     }
+
+    /** The pull of a black hole bends the picture far round it: none opens by a survive gate, and there are as many of them as there were. */
+    @Test fun noBlackHoleStandsByASurviveGate() {
+        val holes = HashMap<String, com.woodlandweave.run.sim.BlackHole>()
+        for (i in -18..18) for (j in -18..18) for (h in holesAround(i * 440.0, j * 440.0)) holes[h.id] = h
+        for (h in holes.values) assertTrue(h.id, gatesAround(h.x, h.z).none { kotlin.math.hypot(it.x - h.x, it.z - h.z) < 89.9 })
+        assertTrue("only ${holes.size}", holes.size > 900)
+    }
 }

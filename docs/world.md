@@ -44,6 +44,7 @@ In all four running modes. Lava: a hit as from a trunk at the first touch, and o
 `sim/Starts.kt`. The menu's row `Start` (`StartPlace`, kept in the settings) says in which land; *Random* takes another land than the last time, *Old wood* is the middle of the world, where every run began before. In any other
 land it is another place each time: free ground (`Wilds.free`), 5 m clear of trunks and stones, a free lane of 24 m before him, no gate or hole close by, and he faces the nearest sight if there is one within 420 m.
 The place of the *next* run is looked for, and its ground made, while this one begins (`GameEngine.rollStart`, `Footing.ahead`), so nobody waits for it; the menu stands at it. The Racer has its grid and Elements its own spots.
+Since 5.9.2 a start in every land lies ready with its ground (`StartShelf`, filled while the menu is open, stopped by a run): picking a land shows it in the next frame. Only a second pick of the same land within moments, or the very first one after the app has opened, still waits for the ground.
 
 ## Rules it keeps
 * The simulation is flat (x, z) as it always was; heights are only looked up. Speed does not depend on the slope.

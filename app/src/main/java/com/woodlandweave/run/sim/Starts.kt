@@ -75,3 +75,32 @@ object Starts {
         return true
     }
 }
+
+/**
+ * Starts that are ready to be stood on: one in every land, its ground made already (5.9.2). So a land picked in the menu is there in the next frame, whole, and not after its ground has been worked out.
+ * Filled in the background while the menu is open; what is taken is replaced.
+ */
+class StartShelf(private val make: (Double, Double) -> WildPatch = Footing::make) {
+    class Ready(val start: Start, val ground: WildPatch)
+    private val shelf = HashMap<StartPlace, Ready>(); private var age = 0
+    val size: Int @Synchronized get() = shelf.size
+
+    /** The start in the land [at] asks for, if there is one: for a random one any land but [last]. */
+    @Synchronized fun take(at: StartPlace, last: Int, r: Random = Random): Ready? {
+        if (at != StartPlace.RANDOM) return shelf.remove(at)
+        val k = shelf.keys.filter { it.land != last }; return if (k.isEmpty()) null else shelf.remove(k[r.nextInt(k.size)])
+    }
+    /** The world has changed (the developer's gates and holes): none of them holds any more. */
+    @Synchronized fun clear() { shelf.clear(); age++ }
+
+    /** Puts one into every land that has none, those next to [at] in the menu's row first, as long as [on] says so. Takes a while: not on the game's thread. */
+    fun fill(at: StartPlace, on: () -> Boolean) {
+        val all = StartPlace.values(); val from = age
+        for (k in all.indices.sortedBy { k -> val d = (k - at.ordinal).mod(all.size); minOf(d, all.size - d) }) {
+            val p = all[k]; if (p == StartPlace.RANDOM || synchronized(this) { p in shelf }) continue
+            if (!on()) return
+            val s = Starts.pick(p, -1); val g = make(s.x, s.z)
+            synchronized(this) { if (age != from) return; shelf[p] = Ready(s, g) }
+        }
+    }
+}

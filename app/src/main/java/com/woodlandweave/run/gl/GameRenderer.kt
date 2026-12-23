@@ -1136,7 +1136,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** Where the nearest black hole sits on screen, for the lens effect. */
     private fun holeScreen(s: Simulation, cam: CameraPose): FloatArray? {
-        if (s.mode != GameMode.FREEROAM || s.warp >= 0) return null
+        // (the element viewer leaves out a hole that is not the element on show: then its pull on the picture too, else it bends whatever stands by it, 5.9.2)
+        if (s.mode != GameMode.FREEROAM || s.warp >= 0 || !Gallery.shows("holes")) return null
         var best: BlackHole? = null; var bestD = 90.0
         for (h in holesAround(s.x, s.z)) {   // (the lens pull only round an entry; an exit pulls nothing)
             val d = hypot(h.x - cam.ex, h.z - cam.ez)
@@ -1287,7 +1288,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun feelLand(cam: CameraPose, dt: Double) {
         val w = com.woodlandweave.run.world.Wilds
         w.shares(cam.ex, cam.ez, shareHere); val y = w.land(cam.ex, cam.ez); pp.base = y.toFloat()
-        val cut = hypot(cam.ex - feltX, cam.ez - feltZ) > 40; feltX = cam.ex; feltZ = cam.ez; if (cut) shadowValid = false   // (thrown somewhere else: no easing over)
+        val cut = hypot(cam.ex - feltX, cam.ez - feltZ) > 40; feltX = cam.ex; feltZ = cam.ez; if (cut) { shadowValid = false; caveHere = Footing.dark(cam.ex, cam.ez) }   // (thrown somewhere else: no easing over)
         val k = if (cut) 1f else min(1.0, dt * .9).toFloat(); val sn = (w.snow(y, shareHere, cam.ex, cam.ez) * .85).toFloat(); snowHere += (sn - snowHere) * k; if (snowHere < .002f) snowHere = 0f; for (q in shareHere.indices) landShare[q] += (shareHere[q] - landShare[q]) * k
         val lf = floatArrayOf(0f, 0f, 0f); val st = floatArrayOf(0f, 0f, 0f); val cr = floatArrayOf(0f, 0f, 0f)
         for (q in shareHere.indices) { val a = shareHere[q]; if (a <= 0f) continue

@@ -236,7 +236,8 @@ class GameEngine(
         for ((c, ms) in next.raceBestLap) recordLap[c] = minOf(recordLap[c] ?: 1e9, ms / 1000.0)
         uiBestSecrets = max(uiBestSecrets, next.bestSecrets)
         uiTotalCatches = max(uiTotalCatches, next.totalCatches)
-        if (next.startPlace != startFor) rollStart(next.startPlace)
+        if (next.dev != prev.dev) shelf.clear()
+        if (next.startPlace != startFor) rollStart(next.startPlace, show = true)
         audio.setMode(next.sound, next.music, inRun())
         // Apply the seasonal soundtrack at the moment persisted settings arrive.
         // Do not rely on the simulation event loop to propagate a menu setting change.
@@ -252,6 +253,7 @@ class GameEngine(
         }
         val menu = sim.phase == Phase.MENU || sim.phase == Phase.FALLEN
         if (menu && !netRace && next.mode.pod != sim.mode.pod) switchWorld() else if (sim.phase == Phase.MENU) applySelection()
+        if (menu) fillShelf()
         publish(force = true)
     }
 
@@ -296,7 +298,7 @@ class GameEngine(
         // The relics come back every run (beginRun cleared them); only the best count is kept.
         secretCount = s.found.size
         audio.play(Sting.START)
-        if (!s.mode.pod) rollStart(settings.startPlace)   // (where the one after this begins: its ground is there long before it is wanted)
+        if (!s.mode.pod) rollStart(settings.startPlace, show = false)   // (where the one after this begins: its ground is there long before it is wanted)
         publish(force = true)
     }
 
@@ -305,18 +307,30 @@ class GameEngine(
     /** He has tapped before the start was there. */
     private var startWanted = false
     private var lastHarm = 0
-    /** Looks for the next run's start and makes its ground, off this thread; the menu then shows it. */
-    private fun rollStart(at: StartPlace) {
+    /** The starts that are ready; filled while the menu is open. */
+    private val shelf = StartShelf(); @Volatile private var menuOpen = true; private val filling = java.util.concurrent.atomic.AtomicBoolean()
+
+    /**
+     * The next run's start. One from the shelf is there at once; else it is looked for and its ground made off this thread. [show]: he has picked it in the menu, so it is shown at once, also after a
+     * fall; otherwise the menu goes there by itself when it opens.
+     */
+    private fun rollStart(at: StartPlace, show: Boolean) {
         startFor = at; val n = ++startRoll; val last = sim.start.land
+        shelf.take(at, last)?.let { q -> Footing.ahead(q.ground); placeStart(q.start, n, show); fillShelf(); return }
         scope.launch(Dispatchers.Default) {
             val next = runCatching { Starts.pick(at, last).also { Footing.ahead(it.x, it.z) } }.getOrDefault(Start.MIDDLE)
-            post {
-                if (n != startRoll) return@post   // (he has picked another since)
-                startSet = n; val s = sim; s.start = next
-                if (s.phase == Phase.MENU && !s.mode.pod && !netRace && !Gallery.active) { s.reset(s.difficulty, s.mode, Phase.MENU, s.elapsed); keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU; publish(force = true) }
-                if (startWanted) { startWanted = false; if (!settings.mode.pod) start() }
-            }
+            post { if (n == startRoll) placeStart(next, n, show); fillShelf() }   // (unless he has picked another since)
         }
+    }
+    private fun placeStart(next: Start, n: Int, show: Boolean) {
+        startSet = n; val s = sim; s.start = next
+        if ((s.phase == Phase.MENU || show && s.phase == Phase.FALLEN) && !s.mode.pod && !netRace && !Gallery.active) { s.reset(s.difficulty, s.mode, Phase.MENU, s.elapsed); keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU; publish(force = true) }
+        if (startWanted) { startWanted = false; if (!settings.mode.pod) start() }
+    }
+    /** Only while the menu is open: a run needs that thread for its own ground. */
+    private fun fillShelf() {
+        if (!menuOpen || settings.mode.pod || !filling.compareAndSet(false, true)) return
+        val at = settings.startPlace; scope.launch(Dispatchers.Default) { try { shelf.fill(at) { menuOpen } } finally { filling.set(false) } }
     }
 
     /** The card on show: its course (built already, so this thread does not wait) stands behind the menu, and its records are shown. */
@@ -476,9 +490,12 @@ class GameEngine(
         }
         s.throttle = throttle; s.brake = brake
         netBeforeStep()
-        val thrown = s.portalN
+        val thrown = s.portalN; val wasX = s.x; val wasZ = s.z
         stepSimulation(s, steeringNow, raw)
-        if (s.portalN > thrown) rebuildWorldIfNeeded()   // (a portal has thrown him somewhere else: that place is there in this very frame)
+        // (a portal has thrown him somewhere else, or he has left the run and stands at the next start: that place is there in this very frame. Without it he stood on the old place's ground for one
+        // frame, and the view then fell out of the air or came up through the earth to the right height, 5.9.2)
+        if (s.portalN > thrown || hypot(s.x - wasX, s.z - wasZ) > 12) { keyCx = Int.MIN_VALUE; rebuildWorldIfNeeded() }
+        val inMenu = s.phase == Phase.MENU || s.phase == Phase.FALLEN; if (inMenu != menuOpen) { menuOpen = inMenu; if (inMenu) fillShelf() }
         if (!s.mode.pod) Footing.track(s, raw)
         netAfterStep()
         trace.onStep(s, raw)
@@ -1071,7 +1088,8 @@ class GameEngine(
         c.ex = if (lying) hitX + (lieX - hitX) * aside + leanAmount * .3 * fall else s.x + leanAmount * .3 + stepX
         // The eye follows the ground step by step. Only where the ground is suddenly gone (over the edge of the hill above a cave's mouth) it falls after it.
         val feet = groundHeight(s.x, s.z)
-        if (hypot(s.x - feetX, s.z - feetZ) > 12) drop = 0.0 else {
+        val cut = hypot(s.x - feetX, s.z - feetZ) > 12   // (somewhere else altogether: the view is simply there, nothing glides over)
+        if (cut) { drop = 0.0; dropV = 0.0 } else {
             // (faster than one runs down a bank he falls, faster than one climbs he is lifted after it: the eye never jumps)
             val by = feetY - feet; val free = 12 * raw; if (by > free) { if (drop <= 0.0) dropV = 12.0; drop += by - free } else if (by < -free) drop += by + free
         }
@@ -1108,8 +1126,8 @@ class GameEngine(
         for (k in LOOK_AT.indices) { val q = LOOK_AT[k]; val y = groundHeight(s.x - sin(vh) * q, s.z - cos(vh) * q); if ((y - before) / (q - far) > 1.45) break; lookUp += atan2(y - feet, q) * LOOK_W[k]; weight += LOOK_W[k]; before = y; far = q }
         if (weight > 0) lookUp /= weight
         val plain = atan2((ahead - feet) * .4, 18.0); val want = if (canLook) plain else (plain + (lookUp * .92 - plain) * smoothstep(abs(lookUp), .10, .32)).coerceIn(-.95, .95)
-        slopeV += ((want - slopeLook) * 30.0 - slopeV * 10.5) * min(raw, .04); slopeLook += slopeV * min(raw, .04)   // (a soft spring: no jerk at an edge)
-        val climb = ahead - feet; hillLook += (climb.coerceIn(-9.0, 9.0) * .34 * smoothstep(abs(climb), 1.1, 4.0) - hillLook) * min(1.0, raw * 3)
+        slopeV += ((want - slopeLook) * 30.0 - slopeV * 10.5) * min(raw, .04); slopeLook += slopeV * min(raw, .04); if (cut) { slopeLook = want; slopeV = 0.0 }   // (a soft spring: no jerk at an edge)
+        val climb = ahead - feet; hillLook += (climb.coerceIn(-9.0, 9.0) * .34 * smoothstep(abs(climb), 1.1, 4.0) - hillLook) * (if (cut) 1.0 else min(1.0, raw * 3))
         c.ty = if (lying) feet * .6 + ahead * .4 + drop * .8 + hillLook + 1.62 + fall * 3 else feet + drop * .85 + 1.62 + 18 * tan(slopeLook)
         if (lying) { c.tx += (c.ex - s.x) * fall; c.tz += (c.ez - s.z) * fall; c.ty = max(c.ty, c.ty + (max(c.ey, ahead) + 4.2 - c.ty) * fall) }   // (up through the crowns, on a hillside too: never into the slope)
         val warpW = warpEnvelope(s)

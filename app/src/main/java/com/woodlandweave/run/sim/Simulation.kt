@@ -448,6 +448,8 @@ const val HOLE_SEE = 160.0
 const val HOLE_RADIUS = 2.2
 const val HOLE_HEIGHT = 2.6
 const val HOLE_CORE = 2.3
+/** No black hole is nearer than this (m) to a survive gate. */
+const val HOLE_OFF_GATE = 90.0
 const val HOLE_CLEARING = 10.0
 const val WARP_DURATION = 10.0   // (s) how long a black hole lasts
 const val PORTAL_EVERY = 3.0     // (s) into the hole: he is still where he was for this long, then at the first other place, as long again, then at the second, where he stays
@@ -694,8 +696,13 @@ fun universeHue(universe: Int) = if (universe <= 0) 0.0 else 0.9 + hash(universe
 private fun holeAt(gx: Int, gz: Int): BlackHole? {
     if (gx == 0 && gz == 0) return null
     if (hash(gx, gz, 700) > HOLE_CHANCE * Tuning.blackHoles) return null
-    val x = gx * HOLE_CELL + 25 + hash(gx, gz, 701) * (HOLE_CELL - 50); val z = gz * HOLE_CELL + 25 + hash(gx, gz, 702) * (HOLE_CELL - 50)
-    return if (Wilds.free(x, z)) BlackHole(x, z, "h$gx:$gz") else null
+    // (never by a survive gate: its pull bends the picture 85 m round it, and the gate's ring with it. Then it opens somewhere else in its cell, 5.9.2)
+    for (k in 0..4) {
+        val x = gx * HOLE_CELL + 25 + hash(gx, gz, 701 + k * 10) * (HOLE_CELL - 50); val z = gz * HOLE_CELL + 25 + hash(gx, gz, 702 + k * 10) * (HOLE_CELL - 50)
+        if (k == 0 && !Wilds.free(x, z)) return null
+        if (Wilds.free(x, z) && gatesAround(x, z).none { hypot(it.x - x, it.z - z) < HOLE_OFF_GATE }) return BlackHole(x, z, "h$gx:$gz")
+    }
+    return null
 }
 
 /** The black holes round (x, z): the 3 x 3 cells of the lattice (the same in every universe). */
