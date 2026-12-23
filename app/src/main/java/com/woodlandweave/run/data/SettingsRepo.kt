@@ -22,6 +22,7 @@ import com.woodlandweave.run.gl.FxTuning
 import com.woodlandweave.run.gl.Quality
 import com.woodlandweave.run.sim.ForestMood
 import com.woodlandweave.run.sim.GameMode
+import com.woodlandweave.run.sim.StartPlace
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlin.math.max
@@ -95,6 +96,8 @@ data class Settings(
     val orbColour: Int = 0,
     /** The race camera: the wide one behind the orb (the default), the orb just ahead of the eye, or Woodland's own eye in the orb. */
     val cameraView: CameraView = CameraView.CHASE,
+    /** Where the running modes' runs begin (sim/Starts.kt). */
+    val startPlace: StartPlace = StartPlace.RANDOM,
 )
 
 private val Context.store by preferencesDataStore("forest")
@@ -123,6 +126,7 @@ class SettingsRepo(private val context: Context) {
         val raceLast = intPreferencesKey("race_last_ms")
         val orbColour = intPreferencesKey("orb_colour")
         val cameraView = stringPreferencesKey("camera_view")
+        val startPlace = stringPreferencesKey("start_place")
     }
 
     private fun fxKey(name: String) = floatPreferencesKey("fx_$name")
@@ -167,9 +171,11 @@ class SettingsRepo(private val context: Context) {
             raceBest = CourseCatalog.specs.mapNotNull { c -> p[K.raceBest(c.id)]?.let { c.id to it } }.toMap(), raceBestLap = CourseCatalog.specs.mapNotNull { c -> p[K.raceLap(c.id)]?.let { c.id to it } }.toMap(), raceLastMs = p[K.raceLast] ?: 0,
             orbColour = (p[K.orbColour] ?: 0).coerceIn(0, 4),
             cameraView = p.enumOf(K.cameraView, CameraView.CHASE),
+            startPlace = p.enumOf(K.startPlace, StartPlace.RANDOM),
         )
     }
 
+    suspend fun setStartPlace(v: StartPlace) = context.store.edit { it[K.startPlace] = v.name }
     suspend fun setCameraView(v: CameraView) = context.store.edit { it[K.cameraView] = v.name }
     suspend fun setOrbColour(v: Int) = context.store.edit { it[K.orbColour] = v.coerceIn(0, 4) }
     suspend fun setSound(v: Boolean) = context.store.edit { it[K.sound] = v }

@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
             setTimeOfDay = { v -> lifecycleScope.launch { repo.setTimeOfDay(v) } },
             setRaceTimeOfDay = { v -> lifecycleScope.launch { repo.setRaceTimeOfDay(v) } },
             setOrbColour = { v -> lifecycleScope.launch { repo.setOrbColour(v) } },
+            setStartPlace = { v -> lifecycleScope.launch { repo.setStartPlace(v) } },
             setCameraView = { v -> lifecycleScope.launch { repo.setCameraView(v) } },
             setFx = { k, v -> lifecycleScope.launch { repo.setFx(k, v) } },
             setDev = { k, v -> lifecycleScope.launch { repo.setDev(k, v) } },

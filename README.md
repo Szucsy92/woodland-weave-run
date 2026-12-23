@@ -31,7 +31,7 @@ bright orb you chase has a mind of its own: it weaves round the trunks, flees wh
 - **Racer:** the fifth tab. Out of the wood and into the light: you are the orb now, on eight built courses through the very same lands (a gorge, a canyon and its lake, a mountain, caves, loops, a volcano inside and out), against three others or your friends.
 
 **Where it is:** the forest has grown into a world. Four kilometres of old wood, dunes, red gorges, a canyon with a lake you can wade, a snowed-in mountain,
-the high cave country and a smoking volcano with a lake of fire in its mouth, all of it untouched, joined so that it has no end: run straight on for long enough and you come back to where you woke. There are caves to run through, and water falling over their mouths.
+the high cave country and a smoking volcano with a lake of fire in its mouth, all of it untouched, joined so that it has no end: run straight on for long enough and you come back to where you woke. And you wake somewhere else every time: in the menu, under the difficulty, `Start` is *Random* until you pick a land (the old wood in the middle, the dunes, the red gorge, the canyon, the mountain, the highland, the dusk land, the volcano). There are caves to run through, and water falling over their mouths.
 
 It runs fully native and offline (only races with friends need the network), and adapts its effects to your phone, so it stays smooth on a modest one.
 
@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 5.5.0); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 5.6.0); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once a friend is added).
@@ -179,6 +179,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `MeshesTest`, `GalleryTest` | The trees' geometry; the element viewer. |
 | `HillShadeTest` | The hills' shadow in the Racer: its length, its side, none on open ground. |
 | `TreeFacesTest` | The trees without the faces that shape nothing: `trees.bin` belongs to today's shapes (run `TreeBaker`'s `main` after changing `Geo.treeBody` or `treeCanopy`), and the surface stays where it was. |
+| `StartsTest` | Where a run begins: in the land asked for, on free ground with a free way ahead, another land each time when random; every mode gets off from there. |
 | `RiddlesTest`, `RiddleLayoutTest`, `StartTapTest`, `TouchSteerTest` | The riddles and their place, the start tap, touch steering. |
 | `UpdaterTest` | Tag parsing, update selection, the trusted-URL rule and the kept download (offered again, never downloaded twice, stale ones deleted). |
 

@@ -130,6 +130,7 @@ class Actions(
     val setRaceTimeOfDay: (Float) -> Unit,
     val setOrbColour: (Int) -> Unit,
     val setCameraView: (CameraView) -> Unit,
+    val setStartPlace: (StartPlace) -> Unit,
     val setTreeSway: (Boolean) -> Unit,
     val setTouch: (Boolean) -> Unit,
     val setAnyOrientation: (Boolean) -> Unit,
@@ -721,6 +722,19 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
         // The difficulty sits right under the modes: 3/4 of the row, centred beneath them.
         Spacer(Modifier.height(8.dp))
         Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 0.75f)
+        Spacer(Modifier.height(6.dp))
+        StartRow(s.startPlace, a.setStartPlace)
+    }
+}
+
+/** Where the run begins (sim/Starts.kt): the arrows go through the lands; the place stands behind the menu at once. */
+@Composable
+private fun StartRow(at: StartPlace, onPick: (StartPlace) -> Unit) {
+    Row(Modifier.fillMaxWidth(0.75f), verticalAlignment = Alignment.CenterVertically) {
+        Pill("‹", false) { onPick(at.step(-1)) }
+        Text("Start: ${at.label}", color = TextC, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1,
+            modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { onPick(at.step(1)) }.padding(vertical = 8.dp))
+        Pill("›", false) { onPick(at.step(1)) }
     }
 }
 

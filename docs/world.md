@@ -33,6 +33,11 @@ way was cut into them: no roads, no lights, no pipes, loops or bridges. The runn
   before him. The ground of both is baked in the background from the moment he runs in (`Footing.expect`), so the throw costs no more than an ordinary frame; a slow phone may hold the throw back
   by up to 2.5 s (`PORTAL_WAIT_MAX`), and the hole lasts that much longer. The glitch and the lens swell up over the last 0.45 s before each throw (`portalCharge`).
 
+## Where a run begins (5.6.0)
+`sim/Starts.kt`. The menu's row `Start` (`StartPlace`, kept in the settings) says in which land; *Random* takes another land than the last time, *Old wood* is the middle of the world, where every run began before. In any other
+land it is another place each time: free ground (`Wilds.free`), 5 m clear of trunks and stones, a free lane of 24 m before him, no gate or hole close by, and he faces the nearest sight if there is one within 420 m.
+The place of the *next* run is looked for, and its ground made, while this one begins (`GameEngine.rollStart`, `Footing.ahead`), so nobody waits for it; the menu stands at it. The Racer has its grid and Elements its own spots.
+
 ## Rules it keeps
 * The simulation is flat (x, z) as it always was; heights are only looked up. Speed does not depend on the slope.
 * The land is nowhere steeper than about 45 degrees but on the banks of a cave's cutting.

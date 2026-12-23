@@ -853,6 +853,8 @@ fun treesAround(cx: Int, cz: Int, keep: Double = 0.57, radius: Int = RADIUS, ski
 // ---- the simulation state ---------------------------------------------------------------------
 
 class Simulation : PodBody {
+    /** Where the next run (and the menu before it) begins: the middle of the world until the engine sets another (sim/Starts.kt). */
+    var start = Start.MIDDLE
     override var x = 0.0; override var z = 0.0; override var heading = 0.0; var distance = 0.0; var elapsed = 0.0; var phaseTime = 0.0
     /** The pod's pedals (Weave Racer: the right side of the screen is the accelerator, the left the brake; the engine sets them each frame). With neither the speed is kept. */
     var throttle = true; var brake = false
@@ -944,7 +946,7 @@ class Simulation : PodBody {
 
     /** Resets every field to its start-of-run value, keeping the given difficulty / mode / elapsed time. */
     fun reset(difficulty: Difficulty = this.difficulty, mode: GameMode = this.mode, phase: Phase = Phase.MENU, elapsed: Double = 0.0) {
-        x = 0.0; z = 0.0; heading = 0.0; distance = 0.0; this.elapsed = elapsed; phaseTime = 0.0
+        x = start.x; z = start.z; heading = start.heading; distance = 0.0; this.elapsed = elapsed; phaseTime = 0.0
         this.phase = phase; hits = 0; cooldown = 0.0; impact = 0.0; impactSide = 1
         pushX = 0.0; pushZ = 0.0; lastTree = ""; cell = ""; trees = emptyList()
         this.difficulty = difficulty; stride = 0.0
@@ -955,9 +957,9 @@ class Simulation : PodBody {
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0)
         universe = 0; universeAt = 0.0
         portals = emptyList(); portalN = 0; portalAt = -1.0; portalWait = 0.0; portalSeen.clear(); tour.reset()
-        fox = 0.0; foz = -FOLLOW_START; foh = 0.0; fov = BASE_SPEED; foOmega = 0.0
+        fox = x - sin(heading) * FOLLOW_START; foz = z - cos(heading) * FOLLOW_START; foh = heading; fov = BASE_SPEED; foOmega = 0.0
         foKick = -1.0; foCool = 0.0; foSnap = 0.0
-        foStuckT = 0.0; foPx = 0.0; foPz = -FOLLOW_START; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
+        foStuckT = 0.0; foPx = fox; foPz = foz; foBias = 1.0; foGoal = 0.0; foPlanT = 0.0; foFree = 99.0; foFrozen = false
         foBeh = FOLLOW_DRIFT; foBayT = 0.0; foBayLast = -99.0; foPocketN = 0; foPocketLast = -99.0; foRunH = Double.NaN; foEnergy = 0.5; foPulse = 0.0; foLeadDir = 0.0; foLeadT = -99.0; foLeadHold = 0.0; foEpi = 0; foEpiW = 0.0; foEpiT = 0.0; foStraightT = 0.0; foStrH = 0.0; foBigNext = 0.0; foEpiBig = false; foEpiNext = 14.0; foEpiN = 0; foGapGoal = 0.0; foAlert = 0.0; foEscapeT = 0.0; foLoopT = 0.0; foLoopX = 0.0; foLoopZ = 0.0; foLoopPath = 0.0
         foIntroSides.clear(); foIntroDelta = 0.0; foIntroDeltaF = 0.0
         foIntro = false; foKicked = false; foIntroT = 0.0; foLane = 0.0; foLat0 = 0.0; foIntroNudgeX = 0.0; foIntroNudgeZ = 0.0; foIntroVX = 0.0; foIntroVZ = 0.0
@@ -983,8 +985,8 @@ fun beginRun(s: Simulation) {
         s.foPhase = r.nextDouble() * 2 * PI
         val side = if (r.nextBoolean()) 1.0 else -1.0
         s.foLat0 = side * (FOLLOW_SIDE + (r.nextDouble() - 0.5))
-        s.fox = s.x + s.foLat0                   // heading 0 at the start: to the right is +x, behind is +z
-        s.foz = s.z + FOLLOW_BEHIND
+        s.fox = s.x + cos(s.heading) * s.foLat0 + sin(s.heading) * FOLLOW_BEHIND   // (to his right by foLat0, and behind him)
+        s.foz = s.z - sin(s.heading) * s.foLat0 + cos(s.heading) * FOLLOW_BEHIND
         s.foh = s.heading
         s.fov = levelOf(s.difficulty).startSpeed
         s.foLane = -side * r.nextDouble() * 2.0  // it ends up on the other side of the runner's path, or near it

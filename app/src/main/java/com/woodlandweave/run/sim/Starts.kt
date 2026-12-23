@@ -1,0 +1,77 @@
+/*
+ * Woodland Weave Run - sim/Starts.kt
+ * Where a run begins (5.6.0). Until now always at the middle of the world, in the old wood; now in the land the player picks in the menu ([StartPlace]), or in a random one, and each time at
+ * another place of it. A start is dry, open ground, clear of caves, lava, gates and holes, with no trunk on the first metres of the way, and if one is near he faces one of the world's sights.
+ * Not for the Racer: its courses have their grid.
+ */
+package com.woodlandweave.run.sim
+
+import com.woodlandweave.run.world.Sight
+import com.woodlandweave.run.world.Sights
+import com.woodlandweave.run.world.Volcano
+import com.woodlandweave.run.world.Wilds
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.random.Random
+
+/** What the menu offers: any land, the middle of the world as it always was, or one land ([land], as Wilds numbers them; -1: none in particular). */
+enum class StartPlace(val label: String, val land: Int) {
+    RANDOM("Random", -1), CENTRE("Old wood", Wilds.WOOD), DUNES("Dunes", Wilds.DUNES), GORGE("Red gorge", Wilds.GORGE), CANYON("Canyon", Wilds.CANYON),
+    MOUNTAIN("Mountain", Wilds.MOUNTAIN), HIGHLAND("Highland", Wilds.HIGHLAND), DUSK("Dusk land", Wilds.DUSK), VOLCANO("Volcano", Wilds.VOLCANIC);
+    /** The next one in the menu's row, [by] 1 or -1, round and round. */
+    fun step(by: Int): StartPlace = values()[(ordinal + by).mod(values().size)]
+}
+
+/** A start: the place and the way he faces; [land] is the land it lies in. */
+class Start(val x: Double, val z: Double, val heading: Double, val land: Int) { companion object { val MIDDLE = Start(0.0, 0.0, 0.0, Wilds.WOOD) } }
+
+object Starts {
+    /** No trunk nearer than this to the start, and none this near his way over the first [WAY] m. */
+    const val ROOM = 5.0; const val LANE = 2.4; const val WAY = 24.0
+    /** A sight within this far (m) is what he faces. */
+    private const val VIEW = 420.0
+
+    /** A start in the land [at] asks for; for a random one not in the land [last] (the one before). Reads the world: not on the game's thread. */
+    fun pick(at: StartPlace, last: Int, r: Random = Random): Start {
+        if (at == StartPlace.CENTRE) return Start.MIDDLE
+        val land = if (at.land >= 0) at.land else (0 until Wilds.LANDS).filter { it != last }.let { it[r.nextInt(it.size)] }
+        // (a land is a tenth of the world or so: most tries fall outside it and cost nothing)
+        for (k in 0 until 6000) {
+            val x = (r.nextDouble() - .5) * Wilds.SIZE; val z = (r.nextDouble() - .5) * Wilds.SIZE
+            if (Wilds.kind(x, z) != land || !fits(x, z, k < 4000)) continue   // (with the developer sliders far up there are gates everywhere: then beside one)
+            return Start(x, z, facing(x, z, r) ?: continue, land)
+        }
+        return Start.MIDDLE
+    }
+
+    private fun fits(x: Double, z: Double, alone: Boolean): Boolean {
+        if (hypot(x, z) < 12) return false   // (the middle's own clearing: that is the other start)
+        if (!Wilds.free(x, z) || abs(Wilds.floor(x + 6, z) - Wilds.floor(x - 6, z)) > 5 || abs(Wilds.floor(x, z + 6) - Wilds.floor(x, z - 6)) > 5) return false
+        return !(alone && busy(x, z)) && trunks(x, z).none { hypot(it.x - x, it.z - z) < ROOM }
+    }
+    private fun busy(x: Double, z: Double) = holesAround(x, z).any { hypot(it.x - x, it.z - z) < 40 } || gatesAround(x, z).any { hypot(it.x - x, it.z - z) < 30 } || dayGatesAround(x, z).any { hypot(it.x - x, it.z - z) < 30 }
+    /** The trunks and stones that can stand there, on whichever difficulty (the one with the most of them). */
+    private val thick get() = Difficulty.values().maxOf { levelOf(it).treeGap }
+    private fun trunks(x: Double, z: Double) = treesAround(floor(x / CELL).toInt(), floor(z / CELL).toInt(), thick, 5)
+
+    /** The way he faces: to the nearest sight if there is one about, else anywhere; with a free lane before him on ground one can run. */
+    private fun facing(x: Double, z: Double, r: Random): Double? {
+        val q: Sight? = Sights.all.filter { Sights.distance(it, x, z) in 60.0..VIEW }.minByOrNull { Sights.distance(it, x, z) }
+        val h0 = if (q == null) r.nextDouble() * 2 * PI else atan2(-Wilds.near(q.x - x), -Wilds.near(q.z - z)); val trees = trunks(x, z)
+        // (to it, or a little to one side of it; without a sight any way will do)
+        for (k in 0 until (if (q == null) 24 else 9)) { val h = h0 + (if (k % 2 == 0) 1 else -1) * ((k + 1) / 2) * .13 * (if (q == null) 2 else 1); if (lane(x, z, h, trees)) return atan2(sin(h), cos(h)) }
+        return null
+    }
+    private fun lane(x: Double, z: Double, h: Double, trees: List<Tree>): Boolean {
+        val dx = -sin(h); val dz = -cos(h)
+        for (t in trees) { val a = (t.x - x) * dx + (t.z - z) * dz; if (a in 0.0..WAY && abs(-(t.x - x) * dz + (t.z - z) * dx) < LANE) return false }
+        var y = Wilds.floor(x, z)
+        for (i in 1..8) { val a = x + dx * i * 6; val b = z + dz * i * 6; val n = Wilds.floor(a, b); if (abs(n - y) > 3.6 || !Wilds.free(a, b) || Volcano.gap(a, b) < 30) return false; y = n }
+        return true
+    }
+}

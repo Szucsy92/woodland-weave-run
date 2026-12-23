@@ -69,6 +69,11 @@ object Footing {
     /** On the course in play. */
     fun course() { if (patch != null) before = patch; terrain = RaceTrack.world.terrain; patch = null; top = false; at = null; lastY = Double.NaN }
 
+    /** The piece the next run starts on (sim/Starts.kt), kept until there is another next one. */
+    @Volatile private var next: WildPatch? = null
+    /** Makes it; not on the game's thread. */
+    fun ahead(x: Double, z: Double) { next = baker.submit(Callable { bake(x, z) }).get() }
+
     /** Pieces ordered in advance: the places a black hole will throw him to. */
     private val ordered = ArrayList<Triple<Double, Double, Future<WildPatch>>>()
     /** Orders the ground at these places (a portal's), so it is there when he is. What was ordered before and not fetched is dropped. */
@@ -89,7 +94,7 @@ object Footing {
     private fun forestNear(x: Double, z: Double) {
         val p = patch; val d = if (p == null) 1e9 else max(abs(x - p.x), abs(z - p.z))
         if (d < BEGIN) return
-        if (d > NEED) for (q in arrayOf(before, home)) if (q != null && max(abs(x - q.x), abs(z - q.z)) < BEGIN) { put(q); return }
+        if (d > NEED) for (q in arrayOf(before, next, home)) if (q != null && max(abs(x - q.x), abs(z - q.z)) < BEGIN) { put(q); return }
         val c = coming
         if (c != null && (c.isDone || d > NEED)) {
             coming = null; val n = c.get()

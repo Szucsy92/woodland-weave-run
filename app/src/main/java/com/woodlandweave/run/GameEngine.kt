@@ -229,6 +229,7 @@ class GameEngine(
         for ((c, ms) in next.raceBestLap) recordLap[c] = minOf(recordLap[c] ?: 1e9, ms / 1000.0)
         uiBestSecrets = max(uiBestSecrets, next.bestSecrets)
         uiTotalCatches = max(uiTotalCatches, next.totalCatches)
+        if (next.startPlace != startFor) rollStart(next.startPlace)
         audio.setMode(next.sound, next.music, inRun())
         // Apply the seasonal soundtrack at the moment persisted settings arrive.
         // Do not rely on the simulation event loop to propagate a menu setting change.
@@ -276,6 +277,8 @@ class GameEngine(
         val s = sim
         if (s.phase != Phase.MENU && s.phase != Phase.FALLEN) return@post
         if (net?.pendingStart != null || net?.session != null && !netRace) return@post   // (a race with friends is about to start)
+        // (the place he picked is still being looked up, or the app has just opened: a moment, then he starts there)
+        if (!settings.mode.pod && startRoll != startSet) { startWanted = true; return@post }
         endNetRace()
         applySelection()
         // single player: three computer pods behind you
@@ -289,7 +292,26 @@ class GameEngine(
         // The relics come back every run (beginRun cleared them); only the best count is kept.
         secretCount = s.found.size
         audio.play(Sting.START)
+        if (!s.mode.pod) rollStart(settings.startPlace)   // (where the one after this begins: its ground is there long before it is wanted)
         publish(force = true)
+    }
+
+    /** Which place the menu asked for when the last start was looked for; counts the ones looked for and the one that stands. */
+    private var startFor: StartPlace? = null; private var startRoll = 0; private var startSet = 0
+    /** He has tapped before the start was there. */
+    private var startWanted = false
+    /** Looks for the next run's start and makes its ground, off this thread; the menu then shows it. */
+    private fun rollStart(at: StartPlace) {
+        startFor = at; val n = ++startRoll; val last = sim.start.land
+        scope.launch(Dispatchers.Default) {
+            val next = runCatching { Starts.pick(at, last).also { Footing.ahead(it.x, it.z) } }.getOrDefault(Start.MIDDLE)
+            post {
+                if (n != startRoll) return@post   // (he has picked another since)
+                startSet = n; val s = sim; s.start = next
+                if (s.phase == Phase.MENU && !s.mode.pod && !netRace && !Gallery.active) { s.reset(s.difficulty, s.mode, Phase.MENU, s.elapsed); keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU; publish(force = true) }
+                if (startWanted) { startWanted = false; if (!settings.mode.pod) start() }
+            }
+        }
     }
 
     /** The card on show: its course (built already, so this thread does not wait) stands behind the menu, and its records are shown. */
@@ -408,9 +430,9 @@ class GameEngine(
         s.mode = settings.mode
         s.difficulty = settings.difficulty
         s.cell = ""
-        // the Race mode starts (and its menu shows the pod) on the grid; the other modes from the forest's origin
+        // the Race mode starts (and its menu shows the pod) on the grid; the other modes where the next run starts
         if (s.mode.pod) { if (!netRace) { s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty, settings.orbColour) else emptyList(); s.raceSlot = 0 }; placeOnGrid(s) }
-        else if (wasRace) { s.x = 0.0; s.z = 0.0; s.heading = 0.0 }
+        else if (wasRace) { s.x = s.start.x; s.z = s.start.z; s.heading = s.start.heading }
     }
 
     private fun buzz(vararg p: Long) { if (settings.haptics) haptics.pulse(*p) }
