@@ -225,6 +225,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                                 engine.brake = fingers.values.any { it.side < 0 }
                             }
                         }
+                        engine.skipTour()   // (only while the course is shown before a race)
                         touchDown(down)
                         apply(down.position.x)
                         while (true) {
@@ -1170,6 +1171,16 @@ private fun RaceHudView(r: RaceHud) {
     val shadow = Shadow(Color(0x99030306), Offset(0f, density), 14f * density)
     val big = TextStyle(shadow = shadow, fontFeatureSettings = "tnum")
     val small = TextStyle(shadow = shadow)
+    if (r.tour) {   // the course is shown: only its name
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 26.dp, end = 26.dp, bottom = 22.dp)) {
+            Column(Modifier.align(Alignment.BottomStart)) {
+                Text(RaceTrack.name.uppercase(), color = TextC, fontSize = 30.sp, fontWeight = FontWeight.Light, letterSpacing = 5.sp, style = big)
+                Text(RaceTrack.world.spec.tags.joinToString("  ·  "), color = Muted, fontSize = 13.sp, letterSpacing = 1.sp, style = small)
+            }
+            Text("tap to skip", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomEnd), style = small)
+        }
+        return
+    }
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = 4.dp, bottom = 10.dp)) {
         if (!r.ride) Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -1199,9 +1210,21 @@ private fun RaceHudView(r: RaceHud) {
         }
         if (centre != null) Text(centre, color = if (r.finished) Color(0xFFEAFF40) else TextC, fontSize = if (r.finished) 30.sp else 64.sp, fontWeight = FontWeight.Light,
             modifier = Modifier.align(Alignment.Center), style = big)
+        if (r.wrongWay && centre == null) WrongWay(Modifier.align(Alignment.Center).padding(bottom = 96.dp), shadow)
         // 1.8.0: the name of the course, under the countdown and the GO
         if (!r.ride && (r.countdown > 0 || r.time in 0.0..2.5)) Text(RaceTrack.name.uppercase(), color = Muted, fontSize = 13.sp, letterSpacing = 3.sp,
             modifier = Modifier.align(Alignment.Center).padding(top = 84.dp), style = small)
+    }
+}
+
+/** Against the course: said in the middle of the picture, over the orb, for as long as it lasts. */
+@Composable
+private fun WrongWay(modifier: Modifier, shadow: Shadow) {
+    val beat = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { while (true) { beat.animateTo(.35f, tween(380, easing = FastOutSlowInEasing)); beat.animateTo(1f, tween(380, easing = FastOutSlowInEasing)) } }
+    Column(modifier.graphicsLayer { alpha = beat.value }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("↺", color = HitRed, fontSize = 40.sp, style = TextStyle(shadow = shadow))
+        Text("WRONG WAY", color = HitRed, fontSize = 26.sp, fontWeight = FontWeight.Medium, letterSpacing = 3.sp, style = TextStyle(shadow = shadow))
     }
 }
 

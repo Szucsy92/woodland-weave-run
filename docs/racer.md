@@ -11,6 +11,8 @@ The way's edges are electric violet lines in the ground. A white-violet bar with
 ## The boost (5.9.0)
 There are no pads on the ground any more. Every orb has an energy (`RaceState.energy`, 0..1): it starts with 0.35, fills by itself in 13 s at full speed (half as fast at a crawl, 1.8 times faster in the air: `RACE_ENERGY_TIME`, `RACE_ENERGY_AIR`), and waits when it is full. `RaceState.fire()` sets it off: 2.4 s of 1.32 x top speed and thrust, while the energy drains. A race of about two minutes has 6 to 10 of them.
 - The player sees it as a ring round the pause button (`EnergyRing` in `ui/ForestUi.kt`; round "leave" in a race with friends), between cyan and blue; full, it lights up and breathes, with a short sound and buzz. He fires it with two quick taps on the accelerator side (`doubleTap` in `input/TouchSteer.kt`: a tap of at most 0.22 s and the next within 0.26 s; letting go of a long hold and pressing again is not one).
+- Fired, it is not there at once (5.9.3): for 0.34 s (`RACE_IGNITE`) the orb's light rises (`RaceState.flare`), the picture draws in and the view trembles; then the lens kicks (`RACE_SHOT_LENS` 0.6 of the gate's), and for the first 0.45 s the thrust is double.
+- The light is the orb's own colour made lighter (`ownLight` in `gl/GameRenderer.kt`, `BOOST_PALE`), on the ball, its glow and its tail, for the player and the rivals alike: nobody turns into another's colour.
 - The computer's orbs fill at the same rate and fire on a clear, fairly straight stretch, the better pilots sooner. The network still carries only "boosting or not".
 
 ## The orb
@@ -22,7 +24,12 @@ There are no pads on the ground any more. Every orb has an energy (`RaceState.en
 - If it is ever lost (off the way for long, or standing still), it is put back where it last was well on it (`backOnCourse`).
 
 ## The race
-Countdown 3 s after the 1.15 s wake-up, then the clock runs. A lap counts only if the far side was passed. After the finish it coasts for 3 s, then the menu shows the result.
+Before the countdown the course is shown (`sim/CourseTour.kt`, 5.9.3): three flights of 64 m in 3.8 s (`RACE_TOUR`), one in each third of the course, at the best thing it has there (a loop, a twist, a pipe, a leap, a fall, a cave, a bridge, else a wide view).
+The eye flies along the course's own line 9.5 m up, lower under a roof, in the middle of a pipe, so it cannot hit anything; CourseTourTest flies all eight. Then it settles from behind the grid into the race's own view. A touch skips it. A race with friends has none: their phones count down together.
+
+Countdown 3 s, then the clock runs.
+Against the course for 0.8 s (`RaceState.wrongWay`: the speed against the line, not where the nose points) the HUD says WRONG WAY, with a sound and a buzz every 3 s, until it goes on in the right direction.
+ A lap counts only if the far side was passed. After the finish it coasts for 3 s, then the menu shows the result.
 
 ## The sound
 Every orb hums with the Follow orb's vibrating hum of Woodland Weave Run (`audio/OrbVoices.kt`): five makes, one for each orb colour (the original, a deep one, a bright one, a hollow one, a purr). The pitch climbs and falls with the speed. The own hum is full at rest and steps back as the orb gets faster; the others are heard from where they are: from their side, louder near, duller behind, higher closing in and lower going away (`OrbEar`). The old twin engines are gone, and so is the hum that swelled up at a tree hit.

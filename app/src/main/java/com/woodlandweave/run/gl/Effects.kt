@@ -134,6 +134,8 @@ class EffectsModel {
         var gateLens = 0.0
         // A day gate: only this lens, at the moment of the cut (the world switches over): full zoom exactly then, and it springs back from there.
         if (s.diveKick >= 0 && s.diveKick < GATE_KICK_TIME) gateLens += gateSpring(s.diveKick, aspect) * Visuals.DayGate.LENS_GAIN
+        // The Racer's boost (5.9.3): the picture draws in a little while the orb gathers its light, and springs as it shoots off.
+        if (s.mode.pod) { val r = s.race; if (r.ignite > 0) lens -= gateSpring(0.0, aspect) * .22 * r.flare else if (r.shotT >= 0 && r.shotT < GATE_KICK_TIME) { gateLens += gateSpring(r.shotT, aspect) * RACE_SHOT_LENS } }
         if (s.gateKick >= 0 && s.gateKick < GATE_KICK_TIME) {
             gateLens += gateSpring(s.gateKick, aspect)
             flash += max(0.0, 1 - s.gateKick / .25) * .25
@@ -191,6 +193,8 @@ const val PORTAL_FX = 1.35
 
 /** In a race a hit bends the picture only by this share of the runner's lens kick (3.0.0). */
 const val RACE_HIT_LENS = 0.12
+/** The boost's shot: as much of the lens kick of a gate. */
+const val RACE_SHOT_LENS = 0.6
 
 /** ...and a pad's boost tears the picture's edge only this much: at that speed the way ahead has to stay readable (3.0.0). */
 const val RACE_BOOST_FX = 0.35

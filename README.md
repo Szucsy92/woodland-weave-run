@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 5.9.2); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 5.9.3); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once a friend is added).
@@ -170,7 +170,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `SightsTest` | The sights of the world: every kind is found, a portal leads to two of them far apart, and whole Follow runs in which the orb leads the runner to them without being lost. |
 | `AirTest` | The panorama (a hill stands where it is, it goes over softly, the mountain is seen from the start), the lands' colours, and that every world shader has the one air, shadow and falloff. |
 | `WildsTest` | The world of the running modes: no seam, no walls, the start as it was, shallow waters, every cave run through and every hill run over. |
-| `CourseWorldTest`, `RaceTest`, `OrbMotionTest`, `RivalsTest`, `AiLifeTest`, `PodBumpTest`, `CameraRigTest`, `CameraViewTest`, `OrbVoicesTest`, `OrbChoiceTest`, `ProtocolTest` | The Racer: every course ridden from start to finish, the orb's motion, the rivals, the camera, the hum, the multiplayer's messages. |
+| `CourseWorldTest`, `RaceTest`, `CourseTourTest`, `OrbMotionTest`, `RivalsTest`, `AiLifeTest`, `PodBumpTest`, `CameraRigTest`, `CameraViewTest`, `OrbVoicesTest`, `OrbChoiceTest`, `ProtocolTest` | The Racer: every course ridden from start to finish, the orb's motion, the rivals, the camera, the hum, the multiplayer's messages. |
 | `GhostPowerUpTest` | The Ghost power-up and the orbs' x-ray through the wood. |
 | `OrbDrawTest`, `OrbDroneTest` | The drawn orb's smoothing; the orb's drone. |
 | `HarmTest` | Deep water and lava: the first touch, then every three seconds; in water only with the head under; the Ghost orb keeps it off; the Follow orb leads into neither. |

@@ -92,6 +92,8 @@ data class UiState(
 /** What the Race mode shows: the countdown, the clock, the laps, the speed, the boost, and the records (times in s, -1 = none). */
 data class RaceHud(
     val countdown: Int = 0,           // 3, 2, 1 before the go, 0 after
+    /** The course is being shown (before the countdown). */
+    val tour: Boolean = false,
     val time: Double = 0.0,
     val lap: Int = 1, val laps: Int = 3,
     /** How much of the race is done (0..100). */
@@ -101,6 +103,8 @@ data class RaceHud(
     val turbo: Boolean = false,
     /** The boost's energy (0..1), and whether it can be fired. */
     val energy: Float = 0f, val ready: Boolean = false,
+    /** He drives against the course. */
+    val wrongWay: Boolean = false,
     val finished: Boolean = false, val finishTime: Double = -1.0,
     val recordTime: Double = -1.0, val recordLap: Double = -1.0,
     val crashes: Int = 0,
@@ -214,7 +218,7 @@ class GameEngine(
     private var lastSendMs = 0L
     private var myPlace = 1
     private var lastSplash = 0.0; private var lastLand = -99.0
-    private var lastCount = -1; private var lastLapN = 0; private var lastTurbo = 0.0; private var wasFull = false; private var raceDone = false
+    private var lastCount = -1; private var lastLapN = 0; private var lastTurbo = 0.0; private var wasFull = false; private var lit = false; private var wrongNext = 0.0; private var raceDone = false
     /** The race's camera (sim/CameraRig): the renderer reads how dark it is where it is. */
     val rig = CameraRig()
 
@@ -293,6 +297,8 @@ class GameEngine(
         s.trackId = if (CoursePick.index in 0 until CourseCatalog.count) CoursePick.index else CourseCatalog.next(lastRaceTrack)
         lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE
         beginRun(s)
+        // a race alone begins with a look at the course (sim/CourseTour.kt); then he comes down to the grid while it is counted down
+        tour = if (s.mode == GameMode.RACE) CourseTour(RaceTrack.world).also { s.race.countdown = RACE_COUNTDOWN + RACE_TOUR } else null
         touch = 0.0; touchHold = null; touchSteer.reset(); tilt = 0.0
         recenterTilt()
         // The relics come back every run (beginRun cleared them); only the best count is kept.
@@ -300,6 +306,24 @@ class GameEngine(
         audio.play(Sting.START)
         if (!s.mode.pod) rollStart(settings.startPlace, show = false)   // (where the one after this begins: its ground is there long before it is wanted)
         publish(force = true)
+    }
+
+    // ---- the look at the course before a race alone ----
+    private var tour: CourseTour? = null
+    /** The eye flies over the course (not yet at the grid). */
+    val flying: Boolean get() = tour != null && sim.mode == GameMode.RACE && inTour && sim.race.countdown > RACE_COUNTDOWN
+    private val inTour: Boolean get() = sim.phase == Phase.AWAKENING || sim.phase == Phase.RUNNING
+    /** The sample of the course's line it flies at (-1: it does not). */
+    val flyingAt: Int get() = if (flying) tour!!.index else -1
+    /** How dark it is where the eye is. */
+    val eyeDark: Double get() = tour?.let { if (sim.race.countdown > 0 && inTour) it.dark else null } ?: rig.dark
+    /** A tap while the course is shown: on to the grid. */
+    fun skipTour() { if (flying) commands.add { if (flying) sim.race.countdown = RACE_COUNTDOWN } }
+    /** Before the ground's trees are gathered: where the eye flies in this frame. */
+    private fun flyTour() {
+        val t = tour ?: return; val s = sim
+        if (!s.mode.pod || !inTour || s.race.countdown <= 0) { tour = null; return }
+        if (flying) t.fly((if (s.phase == Phase.AWAKENING) s.phaseTime else 1.15 + RACE_COUNTDOWN + RACE_TOUR - s.race.countdown) / (1.15 + RACE_TOUR))
     }
 
     /** Which place the menu asked for when the last start was looked for; counts the ones looked for and the one that stands. */
@@ -479,6 +503,7 @@ class GameEngine(
         while (command != null) { command(); command = commands.poll() }
         if (Gallery.active) { galleryFrame(raw); return }
         val s = sim
+        flyTour()
         rebuildWorldIfNeeded()
         // In the menu and while paused a drag (or tilt) looks around; while running it steers.
         val lookMode = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
@@ -510,13 +535,14 @@ class GameEngine(
         val race = s.mode.pod
         if (race) Footing.course() else Footing.forest(s.x, s.z)
         val step = if (race) 3 else 1
-        val cx = floor(s.x / (CELL * step)).toInt() * step; val cz = floor(s.z / (CELL * step)).toInt() * step
+        val fly = if (flying) tour else null; val ax = fly?.eye?.x ?: s.x; val az = fly?.eye?.z ?: s.z   // (the trees stand round the eye, wherever it is)
+        val cx = floor(ax / (CELL * step)).toInt() * step; val cz = floor(az / (CELL * step)).toInt() * step
         if (s.cell.isNotEmpty() && cx == keyCx && cz == keyCz && s.universe == keyUniverse && keyLevel == Footing.level) return
         keyCx = cx; keyCz = cz; keyUniverse = s.universe; keyLevel = Footing.level
         roofTrees = emptyList()
         s.cell = "$cx,${cz}u${s.universe}"
         if (race) {   // the course's own trees (world/Placement), those within reach
-            s.trees = grove(s.x, s.z)
+            s.trees = grove(ax, az)
             secrets = emptyList(); gates = emptyList(); dayGates = emptyList()
             worldCx = cx; worldCz = cz
             refreshForestPollen(cx, cz, s.universe)
@@ -1161,7 +1187,7 @@ class GameEngine(
     private var feetX = 0.0; private var feetZ = 0.0; private var feetY = 0.0; private var drop = 0.0; private var dropV = 0.0; private var hillLook = 0.0; private var slopeLook = 0.0; private var slopeV = 0.0
     private var hitX = 0.0; private var hitZ = 0.0; private var lieX = 0.0; private var lieZ = 0.0; private var lieSet = false
     /** The eye is in the orb (the Woodland view): my own orb and its halo are not drawn then. */
-    val ownOrbHidden: Boolean get() = sim.mode.pod && rig.boom < 1.3 && Gallery.item?.view != GalleryView.GRID
+    val ownOrbHidden: Boolean get() = sim.mode.pod && rig.boom < 1.3 && !(tour != null && sim.race.countdown > .45) && Gallery.item?.view != GalleryView.GRID
     private val camTrees = ArrayList<Tree>(16)
 
     /** The race's eye: the rig's (sim/CameraRig), and on it the kick of a crash and the menu's look round. The lamp stays with the orb. */
@@ -1177,6 +1203,11 @@ class GameEngine(
         c.ex = rig.eye.x; c.ey = rig.eye.y; c.ez = rig.eye.z; c.tx = rig.target.x; c.ty = rig.target.y; c.tz = rig.target.z
         c.upX = rig.up.x; c.upY = rig.up.y; c.upZ = rig.up.z; c.fov = rig.fov
         val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
+        tour?.let { q ->   // before the start: over the course, then down to where this view is
+            if (s.race.countdown <= 0 || !inTour) return@let
+            if (!flying) q.settle(if (s.phase == Phase.AWAKENING) 0.0 else (RACE_COUNTDOWN - s.race.countdown) / (RACE_COUNTDOWN - .3), s, rig.eye, rig.target, rig.up, rig.fov)
+            c.ex = q.eye.x; c.ey = q.eye.y; c.ez = q.eye.z; c.tx = q.target.x; c.ty = q.target.y; c.tz = q.target.z; c.upX = q.up.x; c.upY = q.up.y; c.upZ = q.up.z; c.fov = q.fov
+        }
         c.rotX = abs(bump) * .035 + rig.shakeY; c.rotY = rig.shakeX; c.rotZ = rig.roll + bump * .05
         val o = r.orb
         lampX = s.x + o.nose.x * .8 + o.up.x * 1.4; lampY = r.y + ORB_R + o.nose.y * .8 + o.up.y * 1.4; lampZ = s.z + o.nose.z * .8 + o.up.z * 1.4
@@ -1208,18 +1239,21 @@ class GameEngine(
         if (!s.mode.pod) { orbVoices(false); return }
         if (s.phase == Phase.AWAKENING || s.phase == Phase.MENU) { lastCount = -1; lastLapN = 0; lastTurbo = 0.0; wasFull = false; raceDone = false }
         if (s.phase == Phase.RUNNING) {
-            val count = if (r.countdown > 0) ceil(r.countdown).toInt() else 0
+            val count = if (r.countdown > RACE_COUNTDOWN) -1 else if (r.countdown > 0) ceil(r.countdown).toInt() else 0
             if (count != lastCount) {
                 if (count > 0) { audio.cue(Cue.RING); buzz(20) } else if (lastCount > 0) { audio.cue(Cue.GHOST); buzz(60) }
                 lastCount = count
             }
             if (r.lap > lastLapN && !r.finished) { audio.cue(Cue.SECRET); buzz(30, 40, 30) }
             lastLapN = r.lap
-            if (r.turbo > lastTurbo + .5) { audio.cue(Cue.GHOST); buzz(35, 30, 60) }   // the boost is fired
+            if (r.ignite > 0 && !lit) buzz(12, 30, 18, 24, 26)                            // the boost is fired: it gathers...
+            lit = r.ignite > 0
+            if (r.turbo > lastTurbo + .5) { audio.cue(Cue.GHOST); buzz(90) }              // ...and goes off
             lastTurbo = r.turbo
-            val full = r.energy >= 1.0 && r.turbo <= 0 && !r.finished
+            val full = r.energy >= 1.0 && r.turbo <= 0 && r.ignite <= 0 && !r.finished
             if (full && !wasFull) { audio.cue(Cue.ORB); buzz(18) }                      // ...and can be again
             wasFull = full
+            if (r.wrongWay && s.elapsed > wrongNext) { audio.cue(Cue.RING); buzz(60, 60, 60); wrongNext = s.elapsed + 3.0 } else if (!r.wrongWay) wrongNext = 0.0   // ...the wrong way: told again every 3 s
             // the open world: through a waterfall (a splash), and a landing (the harder, the longer the buzz)
             if (r.splash > .85 && lastSplash <= 0.0) { audio.cue(Cue.GHOST); buzz(25, 20, 25) }
             lastSplash = r.splash
@@ -1337,10 +1371,10 @@ class GameEngine(
             gallery = if (Gallery.active) gWanted ?: Gallery.item?.id else null,
             race = if (!s.mode.pod) null else s.race.let { r ->
                 RaceHud(
-                    countdown = if (r.countdown <= 0) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(),
+                    tour = flying, countdown = if (r.countdown <= 0 || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(),
                     time = if (r.finished) r.finishTime else r.time,
                     lap = min(RaceTrack.laps, r.lap + 1), laps = RaceTrack.laps, done = (if (r.finished) 100.0 else 100 * r.progress() / RaceTrack.total).toInt().coerceIn(0, 100), lastLap = r.lastLap, bestLap = r.bestLap,
-                    kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0, energy = r.energy.toFloat(), ready = r.energy >= 1.0 && r.turbo <= 0 && !r.finished,
+                    kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0, energy = r.energy.toFloat(), ready = r.energy >= 1.0 && r.turbo <= 0 && r.ignite <= 0 && !r.finished, wrongWay = r.wrongWay,
                     finished = r.finished, finishTime = r.finishTime,
                     recordTime = recordTime[RaceTrack.world.spec.id] ?: -1.0, recordLap = recordLap[RaceTrack.world.spec.id] ?: -1.0, crashes = r.crashes,
                     board = standings(s, net?.me?.name?.let { "$it (you)" } ?: "You", myOrbColour).also { b -> myPlace = b.firstOrNull { it.me }?.place ?: 1 },

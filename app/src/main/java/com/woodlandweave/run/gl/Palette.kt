@@ -44,7 +44,7 @@ object Palette {
     // The Follow orb (the red one) has its own colour and ripples as well; its colour was the gate/black-hole ember before, now they are told apart.
     val followOrb = lin(0xff1a10); val followVeil = lin(0xeaff61)   // a strong red with the lemon ripples (and the black ink, see ORB_FS)
 
-    // The race: the edges of the way, the ways that part from it, a jump's lip, an orb's tail while it boosts.
+    // The race: the edges of the way, the ways that part from it, a jump's lip.
     val raceEdge = lin(0x8f00ff)   // electric violet: the edges of the way, on every course
     /** (2.7.0) The ways that fork off the course, told apart by where they go: over (a bridge, the rock), below (the ravine) and through (a cave). */
     val forkHigh = lin(0xff3df0); val forkLow = lin(0x4f6bff); val forkCover = lin(0xe6b8ff)
@@ -53,7 +53,6 @@ object Palette {
 
     /** The orb colours a player can pick (ui.OrbChoice), in linear light; the computer orbs and the other players use them too. */
     val orbChoices: Array<FloatArray> = Array(com.woodlandweave.run.ui.OrbChoice.COUNT) { lin(com.woodlandweave.run.ui.OrbChoice.RGB[it]) }
-    val raceTurbo = lin(0xff7a1a)
 
     // Survive: the light the pursuer throws from behind him (pursuer, the flood and the ground tint), the rim it lights on the trunks
     // (pursuerRim, sRGB-like, the shader's own mix) and the motes once it is there (pursuerMotes).

@@ -46,6 +46,8 @@ const val ROCK_KICK = 11.0          // (m/s) into rock or glass: the camera kick
 const val RACE_CRASH_COOL = 0.45    // (s) a second crash cannot count sooner
 const val RACE_TURBO = 1.32         // the boost: top speed and thrust x this...
 const val RACE_TURBO_TIME = 2.4     // (s) ...for this long
+const val RACE_IGNITE = 0.34         // (s) the orb gathers its light before it shoots off...
+const val RACE_SHOT = 0.45           // ...and for so long (s) it is pushed twice as hard
 const val RACE_ENERGY_TIME = 13.0   // (s) the boost's energy fills in this time at full speed (twice as long at a crawl)...
 const val RACE_ENERGY_AIR = 1.8     // ...so many times faster in the air: a leap is worth it
 const val RACE_ENERGY_START = 0.35  // what is in it at the go
@@ -149,9 +151,15 @@ class RaceState {
     /** Fires the boost, when the energy is full and there is a race to be run. */
     /** (s) it has been full, and whether the boost was on at the last look. */
     var fullT = 0.0; var drained = false
-    fun fire(): Boolean { if (energy < 1.0 || turbo > 0 || countdown > 0 || finished) return false; turbo = RACE_TURBO_TIME; return true }
+    fun fire(): Boolean { if (energy < 1.0 || turbo > 0 || ignite > 0 || countdown > 0 || finished) return false; ignite = RACE_IGNITE; return true }
+    /** Fired (5.9.3): first the orb lights up (s left of [RACE_IGNITE]), then it shoots off; [shotT]: how long (s) ago that was (-1: long ago). */
+    var ignite = 0.0; var shotT = -1.0
+    /** 0..1: how brightly the orb glows of it: up while it gathers, at its height as it goes, gone in half a second. */
+    val flare: Double get() = if (ignite > 0) ((1 - ignite / RACE_IGNITE)).let { it * it } else if (shotT in 0.0..0.55) (1 - shotT / 0.55).let { it * it } else 0.0
     var crashes = 0; var crashCool = 0.0
     var lastCrash = -99.0                  // time of the last crash (for the camera, the sound, the haptics)
+    /** It goes against the course: how long by now (s), and whether that is told (after [WRONG_AFTER] s, until it goes the right way again). */
+    var wrongT = 0.0; var wrongWay = false
     var steerNow = 0.0                     // the steering of the last step (-1..1, + = right)
     var driveT = 0.0                       // (s) the accelerator has been held down without a break (the thrust grows with it; a computer pod has it at full)
     var hurt = 0.0                         // (s) left of the hurt of a hit from another pod: the top speed is down meanwhile (see podBumps)
@@ -174,7 +182,7 @@ class RaceState {
     fun reset() {
         orb.v.set(0.0, 0.0, 0.0); orb.up.set(0.0, 1.0, 0.0); orb.air = 0.0; orb.level = 0.0; orb.on = null; orb.placed = false; orb.hit = 0.0; orb.landed = 0.0
         countdown = RACE_COUNTDOWN; time = 0.0; lap = 0; lapStart = 0.0; lastLap = -1.0; bestLap = -1.0
-        finished = false; finishTime = -1.0; coast = 0.0; arc = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; energy = RACE_ENERGY_START; fullT = 0.0
+        finished = false; finishTime = -1.0; coast = 0.0; arc = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; energy = RACE_ENERGY_START; fullT = 0.0; ignite = 0.0; shotT = -1.0; wrongT = 0.0; wrongWay = false
         crashes = 0; crashCool = 0.0; lastCrash = -99.0; hurt = 0.0; driveT = 0.0; steerNow = 0.0
         landAt = -99.0; landV = 0.0; bounceAt = -99.0; bounceK = 0.0; splash = 0.0; burnT = 0.0; burntAt = -99.0; shoveX = 0.0; shoveZ = 0.0; shovedAt = -99.0; shovedK = 0.0; sweepX = 0.0; sweepZ = 0.0; lostT = 0.0; stuckT = 0.0; goodLine = 0; goodAt = 0; resets++
     }
@@ -434,6 +442,7 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
     throughFalls(s)
     backOnCourse(s, dt, cruise)
     if (ride) return   // (no laps)
+    direction(r, dt)
     progress(s, s)
     for (rv in s.rivals) {
         if (rv.spec.kind != RivalKind.AI) continue
@@ -457,10 +466,21 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
     rivalBumps(s)
 }
 
+private const val WRONG_AFTER = 0.8   // (s) against the course before it is told: a spin or a bounce back is not the wrong way
+/** Does the orb go against the course? By the way it moves, not by its nose. */
+private fun direction(r: RaceState, dt: Double) {
+    val sp = r.orb.spot; val l = RaceTrack.world.route.lines[sp.line]; val v = r.orb.v
+    val along = v.x * l.tx[sp.i] + v.y * l.ty[sp.i] + v.z * l.tz[sp.i]
+    r.wrongT = if (!r.finished && along < -0.35 * r.speed && r.speed > 4) min(WRONG_AFTER * 1.5, r.wrongT + dt) else max(0.0, r.wrongT - dt * 4)
+    if (r.wrongT >= WRONG_AFTER) r.wrongWay = true else if (r.wrongT <= 0.0) r.wrongWay = false
+}
+
 /** The clock of one pod's race: it runs until the finish, then the coast after it; the boost and the crash cool-down run down. */
 private fun tick(r: RaceState, dt: Double) {
     if (!r.finished) r.time += dt else r.coast += dt
     r.turbo = max(0.0, r.turbo - dt)
+    if (r.shotT >= 0) { r.shotT += dt; if (r.shotT > 2.0) r.shotT = -1.0 }
+    if (r.ignite > 0) { r.ignite -= dt; if (r.ignite <= 0) { r.ignite = 0.0; if (!r.finished) { r.turbo = RACE_TURBO_TIME; r.shotT = 0.0 } } }
     if (r.turbo > 0) { r.energy = r.turbo / RACE_TURBO_TIME; r.fullT = 0.0 } else if (r.drained) r.energy = 0.0
     r.drained = r.turbo > 0
     r.crashCool = max(0.0, r.crashCool - dt)
@@ -470,7 +490,7 @@ private fun tick(r: RaceState, dt: Double) {
 
 /** The boost's energy fills, by how fast the orb goes and whether it flies. */
 private fun charge(r: RaceState, dt: Double, top: Double) {
-    if (r.turbo > 0 || r.finished) return
+    if (r.turbo > 0 || r.ignite > 0 || r.finished) return
     r.energy = min(1.0, r.energy + dt / RACE_ENERGY_TIME * (0.5 + 0.5 * (r.speed / top).coerceIn(0.0, 1.0)) * (if (r.orb.air > 0.25) RACE_ENERGY_AIR else 1.0))
     if (r.energy >= 1.0) r.fullT += dt
 }
@@ -485,7 +505,7 @@ private fun engines(r: RaceState, steer: Double, top: Double, pedal: Double, cru
     d.push = 0.0; d.brake = 0.0; d.brakeTo = 0.0; d.cruise = cruise; d.cruisePush = RACE_CRUISE_ACCEL
     if (r.finished) { d.brake = 7.0; d.brakeTo = 7.0; d.cruise = 0.0; return }
     if (pedal < 0 && r.turbo <= 0) { d.brake = RACE_BRAKE_SOFT; d.brakeTo = cruise * RACE_BRAKE_FLOOR; d.cruise = cruise * RACE_BRAKE_FLOOR; return }
-    if (pedal > 0 || r.turbo > 0) { val u = ease01(r.driveT / RACE_THRUST_RAMP); d.push = (if (r.turbo > 0) RACE_ACCEL * RACE_TURBO else RACE_ACCEL_BASE + (RACE_ACCEL - RACE_ACCEL_BASE) * u) }
+    if (pedal > 0 || r.turbo > 0) { val u = ease01(r.driveT / RACE_THRUST_RAMP); d.push = (if (r.turbo > 0) RACE_ACCEL * RACE_TURBO * (if (r.shotT in 0.0..RACE_SHOT) 2.0 else 1.0) else RACE_ACCEL_BASE + (RACE_ACCEL - RACE_ACCEL_BASE) * u) }
 }
 
 /** Through a waterfall's sheet: the splash. */

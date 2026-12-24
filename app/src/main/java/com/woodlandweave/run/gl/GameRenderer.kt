@@ -1699,15 +1699,17 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             u3(p, "uColor", keepHue(Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)])); u3(p, "uVeil", keepHue(Palette.followVeil))
             u1(p, "uInk", 1f); u1(p, "uFade", fadeMul)
             orbCentre(sim, e.myOrbColour + 101)
-            podOrb(oc[0], oc[1], oc[2], sim.heading, RIVAL_ORB_SIZE * (if (sim.race.turbo > 0) 1.2 else 1.0), orbCatchSpread(sim),
-                Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1f)
+            val fl = sim.race.flare; u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f * (1f + .35f * fl.toFloat()))   // (the boost: it lights up before it goes)
+            podOrb(oc[0], oc[1], oc[2], sim.heading, RIVAL_ORB_SIZE * (if (sim.race.turbo > 0) 1.2 else 1.0) * (1.0 + .12 * fl), orbCatchSpread(sim),
+                ownLight(Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], .5 * boostLit(sim)), 1f)
         }
         if (rivals) for (rv in sim.rivals) {
             if (hypot(rv.x - sim.x, rv.z - sim.z) > RIVAL_SEE) continue
             // the Follow orb's own look in the rival's colour: glass, lemon ripples, black ink; boosting it swells; one that is out is faint
             // (one that has just been hit slides apart like a caught Follow orb)
             orbCentre(rv, rv.spec.slot * 77 + 5)
-            podOrb(oc[0], oc[1], oc[2], rv.heading, RIVAL_ORB_SIZE * (if (rv.race.turbo > 0) 1.2 else 1.0), podSlide(rv.caughtT), rivalColour(rv), if (rv.out) .3f else 1f)
+            val fl = rv.race.flare; u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f * (1f + .35f * fl.toFloat()))
+            podOrb(oc[0], oc[1], oc[2], rv.heading, RIVAL_ORB_SIZE * (if (rv.race.turbo > 0) 1.2 else 1.0) * (1.0 + .12 * fl), podSlide(rv.caughtT), ownLight(rivalColour(rv), .5 * boostLit(rv)), if (rv.out) .3f else 1f)
         }
         u1(p, "uFade", fadeMul); u1(p, "uInk", 0f)
         GL.glDisable(GL.GL_CULL_FACE); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
@@ -2049,7 +2051,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         hemi = .95f + .25f * k
         moonCol = FloatArray(3) { moonCol[it] * (.35f + .65f * sun[it]) }
         moonI *= 1f + .35f * k
-        val d = e.rig.dark.toFloat()
+        val d = e.eyeDark.toFloat()
         fogNear = (look.fogNear * (.55 + .45 * k)).toFloat(); fogFar = (look.fogFar * (.62 + .38 * k)).toFloat()
         // the developer's Racer fog slider: from the course's own clear air (0) down to the running modes' dense fog (1), evenly for the eye (by ratio, not by metres)
         val haze = Tuning.raceFog.coerceIn(0.0, 1.0)
@@ -2129,8 +2131,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (hypot(f.x - s.x, f.z - s.z) > 170) continue
             for (k in 0 until 7) { val u = (k - 3) / 3.0 * f.half * .8; bRace.add(f.x - f.dz * u, f.y + 1.0 + .4 * sin(t * 2 + k), f.z + f.dx * u, 6.0, 3.4, Palette.spray, .13, 1.0) }
         }
-        w.lava?.let { lavaAir(it.pools, 0.0, 0.0, 1500.0, engine.rig.dark, e.camera, t) }
-        // the orbs are drawn by drawFlowOrbsPass, their halos by buildOrbHalos; here the comet tail of light each leaves behind (orange while boosting)
+        w.lava?.let { lavaAir(it.pools, 0.0, 0.0, 1500.0, engine.eyeDark, e.camera, t) }
+        // the orbs are drawn by drawFlowOrbsPass, their halos by buildOrbHalos; here the comet tail of light each leaves behind (in the orb's own light shade while boosting)
         if (!e.ownOrbHidden) orbTail(s, s, Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1.0, 0, t)
         for (rv in s.rivals) if (hypot(rv.x - s.x, rv.z - s.z) < RIVAL_SEE) orbTail(s, rv, rivalColour(rv), if (rv.out) .3 else 1.0, rv.spec.slot, t)
     }
@@ -2186,7 +2188,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val d = f * reach
             val size = RIVAL_ORB_SIZE * (if (turbo) 1.5 else 1.15) * (1.0 - .65 * f)
             val flick = .85 + .15 * sin(t * 53 + c * 1.9 + slot)
-            bRace.add(x + bx * d, y + by * d, z + bz * d, size, size, if (turbo) Palette.raceTurbo else col, (.50 * (1.0 - f) + .04) * (if (b === s) .45 else .40) * flick * dim)
+            bRace.add(x + bx * d, y + by * d, z + bz * d, size, size, ownLight(col, boostLit(b)), (.50 * (1.0 - f) + .04) * (if (b === s) .45 else .40) * flick * dim)
         }
     }
 
@@ -2487,7 +2489,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Snow instead of pollen: flakes on a fixed lattice that wraps around the player; the position is a function of time (no state). */
     private fun buildSnow(s: Simulation, t: Double) {
         val lake = if (onCourse) RaceTrack.world.lake else null
-        val sheltered = onCourse && (engine.rig.dark > .3 || lake != null && engine.camera.ey < lake.level && hypot(engine.camera.ex - lake.x, engine.camera.ez - lake.z) < lake.radius + 26)   // (none falls in a cave or under the lake)
+        val sheltered = onCourse && (engine.eyeDark > .3 || lake != null && engine.camera.ey < lake.level && hypot(engine.camera.ex - lake.x, engine.camera.ez - lake.z) < lake.radius + 26)   // (none falls in a cave or under the lake)
         val box = 36.0; val tall = 15.0; val range = box * .5
         val gy = groundHeight(s.x, s.z)
         for (i in 0 until XMAS_FLAKES) {
@@ -2601,7 +2603,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun buildPollen(s: Simulation, e: GameEngine, t: Double) {
         val v = Visuals.Pollen
         val lake = if (onCourse) RaceTrack.world.lake else null
-        val sheltered = onCourse && (engine.rig.dark > .3 || lake != null && engine.camera.ey < lake.level && hypot(engine.camera.ex - lake.x, engine.camera.ez - lake.z) < lake.radius + 26)   // (none falls in a cave or under the lake)
+        val sheltered = onCourse && (engine.eyeDark > .3 || lake != null && engine.camera.ey < lake.level && hypot(engine.camera.ex - lake.x, engine.camera.ez - lake.z) < lake.radius + 26)   // (none falls in a cave or under the lake)
         val ember = surviveStage(s) == SurviveStage.RED
         val rangeSq = v.RANGE * v.RANGE
         for (si in 0 until e.spores.size) {
@@ -2643,10 +2645,23 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         glows[k + 6] = (ORB_R + RIVAL_ORB_LIFT + (if (o.air > 0.05) max(0.0, o.y - groundHeight(x, z)) else 0.0)).toFloat(); glows[k + 7] = (size * .5).toFloat()
         glows[k + 8] = c[0]; glows[k + 9] = c[1]; glows[k + 10] = c[2]; glows[k + 11] = a.toFloat()
     }
+    /** How far an orb is lit up by its boost, 0..1: it rises while the boost gathers, stays while it lasts, and goes out softly. */
+    private fun boostLit(b: PodBody) = if (b.race.turbo > 0) min(1.0, b.race.turbo / .35) else if (b.race.ignite > 0) b.race.flare else 0.0
+    /** An orb's own colour, [k] of the way to its light shade: every orb boosts in its own colour, none turns into another's (5.9.3; it was one orange for all). */
+    private fun ownLight(c: FloatArray, k: Double): FloatArray {
+        if (k <= .001) return c
+        val o = lightKept.getOrPut(c) { FloatArray(3) }; val top = max(c[0], max(c[1], c[2])); val up = (1.0 + (1.0 / max(top, .2f) - 1.0) * k).toFloat(); val w = (BOOST_PALE * k).toFloat()
+        for (i in 0..2) { val v = c[i] * up; o[i] = v + (max(top * up, 0f) - v) * w }
+        return o
+    }
+    private val BOOST_PALE = .15   // how pale the light shade is: this much of the way from the full colour to white
+    private val lightKept = java.util.IdentityHashMap<FloatArray, FloatArray>()
+    /** The light that rises as a boost is gathered and goes off: the same light shade, wider than the orb's own glow. */
+    private fun flare(b: PodBody, x: Double, y: Double, z: Double, size: Double, c: FloatArray) { val k = b.race.flare; if (k > .01) glow(b, x, y, z, size * (1.0 + .9 * k), keepHue(ownLight(c, 1.0)), .5 * k) }
     /** Whether the eye is in a pipe (then the lake stands outside its glass). */
     private fun eyeInPipe(cam: CameraPose): Boolean {
-        val w = RaceTrack.world; val sp = engine.sim.race.orb.spot; val l = w.route.lines[sp.line]
-        for (k in -10..4) { val i = l.wrap(sp.i + k); if (l.way[i] != com.woodlandweave.run.world.Way.PIPE) continue
+        val w = RaceTrack.world; val sp = engine.sim.race.orb.spot; val fly = engine.flyingAt; val l = w.route.lines[if (fly >= 0) 0 else sp.line]
+        for (k in -10..4) { val i = l.wrap((if (fly >= 0) fly else sp.i) + k); if (l.way[i] != com.woodlandweave.run.world.Way.PIPE) continue
             val r = com.woodlandweave.run.world.PIPE_R; val dx = cam.ex - l.x[i] - l.ux[i] * r; val dy = cam.ey - l.y[i] - l.uy[i] * r; val dz = cam.ez - l.z[i] - l.uz[i] * r
             val a = dx * l.tx[i] + dy * l.ty[i] + dz * l.tz[i]; if (abs(a) <= 2.0 && dx * dx + dy * dy + dz * dz - a * a < r * r) return true }
         return false
@@ -2671,9 +2686,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val fs = e.sim
         if (fs.mode.pod && !e.ownOrbHidden) {   // my own orb's halo: the same, a little stronger
             orbCentre(fs, e.myOrbColour + 101); val ox = oc[0]; val oy = oc[1]; val oz = oc[2]
-            val big = if (fs.race.turbo > 0) 1.35 else 1.0
+            val big = if (fs.race.turbo > 0) 1.35 else 1.0; val mine = Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)]
             val sz = v.SIZE * (RIVAL_ORB_SIZE / Visuals.OrbSphere.SIZE) * .75 * big
-            glow(fs, ox, oy, oz, sz, keepHue(if (fs.race.turbo > 0) Palette.raceTurbo else Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)]), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM))
+            glow(fs, ox, oy, oz, sz, keepHue(ownLight(mine, boostLit(fs))), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM))
+            flare(fs, ox, oy, oz, sz, mine)
             slideGlow(fs, ox, oy, oz, fs.heading, orbCatchSpread(fs))
         }
         if (fs.mode.pod) for (rv in fs.rivals) {   // the rivals' orbs glow like the Follow orb: a steady halo in their colour, swelling while boosting
@@ -2681,7 +2697,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             orbCentre(rv, rv.spec.slot * 77 + 5); val ox = oc[0]; val oy = oc[1]; val oz = oc[2]
             val big = if (rv.race.turbo > 0) 1.35 else 1.0
             val sz = v.SIZE * (RIVAL_ORB_SIZE / Visuals.OrbSphere.SIZE) * .75 * big
-            glow(rv, ox, oy, oz, sz, keepHue(if (rv.race.turbo > 0) Palette.raceTurbo else rivalColour(rv)), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (if (rv.out) .3 else 1.0))
+            glow(rv, ox, oy, oz, sz, keepHue(ownLight(rivalColour(rv), boostLit(rv))), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (if (rv.out) .3 else 1.0))
+            flare(rv, ox, oy, oz, sz, rivalColour(rv))
             slideGlow(rv, ox, oy, oz, rv.heading, podSlide(rv.caughtT))
         }
         if (followOrbShown(fs)) {

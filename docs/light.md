@@ -10,6 +10,10 @@ Until 5.1.0 there were two: the wood's (`Shaders.LIT_FS`) and the Racer's (`Cour
 | Fog by true distance, with its slow start; the shadow map that fades out at its border; the simple point lights; the pale shade | the Racer | cleaner and cheaper; the wood's fog went by depth, so it changed when the head turned |
 | Fog that takes the colour of what is behind it, and the panorama | new | see below |
 
+## Sun, moon and beams (5.9.3)
+They are two lights on one path, east - north - west (`SkyLights.SUN`, `MOON`); only the stronger one is on, and they change over at dawn and at dusk. The sun climbs to 34°, the moon to 28°. Both had 23° before: so flat that the arc looked like a straight line.
+The beams (`shaftTerm`) had become milk: lit air everywhere, most of it right before the eye. Now the canopy's holes decide more strongly between lit and dark (`shadowMarch`: 0.44 to 2.05), the first 7 m before the eye count less, and what adds up goes over softly to a limit (`SHAFT_KNEE`) instead of to white. The number of samples is the same.
+
 ## Fog and panorama
 The fog closes where it always did (about 43 m in the wood, trees are drawn to 46 m), and that is what makes the picture cheap. But a thing far off no longer fades into one flat colour: it fades into
 **what lies behind it in that direction** (`behind()` in `Light.AIR`): the sky, the sun's glow, and the silhouettes of the land in three distances (46-130, -420, -1600 m), each paler than the one before, each

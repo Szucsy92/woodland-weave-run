@@ -66,7 +66,8 @@ class SkyLight(
 object SkyLights {
     private const val OVERLAP = .015   // cycle units (about 20 minutes): the moon rises just before the sun has fully set
 
-    // Both lights: 4 degrees at rise / set, 23 degrees at the highest point, exactly in the middle of the arc (due NORTH, straight ahead).
-    val SUN = SkyLight(startCyc = .25, lenCyc = .5, minElDeg = 4.0, maxElDeg = 23.0, intensityLow = 1.75f, intensityHigh = 2.75f)
-    val MOON = SkyLight(startCyc = .75 - OVERLAP, lenCyc = .5 + 2 * OVERLAP, minElDeg = 4.0, maxElDeg = 23.0, intensityLow = 1.35f, intensityHigh = 1.55f)
+    // Both: 4 degrees at rise / set; at the highest point, in the middle of the arc (due NORTH, straight ahead), the sun stands at 34 degrees and the moon at 28.
+    // (Until 5.9.2 both at 23: over half the horizon that was so flat that they seemed to go along a straight line, and at noon the sun shone right into the eyes.)
+    val SUN = SkyLight(startCyc = .25, lenCyc = .5, minElDeg = 4.0, maxElDeg = 34.0, intensityLow = 1.75f, intensityHigh = 2.75f)
+    val MOON = SkyLight(startCyc = .75 - OVERLAP, lenCyc = .5 + 2 * OVERLAP, minElDeg = 4.0, maxElDeg = 28.0, intensityLow = 1.35f, intensityHigh = 1.55f)
 }

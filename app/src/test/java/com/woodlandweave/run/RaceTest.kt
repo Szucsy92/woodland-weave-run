@@ -101,9 +101,22 @@ class RaceTest {
         var last = r.energy; var t = 0.0; while (r.energy < 1.0 && t < 40) { go(1); t += 1.0 / 60; assertTrue(r.energy >= last); last = r.energy }
         assertTrue("full after $t s", t in 5.0..16.0)
         go(180); assertEquals("it waits", 1.0, r.energy, 0.0); assertTrue(r.turbo <= 0.0)
-        val v0 = r.speed; assertTrue(r.fire()); assertFalse("not twice", r.fire()); go(60)
+        val v0 = r.speed; assertTrue(r.fire()); assertFalse("not twice", r.fire())
+        go(12); assertTrue("first it gathers its light", r.turbo <= 0.0 && r.flare > .2); go(12); assertTrue("then it goes off", r.turbo > 0 && r.shotT >= 0); go(56)
         assertTrue("it drains: ${r.energy}", r.energy in 0.4..0.7); assertTrue("it pushes: $v0 -> ${r.speed}", r.speed > v0 + 3)
         go(100); assertTrue(r.turbo <= 0.0); assertTrue("empty, and filling again: ${r.energy}", r.energy < 0.1)
+    }
+
+    /** Against the course it is told, soon but not at a bounce; the right way it never is, on any course, loops and forks and all. */
+    @Test fun theWrongWayIsTold() {
+        val s = race(Difficulty.NORMAL); s.phase = Phase.RUNNING; s.race.countdown = 0.0; s.throttle = true
+        repeat(240) { stepSimulation(s, lineSteer(s, 0.0, 16.0, 2.4), 1.0 / 60); assertFalse(s.race.wrongWay) }
+        val o = s.race.orb; o.v.scale(-1.0); o.nose.scale(-1.0); s.heading += Math.PI
+        var t = 0.0; while (!s.race.wrongWay && t < 3) { stepSimulation(s, 0.0, 1.0 / 60); t += 1.0 / 60 }
+        assertTrue("told after $t s", t in 0.5..1.5)
+        o.v.scale(-1.0); o.nose.scale(-1.0); s.heading += Math.PI; repeat(60) { stepSimulation(s, lineSteer(s, 0.0, 16.0, 2.4), 1.0 / 60) }; assertFalse("he has turned round", s.race.wrongWay)
+        for (c in 0 until CourseCatalog.count) { val q = Simulation(); q.trackId = c; q.reset(Difficulty.NORMAL, GameMode.RACE, Phase.RUNNING); q.race.countdown = 0.0; q.throttle = true; var n = 0
+            while (!q.race.finished && n++ < 60 * 200) { stepSimulation(q, lineSteer(q, 0.0, 16.0, 2.4), 1.0 / 60); assertFalse("course $c at ${q.race.arc}", q.race.wrongWay) } }
     }
 
     @Test fun theOthersBoostToo() {

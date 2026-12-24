@@ -928,10 +928,12 @@ float shadowMarch(vec3 wp) {
   float gap = sunGap(wp, normalize(uMoonDir), 0.08);
   // Soft, feathered beam edges; a stronger luminous core inside canopy openings.
   float beamCore = smoothstep(0.16, 0.82, gap);
-  float foliage = mix(0.82, 1.52, beamCore);
+  // (5.9.3: 0.44, it was 0.82. Between the beams the air glowed half as bright as in them, so towards the sun they ran together into one milky veil; now one sees through between them)
+  float foliage = mix(0.44, 2.05, beamCore);
   return baseVis * foliage;
 }
 // Light shafts: march the view ray through height fog, asking the shadow map where the moon reaches.
+const float SHAFT_KNEE = 0.72;
 vec4 shaftTerm(vec2 uv, float d) {
   vec3 ro = uCamPos;
   vec3 rd = worldAt(uv, d) - ro;
@@ -950,7 +952,7 @@ vec4 shaftTerm(vec2 uv, float d) {
   float g = 0.64;   // tighter source lobe: clearer light origin, without turning shafts into hard cones
   float phase = (1.0 - g * g) / (12.566 * pow(max(1.0 + g * g - 2.0 * g * cosT, 0.12), 1.5));
   // The light is low and often off to the side: keep a floor under the forward lobe so the beams still glow when it is not dead ahead.
-  phase = phase * 0.72 + 0.075;
+  phase = phase * 0.72 + 0.115;   // (0.075 until 5.9.3: the sun stands higher now)
   // Loop-invariant tint, computed once instead of in every step.
   vec3 shaftLum = vec3(dot(uMoonCol, vec3(0.2126, 0.7152, 0.0722)));
   vec3 shaftTint = mix(shaftLum, uMoonCol, 1.4);
@@ -969,13 +971,16 @@ vec4 shaftTerm(vec2 uv, float d) {
     float vis = shadowMarch(p);
     // A small ambient term keeps the beam visible at soft shadow edges without flattening contrast.
     // Saturate the time-of-day tint without simply washing the atmosphere brighter.
-    vec3 inscatter = shaftTint * (phase * vis + 0.032) * dens * seg;
+    // (the first metres before the eye glow less: what hangs there lies over the whole picture and shows no beam)
+    vec3 inscatter = shaftTint * (phase * vis + 0.032) * dens * seg * (0.45 + 0.55 * smoothstep(0.0, 7.0, t));
     sc += inscatter * T;
     T *= exp(-dens * seg * 0.58);
   }
   // Lift the integrated scattering rather than hardening the shadow mask: beams read clearly,
   // while their edges and distance still dissolve naturally into the forest fog.
-  return vec4(sc * 1.82, T);
+  // The brighter it gets the less is added: a beam may glow, but looking into the sun never washes the wood out (5.9.3).
+  sc *= 1.82; float sl = dot(sc, vec3(0.2126, 0.7152, 0.0722));
+  return vec4(sc * (SHAFT_KNEE / (SHAFT_KNEE + sl)), T);
 }
 vec3 shafts(vec3 c, vec2 uv, float d) {
   vec4 s = shaftTerm(uv, d);

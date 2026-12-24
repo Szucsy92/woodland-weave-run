@@ -108,7 +108,7 @@ class CameraRig {
         hum1 += dt * (19 + 14 * k); hum2 += dt * (31 + 20 * k); if (hum1 > 6283.0) hum1 -= 2 * PI * 1000; if (hum2 > 6283.0) hum2 -= 2 * PI * 1000
         val hum = (sin(hum1) * 0.006 + sin(hum2) * 0.004) * (0.2 + k) * 0.6
         // the tremble: the engines push hardest while there is speed to gain
-        val pull = if (r.finished) 0.0 else if (r.turbo > 0) 1.0 else if (pedal) 0.30 + 0.45 * (1.0 - k).coerceIn(0.0, 1.0) + (push / 26.0).coerceIn(0.0, 0.25) else 0.0
+        val pull = if (r.finished) 0.0 else if (r.turbo > 0 || r.ignite > 0) 1.0 else if (pedal) 0.30 + 0.45 * (1.0 - k).coerceIn(0.0, 1.0) + (push / 26.0).coerceIn(0.0, 0.25) else 0.0
         val still = (sp / 8.0).coerceIn(0.0, 1.0) * (if (o.air > 0.1) 0.35 else 1.0)   // (in the air it is quiet)
         rumble += ((0.22 * min(k, 1.0) + pull) * still - rumble) * min(1.0, dt * (if (pull > rumble) 7.0 else 3.0))
         shakeY = (sin(hum1 * 2.35) * 0.6 + sin(hum2 * 1.83 + 1.3) * 0.4) * rumble * SHAKE
