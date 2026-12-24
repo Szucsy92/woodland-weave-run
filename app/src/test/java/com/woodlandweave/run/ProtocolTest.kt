@@ -1,7 +1,7 @@
 /*
  * Woodland Weave Run - ProtocolTest.kt
- * The multiplayer's language (net/Protocol.kt): links read back from any text, the rooms the same on both phones, every message there
- * and back, nothing malformed let through, a pod state in 48 bytes, and the clock offset from ping-pongs.
+ * The multiplayer's language (net/Protocol.kt): every message there and back, nothing malformed let through, an orb's whole state, and the clock offset
+ * from ping-pongs.
  */
 package com.woodlandweave.run
 
@@ -13,66 +13,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProtocolTest {
-    private val me = Profile(newCode(12), "Anna Ü", newCode())
-
-    @Test fun aFriendsLinkComesBackFromAnyText() {
-        val f = parseFriend(shareText(me))!!
-        assertEquals(me.code, f.code); assertEquals("Anna Ü", f.name)
-        assertEquals(me.code, parseFriend(friendLink(me))!!.code)
-        assertEquals(me.code, parseFriend("  ${me.code.uppercase()} ", "Bob")!!.code)
-        assertEquals("Bob", parseFriend(me.code, "Bob")!!.name)
-        assertNull(parseFriend("hello there"))
-        assertNull(parseFriend("abc"))
+    @Test fun codesAndNames() {
         assertTrue(validCode(newCode()) && validCode(newCode(12), 12))
-        assertEquals("Racer", cleanName("  \u0007 "))
-        assertEquals(20, cleanName("x".repeat(50)).length)
-    }
-
-    @Test fun theRoomsAreTheSameOnBothPhones() {
-        val a = newCode(); val b = newCode()
-        assertEquals(pairToken(a, b), pairToken(b, a))
-        assertTrue(inboxToken(a) != pairToken(a, b))
+        assertEquals("Racer", cleanName("  \u0007 ")); assertEquals(20, cleanName("x".repeat(50)).length)
     }
 
     @Test fun everyMessageThereAndBack() {
-        assertEquals(Friend(me.code, me.name), parseFriendRequest(friendRequest(me)))
-        val inv = Invite(newCode(), RaceRules(3, 1, 0), "Anna; =x", me.dev)
-        assertEquals(inv, parseInvite(encodeInvite(inv)))
-        val ans = Answer(inv.id, true, "Bob", newCode(12))
-        assertEquals(ans, parseAnswer(encodeAnswer(ans)))
-        val st = Start(inv.id, 1_766_000_000_000L, listOf(Entry(me.dev, "Anna, the: fast", 0), Entry(ans.dev, "Bob", 1)), inv.rules)
+        val st = Start(newCode(), 1_766_000_000_000L, listOf(Entry(newCode(12), "Anna, the: fast", 0), Entry(newCode(12), "Bob", 1)), RaceRules(3, 1, 1, 4))
         assertEquals(st, parseStart(encodeStart(st)))
         assertEquals(123L, parsePing(encodePing(123)))
         assertEquals(1L to 2L, parsePong(encodePong(1, 2)))
     }
 
     @Test fun nothingMalformedGetsThrough() {
-        assertNull(parseInvite("id=x;laps=3"))
-        assertNull(parseInvite(encodeKv(mapOf("id" to newCode(), "laps" to "99", "diff" to "1", "course" to "0", "name" to "a", "dev" to newCode(12)))))
-        assertNull(parseFriendRequest("code=short;name=x"))
         assertNull(decodeKv("no-equals"))
-        assertNull(decodeKv("a=b;" + "x".repeat(3000)))
+        assertNull(decodeKv("a=b;" + "x".repeat(KV_MAX)))
         // a start with two pods on one slot, or none at all
         assertNull(parseStart(encodeStart(Start(newCode(), 1, listOf(Entry(newCode(12), "a", 0), Entry(newCode(12), "b", 0)), RaceRules(3, 1, 0)))))
         assertNull(parseStart(encodeKv(mapOf("id" to newCode(), "go" to "1", "laps" to "3", "diff" to "1", "course" to "0", "grid" to "bad"))))
     }
 
-    @Test fun aPodStateIn48Bytes() {
-        val p = PodSample(61.234, -120.5, 88.25, 2.5, 33.0, -4.5, 2, 1234, true, true, 61.2, 7.25)
-        val b = encodeState(p, 77)
-        assertEquals(STATE_BYTES, b.size)
-        val (q, seq) = decodeState(b)!!
-        assertEquals(77, seq)
-        assertEquals(p.t, q.t, 0.001); assertEquals(p.x, q.x, 0.001); assertEquals(p.z, q.z, 0.001); assertEquals(p.heading, q.heading, 1e-6)
-        assertEquals(p.vx, q.vx, 1e-5); assertEquals(p.lap, q.lap); assertEquals(p.index, q.index); assertTrue(q.crossed && q.turbo)
-        assertEquals(61.2, q.finishTime, 0.001); assertEquals(7.25, q.y, 1e-6)
-        // racing: no finish time
-        assertEquals(-1.0, decodeState(encodeState(p.copy(finishTime = -1.0), 1))!!.first.finishTime, 0.0)
-        // junk
-        assertNull(decodeState(ByteArray(10)))
-        val bad = b.copyOf(); bad[0] = 9; assertNull(decodeState(bad))
-        val nan = encodeState(p.copy(x = Double.NaN), 1); assertNull(decodeState(nan))
-        val far = encodeState(p.copy(x = 1e7), 1); assertNull(decodeState(far))
+    @Test fun anOrbsWholeStateThereAndBack() {
+        val p = PodSample(61.234, -120.5, 88.25, 2.5, 33.0, -4.5, 2, 1234, true, true, 61.2, 407.25, -12.5, .6, .0, .8, -.8, .0, .6, 1.25, 1.8, 0.0, .6, .2, .75, 1, 321, -7.5, true, 5)
+        val b = encodeState(p, 77); assertEquals(STATE_BYTES, b.size)
+        val (q, seq) = decodeState(b)!!; assertEquals(77, seq)
+        assertEquals(p.t, q.t, .001); assertEquals(p.x, q.x, .001); assertEquals(p.y, q.y, .001); assertEquals(p.z, q.z, .001); assertEquals(p.heading, q.heading, 1e-3)
+        assertEquals(p.vx, q.vx, .01); assertEquals(p.vy, q.vy, .01); assertEquals(p.vz, q.vz, .01); assertEquals(p.nx, q.nx, 1e-3); assertEquals(p.uz, q.uz, 1e-3); assertEquals(p.ux, q.ux, 1e-3)
+        assertEquals(p.lap, q.lap); assertEquals(p.index, q.index); assertEquals(p.line, q.line); assertEquals(p.spot, q.spot); assertEquals(p.side, q.side, .01); assertTrue(q.crossed && q.turbo && q.held); assertEquals(5, q.resets)
+        assertEquals(p.air, q.air, .001); assertEquals(p.turboLeft, q.turboLeft, .001); assertEquals(p.shotT, q.shotT, .001); assertEquals(p.caughtT, q.caughtT, .001); assertEquals(p.energy, q.energy, .01); assertEquals(61.2, q.finishTime, .001)
+        assertEquals(-1.0, decodeState(encodeState(p.copy(finishTime = -1.0, shotT = -1.0), 1))!!.first.finishTime, 0.0)
+        assertNull(decodeState(ByteArray(10))); val bad = b.copyOf(); bad[0] = 9; assertNull(decodeState(bad))
+        assertNull(decodeState(encodeState(p.copy(x = Double.NaN), 1))); assertNull(decodeState(encodeState(p.copy(x = 1e7), 1)))
+        assertEquals(12L to 34L, readPong(fastPong(fastPing(12), 34)!!)); assertNull(readPong(b)); assertNull(fastPong(b, 1))
     }
 
     @Test fun theClockOffsetFromPingPongs() {

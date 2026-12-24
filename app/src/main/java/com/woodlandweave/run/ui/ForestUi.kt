@@ -96,10 +96,8 @@ import com.woodlandweave.run.input.TOUCH_FULL_DRAG_DP
 import com.woodlandweave.run.input.TouchFinger
 import com.woodlandweave.run.input.doubleTap
 import com.woodlandweave.run.input.TouchHold
-import com.woodlandweave.run.net.FriendUi
 import com.woodlandweave.run.net.NetUi
 import com.woodlandweave.run.net.RaceNet
-import com.woodlandweave.run.net.RaceRules
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import com.woodlandweave.run.sim.*
@@ -114,13 +112,13 @@ import kotlin.math.hypot
 
 // The forest palette and glass look from styles.css.
 // oklch(0.94 .004 290), oklch(0.77 .015 290), oklch(0.36 .009 290 / .3), oklch(0.87 .01 290 / .2)
-private val TextC = Color(0xFFEBEBEE)
-private val Muted = Color(0xFFB4B3BD)
+internal val TextC = Color(0xFFEBEBEE)
+internal val Muted = Color(0xFFB4B3BD)
 private val RiddleName = Color(0xD9D2CDA6)   // (85 % opaque, the body is 80 %) the riddle name: Muted's lightness, a dull yellow (hue 54, saturation ~25 %), a touch brighter so the bold reads
 private val GlassC = Color(0x4D3D3C42)   // only used when no GL backdrop is available
-private val Edge = Color(0x33D4D3DA)
-private val Lit = Color(0x1AFFFFFF)
-private val ChipEdge = Color(0x66FFFFFF)   // the frame of a chosen value
+internal val Edge = Color(0x33D4D3DA)
+internal val Lit = Color(0x1AFFFFFF)
+internal val ChipEdge = Color(0x66FFFFFF)   // the frame of a chosen value
 
 /** The effect pass blurs the picture behind the glass panels; panels report where they are through this. */
 private val LocalGlass = staticCompositionLocalOf<GlassState?> { null }
@@ -148,6 +146,8 @@ class Actions(
     val saveRunLog: () -> Unit,
     val clearRunLog: () -> Unit,
     val finish: () -> Unit,
+    /** Asks for a photo to be the player's picture. */
+    val pickPicture: () -> Unit,
     /** Opens the element viewer (developer settings, bottom tab). */
     val openGallery: () -> Unit,
 )
@@ -158,23 +158,32 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
     val density = LocalDensity.current.density
     var settingsOpen by remember { mutableStateOf(false) }
     var multiOpen by remember { mutableStateOf(false) }
+    var timesOpen by remember { mutableStateOf(false) }; var sendRun by remember { mutableStateOf<Long?>(null) }   // the time trials' log, and the run in it that is to be sent
+    var pickOpen by remember { mutableStateOf(false) }   // my turn: the courses to choose from
     val net = engine.net
     val netUi by (net?.ui ?: NoNet).collectAsState()
     var fxDrag by remember { mutableStateOf<FxDrag?>(null) }
     val settingsNow by rememberUpdatedState(settingsOpen)
     val uiNow by rememberUpdatedState(ui)
+    val coveredNow by rememberUpdatedState(multiOpen || timesOpen || pickOpen || netUi.play != null)   // (a tap beside these does not start a race)
     val s = ui.settings
     val running = ui.phase == Phase.AWAKENING || ui.phase == Phase.RUNNING
     val menu = ui.phase == Phase.MENU || ui.phase == Phase.FALLEN
     val paused = ui.pause == PauseState.PAUSED
+    val room = netUi.play; val film = ui.replay?.full == true && menu
+    LaunchedEffect(room?.myTurn, room?.round, room?.inRace) { if (room?.myTurn != true || room.inRace) pickOpen = false }
+    LaunchedEffect(film, running) { if (film || running) { timesOpen = false; multiOpen = false } }
     val inGallery = ui.gallery != null   // the element viewer: just the picture and its buttons
 
     BackHandler {
         when {
             ui.gallery != null -> engine.galleryOpen(null)
             settingsOpen -> settingsOpen = false
+            film -> engine.stopWatching()
+            pickOpen -> pickOpen = false
+            timesOpen -> if (sendRun != null) sendRun = null else timesOpen = false
             multiOpen -> multiOpen = false
-            running && ui.race?.net == true -> engine.exitToMenu()
+            room != null -> engine.exitToMenu()
             running && ui.pause == PauseState.NONE -> engine.pause()
             paused -> engine.resume()
             else -> actions.finish()
@@ -246,7 +255,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                         engine.touchHold = null
                         engine.throttle = false; engine.brake = false
                         engine.touch = 0.0
-                        if (look && inStartZone && !slop && upAt - downAt <= 450L && !moved && uiNow.phase.let { it == Phase.MENU || it == Phase.FALLEN } && uiNow.pause == PauseState.NONE && !settingsNow) engine.start()
+                        if (look && inStartZone && !slop && upAt - downAt <= 450L && !moved && uiNow.phase.let { it == Phase.MENU || it == Phase.FALLEN } && uiNow.pause == PauseState.NONE && !settingsNow && uiNow.replay?.full != true && !coveredNow) engine.start()
                     }
                 },
         ) {
@@ -258,20 +267,22 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             // (the settings panel reaches up to where the HUD is: with it open the HUD is not shown, so the two never overlap)
             if (!inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING)) { val r = ui.race; if (r != null) RaceHudView(r) else Hud(ui) }
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW && ui.race == null) OrbCompass(engine)
-            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
+            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true && room == null) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
             // (a race with friends: no pause; the back button leaves it)
-            if (!inGallery && running && ui.race?.net == true) LeaveButton(onClick = engine::exitToMenu, race = ui.race)
-            val panel = when { inGallery -> null; settingsOpen -> PanelKind.SETTINGS; menu && multiOpen && net != null -> PanelKind.MULTI; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
+            if (!inGallery && running && (ui.race?.net == true || room != null)) LeaveButton(onClick = engine::exitToMenu, race = ui.race)
+            val panel = when { inGallery || film -> null; settingsOpen -> PanelKind.SETTINGS; pickOpen && room != null -> PanelKind.PICK; menu && multiOpen && net != null -> PanelKind.MULTI; menu && timesOpen -> PanelKind.TIMES; menu && room != null -> PanelKind.ROOM; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
             PanelHost(
                 panel, ui, actions, updates, fxDrag, { fxDrag = it },
-                onSettings = { settingsOpen = true }, onCloseSettings = { settingsOpen = false; multiOpen = false },
+                onSettings = { settingsOpen = true }, onCloseSettings = { settingsOpen = false; multiOpen = false; pickOpen = false; if (sendRun != null) sendRun = null else timesOpen = false },
                 net = net, netUi = netUi, onMulti = { multiOpen = true }, onCourse = engine::showCourse,
+                engine = engine, sendRun = sendRun, onTimes = { run -> sendRun = run; timesOpen = true }, onPick = { pickOpen = true },
                 onResume = engine::resume, onExit = { settingsOpen = false; engine.exitToMenu() },
             )
             // The riddle in the bottom left corner: only while the menu is what the player sees (not in the settings, not in the gallery, and not beside the Racer's wide panel).
             MenuRiddle(show = menu && !settingsOpen && !inGallery && !s.mode.pod && ui.race == null, starting = ui.phase == Phase.AWAKENING)
-            // an invite from a friend, and the moment a race with friends starts: over everything but a running race
-            if (net != null && !inGallery && !running) { InviteCard(netUi, net); StartsIn(netUi) }
+            // in a room's game: who is there, whose turn it is, when it starts; a race seen again: its own few buttons
+            if (net != null && room != null && !inGallery && !settingsOpen && running && ui.race?.ride == true && !pickOpen) RoomStrip(room, net, onPick = { pickOpen = true })
+            if (film) ui.replay?.let { ReplayOverlay(it, engine) }
             FxReadout(fxDrag)
             ui.gallery?.let { GalleryOverlay(engine, it) { engine.galleryOpen(null) } }
         }
@@ -346,7 +357,10 @@ private fun FxReadout(drag: FxDrag?) {
 /** What the player is dragging in the graphics fine-tuning right now. */
 private data class FxDrag(val label: String, val value: Float)
 
-private enum class PanelKind { MENU, PAUSE, SETTINGS, MULTI }
+private enum class PanelKind { MENU, PAUSE, SETTINGS, MULTI, TIMES, PICK, ROOM }
+
+/** A tap beside these closes them. */
+private val Closable = setOf(PanelKind.SETTINGS, PanelKind.MULTI, PanelKind.TIMES, PanelKind.PICK)
 
 /** (no multiplayer: an empty state to show) */
 private val NoNet = kotlinx.coroutines.flow.MutableStateFlow(NetUi())
@@ -360,6 +374,7 @@ private fun PanelHost(
     kind: PanelKind?, ui: UiState, a: Actions, updates: UpdateController, fxDrag: FxDrag?, onFxDrag: (FxDrag?) -> Unit,
     onSettings: () -> Unit, onCloseSettings: () -> Unit, onResume: () -> Unit, onExit: () -> Unit,
     net: RaceNet?, netUi: NetUi, onMulti: () -> Unit, onCourse: (Int) -> Unit,
+    engine: GameEngine, sendRun: Long?, onTimes: (Long?) -> Unit, onPick: () -> Unit,
 ) {
     val ease = CubicBezierEasing(.25f, .1f, .25f, 1f)
     val arrive = remember { Animatable(0f) }
@@ -374,13 +389,13 @@ private fun PanelHost(
     val dim by animateFloatAsState(if (fxDrag != null && kind == PanelKind.SETTINGS) .07f else 1f, tween(if (fxDrag != null) 140 else 380, easing = FastOutSlowInEasing), label = "dim")
     Box(
         Modifier.fillMaxSize().safeDrawingPadding().padding(18.dp)
-            .then(if (kind == PanelKind.SETTINGS || kind == PanelKind.MULTI) Modifier.clickable(indication = null, interactionSource = noRipple, onClick = onCloseSettings) else Modifier),
+            .then(if (kind in Closable) Modifier.clickable(indication = null, interactionSource = noRipple, onClick = onCloseSettings) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Glass(
             arrive.value * dim,
             // Taps inside the settings must not reach the "tap outside to close" layer.
-            if (target == PanelKind.SETTINGS || target == PanelKind.MULTI) Modifier.clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {} else Modifier,
+            if (target in Closable) Modifier.clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {} else Modifier,
         ) {
             AnimatedContent(
                 targetState = target,
@@ -393,8 +408,11 @@ private fun PanelHost(
                 val blurRadius by transition.animateDp(label = "blur", transitionSpec = { tween(320) }) { if (it == EnterExitState.Visible) 0.dp else 14.dp }
                 Box(Modifier.blur(blurRadius, BlurredEdgeTreatment.Unbounded)) {
                     when (k) {
-                        PanelKind.MENU -> MenuContent(ui, a, updates, onSettings, onMulti = if (net != null) onMulti else null, onCourse = onCourse)
-                        PanelKind.MULTI -> if (net != null) MultiContent(netUi, net, ui.settings.difficulty, ui.settings.mode == GameMode.RIDE, onCloseSettings)
+                        PanelKind.MENU -> MenuContent(ui, a, updates, onSettings, onMulti = if (net != null) onMulti else null, onCourse = onCourse, engine = engine, onTimes = onTimes, dares = netUi.dares.count { it.bestMs == 0 && it.here })
+                        PanelKind.MULTI -> if (net != null) MultiContent(netUi, net, engine, a.pickPicture, onCloseSettings)
+                        PanelKind.TIMES -> TimesContent(engine, netUi, net, sendRun, onTimes, onCloseSettings)
+                        PanelKind.PICK -> if (net != null) PickContent(net, ui.settings.difficulty, onCourse, onCloseSettings)
+                        PanelKind.ROOM -> RoomResult(ui, netUi, net, engine, onPick)
                         PanelKind.PAUSE -> PauseContent(onResume, onSettings, onExit)
                         PanelKind.SETTINGS -> SettingsContent(ui, a, onCloseSettings, onFxDrag)
                     }
@@ -405,7 +423,7 @@ private fun PanelHost(
 }
 
 @Composable
-private fun Title(text: String) {
+internal fun Title(text: String) {
     val density = LocalDensity.current.density
     // .forest-title::before / ::after: a purple and a green copy that flicker sideways for a moment every 3.4 s.
     val clock = rememberInfiniteTransition(label = "glitch").animateFloat(
@@ -434,7 +452,7 @@ private fun Title(text: String) {
 }
 
 @Composable
-private fun IconBtn(label: String, onClick: () -> Unit) {
+internal fun IconBtn(label: String, onClick: () -> Unit) {
     Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Text(label, color = Muted, fontSize = 16.sp)
     }
@@ -731,9 +749,9 @@ private fun DrawScope.frameGlow(c: Color, d: Float) {
 }
 
 @Composable
-private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit, onMulti: (() -> Unit)?, onCourse: (Int) -> Unit) {
+private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit, onMulti: (() -> Unit)?, onCourse: (Int) -> Unit, engine: GameEngine, onTimes: (Long?) -> Unit, dares: Int) {
     val s = ui.settings
-    if (s.mode.pod) { RacerContent(ui, a, updates, onSettings, onMulti, onCourse); return }   // the Racer tab: Weave Racer's own menu
+    if (s.mode.pod) { RacerContent(ui, a, updates, onSettings, onMulti, onCourse, engine, onTimes, dares); return }   // the Racer tab: Weave Racer's own menu
     // As wide as it was for four: the fifth tab still has 67 dp, and the riddle and the tap zone beside the panel keep their room.
     Column(Modifier.widthIn(max = 344.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -789,7 +807,7 @@ private fun ModeTabs(mode: GameMode, onPick: (GameMode) -> Unit) = Seg(
 
 /** The Racer tab: the whole menu of Weave Racer (the results, the difficulty, the multiplayer, the course cards), under the same tabs. */
 @Composable
-private fun RacerContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit, onMulti: (() -> Unit)?, onCourse: (Int) -> Unit) {
+private fun RacerContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit, onMulti: (() -> Unit)?, onCourse: (Int) -> Unit, engine: GameEngine, onTimes: (Long?) -> Unit, dares: Int) {
     val s = ui.settings
     // two columns, so it all fits the landscape screen with no scrolling
     Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -814,7 +832,9 @@ private fun RacerContent(ui: UiState, a: Actions, updates: UpdateController, onS
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 val rh = ui.race
                 // after a race: where everyone came in; else the last race, the record and the fastest lap
-                if (rh != null && rh.finished && rh.board.size > 1) ResultBoard(rh.board)
+                val trial = rh?.result
+                if (trial != null) TrialResult(trial, onSend = { onTimes(trial.at) })
+                else if (rh != null && rh.finished && rh.board.size > 1) ResultBoard(rh.board)
                 else if (rh != null) {
                     val last = if (rh.finished) rh.finishTime else if (s.raceLastMs > 0) s.raceLastMs / 1000.0 else -1.0
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -826,11 +846,14 @@ private fun RacerContent(ui: UiState, a: Actions, updates: UpdateController, onS
                 UpdateBanner(updates)
                 Spacer(Modifier.height(8.dp))
                 Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 1f)
-                Text(
-                    "Swipe to choose a course. Three computer orbs race against you. Tap anywhere else to start.",
-                    color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
-                )
-                if (onMulti != null) Pill("Multiplayer  ›", on = true, onClick = onMulti)
+                if (rh != null && rh.scenes > 0) FilmRow(rh, engine)
+                if (rh?.result != null) Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Once more", on = true) { engine.start() }; Pill("Race the orbs", on = false) { engine.endTrial(); engine.start() } }
+                if (rh == null || rh.scenes == 0) Text("Swipe to choose a course, tap anywhere else to race three computer orbs.", color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (rh?.result == null) Pill("Time trial", on = true) { engine.startTrial() }
+                    Pill("My times", on = false) { onTimes(null) }
+                    if (onMulti != null) Pill(if (dares > 0) "Multiplayer  •$dares" else "Multiplayer  ›", on = true, onClick = onMulti)
+                }
             }
             CourseCarousel(Modifier.weight(1.15f), onCourse)   // the courses as cards: the one on show is raced
         }
@@ -839,7 +862,7 @@ private fun RacerContent(ui: UiState, a: Actions, updates: UpdateController, onS
 
 /** The result of a race: the places, the names, the times (or "racing…" / "out"). */
 @Composable
-private fun ResultBoard(board: List<Standing>) {
+internal fun ResultBoard(board: List<Standing>) {
     Column(Modifier.fillMaxWidth()) {
         for (b in board) Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${b.place}.", color = Muted, fontSize = 13.sp, modifier = Modifier.width(26.dp))
@@ -853,7 +876,7 @@ private fun ResultBoard(board: List<Standing>) {
 }
 
 /** An orb's colour on screen (0 until 5: ui.OrbChoice). */
-private fun podColour(k: Int): Color = Color(0xFF000000.toInt() or OrbChoice.rgb(k.mod(OrbChoice.COUNT)))
+internal fun podColour(k: Int): Color = Color(0xFF000000.toInt() or OrbChoice.rgb(k.mod(OrbChoice.COUNT)))
 
 /** The five colours an orb can have, as round swatches: the chosen one has a bright ring. */
 @Composable
@@ -872,126 +895,13 @@ private fun OrbPicker(selected: Int, onPick: (Int) -> Unit) {
 
 /** A one-line text field in the card's style. */
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+internal fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(8.dp)
     Box(modifier.heightIn(min = 34.dp).clip(shape).background(Color(0x14FFFFFF)).border(1.dp, Edge, shape).padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.CenterStart) {
         if (value.isEmpty()) Text(hint, color = Muted.copy(alpha = .6f), fontSize = 12.sp, maxLines = 1)
         BasicTextField(value, onChange, singleLine = true, textStyle = TextStyle(color = TextC, fontSize = 12.sp), cursorBrush = SolidColor(TextC),
             modifier = Modifier.fillMaxWidth())
-    }
-}
-
-/**
- * The multiplayer: your name, your link to share, adding a friend (paste their link or message), your friends (a green dot: online
- * now), and an invite to the ones you tick, with the difficulty of the menu. While you host: who said yes or no, and Start / Cancel;
- * having said yes: waiting for the host's start.
- */
-@Composable
-private fun MultiContent(n: NetUi, net: RaceNet, difficulty: Difficulty, ride: Boolean, onClose: () -> Unit) {
-    val context = LocalContext.current
-    var name by remember { mutableStateOf(n.name) }
-    var paste by remember { mutableStateOf("") }
-    var picked by remember { mutableStateOf(setOf<String>()) }
-    var hint by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.widthIn(max = 344.dp).fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Title("multiplayer") }
-            IconBtn("✕", onClose)
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Field(name, { name = it.take(20); net.setName(it) }, "Your name", Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            Pill("Share my link", on = false) {
-                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(android.content.Intent.EXTRA_TEXT, net.shareMessage())
-                context.startActivity(android.content.Intent.createChooser(send, "Send your Racer link"))
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Field(paste, { paste = it }, "Paste a friend's link or message", Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            Pill("Add", on = false, enabled = paste.isNotBlank()) {
-                hint = if (net.addFriend(paste)) null else "There is no Weave Racer link or code in that"
-                if (hint == null) paste = ""
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        if (n.friends.isEmpty()) Text("No friends yet: send them your link, or add theirs.", color = Muted, fontSize = 11.sp)
-        Column(Modifier.heightIn(max = 150.dp).verticalScroll(rememberScrollState())) {
-            for (f in n.friends) FriendRow(f, f.code in picked, { picked = if (f.code in picked) picked - f.code else picked + f.code }) {
-                net.removeFriend(f.code); picked = picked - f.code
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        val host = n.hosting
-        when {
-            host != null -> {
-                Text("Invited: ${host.invited.joinToString()}", color = Muted, fontSize = 11.sp)
-                Text("Yes: ${host.accepted.joinToString().ifEmpty { "—" }}   No: ${host.declined.joinToString().ifEmpty { "—" }}", color = TextC, fontSize = 12.sp)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Start now", on = true, enabled = host.canStart) { net.startRace() }
-                    Pill("Cancel", on = false) { net.cancel() }
-                }
-            }
-            n.waiting != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(n.waiting, color = TextC, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Pill("Cancel", on = false) { net.cancel() }
-            }
-            else -> Pill("${if (ride) "Ride together" else "Challenge"}${if (picked.isNotEmpty()) " (${picked.size})" else ""}  ·  ${difficulty.name.lowercase().replaceFirstChar { it.uppercase() }}", on = true, enabled = picked.isNotEmpty()) {
-                val track = CourseCatalog.norm(CoursePick.index)   // (the course on the card)
-                net.challenge(n.friends.filter { it.code in picked }.map { it.code }, RaceRules(CourseCatalog.specs[track].laps, difficulty.ordinal, if (ride) 0 else 1, track))
-            }
-        }
-        (hint ?: n.message)?.let { Text(it, color = Color(0xFFEAFF40), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }
-    }
-}
-
-/** One friend: online dot, name, ticked for the next invite, and a small cross to remove them. */
-@Composable
-private fun FriendRow(f: FriendUi, picked: Boolean, onPick: () -> Unit, onRemove: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (picked) Lit else Color.Transparent).clickable(onClick = onPick)
-        .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(if (f.online) Color(0xFF7DFF6A) else Color(0x55FFFFFF)))
-        Text(f.name, color = TextC, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1)
-        Text(if (picked) "✓" else "", color = TextC, fontSize = 13.sp, modifier = Modifier.width(20.dp))
-        Text("✕", color = Muted, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onRemove).padding(6.dp))
-    }
-}
-
-/** A friend's invite: who, and the race; Accept / Decline. */
-@Composable
-private fun InviteCard(n: NetUi, net: RaceNet) {
-    val v = n.incoming ?: return
-    val shape = RoundedCornerShape(10.dp)
-    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 344.dp).clip(shape).background(Color(0xE60E1420)).border(1.dp, ChipEdge, shape).padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            val diff = listOf("Easy", "Normal", "Hard").getOrElse(v.rules.difficulty) { "" }
-            Text(if (v.rules.course == 0) "${v.fromName} wants to ride with you" else "${v.fromName} challenges you", color = TextC, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(if (v.rules.course == 0) "a free ride together · $diff" else CourseCatalog.specs[CourseCatalog.norm(v.rules.track)].let { c -> "${c.name} · ${if (c.laps > 1) "${c.laps} laps" else "one long run"} · $diff" }, color = Muted, fontSize = 12.sp)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Pill("Accept", on = true) { net.answer(true) }
-                Pill("Decline", on = false) { net.answer(false) }
-            }
-        }
-    }
-}
-
-/** The race with friends is set: the seconds to its start, big in the middle. */
-@Composable
-private fun StartsIn(n: NetUi) {
-    val at = n.startsInMs ?: return
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(at) { while (true) { now = System.currentTimeMillis(); delay(100) } }
-    val left = ((at - now) / 1000.0).coerceAtLeast(0.0)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("Race with friends starts in ${kotlin.math.ceil(left).toInt()}", color = TextC, fontSize = 22.sp, fontWeight = FontWeight.Light,
-            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xB30E0E14)).padding(horizontal = 18.dp, vertical = 10.dp))
     }
 }
 
@@ -1205,10 +1115,12 @@ private fun RaceHudView(r: RaceHud) {
         val centre = when {
             r.finished -> "FINISH  ${raceClock(r.finishTime)}"
             r.countdown > 0 -> "${r.countdown}"
+            r.grid -> "READY"
+            r.ride -> null
             r.time in 0.0..0.8 -> "GO!"
             else -> null
         }
-        if (centre != null) Text(centre, color = if (r.finished) Color(0xFFEAFF40) else TextC, fontSize = if (r.finished) 30.sp else 64.sp, fontWeight = FontWeight.Light,
+        if (centre != null) Text(centre, color = if (r.finished) Color(0xFFEAFF40) else TextC, fontSize = if (r.finished || r.grid) 30.sp else 64.sp, fontWeight = FontWeight.Light,
             modifier = Modifier.align(Alignment.Center), style = big)
         if (r.wrongWay && centre == null) WrongWay(Modifier.align(Alignment.Center).padding(bottom = 96.dp), shadow)
         // 1.8.0: the name of the course, under the countdown and the GO
@@ -1547,7 +1459,7 @@ private fun SettingRow(label: String, hint: String? = null, control: @Composable
 }
 
 @Composable
-private fun <T> Seg(items: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit, fill: Boolean = false, widthFraction: Float = 1f) {
+internal fun <T> Seg(items: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit, fill: Boolean = false, widthFraction: Float = 1f) {
     // No frame or dividers round the row: only the chosen value is marked, with its own rounded, framed chip.
     val track = RoundedCornerShape(11.dp)
     val chip = RoundedCornerShape(8.dp)
@@ -1565,7 +1477,7 @@ private fun <T> Seg(items: List<Pair<T, String>>, selected: T, onPick: (T) -> Un
 }
 
 @Composable
-private fun Pill(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun Pill(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
     Box(
         Modifier.widthIn(min = 52.dp).heightIn(min = 34.dp).alpha(if (enabled) 1f else .5f).clip(shape)

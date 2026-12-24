@@ -64,6 +64,8 @@ object Footing {
     private const val CHUNKS = 6
     /** The next patch is begun when he is this far from the middle of the one he is on, and has to be there at the second distance. */
     private const val BEGIN = 34.0; private const val NEED = 84.0
+    /** The next one is made round a place so far (m) before him, the way he goes: it lasts longer, and nothing is made that he only leaves behind. Only when he is this far out is it waited for (its edge would come into sight). */
+    private const val LEAD = 38.0; private const val LAST = 118.0
     private val baker by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "wilds").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } } }
     private var coming: Future<WildPatch>? = null
 
@@ -98,24 +100,25 @@ object Footing {
     fun low() { top = false; at = null; lastY = Double.NaN }
 
     /** In the wilds round (x, z). */
-    fun forest(x: Double, z: Double) {
+    fun forest(x: Double, z: Double, wayX: Double = 0.0, wayZ: Double = 0.0) {
         val p = patch; if (ordered.isNotEmpty()) for (o in ordered) if (max(abs(x - o.first), abs(z - o.second)) < 12 && (p == null || max(abs(x - p.x), abs(z - p.z)) > NEED)) {
             ordered.remove(o); coming = null; put(o.third.get()); return
         }
-        forestNear(x, z)
+        forestNear(x, z, wayX, wayZ)
     }
-    private fun forestNear(x: Double, z: Double) {
+    private fun forestNear(x: Double, z: Double, wayX: Double, wayZ: Double) {
         val p = patch; val d = if (p == null) 1e9 else max(abs(x - p.x), abs(z - p.z))
-        if (d < BEGIN) return
+        // (made ahead of him, he comes to its middle first: only when he is past that, and going on, is the next one begun)
+        if (d < BEGIN || p != null && d < NEED && coming == null && arriving == null && (x - p.x) * wayX + (z - p.z) * wayZ < 0) return
         if (d > NEED) for (q in arrayOf(before, next, home)) if (q != null && max(abs(x - q.x), abs(z - q.z)) < BEGIN) { put(q); return }
         val c = coming
-        if (c != null && (c.isDone || d > NEED)) {
+        if (c != null && (c.isDone || d > LAST)) {
             coming = null; val n = c.get()
-            if (max(abs(x - n.x), abs(z - n.z)) < NEED) { if (d > NEED) put(n) else { arriving = n; waited = 0 }; return }
+            if (max(abs(x - n.x), abs(z - n.z)) < NEED) { if (d > LAST) put(n) else { arriving = n; waited = 0 }; return }
         }
-        arriving?.let { n -> if (max(abs(x - n.x), abs(z - n.z)) > NEED) { arriving = null; onGpu = false } else { if (onGpu || ++waited > WAIT || d > NEED) put(n); return } }
-        if (d > NEED) { put(bake(x, z)); return }
-        if (coming == null) coming = baker.submit(Callable { bake(x, z) })
+        arriving?.let { n -> if (max(abs(x - n.x), abs(z - n.z)) > NEED) { arriving = null; onGpu = false } else { if (onGpu || ++waited > WAIT || d > LAST) put(n); return } }
+        if (d > LAST) { put(bake(x, z)); return }
+        if (coming == null) { val qx = x + wayX * LEAD; val qz = z + wayZ * LEAD; coming = baker.submit(Callable { bake(qx, qz) }) }
     }
     private fun put(p: WildPatch) { patch = p; terrain = p.terrain; arriving = null; onGpu = false }
 
@@ -350,19 +353,20 @@ object Footing {
     class Stand(val round: List<Tree>, val over: List<Tree>)
     /** Sorts [all] trees by the caves: none stands in a mouth, those over a cave stand on its hill, and in the cave itself every third is a pillar of stone (its id begins with 'p'). */
     fun stand(all: List<Tree>): Stand {
-        val p = patch; val trees = all.filter { !it.sunk() && (p == null || !p.hot || Volcano.open(it.x, it.z) && !it.bare()) }   // (none in deep water, none by the lava, few on the rim)
+        val p = patch; val trees = all.filter { !it.isSunk && (p == null || !p.hot || it.offLava && !it.isBare) }   // (none in deep water, none by the lava, few on the rim)
         if (p == null || p.caves.isEmpty()) return Stand(trees, emptyList())
         val round = ArrayList<Tree>(trees.size); val over = ArrayList<Tree>()
         next@ for (t in trees) {
+            if (t.clear != 0) { if (t.clear == 1) round += t; continue }
             for (q in p.caves) {
                 val c = q.cave; val i = c.place(t.x - q.sx, t.z - q.sz, WildCave.COVER + 2)
-                if (i < 0) { if (c.beforeMouth(t.x - q.sx, t.z - q.sz) || steep(p.terrain, t.x, t.z)) continue@next; continue }   // (nor on the broken banks of the cutting that leads to it)
+                if (i < 0) { if (c.beforeMouth(t.x - q.sx, t.z - q.sz) || steep(p.terrain, t.x, t.z)) { t.clear = 2; continue@next }; continue }   // (nor on the broken banks of the cutting that leads to it)
                 if (c.roofed(i)) (if (top) round else over) += t
                 val l = c.built.line; val e = min(i - c.built.first, c.built.last - i)
-                if (!top && c.roofed(i) && e > 5 && abs(c.side) < l.half[i] - 1.0 && hash((t.x * 4).toInt(), (t.z * 4).toInt(), 811) < .34) round += Tree(t.x, t.z, t.scale, "p" + t.id)
+                if (!top && c.roofed(i) && e > 5 && abs(c.side) < l.half[i] - 1.0 && hash((t.x * 4).toInt(), (t.z * 4).toInt(), 811) < .34) round += t.pillar ?: Tree(t.x, t.z, t.scale, "p" + t.id).also { t.pillar = it }
                 continue@next
             }
-            round += t
+            t.clear = 1; round += t
         }
         return Stand(round, over)
     }
@@ -371,10 +375,10 @@ object Footing {
 /** Whether what stands there is a stone and not a tree (it is run into all the same). */
 fun Tree.stone() = standsAsStone
 /** A place of the volcano's land where a stone would stand if another did not stand too near: there it is bare (elsewhere a tree grows there). */
-fun Tree.bare() = !standsAsStone && Wilds.kind(x, z) == Wilds.VOLCANIC && Wilds.stoneAt(x, z)
+fun Tree.bare() = isBare
 
 /** A place in the deep of a water: nothing stands there. */
-fun Tree.sunk() = Wilds.deep(x, z) > -2.0
+fun Tree.sunk() = isSunk
 
 /** The ground's height at (x, z): on the very triangles that are drawn (on the hill over a cave when he is on it). */
 fun groundHeight(x: Double, z: Double): Double {

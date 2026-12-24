@@ -24,7 +24,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density"
             android:resizeableActivity="false">
             <!-- (not a launcher itself: the launcher icons are the activity-aliases below, one per orb colour) -->
-            <!-- A friend's link: weaveracer://friend#<code>~<name> (opens the game and adds the friend; the same links as Weave Racer's) -->
+            <!-- A room's link: weaveracer://room#[code]~[name] (opens the game in that room of the multiplayer) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

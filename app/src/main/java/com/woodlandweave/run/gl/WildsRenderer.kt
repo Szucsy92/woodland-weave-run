@@ -23,15 +23,18 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 class WildsRenderer(private val context: Context, private val course: CourseRenderer) {
-    /** A cave on the GPU. */
+    /** A cave on the GPU: its vault, its hill, its crystals..., brought up one after the other ([step]). */
     private class CaveParts(near: NearCave) {
-        val solids = near.cave.built.solids.map { CourseRenderer.Part(it.stuff, it) }
-        val crystals = near.cave.built.placed.crystals?.let { CourseRenderer.Part(Stuff.ROCK, it) }
-        val falls = near.cave.built.placed.falls.map { CourseRenderer.Part(Stuff.GLASS, it.sheet) }
-        val lava = near.cave.built.ground.lava?.solids?.map { CourseRenderer.Part(Stuff.LAVA, it) } ?: emptyList()
-        val tint = Palette.linear(near.cave.built.spec.look.crystal); val stone = stoneOf(near.cave.built.spec.look)
+        val solids = ArrayList<CourseRenderer.Part>(); var crystals: CourseRenderer.Part? = null; val falls = ArrayList<CourseRenderer.Part>(); val lava = ArrayList<CourseRenderer.Part>()
+        val tint = Palette.linear(near.cave.built.spec.look.crystal); val stone = stoneOf(near.cave.built.spec.look); private val todo = ArrayDeque<() -> Unit>()
+        init { val b = near.cave.built; for (q in b.solids) todo += { solids += CourseRenderer.Part(q.stuff, q) }; b.placed.crystals?.let { q -> todo += { crystals = CourseRenderer.Part(Stuff.ROCK, q) } }
+            for (q in b.placed.falls) todo += { falls += CourseRenderer.Part(Stuff.GLASS, q.sheet) }; for (q in b.ground.lava?.solids ?: emptyList()) todo += { lava += CourseRenderer.Part(Stuff.LAVA, q) } }
+        val done get() = todo.isEmpty()
+        fun step() { if (todo.isNotEmpty()) todo.removeFirst()() }
         fun release() { solids.forEach { it.release() }; crystals?.release(); lava.forEach { it.release() }; falls.forEach { it.release() } }
     }
+    /** From so far (m) before a cave's mouth on it is brought up: it is seen from some 100 m. */
+    private val COMES = 175.0
     private var solidProg: CourseRenderer.Prog? = null; private val groundProgs = HashMap<Int, CourseRenderer.Prog>()
     private val caves = LinkedHashMap<Int, CaveParts>()
     private val water = HashMap<Pond, CourseRenderer.Part>(); private var dry = 0
@@ -47,12 +50,13 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     /** The shader of the vaults and hills, made with the ground's defines (they change with the graphics tier). */
     fun tier(defines: String) { groundProgs.clear(); solidProg?.let { GL.glDeleteProgram(it.id) }; solidProg = GlUtil.programOrNull(CourseShaders.WILD_SOLID_VS, Shaders.litFs(defines + DEFINE + "#define ONLY 3\n#define PLAIN\n")).takeIf { it != 0 }?.let { CourseRenderer.Prog(it) } }
 
-    /** Brings the piece of the wilds the runner is on to the GPU: its caves one a frame, so no frame has much to do. */
+    /** Brings the piece of the wilds the runner is on to the GPU. Its caves come up piece by piece, one piece a frame, the nearest first, and only when he comes near enough to see them soon (6.0.0). */
     fun show(p: WildPatch, x: Double, z: Double) {
         course.show(p.terrain)   // (here, before anything is drawn)
         val far = patch?.let { maxOf(abs(it.x - p.x), abs(it.z - p.z)) > 90 } ?: true   // (thrown somewhere else: all of it at once, nothing of it comes in late)
         if (patch !== p) { patch = p; for (k in caves.keys.filter { k -> p.caves.none { it.cave.number == k } }) caves.remove(k)?.release() }
-        for (c in p.caves) if (c.cave.number !in caves) { caves[c.cave.number] = CaveParts(c); if (!far) break }
+        if (far) for (c in p.caves) { val q = caves.getOrPut(c.cave.number) { CaveParts(c) }; if (hypot(x - c.sx - c.cave.x, z - c.sz - c.cave.z) < c.cave.len / 2 + COMES) while (!q.done) q.step() }
+        else p.caves.filter { caves[it.cave.number]?.done != true }.minByOrNull { hypot(x - it.sx - it.cave.x, z - it.sz - it.cave.z) }?.let { c -> if (hypot(x - c.sx - c.cave.x, z - c.sz - c.cave.z) < c.cave.len / 2 + COMES) { com.woodlandweave.run.diag.FrameStats.did("cave"); caves.getOrPut(c.cave.number) { CaveParts(c) }.step() } }
         var best = 150.0; pond = null
         for (q in Wilds.ponds) { val d = hypot(Wilds.near(q.x - x), Wilds.near(q.z - z)) - q.reach; if (d < best) { best = d; pond = q } }
         pondAt = pond?.let { LakeSpec(x + Wilds.near(it.x - x), z + Wilds.near(it.z - z), it.reach, it.level, Wilds.WADE) }
@@ -110,7 +114,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     fun drawLava(f: CourseFrame, w: WildPatch) {
         if (!w.hot) return
         val from = Volcano.built.field.solids; val all = lava ?: ArrayList<CourseRenderer.Part>(from.size).also { lava = it }
-        for (k in 0 until 4) if (all.size < from.size) all += CourseRenderer.Part(Stuff.LAVA, from[all.size])   // (a few a frame: all at once was a hitch, 5.9.0)
+        for (k in 0 until 2) if (all.size < from.size) all += CourseRenderer.Part(Stuff.LAVA, from[all.size])   // (a few a frame: all at once was a hitch, 5.9.0)
         val p = course.lavaP; course.use(p, f, null); p.i("uRock", 1); p.f("uShine", .82f); course.tex(1, course.rock()); GL.glDisable(GL.GL_CULL_FACE)   // (the running modes' fog is thick: it glows through it)
         fun draw(parts: List<CourseRenderer.Part>, x: Float, z: Float) { GL.glUniform3f(p.loc("uShift"), x, 0f, z); for (q in parts) if (course.near(f, q, x, z)) q.draw() }
         draw(all, Volcano.shiftX(f.camX.toDouble()).toFloat(), Volcano.shiftZ(f.camZ.toDouble()).toFloat())

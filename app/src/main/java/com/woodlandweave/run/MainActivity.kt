@@ -1,7 +1,7 @@
 /*
  * Woodland Weave Run - MainActivity.kt
  * The single Activity: owns the engine, the GL surface, the sensors (tilt), the in-app updater checks, the run-log
- * save (Storage Access Framework), the Racer's multiplayer (RaceNet: on while the game is in front, friend links opened from outside) and
+ * save (Storage Access Framework), the Racer's multiplayer (RaceNet: on while the game is in front, rooms' links opened from outside) and
  * the system-level behaviour (immersive mode, rotation, foreground / background).
  */
 package com.woodlandweave.run
@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 "v${info.versionName}(${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)})"
             } catch (_: Exception) { "" }
         }
-        engine = GameEngine(lifecycleScope, repo, audio, Haptics(applicationContext), runLog)
+        engine = GameEngine(lifecycleScope, repo, audio, Haptics(applicationContext), runLog, com.woodlandweave.run.data.Trials(File(filesDir, "trials")))
         // the Racer's multiplayer: signalling on the Nostr relays of the build, a TURN server if the build has one (as in OurPlace)
         val turn = BuildConfig.TURN_URLS.split(',').map { it.trim() }.filter { it.isNotEmpty() }
             .takeIf { it.isNotEmpty() }?.let { TurnConfig(it, BuildConfig.TURN_USERNAME, BuildConfig.TURN_CREDENTIAL) }
@@ -98,6 +98,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Multiplayer, your picture: the system's photo picker (no permission needed)
+        val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) net.setPicture(uri) }
+
         val actions = Actions(
             setSound = { v -> lifecycleScope.launch { repo.setSound(v) } },
             setMusic = { v -> lifecycleScope.launch { repo.setMusic(v) } },
@@ -121,21 +124,22 @@ class MainActivity : ComponentActivity() {
             saveRunLog = { saveLog.launch(runLog.exportName()) },
             clearRunLog = { runLog.clear() },
             finish = { finish() },
+            pickPicture = { runCatching { pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
             openGallery = { engine.galleryOpen("forest") },
         )
         setContent { ForestApp(engine, gameView, actions, updates) }
     }
 
-    /** A friend's link opened from outside (weaveracer://friend#...): the friend is added. */
+    /** A room's link opened from outside (weaveracer://room#...): we are in it. */
     private fun handleLink(i: Intent?) {
         val link = i?.dataString ?: return
-        if (link.startsWith("weaveracer://")) { net.addFriend(link); syncNet() }
+        if (link.startsWith("weaveracer://")) { if (net.joinRoom(link) == null) net.say("That link is from an older version: ask for a new one") }
     }
 
     private var inFront = false
     private var settingsRead = false
-    /** The multiplayer is only reached for by who uses it: on the Racer's tab, or with friends added (their invites come on every tab). */
-    private fun syncNet() { if (inFront && (engine.settings.mode.pod || net.hasFriends)) net.start() }
+    /** The multiplayer is only reached for by who uses it: on the Racer's tab, or in a room already. */
+    private fun syncNet() { if (inFront && (engine.settings.mode.pod || net.hasRooms)) net.start() }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -189,7 +193,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         // Backgrounding mid-run eases into the pause state rather than letting the forest run on.
         engine.pause()
-        inFront = false; net.stop()   // (not in a race with friends: that goes on, the others are racing too)
+        inFront = false; net.stop()   // (after a while: the room's code is just being sent; and not in a race with friends, the others are racing too)
         tilt.stop()
         audio.onBackground()
         gameView.onPause()

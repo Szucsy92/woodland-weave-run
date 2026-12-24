@@ -32,26 +32,11 @@ class OrbChoiceTest {
         }
     }
 
-    @Test fun theColourTravelsInInviteAnswerAndStart() {
-        val inv = Invite(newCode(), RaceRules(3, 1, 0), "Anna", newCode(12), fromColour = 3)
-        assertEquals(3, parseInvite(encodeInvite(inv))!!.fromColour)
-        val ans = Answer(inv.id, true, "Bob", newCode(12), colour = 4)
-        assertEquals(4, parseAnswer(encodeAnswer(ans))!!.colour)
-        val st = Start(inv.id, 1_766_000_000_000L, listOf(Entry(inv.fromDev, "Anna", 0, 3), Entry(ans.dev, "Bob, the: fast", 1, 4)), inv.rules)
-        assertEquals(st, parseStart(encodeStart(st)))
-    }
-
-    @Test fun anOlderPhoneWithoutColoursStillParses() {
-        val dev = newCode(12); val id = newCode()
-        val oldInvite = encodeKv(mapOf("id" to id, "laps" to "3", "diff" to "1", "course" to "0", "name" to "Old", "dev" to dev))
-        assertEquals(0, parseInvite(oldInvite)!!.fromColour)
-        val oldAnswer = encodeKv(mapOf("id" to id, "yes" to "1", "name" to "Old", "dev" to dev))
-        assertEquals(0, parseAnswer(oldAnswer)!!.colour)
-        val oldStart = encodeKv(mapOf("id" to id, "go" to "5", "laps" to "3", "diff" to "1", "course" to "0", "grid" to "$dev:2:Old"))
-        assertEquals(2, parseStart(oldStart)!!.entries.single().colour)   // (the slot's colour)
+    @Test fun theColourTravelsInTheGreetingAndTheStart() {
+        val h = Hello(newCode(12), "Anna", 3, ""); assertEquals(3, parseHello(encodeHello(h))!!.colour)
+        val st = Start(newCode(), 1_766_000_000_000L, listOf(Entry(h.dev, "Anna", 0, 3), Entry(newCode(12), "Bob, the: fast", 1, 4)), RaceRules(3, 1, 0)); assertEquals(st, parseStart(encodeStart(st)))
         // a colour out of range is not trusted
-        val bad = encodeKv(mapOf("id" to id, "yes" to "1", "name" to "X", "dev" to dev, "col" to "77"))
-        assertEquals(0, parseAnswer(bad)!!.colour)
+        assertEquals(0, parseHello(encodeKv(mapOf("dev" to h.dev, "name" to "X", "col" to "77")))!!.colour)
     }
 
     @Test fun theHostKeepsEveryOrbsColourApart() {

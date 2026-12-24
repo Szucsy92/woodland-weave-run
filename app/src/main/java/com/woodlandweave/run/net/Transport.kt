@@ -7,7 +7,7 @@
  * Unlike OurPlace (positions every few seconds), a race needs the other pods' states many times a second, as fresh as can be: each link
  * has TWO channels: "pp" (ordered, reliable: invites, the start, the finish) and "st" (unordered, no retransmits: the pod states - a
  * late state is worthless, the next one is already on its way, so nothing waits for a lost one). Over the relays the states are thinned
- * to one every RELAY_STATE_MS (the newest always goes).
+ * to one every RELAY_STATE_MS (the newest always goes). They go out and come in on the network's own threads (6.0.0), not by way of the screen's.
  *
  * Parts: RoomListener / PeerRoom (what the game sees), WebRtcTransport (ICE servers, rooms), Room (announce, links, relay fallback,
  * offer / answer, the two channels, send / sendFast / broadcast / leave), timings.
@@ -24,16 +24,16 @@ import org.webrtc.*
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 
-/** A room's events (all on the main thread). [data] of a message is the protocol's own string (see Protocol.kt). */
+/** A room's events (all on the main thread, but [onFast]). [data] of a message is the protocol's own string (see Protocol.kt). */
 interface RoomListener {
     fun onPeerJoin(peerId: String)
     fun onPeerLeave(peerId: String)
     fun onMessage(action: String, data: String, peerId: String)
-    /** A pod state (the fast channel, or thinned over the relays). */
+    /** A pod state (the fast channel, or thinned over the relays). Over a direct link it comes on the network's own thread, the moment it is there: it does not wait for the screen's. */
     fun onFast(bytes: ByteArray, peerId: String) {}
 }
 
-/** One room (an inbox, a pair of friends, or a race). */
+/** One room. */
 interface PeerRoom {
     /** Everyone reachable now: by a direct link or over the relays. */
     val peers: Set<String>
@@ -41,8 +41,8 @@ interface PeerRoom {
     val direct: Set<String>
     /** A message to [targets] (null: everyone in the room), reliable. */
     fun send(action: String, data: String, targets: Collection<String>? = null)
-    /** A pod state to everyone: the unreliable channel, or over the relays, thinned. */
-    fun sendFast(bytes: ByteArray)
+    /** A pod state to [targets] (null: everyone): the unreliable channel, or ([relay]) over the relays, thinned. From any thread; it goes at once. */
+    fun sendFast(bytes: ByteArray, targets: Collection<String>? = null, relay: Boolean = true)
     /** An event over the relays to whoever is listening in the room, even with no link yet (an invite, a friend request). */
     fun broadcastEvent(action: String, data: String)
     fun leave()
@@ -56,6 +56,8 @@ class WebRtcTransport(context: Context, relays: List<String>, private val turn: 
     private val main = Handler(Looper.getMainLooper())
     private val pool = RelayPool(relays, defaultHttp())
     private val factory: PeerConnectionFactory
+    /** The states go out on a thread of their own (the game's must not wait for the network, and the screen's is busy). */
+    private val quick = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "wwr-fast").apply { priority = Thread.MAX_PRIORITY - 1; isDaemon = true } }
 
     init {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions())
@@ -83,6 +85,8 @@ class WebRtcTransport(context: Context, relays: List<String>, private val turn: 
         @Volatile var open = false
         @Volatile var openedAt = 0L
         @Volatile var rxAt = 0L
+        /** Its channels are gone: nothing may be sent on them any more (whoever sends or closes holds the link's lock). */
+        var closed = false
     }
 
     private inner class Room(token: String, private val selfId: String, val listener: RoomListener) : PeerRoom {
@@ -118,7 +122,7 @@ class WebRtcTransport(context: Context, relays: List<String>, private val turn: 
         // ───────── the relay fallback ─────────
         private val seenAt = HashMap<String, Long>()
         private val unlinkedSince = HashMap<String, Long>()
-        private val relayPeers = LinkedHashSet<String>()
+        private val relayPeers: MutableSet<String> = ConcurrentHashMap.newKeySet()
         private val lastOffer = HashMap<String, Long>()
         private fun linked(id: String) = links[id]?.open == true
 
@@ -169,8 +173,9 @@ class WebRtcTransport(context: Context, relays: List<String>, private val turn: 
             val observer = object : PeerConnection.Observer {
                 override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
                 override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {
-                    if (s == PeerConnection.IceConnectionState.FAILED || s == PeerConnection.IceConnectionState.CLOSED || s == PeerConnection.IceConnectionState.DISCONNECTED)
-                        main.post { drop(peerId, true) }
+                    // (a late word from an old link must not end the new one; and a break of a moment, a change of cell or of access point, mends itself: it is waited for)
+                    if (s == PeerConnection.IceConnectionState.FAILED || s == PeerConnection.IceConnectionState.CLOSED) main.post { if (links[peerId] === link) drop(peerId, true) }
+                    else if (s == PeerConnection.IceConnectionState.DISCONNECTED) main.postDelayed({ if (links[peerId] === link && !link.closed && link.pc.iceConnectionState() == PeerConnection.IceConnectionState.DISCONNECTED) drop(peerId, true) }, MEND_MS)
                 }
                 override fun onIceConnectionReceivingChange(b: Boolean) {}
                 override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {
@@ -211,15 +216,15 @@ class WebRtcTransport(context: Context, relays: List<String>, private val turn: 
                             link.open = true; link.openedAt = System.currentTimeMillis(); link.rxAt = link.openedAt; unlinkedSince.remove(link.peerId)
                             if (!relayPeers.remove(link.peerId)) listener.onPeerJoin(link.peerId)
                         }
-                    } else if (dc.state() == DataChannel.State.CLOSED) main.post { drop(link.peerId, true) }
+                    } else if (dc.state() == DataChannel.State.CLOSED) main.post { if (links[link.peerId] === link) drop(link.peerId, true) }
                 }
                 override fun onMessage(b: DataChannel.Buffer) {
                     val bytes = ByteArray(b.data.remaining()).also { b.data.get(it) }
+                    if (fastOne) { if (!left) { link.rxAt = System.currentTimeMillis(); listener.onFast(bytes, link.peerId) }; return }
                     main.post {
                         if (left) return@post
                         link.rxAt = System.currentTimeMillis()
-                        if (fastOne) listener.onFast(bytes, link.peerId)
-                        else runCatching { val o = JSONObject(String(bytes, Charsets.UTF_8)); listener.onMessage(o.getString("a"), o.optString("d"), link.peerId) }
+                        runCatching { val o = JSONObject(String(bytes, Charsets.UTF_8)); listener.onMessage(o.getString("a"), o.optString("d"), link.peerId) }
                     }
                 }
             })
@@ -291,6 +296,7 @@ class WebRtcTransport(context: Context, relays: List<String>, private val turn: 
         // ───────── drop, send, leave ─────────
         private fun drop(peerId: String, notify: Boolean) {
             val l = links.remove(peerId) ?: return
+            synchronized(l) { l.closed = true }   // (nothing is being sent on it now, and nothing will be)
             runCatching {
                 l.channel?.let { it.unregisterObserver(); it.close() }; l.fast?.let { it.unregisterObserver(); it.close() }
                 l.pc.close(); l.channel?.dispose(); l.fast?.dispose(); l.pc.dispose()
@@ -312,17 +318,19 @@ class WebRtcTransport(context: Context, relays: List<String>, private val turn: 
             }
         }
 
-        override fun sendFast(bytes: ByteArray) {
-            main.post {
-                if (left) return@post
+        override fun sendFast(bytes: ByteArray, targets: Collection<String>?, relay: Boolean) {
+            quick.execute {
+                if (left) return@execute
                 for (l in links.values) {
-                    if (!l.open) continue
-                    // (no fast channel open yet: the state is skipped rather than clogging the reliable one; the next one follows in 33 ms)
-                    val ch = l.fast?.takeIf { it.state() == DataChannel.State.OPEN } ?: continue
-                    runCatching { ch.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true)) }
+                    if (!l.open || (targets != null && l.peerId !in targets)) continue
+                    synchronized(l) {
+                        // no fast channel yet: left out rather than clogging the reliable one. What waits there already is older than this: when it piles up, this one is left out too, the next is fresher
+                        val ch = l.fast
+                        if (!l.closed && ch != null) runCatching { if (ch.state() == DataChannel.State.OPEN && ch.bufferedAmount() < FAST_WAITING) ch.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true)) }
+                    }
                 }
-                if (relayPeers.any { !linked(it) }) relayFast(bytes)
             }
+            if (relay && relayPeers.isNotEmpty()) main.post { if (relayPeers.any { !linked(it) }) relayFast(bytes) }
         }
 
         override fun broadcastEvent(action: String, data: String) {
@@ -348,6 +356,10 @@ open class NoopSdp : SdpObserver {
 }
 
 // ───────── timings ─────────
+/** A link that says it is broken has so long to mend itself. */
+const val MEND_MS = 4_000L
+/** So many bytes may wait on the fast channel (some four states). */
+const val FAST_WAITING = 300L
 /** How long we wait for a direct link before the relays carry the messages. */
 const val RELAY_AFTER_MS = 8_000L
 /** How long a relay peer lives after its last sign. */

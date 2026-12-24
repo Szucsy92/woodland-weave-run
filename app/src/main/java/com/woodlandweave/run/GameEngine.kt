@@ -18,6 +18,7 @@ import com.woodlandweave.run.gallery.GalleryItem
 import com.woodlandweave.run.gallery.GalleryView
 import com.woodlandweave.run.audio.Sting
 import com.woodlandweave.run.data.Settings
+import com.woodlandweave.run.data.Trials
 import com.woodlandweave.run.data.SettingsRepo
 import com.woodlandweave.run.diag.RunLog
 import com.woodlandweave.run.diag.RunTrace
@@ -87,7 +88,15 @@ data class UiState(
     val gallery: String? = null,
     /** The Race mode's numbers for the HUD and the result (null in the other modes). */
     val race: RaceHud? = null,
+    /** A race shown again (null: none is). */
+    val replay: ReplayUi? = null,
 )
+
+/** The race on the tape: [full] it is watched, the picture is its own (else it runs behind the result); the scene's name, which of how many, and whether laps are shown (else the best scenes). */
+data class ReplayUi(val full: Boolean, val label: String, val k: Int, val n: Int, val laps: Boolean, val clock: Double, val slow: Boolean, val title: String? = null)
+
+/** How a time trial ended: the time, the best before it on this course (0 none), whom it was against ("" nobody) and his time, whether it is the best now; [at]: its line in the log. */
+data class TrialUi(val at: Long, val timeMs: Int, val beforeMs: Int, val best: Boolean, val against: String, val againstMs: Int, val dare: Boolean)
 
 /** What the Race mode shows: the countdown, the clock, the laps, the speed, the boost, and the records (times in s, -1 = none). */
 data class RaceHud(
@@ -112,8 +121,14 @@ data class RaceHud(
     val board: List<Standing> = emptyList(),
     val place: Int = 1,
     val net: Boolean = false,
-    /** The free ride (no course: no laps, no places). */
+    /** The free ride (no course: no laps, no places): what one drives while the others are waited for. */
     val ride: Boolean = false,
+    /** On the grid, the countdown not yet begun (the course's flight was skipped, the others still watch it). */
+    val grid: Boolean = false,
+    /** A time trial, and how it ended. */
+    val trial: Boolean = false, val result: TrialUi? = null,
+    /** There is something to be seen again: the best scenes, and so many laps. */
+    val scenes: Int = 0, val tapeLaps: Int = 0,
 )
 
 /**
@@ -127,6 +142,8 @@ class GameEngine(
     private val haptics: Haptics,
     /** The diary of the runs (see RunTrace); the settings save it as a .txt. */
     val runLog: RunLog = RunLog(),
+    /** The time trials' log (null: nothing is kept). */
+    val trials: Trials? = null,
 ) {
     private val trace = RunTrace(runLog).also { it.enabled = false }   // off until the settings say otherwise
     val sim = Simulation()
@@ -215,7 +232,7 @@ class GameEngine(
     /** The colour of my orb right now: from the start list in a race with friends, otherwise my setting (0 until 5, ui.OrbChoice). */
     val myOrbColour: Int get() = if (netRace && netColour >= 0) netColour else settings.orbColour
     @Volatile var netRace = false; private set
-    private var lastSendMs = 0L
+    private var lastSendNs = 0L
     private var myPlace = 1
     private var lastSplash = 0.0; private var lastLand = -99.0
     private var lastCount = -1; private var lastLapN = 0; private var lastTurbo = 0.0; private var wasFull = false; private var lit = false; private var wrongNext = 0.0; private var raceDone = false
@@ -265,15 +282,12 @@ class GameEngine(
      * From the wood to the Racer's tab or back: the other world stands behind the menu. A course that is not built yet is built off this thread (a second or so on a phone);
      * the wood stays in the picture until it is there.
      */
-    private fun switchWorld() {
+    private fun switchWorld(now: Boolean = false) {
         val s = sim
         if (settings.mode.pod) {
             val k = if (CoursePick.index in 0 until CourseCatalog.count) CoursePick.index else if (lastRaceTrack >= 0) lastRaceTrack else 0
-            if (!CourseWorlds.ready(k)) {
-                scope.launch(Dispatchers.Default) {
-                    CourseWorlds.get(k)
-                    post { if (settings.mode.pod && !sim.mode.pod && !netRace && (sim.phase == Phase.MENU || sim.phase == Phase.FALLEN)) { switchWorld(); publish(force = true) } }
-                }
+            if (!now && !(s.mode.pod && RaceTrack.index == k)) {
+                onCourse(k) { if (settings.mode.pod && !netRace && (sim.phase == Phase.MENU || sim.phase == Phase.FALLEN)) { switchWorld(true); publish(force = true) } }
                 return
             }
             s.trackId = k; lastRaceTrack = k
@@ -286,21 +300,28 @@ class GameEngine(
     fun start() = post {
         val s = sim
         if (s.phase != Phase.MENU && s.phase != Phase.FALLEN) return@post
-        if (net?.pendingStart != null || net?.session != null && !netRace) return@post   // (a race with friends is about to start)
+        if (net?.pendingStart != null) return@post   // (a race with friends is about to start)
+        if (net?.playing == true) { net?.next(); practise(cardCourse()); return@post }   // (in a room: about on the course until the others are ready)
+        if (trialOn && settings.mode.pod) { trial(trialOf, trialDare, cardCourse()); return@post }
         // (the place he picked is still being looked up, or the app has just opened: a moment, then he starts there)
         if (!settings.mode.pod && startRoll != startSet) { startWanted = true; return@post }
-        endNetRace()
+        if (settings.mode.pod && RaceTrack.index != cardCourse() && !startNow) { startNow = true; onCourse(cardCourse()) { startNow = true; startHere(); startNow = false }; return@post }
+        startHere()
+    }
+    private var startNow = false
+    private fun startHere() {
+        val s = sim; if (s.phase != Phase.MENU && s.phase != Phase.FALLEN || net?.pendingStart != null) return
+        ownRaces()
         applySelection()
         // single player: three computer pods behind you
         s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty, settings.orbColour) else emptyList(); s.raceSlot = 0
         // the course on the card (CoursePick), or the next in order; beginRun puts the orb on its grid, and so builds and selects it
-        s.trackId = if (CoursePick.index in 0 until CourseCatalog.count) CoursePick.index else CourseCatalog.next(lastRaceTrack)
+        s.trackId = cardCourse()
         lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE
         beginRun(s)
         // a race alone begins with a look at the course (sim/CourseTour.kt); then he comes down to the grid while it is counted down
-        tour = if (s.mode == GameMode.RACE) CourseTour(RaceTrack.world).also { s.race.countdown = RACE_COUNTDOWN + RACE_TOUR } else null
-        touch = 0.0; touchHold = null; touchSteer.reset(); tilt = 0.0
-        recenterTilt()
+        if (s.mode == GameMode.RACE) toGrid() else tour = null
+        letGo()
         // The relics come back every run (beginRun cleared them); only the best count is kept.
         secretCount = s.found.size
         audio.play(Sting.START)
@@ -308,22 +329,134 @@ class GameEngine(
         publish(force = true)
     }
 
-    // ---- the look at the course before a race alone ----
+    /** The course on the card, or the next in order. */
+    private fun cardCourse() = if (CoursePick.index in 0 until CourseCatalog.count) CoursePick.index else CourseCatalog.next(lastRaceTrack)
+    /** The controls as if nobody touched them. */
+    private fun letGo() { touch = 0.0; touchHold = null; touchSteer.reset(); tilt = 0.0; recenterTilt() }
+    /** The course is shown, then it is counted down; and a new tape is put in. */
+    private fun toGrid() { tour = tourOf(RaceTrack.world); skipped = -1.0; sim.race.countdown = RACE_COUNTDOWN + RACE_TOUR; tape = RaceTape(sim.trackId, RaceTrack.laps); endReplay() }
+
+    // ---- the look at the course before a race ----
     private var tour: CourseTour? = null
+    /** Where the countdown stood when the flight was skipped in a race with friends (the others go on watching it, and the go is the same for all); -1: it was not. */
+    private var skipped = -1.0
     /** The eye flies over the course (not yet at the grid). */
-    val flying: Boolean get() = tour != null && sim.mode == GameMode.RACE && inTour && sim.race.countdown > RACE_COUNTDOWN
+    val flying: Boolean get() = tour != null && sim.mode == GameMode.RACE && inTour && skipped < 0 && sim.race.countdown > RACE_COUNTDOWN
     private val inTour: Boolean get() = sim.phase == Phase.AWAKENING || sim.phase == Phase.RUNNING
     /** The sample of the course's line it flies at (-1: it does not). */
-    val flyingAt: Int get() = if (flying) tour!!.index else -1
+    val flyingAt: Int get() = if (flying) tour!!.index else replay?.index ?: -1
     /** How dark it is where the eye is. */
-    val eyeDark: Double get() = tour?.let { if (sim.race.countdown > 0 && inTour) it.dark else null } ?: rig.dark
+    val eyeDark: Double get() = replay?.dark ?: tour?.let { if (sim.race.countdown > 0 && inTour) it.dark else null } ?: rig.dark
     /** A tap while the course is shown: on to the grid. */
-    fun skipTour() { if (flying) commands.add { if (flying) sim.race.countdown = RACE_COUNTDOWN } }
+    fun skipTour() { if (flying) commands.add { if (flying) { if (!netRace) sim.race.countdown = RACE_COUNTDOWN else if (sim.phase == Phase.RUNNING) skipped = sim.race.countdown } } }
     /** Before the ground's trees are gathered: where the eye flies in this frame. */
     private fun flyTour() {
         val t = tour ?: return; val s = sim
         if (!s.mode.pod || !inTour || s.race.countdown <= 0) { tour = null; return }
         if (flying) t.fly((if (s.phase == Phase.AWAKENING) s.phaseTime else 1.15 + RACE_COUNTDOWN + RACE_TOUR - s.race.countdown) / (1.15 + RACE_TOUR))
+    }
+
+    // ---- a race seen again (sim/Tape.kt, sim/Replay.kt) ----
+    /** The tape of the race that is run or was run last. */
+    private var tape: RaceTape? = null
+    /** What is played now; [watched]: on its own, not behind the result. */
+    @Volatile private var replay: Replay? = null; private var watched = false; private var replayTitle: String? = null
+    private val theatre = ReplayStage(); private var shown = 0 to 0
+    /** How far the picture is faded to black (a scene's ends). */
+    val replayFade: Float get() = replay?.fade?.toFloat() ?: 0f
+    /** 0 no replay, 1 one behind the result, 2 one that is watched. */
+    val replayShown: Int get() = if (replay == null || inRun()) 0 else if (watched) 2 else 1
+    val watching: Boolean get() = replay != null && watched
+    /** A run or a race goes on (nothing that hitches may be done now that can wait). */
+    val playing: Boolean get() = inRun()
+
+    private fun play(t: RaceTape, laps: Boolean, full: Boolean, from: Int = 0, title: String? = null) {
+        val scenes = if (laps) t.lapScenes() else t.best(); if (scenes.isEmpty() || t.track != RaceTrack.index) return
+        replay = Replay(t, RaceTrack.world, scenes, !laps, !full, ::trunksBy).also { if (from in scenes.indices) it.go(from) }; watched = full; replayTitle = title
+    }
+    private fun endReplay() { if (replay == null) return; theatre.back(sim); replay = null; watched = false; replayTitle = null; keyCx = Int.MIN_VALUE; rig.fresh() }
+    /** The best scenes of the race that is over, or its laps from lap [from] on. */
+    fun watch(laps: Boolean, from: Int = 0) = post { val t = tape; if (t != null && t.any && sim.phase == Phase.FALLEN && sim.mode == GameMode.RACE) { endReplay(); play(t, laps, true, from); publish(force = true) } }
+    /** A time trial out of the log. */
+    fun watchRun(at: Long) { val g = trials?.run(at) ?: return; watchRun(g, trialName(at)) }
+    fun watchRun(g: Ghost, title: String) {
+        onCourse(g.track) { val s = sim; if (inRun() || netRace) return@onCourse
+            s.raceField = emptyList(); s.raceSlot = 0; s.trackId = g.track; lastRaceTrack = g.track; CoursePick.index = g.track; s.reset(s.difficulty, GameMode.RACE, Phase.MENU, s.elapsed); previousPhase = Phase.MENU; endReplay(); keyCx = Int.MIN_VALUE
+            play(g.tape(), true, true, 0, title); publish(force = true) }
+    }
+    private fun trialName(at: Long) = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.ENGLISH).format(java.util.Date(at))
+    /** Back from the replay to the result, or to the menu. */
+    fun stopWatching() = post { val fromLog = replayTitle != null; endReplay(); if (sim.phase == Phase.FALLEN) behind() else if (fromLog) { ownRaces(); sim.reset(sim.difficulty, sim.mode, Phase.MENU, sim.elapsed); keyCx = Int.MIN_VALUE }; publish(force = true) }
+    /** Behind the result the best scenes run by themselves. */
+    private fun behind() { val t = tape; if (replay == null && t != null && t.any && sim.mode == GameMode.RACE) play(t, laps = false, full = false) }
+    fun skipScene(d: Int) = post { replay?.let { r -> if (d < 0 && r.t - r.scene.from > 1.5) r.go(r.k) else if (r.k + d >= r.scenes.size) { if (watched) stopWatching() } else r.go((r.k + d).coerceAtLeast(0)); publish(force = true) } }
+    fun nextCam() = post { replay?.nextCam() }
+
+    /** This frame's picture of the tape: the orbs where they were, the eye where the director has it. */
+    private fun playReplay(raw: Double) {
+        val r = replay ?: return; r.step(min(raw, .05)); if (r.over) { val full = watched; if (full) { publish(force = true); stopWatching() }; r.step(0.0) }
+        theatre.show(sim, r); rebuildWorldIfNeeded(); val c = camera
+        c.ex = r.eye.x; c.ey = r.eye.y; c.ez = r.eye.z; c.tx = r.target.x; c.ty = r.target.y; c.tz = r.target.z; c.upX = r.up.x; c.upY = r.up.y; c.upZ = r.up.z; c.fov = r.fov; c.rotX = 0.0; c.rotY = 0.0; c.rotZ = 0.0
+        val s = sim; val o = s.race.orb; lampX = s.x + o.up.x * 1.4; lampY = s.race.y + ORB_R + o.up.y * 1.4; lampZ = s.z + o.up.z * 1.4; lampIntensity = LAMP_INTENSITY
+    }
+    /** The trunks near a place of the course (for the eyes that keep clear of them). */
+    private fun trunksBy(x: Double, z: Double): List<Tree> { val out = ArrayList<Tree>(8); val a = floor(x / 48).toInt(); val b = floor(z / 48).toInt(); for (i in -1..1) for (j in -1..1) for (t in groveCells[groveKey(a + i, b + j)] ?: continue) if (abs(t.x - x) < 14 && abs(t.z - z) < 14) out += t; return out }
+
+    // ---- a time trial: alone against the clock, and against a run driven before ----
+    private var trialOn = false; private var trialOf: Ghost? = null; private var trialDare: String? = null; private var trialResult: TrialUi? = null
+    /** On the card's course against one's own best; [against] a run from the log, or ([dare]) one a friend has sent. */
+    fun startTrial(against: Ghost? = null, dare: String? = null) { val k = against?.track ?: cardCourse(); onCourse(k) { if (!inRun() && net?.pendingStart == null) { if (net?.playing == true) net?.leavePlay(); trial(against, dare, k) } } }
+    /** Not a time trial any more: the next tap is a race. */
+    fun endTrial() = post { trialOn = false; trialOf = null; trialDare = null }
+    /** Does [then] on the game's thread as soon as course [k] stands (it is built off it). */
+    private fun onCourse(k: Int, then: () -> Unit) {
+        val t = CourseCatalog.norm(k); val n = ++courseTurn
+        if (CourseWorlds.ready(t) && tours[t]?.world === CourseWorlds.get(t)) { post { comeTo(CourseWorlds.get(t), n, then) }; return }
+        scope.launch(Dispatchers.Default) { val w = CourseWorlds.get(t); tourOf(w); post { comeTo(w, n, then) } }
+    }
+    /** What is to happen once [aheadWorld] is on the GPU: until then the old picture stays, and nothing waits. */
+    private var thenOn: (() -> Unit)? = null; private var thenWaited = 0; private var thenTurn = 0
+    @Volatile private var courseTurn = 0
+    /** A course that is going to be in the picture soon: the renderer brings it up a little a frame, and says so in [courseUp]. */
+    @Volatile var aheadWorld: com.woodlandweave.run.world.CourseWorld? = null; private set
+    @Volatile var courseUp: com.woodlandweave.run.world.CourseWorld? = null
+    private fun comeTo(w: com.woodlandweave.run.world.CourseWorld, turn: Int, then: () -> Unit) { if (turn != courseTurn) return; aheadWorld = w; thenOn = then; thenTurn = turn; thenWaited = 0 }
+    private fun courseComes() {
+        val t = thenOn ?: return
+        if (thenTurn != courseTurn) { thenOn = null; return }
+        if (courseUp !== aheadWorld && ++thenWaited < COURSE_WAIT) return   // (nobody draws, or it is very slow: it goes on without)
+        thenOn = null; t()
+    }
+    /** The looks at the courses, made with them, off this thread. */
+    private val tours = java.util.concurrent.ConcurrentHashMap<Int, CourseTour>()
+    private fun tourOf(w: com.woodlandweave.run.world.CourseWorld): CourseTour = tours[w.index]?.takeIf { it.world === w } ?: CourseTour(w).also { tours[w.index] = it; if (tours.size > 3) tours.keys.firstOrNull { k -> k != w.index }?.let { k -> tours.remove(k) } }
+    private fun trial(against: Ghost?, dare: String?, k: Int) {
+        val s = sim; ownRaces(); applySelection(); trialOn = true; trialOf = against; trialDare = dare; trialResult = null
+        if (against != null) { s.difficulty = Difficulty.values()[against.difficulty.coerceIn(0, 2)]; CoursePick.index = against.track }
+        ghost = against ?: trials?.best(CourseCatalog.norm(k), s.difficulty.ordinal)
+        s.mode = GameMode.RACE; s.raceField = ghost?.let { g -> listOf(RivalSpec("ghost", if (dare != null) g.name else if (against != null) "Run of ${trialName(g.at).substringBefore(',')}" else "Your best", RivalKind.GHOST, 1, if (g.colour == myOrbColour) (g.colour + 1) % ORB_COLOURS else g.colour)) } ?: emptyList()
+        s.raceSlot = 0; s.trackId = CourseCatalog.norm(k); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE; beginRun(s); toGrid(); letGo(); audio.play(Sting.START); publish(force = true)
+    }
+    private var ghost: Ghost? = null
+    /** The ghost drives as it did. */
+    private fun driveGhost() { val g = ghost ?: return; val s = sim; if (!trialOn || s.phase != Phase.RUNNING) return; val rv = s.rivals.firstOrNull { it.spec.kind == RivalKind.GHOST } ?: return; ghostAt(rv, g, if (s.race.countdown > 0) -s.race.countdown else s.race.time + s.race.coast) }
+    /** Over: it is written down, kept if it is the best, and whoever sent the time to beat hears of it. */
+    private fun trialOver() {
+        val t = tape ?: return; val s = sim; val g = Ghost.of(t, s.difficulty.ordinal, net?.me?.name ?: "You", settings.orbColour, System.currentTimeMillis()) ?: return
+        val before = trials?.best(g.track, g.difficulty)?.timeMs ?: 0; val best = trials?.add(g) ?: false
+        trialResult = TrialUi(g.at, g.timeMs, before, best, if (ghost != null) s.rivals.firstOrNull()?.name ?: "" else "", ghost?.timeMs ?: 0, trialDare != null); trialDare?.let { net?.dareDone(it, g.timeMs) }
+    }
+
+    // ---- driving about while the others are waited for ----
+    /** Out on a course without a race: nothing counts there, no clock, no laps, no records. */
+    var practice = false; private set
+    /** Onto the card's course (a room's game has begun, the others are not there yet). */
+    fun startPractice() { val k = cardCourse(); onCourse(k) { practise(k) } }
+    private fun practise(k: Int) {
+        val s = sim; if (net?.playing != true || net?.pendingStart != null || netRace && s.phase == Phase.RUNNING && !s.race.finished) return
+        endReplay(); netRace = false; netColour = -1; trialOn = false; ghost = null; tour = null; tape = null; practice = true; s.pause = PauseState.NONE
+        s.mode = GameMode.RIDE; s.difficulty = settings.difficulty; s.raceField = emptyList(); s.raceSlot = 0; s.trackId = CourseCatalog.norm(k); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE
+        beginRun(s); letGo(); publish(force = true)
     }
 
     /** Which place the menu asked for when the last start was looked for; counts the ones looked for and the one that stands. */
@@ -358,10 +491,16 @@ class GameEngine(
     }
 
     /** The card on show: its course (built already, so this thread does not wait) stands behind the menu, and its records are shown. */
-    fun showCourse(index: Int) = post {
+    fun showCourse(index: Int) {
+        if (!sim.mode.pod || inRun()) return
+        if (CourseCatalog.norm(index) != RaceTrack.index) { onCourse(index) { showHere(index) }; shownTurn = courseTurn }
+        else if (shownTurn == courseTurn) courseTurn++   // (back on the card that is on show, before the other one was there)
+    }
+    private var shownTurn = -1
+    private fun showHere(index: Int) {
         val s = sim
-        if (s.phase != Phase.MENU && s.phase != Phase.FALLEN || !s.mode.pod || netRace || Gallery.active || CourseCatalog.norm(index) == RaceTrack.index) return@post
-        s.trackId = CourseCatalog.norm(index); lastRaceTrack = s.trackId
+        if (s.phase != Phase.MENU && s.phase != Phase.FALLEN || !s.mode.pod || netRace || watching || Gallery.active || CourseCatalog.norm(index) == RaceTrack.index) return
+        endReplay(); if (s.mode == GameMode.RIDE || trialOn) ownRaces(); trialOn = false; tape = null; s.trackId = CourseCatalog.norm(index); lastRaceTrack = s.trackId
         s.reset(s.difficulty, s.mode, Phase.MENU, s.elapsed)
         keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU
         publish(force = true)
@@ -377,73 +516,86 @@ class GameEngine(
     }
 
     fun exitToMenu() = post {
-        if (netRace) { endNetRace(); sim.reset(sim.difficulty, sim.mode, Phase.MENU, sim.elapsed); publish(force = true); return@post }
+        if (netRace || practice || trialOn || net?.playing == true) { endReplay(); net?.leavePlay(); ownRaces(); trialOn = false; sim.reset(sim.difficulty, sim.mode, Phase.MENU, sim.elapsed); keyCx = Int.MIN_VALUE; publish(force = true); return@post }
         if (requestExit(sim)) publish(force = true)
     }
 
     // ---- the multiplayer race ---------------------------------------------------------------
 
-    /** A start from the network: the race begins so that its go (after the 1.15 s wake-up and the countdown) falls on the agreed moment. */
+    private val netLead = ((1.15 + RACE_COUNTDOWN + RACE_TOUR) * 1000).toLong()
+    /** The moment of the go on this phone's steady clock (ns). */
+    private var goNano = 0L
+    /** A start from the network: the race begins so that its go (after the wake-up, the look at the course and the countdown) falls on the agreed moment. */
     private fun netBeforeStep() {
         val n = net ?: return
         val ss = n.pendingStart ?: return
-        val s = sim
         val now = System.currentTimeMillis()
-        val lead = ((1.15 + RACE_COUNTDOWN) * 1000).toLong()
-        if (now < ss.goAtLocalMs - lead) return
-        beginNetRace(ss, now - (ss.goAtLocalMs - lead))
+        // (the course is built already, RaceNet has seen to it: it goes to the GPU while the start is waited for)
+        CourseCatalog.norm(ss.rules.track).let { k -> if (aheadWorld?.index != k && CourseWorlds.ready(k)) { val w = CourseWorlds.get(k); aheadWorld = w; thenOn = null; courseTurn++; scope.launch(Dispatchers.Default) { tourOf(w) } } }
+        if (now < ss.goAtLocalMs - netLead) return
+        goNano = System.nanoTime() + (ss.goAtLocalMs - now) * 1_000_000
+        beginNetRace(ss, now - (ss.goAtLocalMs - netLead))
         n.startConsumed()
     }
 
-    /** The grid from the start list (the other players as remote pods), the rules' difficulty; [lateMs] late, the wait is shortened by it. */
+    /** The grid from the start list (the other players as remote pods), the rules' difficulty; [lateMs] late: the look at the course is cut short by it, then the countdown. */
     private fun beginNetRace(ss: Session, lateMs: Long) {
         val s = sim
         val n = net ?: return
         val mine = ss.entries.firstOrNull { it.dev == n.me.dev } ?: return
+        endReplay(); practice = false; trialOn = false; ghost = null; netDone = false
         s.pause = PauseState.NONE
-        s.mode = if (ss.rules.course == 1) GameMode.RACE else GameMode.RIDE   // (0: the free ride together, 1: the course race)
-        s.trackId = CourseCatalog.norm(ss.rules.track)   // (the host's course: the same on every phone; an older phone sends none: the first)
+        s.mode = GameMode.RACE
+        s.trackId = CourseCatalog.norm(ss.rules.track)
         s.difficulty = Difficulty.values()[ss.rules.difficulty.coerceIn(0, 2)]
         s.raceField = ss.entries.filter { it.dev != mine.dev }.map { RivalSpec(it.dev, it.name, RivalKind.REMOTE, it.slot, colour = it.colour) }
         netColour = mine.colour
         s.raceSlot = mine.slot
         s.cell = ""; keyCx = Int.MIN_VALUE
-        beginRun(s)
+        beginRun(s); toGrid()
         val late = lateMs / 1000.0
-        if (late > 1.15) { s.phase = Phase.RUNNING; s.phaseTime = 0.0; s.race.countdown = max(0.0, RACE_COUNTDOWN - (late - 1.15)) }
+        if (late > 1.15) { s.phase = Phase.RUNNING; s.phaseTime = 0.0; s.race.countdown = max(0.0, RACE_COUNTDOWN + RACE_TOUR - (late - 1.15)) }
         else if (late > 0) s.phaseTime = late
         netRace = true
-        touch = 0.0; touchHold = null; touchSteer.reset(); tilt = 0.0
-        recenterTilt()
+        letGo()
         audio.play(Sting.START)
         publish(force = true)
     }
+    private var netDone = false
 
-    /** During a race with friends: our state out (30 a second; after our finish twice a second, so they get it), theirs in. */
+    /**
+     * The race clock of a race with friends is the real one: a phone that has hung for a moment makes up for it at once, in small steps, so its orb is where the others have carried it on to.
+     */
+    private fun netCatchUp() {
+        val s = sim; if (!netRace || s.phase != Phase.RUNNING || s.race.finished) return; var n = 0
+        while (n++ < 24) { val real = (System.nanoTime() - goNano) / 1e9; val mine = if (s.race.countdown > 0) -s.race.countdown else s.race.time; val behind = real - mine; if (behind < .034 || behind > 20) break; stepSimulation(s, steeringNow, min(behind, .05)) }
+    }
+
+    /** During a race with friends: our state out with every picture, theirs in. */
     private fun netAfterStep() {
         if (!netRace) return
         val n = net
         val ss = n?.session
         val s = sim
         if (n == null || ss == null) { netRace = false; return }
-        val now = System.currentTimeMillis()
-        val every = if (s.phase == Phase.RUNNING && !s.race.finished) 33L else 500L
-        if (now - lastSendMs >= every && (s.phase == Phase.RUNNING || s.phase == Phase.FALLEN)) { lastSendMs = now; n.sendState(sampleOf(s)) }
+        val now = System.nanoTime()
+        if (now - lastSendNs >= (if (s.phase == Phase.RUNNING) 14_000_000L else 500_000_000L) && (s.phase == Phase.RUNNING || s.phase == Phase.FALLEN)) { lastSendNs = now; n.sendState(sampleOf(s, if (s.race.countdown > 0) -s.race.countdown else s.race.time + s.race.coast, s.foCaughtT)) }
         val t = s.race.time + s.race.coast
+        if (s.race.finished && !netDone) { netDone = true; n.finished((s.race.finishTime * 1000).roundToInt()) }
         for (rv in s.rivals) {
             if (rv.spec.kind != RivalKind.REMOTE) continue
             val track = n.tracks[rv.id]
-            if (track != null) synchronized(track) { applyRemote(rv, track, t) }
+            if (track != null) synchronized(track) { applyRemote(rv, track, now / 1e9, t) }
+            ss.done[rv.id]?.let { ms -> rv.race.finished = true; rv.race.finishTime = ms / 1000.0; rv.race.lap = RaceTrack.laps }
             // left the race, or not heard of for 15 s while we race: out
             if (!rv.race.finished && (rv.id in ss.gone || (s.phase == Phase.RUNNING && s.race.time > 15 && rv.heardAt < s.race.time - 15))) rv.out = true
         }
     }
 
-    /** Out of the race with friends (left, or a new one starts): the others are told; the single player's field comes back. */
-    private fun endNetRace() {
-        if (!netRace && net?.session == null) return
-        if (netRace) net?.leaveRace()
-        netRace = false; netColour = -1
+    /** No race with friends, no driving about: the player's own mode, level and field come back. */
+    private fun ownRaces() {
+        endReplay(); if (!netRace && !practice && !trialOn && sim.mode == settings.mode && sim.raceField.isNotEmpty()) return
+        netRace = false; netColour = -1; practice = false; ghost = null; tour = null
         val s = sim
         s.mode = settings.mode; s.difficulty = settings.difficulty
         s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty, settings.orbColour) else emptyList(); s.raceSlot = 0
@@ -461,10 +613,12 @@ class GameEngine(
     // ---- helpers --------------------------------------------------------------------------
 
     private fun nowMs() = SystemClock.uptimeMillis().toDouble()   // the same clock the tilt sensor stamps its samples with
+    /** The run gone through unseen in the menu, so that its code is quick when it is wanted (sim/Rehearsal.kt). */
+    private val rehearsal = Rehearsal(); private var menuFrames = 0
     private fun inRun() = (sim.phase == Phase.AWAKENING || sim.phase == Phase.RUNNING) && sim.pause == PauseState.NONE
 
     /** The menu, or a fully paused run: nothing on screen moves fast, so the renderer may hold 30 fps (see GameRenderer.onDrawFrame). */
-    val idleScreen: Boolean get() = (sim.phase == Phase.MENU && sim.pause == PauseState.NONE) || sim.pause == PauseState.PAUSED
+    val idleScreen: Boolean get() = replay == null && (sim.phase == Phase.MENU && sim.pause == PauseState.NONE || sim.pause == PauseState.PAUSED)
 
     private fun applySelection() {
         val s = sim
@@ -499,10 +653,12 @@ class GameEngine(
     // ---- the frame ------------------------------------------------------------------------
 
     fun frame(raw: Double) {
+        theatre.back(sim)   // (the tape's orbs out of the picture: whatever is worked out is worked out with the live ones)
         var command = commands.poll()
         while (command != null) { command(); command = commands.poll() }
         if (Gallery.active) { galleryFrame(raw); return }
         val s = sim
+        courseComes()
         flyTour()
         rebuildWorldIfNeeded()
         // In the menu and while paused a drag (or tilt) looks around; while running it steers.
@@ -516,26 +672,27 @@ class GameEngine(
         s.throttle = throttle; s.brake = brake
         netBeforeStep()
         val thrown = s.portalN; val wasX = s.x; val wasZ = s.z
-        stepSimulation(s, steeringNow, raw)
+        stepSimulation(s, steeringNow, raw); netCatchUp()
+        if (menuOpen && s.phase == Phase.MENU && ++menuFrames > 90 && thenOn == null) rehearsal.step(s, { aiField(AI_RIVALS, s.difficulty, settings.orbColour) }, 1_500_000L) else if (!menuOpen) menuFrames = 0
         // (a portal has thrown him somewhere else, or he has left the run and stands at the next start: that place is there in this very frame. Without it he stood on the old place's ground for one
         // frame, and the view then fell out of the air or came up through the earth to the right height, 5.9.2)
         if (s.portalN > thrown || hypot(s.x - wasX, s.z - wasZ) > 12) { keyCx = Int.MIN_VALUE; rebuildWorldIfNeeded() }
         val inMenu = s.phase == Phase.MENU || s.phase == Phase.FALLEN; if (inMenu != menuOpen) { menuOpen = inMenu; if (inMenu) fillShelf() }
         if (!s.mode.pod) Footing.track(s, raw)
-        netAfterStep()
+        netAfterStep(); driveGhost()
+        if (s.mode == GameMode.RACE && s.phase == Phase.RUNNING && s.pause == PauseState.NONE) tape?.note(s, net?.me?.name ?: "You", myOrbColour)
         trace.onStep(s, raw)
         handleEvents(raw)
-        updateCamera(raw)
-        publish(force = false)
+        if (replay != null && !inRun()) { publish(force = false); playReplay(raw) } else { updateCamera(raw); publish(force = false) }
     }
 
     private fun rebuildWorldIfNeeded() {
         val s = sim
         // An orb moves 3-4 times as fast as the runner: the window of trees round it is made again only every third cell (18 m), so about as often per second as on foot.
         val race = s.mode.pod
-        if (race) Footing.course() else Footing.forest(s.x, s.z)
+        if (race) Footing.course() else if (inRun()) Footing.forest(s.x, s.z, -sin(s.heading), -cos(s.heading)) else Footing.forest(s.x, s.z)
         val step = if (race) 3 else 1
-        val fly = if (flying) tour else null; val ax = fly?.eye?.x ?: s.x; val az = fly?.eye?.z ?: s.z   // (the trees stand round the eye, wherever it is)
+        val fly = if (flying) tour?.eye else if (!inRun()) replay?.eye else null; val ax = fly?.x ?: s.x; val az = fly?.z ?: s.z   // (the trees stand round the eye, wherever it is)
         val cx = floor(ax / (CELL * step)).toInt() * step; val cz = floor(az / (CELL * step)).toInt() * step
         if (s.cell.isNotEmpty() && cx == keyCx && cz == keyCz && s.universe == keyUniverse && keyLevel == Footing.level) return
         keyCx = cx; keyCz = cz; keyUniverse = s.universe; keyLevel = Footing.level
@@ -619,6 +776,7 @@ class GameEngine(
                 orbs.clear(); lastOrbSpawn = 0.0; lastRing = -1
             }
             if (s.phase == Phase.AWAKENING) { dieRef = 0.0; ghostK = 0.0; holeK = 0.0 }
+            if (s.phase == Phase.FALLEN && s.mode == GameMode.RACE) { shown = (tape?.takeIf { it.any }?.let { it.best().size to it.lapScenes().size } ?: (0 to 0)); if (trialOn) trialOver(); if (netRace) net?.raceOver(); behind() }
             previousPhase = s.phase
             onPhase(s.phase, floor(s.distance).toInt())
         }
@@ -1187,7 +1345,8 @@ class GameEngine(
     private var feetX = 0.0; private var feetZ = 0.0; private var feetY = 0.0; private var drop = 0.0; private var dropV = 0.0; private var hillLook = 0.0; private var slopeLook = 0.0; private var slopeV = 0.0
     private var hitX = 0.0; private var hitZ = 0.0; private var lieX = 0.0; private var lieZ = 0.0; private var lieSet = false
     /** The eye is in the orb (the Woodland view): my own orb and its halo are not drawn then. */
-    val ownOrbHidden: Boolean get() = sim.mode.pod && rig.boom < 1.3 && !(tour != null && sim.race.countdown > .45) && Gallery.item?.view != GalleryView.GRID
+    val tailRoom: Double get() = if (replay != null) 60.0 else rig.boom * .42
+    val ownOrbHidden: Boolean get() = replay == null && sim.mode.pod && rig.boom < 1.3 && !(tour != null && sim.race.countdown > .45) && Gallery.item?.view != GalleryView.GRID
     private val camTrees = ArrayList<Tree>(16)
 
     /** The race's eye: the rig's (sim/CameraRig), and on it the kick of a crash and the menu's look round. The lamp stays with the orb. */
@@ -1205,7 +1364,8 @@ class GameEngine(
         val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
         tour?.let { q ->   // before the start: over the course, then down to where this view is
             if (s.race.countdown <= 0 || !inTour) return@let
-            if (!flying) q.settle(if (s.phase == Phase.AWAKENING) 0.0 else (RACE_COUNTDOWN - s.race.countdown) / (RACE_COUNTDOWN - .3), s, rig.eye, rig.target, rig.up, rig.fov)
+            val from = if (skipped > 0) skipped else RACE_COUNTDOWN
+            if (!flying) q.settle(if (s.phase == Phase.AWAKENING) 0.0 else (from - s.race.countdown) / (RACE_COUNTDOWN - .3), s, rig.eye, rig.target, rig.up, rig.fov)
             c.ex = q.eye.x; c.ey = q.eye.y; c.ez = q.eye.z; c.tx = q.target.x; c.ty = q.target.y; c.tz = q.target.z; c.upX = q.up.x; c.upY = q.up.y; c.upZ = q.up.z; c.fov = q.fov
         }
         c.rotX = abs(bump) * .035 + rig.shakeY; c.rotY = rig.shakeX; c.rotZ = rig.roll + bump * .05
@@ -1369,16 +1529,18 @@ class GameEngine(
             warpFlash = if (s.warpOut >= 0) (1 - s.warpOut / WARP_EXIT_TIME).toFloat().coerceIn(0f, 1f) else 0f,
             ready = true,
             gallery = if (Gallery.active) gWanted ?: Gallery.item?.id else null,
+            replay = replay?.let { q -> ReplayUi(watched, q.scene.label, q.k + 1, q.scenes.size, !q.slow, max(0.0, q.t), q.pace < .8, replayTitle) },
             race = if (!s.mode.pod) null else s.race.let { r ->
                 RaceHud(
-                    tour = flying, countdown = if (r.countdown <= 0 || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(),
+                    tour = flying, countdown = if (r.countdown <= 0 || r.countdown > RACE_COUNTDOWN || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(), grid = !flying && r.countdown > RACE_COUNTDOWN && s.phase == Phase.RUNNING,
                     time = if (r.finished) r.finishTime else r.time,
                     lap = min(RaceTrack.laps, r.lap + 1), laps = RaceTrack.laps, done = (if (r.finished) 100.0 else 100 * r.progress() / RaceTrack.total).toInt().coerceIn(0, 100), lastLap = r.lastLap, bestLap = r.bestLap,
                     kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0, energy = r.energy.toFloat(), ready = r.energy >= 1.0 && r.turbo <= 0 && r.ignite <= 0 && !r.finished, wrongWay = r.wrongWay,
                     finished = r.finished, finishTime = r.finishTime,
                     recordTime = recordTime[RaceTrack.world.spec.id] ?: -1.0, recordLap = recordLap[RaceTrack.world.spec.id] ?: -1.0, crashes = r.crashes,
                     board = standings(s, net?.me?.name?.let { "$it (you)" } ?: "You", myOrbColour).also { b -> myPlace = b.firstOrNull { it.me }?.place ?: 1 },
-                    place = myPlace, net = netRace, ride = s.mode == GameMode.RIDE,
+                    place = myPlace, net = netRace, ride = s.mode == GameMode.RIDE, trial = trialOn, result = trialResult.takeIf { trialOn && s.phase == Phase.FALLEN },
+                    scenes = if (s.phase == Phase.FALLEN) shown.first else 0, tapeLaps = if (s.phase == Phase.FALLEN) shown.second else 0,
                 )
             },
         )
@@ -1386,6 +1548,7 @@ class GameEngine(
     }
 
     companion object {
+        private const val COURSE_WAIT = 240
         const val FOREST_POLLEN_COUNT = 24
         /** How far outside a trunk's collision footprint the eye stays during the fall after the final hit (m). */
         const val ROOTS = .75             // how far a trunk's roots reach out of its bark at the height of a lying man's eyes (m, for a tree of scale 1)

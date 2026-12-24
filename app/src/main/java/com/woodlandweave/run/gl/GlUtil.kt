@@ -39,7 +39,12 @@ object GlUtil {
     @Volatile var binaryDir: java.io.File? = null
     private var deviceTag: String? = null
 
-    fun program(vs: String, fs: String): Int {
+    /** Every program linked since the surface was made (gl/Warm.kt draws with each once). */
+    val made = ArrayList<Int>()
+
+    fun program(vs: String, fs: String): Int = link(vs, fs).also { made += it }
+
+    private fun link(vs: String, fs: String): Int {
         val key = binaryDir?.let { programKey(vs, fs) }
         if (key != null) loadProgram(key)?.let { return it }
         val p = GL.glCreateProgram()

@@ -67,6 +67,16 @@ class Tree(val x: Double, val z: Double, val scale: Double, val id: String, val 
         if (wall > 0) (wall + PLAYER_COLLISION_RADIUS).let { it to it } else if (rock) (stoneOutline(this) + PLAYER_COLLISION_RADIUS).let { it to it } else collisionRadii
     }
     private var radii: Pair<Double, Double>? = null
+    /** What the renderer has made of it (its instances), and the pillar that stands in its place in a cave: kept with the tree, so nothing is looked up or made twice (6.0.0). */
+    @JvmField var prop: Any? = null; @JvmField var pillar: Tree? = null
+    // What the land says to its place: asked once (a new window of some 400 trees asked the whole world's formula for each of them at every step of six metres).
+    private var asked = 0
+    private inline fun once(bit: Int, f: () -> Boolean): Boolean { val a = asked; if (a and bit != 0) return a and (bit shl 1) != 0; val v = f(); asked = asked or bit or (if (v) bit shl 1 else 0); return v }
+    val isSunk: Boolean get() = once(1) { Wilds.deep(x, z) > -2.0 }
+    val isBare: Boolean get() = once(4) { !standsAsStone && Wilds.kind(x, z) == Wilds.VOLCANIC && Wilds.stoneAt(x, z) }
+    val offLava: Boolean get() = once(16) { com.woodlandweave.run.world.Volcano.open(x, z) }
+    /** Clear of every cave, its mouth and its banks (Footing.stand): 0 not asked, 1 it stands, 2 it does not. */
+    @JvmField var clear = 0
     // Calculated once, on first use by a collision check (the shadow ring's trees are never collided with).
     val collisionRadii: Pair<Double, Double> get() = radii ?: treeCollisionRadii(this).also { radii = it }
 }
@@ -856,6 +866,9 @@ private object TreeStore {
         return Tree(x, z, 0.75 + hash(gx, gz, 3) * 0.9, "$gx:$gz")
     }
 }
+
+/** The tree of one cell of the lattice, or none (see [treesAround], for who goes through the cells a few at a time). */
+fun treeOfCell(gx: Int, gz: Int, keep: Double): Tree? = if (hash(gx, gz) > keep) null else TreeStore.tree(gx, gz)
 
 /** [skipInner] >= 0 leaves out the cells within that many of the centre (the caller already has them). */
 fun treesAround(cx: Int, cz: Int, keep: Double = 0.57, radius: Int = RADIUS, skipInner: Int = -1): List<Tree> {

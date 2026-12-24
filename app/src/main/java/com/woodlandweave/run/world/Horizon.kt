@@ -50,14 +50,13 @@ class Horizon {
     /** Counts up when [rows] has changed and has to go to the GPU again. */
     var version = 0; private set
     private var atX = 1e18; private var atZ = 0.0; private var key: Any? = null
-    private var coming: Future<FloatArray>? = null; private var goX = 0.0; private var goZ = 0.0
+    private var cut = false; private var coming: Future<FloatArray>? = null; private var goX = 0.0; private var goZ = 0.0
 
-    /** Once a frame. [land]: whose heights they are (a cut to another land, or a jump, shows the new panorama at once). */
-    fun follow(land: Any, x: Double, y: Double, z: Double, dt: Double, first: Double, trees: Double, height: (Double, Double) -> Double) {
-        if (land !== key || hypot(x - atX, z - atZ) > 160) {
-            coming = null; key = land; atX = x; atZ = z; val r = bake(x, y, z, first, trees, height)
-            System.arraycopy(r, 0, rows, 0, r.size); System.arraycopy(r, 0, rows, r.size, r.size); mix = 1f; version++; return
-        }
+    /** Once a frame. [land]: whose heights they are (a cut to another land, or a jump, shows the new panorama at once). [wait]: at a cut the new one is
+     *  waited for, else it is there some frames later (in a run, where a cut is a throw under a flash, a late frame would be worse than old hills for a moment). */
+    fun follow(land: Any, x: Double, y: Double, z: Double, dt: Double, first: Double, trees: Double, height: (Double, Double) -> Double, wait: Boolean = true) {
+        if (land !== key || hypot(x - atX, z - atZ) > 160) { key = land; atX = x; atZ = z; goX = x; goZ = z; coming = maker.submit(Callable { bake(x, y, z, first, trees, height) }); cut = true; mix = 1f }
+        if (cut) { val c = coming ?: return; if (!wait && !c.isDone && version > 0) return; val r = c.get(); System.arraycopy(r, 0, rows, 0, r.size); System.arraycopy(r, 0, rows, r.size, r.size); mix = 1f; version++; coming = null; cut = false; return }
         mix = (mix + dt / EASE).coerceAtMost(1.0).toFloat()
         val c = coming
         if (c != null) { if (mix >= 1f && c.isDone) {

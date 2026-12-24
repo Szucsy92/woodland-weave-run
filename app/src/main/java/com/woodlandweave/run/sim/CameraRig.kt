@@ -39,6 +39,9 @@ class CameraRig {
     private var arm = 1.0; private var stretch = 0.0; private var lean = 0.0; private var cut = -1; private var lastSpeed = 0.0; private var push = 0.0; private var rise = 0.0
     private val a = V3(); private val b = V3(); private val c = V3(); private val touch = Touch(); private val w = Collision.Work()
 
+    /** The next view begins anew (it does not glide there from where the last one was). */
+    fun fresh() { cut = -1 }
+
     companion object {
         const val REST_FOV = 68.0
         const val FAST_FOV = 21.0

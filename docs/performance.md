@@ -2,6 +2,26 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 6.0.0: akadás induláskor és menet közben
+
+Az ok: néhány nagy falat egyetlen képkockában töltődött be, sokszor olyasmi, ami még nem is látszott.
+
+| Mi | Eddig | Most |
+|---|---|---|
+| Pálya váltása (föld, falak, távoli fák) | 5–8 MB egy képkockában | 2,5 ms képkockánként, közben a régi kép marad (`CourseRenderer.Kit`, `GameEngine.aheadWorld`) |
+| Barlang | egészben, akkor is, ha messze volt | darabonként, a száj előtt 175 m-től, a legközelebbi előbb (`WildsRenderer.CaveParts`) |
+| Fák ablaka | újraszámolva egyben, 3–4-szer másodpercenként | fánként megjegyezve, 0,5 ms-os szeletekben (`GameRenderer.Gathering`) |
+| Következő talajdarab | minden irányba | csak arra, amerre megy, és csak ha túl van a közepén (`Footing.forest`) |
+| Távoli dombok ugrás után | futás közben is megvárta a kép | futás közben másik szálon készül |
+| Pályabemutató | a rajt képkockájában számolta | előre, másik szálon |
+| Shaderek első használata | futás közben (tó, vízesés, üveg, láva) | a menüben, képkockánként egy (`gl/Warm.kt`) |
+| Lassú kód frissítés után | a futás első másodpercei | a menüben egy láthatatlan próbakör (`sim/Rehearsal.kt`), és `baseline-prof.txt`: a telefon ezt magától, jellemzően töltés közben fordítja le |
+| Felbontás emelése | futás közben is | csak futáson kívül |
+
+Mérés asztali gépen, a rajzoló nélkül (a telefon lassabb, az arány számít): a rajt képkockája 15 ms-ról 4–11 ms-ra, egy átlagos képkocka 0,6–0,75 ms, a legnagyobb feltöltés futás közben 30 kB (Racer) és 90 kB (erdő).
+
+**Futásnapló:** minden 34 ms-nál hosszabb képkocka kap egy sort (futásonként legfeljebb 40): `late 52ms: game 3.1, drawing 4.0, loaded trees+horizon`. Ha a két szám kicsi, nem a játék számolása késett, hanem a GPU vagy maga a telefon.
+
 ## 5.9.0: akadás és villódzás
 
 Kiindulás: az 5.7.0-978 futásnapló (átlag 16,7 ms, de a képkockák 5 %-a 20–24 ms; a memória 15 másodpercenként fűrészfogban 55 -> 120 MB).

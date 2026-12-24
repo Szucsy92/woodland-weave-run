@@ -28,7 +28,7 @@ bright orb you chase has a mind of its own: it weaves round the trunks, flees wh
 - **Follow:** a living light runs ahead of you through the trees. It flees from one of the world's sights to the next: through caves, behind waterfalls, across the water, over the summits. Keep it in sight, and see what it does when you get close. *(Ouroboros: follow it far enough and you find it was following you.)*
 - **Survive:** the lights die, and something comes for you in the dark. Keep running. *(Doppelgänger: something behind you keeps your pace, and perhaps your face.)*
 - **Free roam:** no rules; wander, and find the secrets, gates and black holes the forest keeps. Run into a black hole (a lens kick and a flash) and for 10 s it tosses you left and right at your own pace while you steer, through the trees without a hit, your view too. It is a portal: for three seconds you are still where you were, then the picture tears and bends and you are in another part of the world, three seconds later in yet another, each time by one of its sights. There it lets you go (a lens kick and a flash again), in the next universe: the world's colours change, the power-ups keep theirs. *(Paradox: you can see it standing right there, and it could not possibly be.)*
-- **Racer:** the fifth tab. Out of the wood and into the light: you are the orb now, on eight built courses through the very same lands (a gorge, a canyon and its lake, a mountain, caves, loops, a volcano inside and out), against three others or your friends.
+- **Racer:** the fifth tab. Out of the wood and into the light: you are the orb now, on eight built courses through the very same lands (a gorge, a canyon and its lake, a mountain, caves, loops, a volcano inside and out), against three others, your friends in a room of your own, or the clock and your own best run; and the race can be watched again from other eyes.
 
 **Where it is:** the forest has grown into a world. Four kilometres of old wood, dunes, red gorges, a canyon with a lake you can wade, a snowed-in mountain,
 the high cave country and a smoking volcano with a lake of fire in its mouth, all of it untouched, joined so that it has no end: run straight on for long enough and you come back to where you woke. And you wake somewhere else every time: in the menu, under the difficulty, `Start` is *Random* until you pick a land (the old wood in the middle, the dunes, the red gorge, the canyon, the mountain, the highland, the dusk land, the volcano). There are caves to run through, and water falling over their mouths.
@@ -97,10 +97,10 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 5.9.3); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 6.0.0); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
-releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once a friend is added).
+releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
 
 ## Build locally
 Open this folder in Android Studio (JDK 17+) and press Run, or `./gradlew assembleDebug`.
@@ -138,7 +138,7 @@ than the kept one is downloaded; once installed (or older than the installed bui
 | `sim` | Pure game logic: levels, world generation, collisions, power-ups, gates, black holes, the Follow orb (intro, behaviours, pace, look-ahead, escapes, catches), the Survive orb, tilt calibration. No Android imports; sections are marked with `// ---- name ----` banners. |
 | `GameEngine` | Frame loop, power-ups, survive sequence, camera, UI state. |
 | `world` | Pure Kotlin, no game in it: the wilds the running modes play in (`Wilds.kt`, docs/world.md) and the Racer's courses (`CourseCatalog` and its builders, docs/racer-courses.md). |
-| `net` | The Racer's multiplayer: friends, invites, the phone-to-phone link (docs/racer-multiplayer.md). |
+| `net` | The Racer's multiplayer: rooms, choosing in turn, the phone-to-phone link (docs/racer-multiplayer.md). |
 | `gl` | OpenGL ES 3.0 renderer: displaced terrain, wet normal-mapped bark and ground, instanced forest with crown LOD, fog, headlamp, glow sprites, black holes and wormhole relics; `PostFx` is the MSAA full-screen effect pass (blur, glitch, lens, frost, shockwave rings, wormhole, hue). |
 | `audio` | AudioTrack loop with live low-pass, stings, synthesized cues, haptics. A hit on a trunk dazes the music (`Daze`): it goes dull along a curve and comes back along one in about 1.7 s, with a little reverb on it, every value glided sample by sample so nothing clicks. Two switches in Settings > Audio: **FX** (stings, cues, the orb's drone) and **Music** (the forest loops); with Music off the effects go on, so other music can play beside the game. The forest loops and the stings are Ogg Vorbis, decoded once with MediaCodec into 44.1 kHz stereo PCM. Loudness belongs to the system volume keys; the in-app Audio switch and the foreground decide whether a stream exists (the AudioTrack is released, not paused, when it must be silent). |
 | `data` | DataStore settings and best scores. |
@@ -171,6 +171,8 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `AirTest` | The panorama (a hill stands where it is, it goes over softly, the mountain is seen from the start), the lands' colours, and that every world shader has the one air, shadow and falloff. |
 | `WildsTest` | The world of the running modes: no seam, no walls, the start as it was, shallow waters, every cave run through and every hill run over. |
 | `CourseWorldTest`, `RaceTest`, `CourseTourTest`, `OrbMotionTest`, `RivalsTest`, `AiLifeTest`, `PodBumpTest`, `CameraRigTest`, `CameraViewTest`, `OrbVoicesTest`, `OrbChoiceTest`, `ProtocolTest` | The Racer: every course ridden from start to finish, the orb's motion, the rivals, the camera, the hum, the multiplayer's messages. |
+| `RoomsTest`, `RemoteTest` | The rooms (links, the greeting, pieces, whose turn it is, times to beat); the friend's orb drawn where it is, over quick, slow and lossy links. |
+| `ReplayTest`, `TrialsTest` | The race again: every course, no eye in a wall; the log of the time trials; the unseen run in the menu changes nothing. |
 | `GhostPowerUpTest` | The Ghost power-up and the orbs' x-ray through the wood. |
 | `OrbDrawTest`, `OrbDroneTest` | The drawn orb's smoothing; the orb's drone. |
 | `HarmTest` | Deep water and lava: the first touch, then every three seconds; in water only with the head under; the Ghost orb keeps it off; the Follow orb leads into neither. |

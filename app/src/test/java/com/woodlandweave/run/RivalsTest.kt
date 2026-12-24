@@ -56,31 +56,12 @@ class RivalsTest {
         assertEquals(2, st.size)
     }
 
-    @Test fun aRemotePodIsBlendedAndCarriedOn() {
-        val t = RemoteTrack()
-        t.push(PodSample(1.0, 0.0, 0.0, 0.0, 0.0, -30.0, 0, 10, false, false, -1.0))
-        t.push(PodSample(1.1, 0.0, -3.0, 0.2, 0.0, -30.0, 0, 13, false, true, -1.0))
-        t.push(PodSample(1.05, 9.0, 9.0, 0.0, 0.0, 0.0, 0, 0, false, false, -1.0))   // late: dropped
-        assertEquals(2, t.size)
-        val mid = t.at(1.05)!!
-        assertEquals(-1.5, mid.z, 1e-9); assertEquals(0.1, mid.heading, 1e-9)
-        // past the last one it goes on along its speed, for REMOTE_COAST at most
-        assertEquals(-3.0 - 30.0 * 0.1, t.at(1.2)!!.z, 1e-9)
-        assertEquals(-3.0 - 30.0 * REMOTE_COAST, t.at(5.0)!!.z, 1e-9)
-        // across the +-pi seam the heading takes the short way
-        val u = RemoteTrack()
-        u.push(PodSample(0.0, 0.0, 0.0, 3.1, 0.0, 0.0, 0, 0, false, false, -1.0))
-        u.push(PodSample(1.0, 0.0, 0.0, -3.1, 0.0, 0.0, 0, 0, false, false, -1.0))
-        val h = u.at(0.5)!!.heading
-        assertTrue("heading $h", kotlin.math.abs(kotlin.math.abs(h) - Math.PI) < 0.01)
-    }
-
     @Test fun aRemoteRivalTakesItsFinish() {
         val rv = Rival(RivalSpec("dev", "Anna", RivalKind.REMOTE, 1, 1))
         val t = RemoteTrack()
-        t.push(PodSample(60.0, 1.0, 2.0, 0.0, 0.0, -30.0, 2, 100, true, false, -1.0))
-        t.push(PodSample(60.1, 1.0, -1.0, 0.0, 0.0, -30.0, 3, 103, true, false, 60.08))
-        applyRemote(rv, t, 60.2)
+        t.push(PodSample(60.0, 1.0, 2.0, 0.0, 0.0, -30.0, 2, 100, true, false, -1.0), 60.0)
+        t.push(PodSample(60.1, 1.0, -1.0, 0.0, 0.0, -30.0, 3, 103, true, false, 60.08), 60.1)
+        applyRemote(rv, t, 60.2, 60.2)
         assertTrue(rv.race.finished); assertEquals(60.08, rv.race.finishTime, 1e-9); assertEquals(RaceTrack.laps, rv.race.lap)
         assertNotNull(t.last)
         val s = Simulation(); s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); s.rivals += rv

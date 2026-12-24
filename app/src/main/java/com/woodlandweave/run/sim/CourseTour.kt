@@ -1,8 +1,8 @@
 /*
  * Woodland Weave Run - sim/CourseTour.kt
- * Before a race alone (5.9.3): the course is shown, then the eye comes down to the grid while it is counted down. Three short flights along the way towards the best the course has in each of its
+ * Before a race (5.9.3): the course is shown, then the eye comes down to the grid while it is counted down. Three short flights along the way towards the best the course has in each of its
  * thirds (a loop, a pipe, a leap, a waterfall, a cave...), then half a turn round the player's orb, from its face to the place behind it where the race is seen from. A tap skips the flights.
- * With friends there is none: their phones count down together. Pure Kotlin: CourseTourTest flies it over every course.
+ * With friends (6.0.0) everybody's phone shows it at the same time; who skips it waits on the grid. Pure Kotlin: CourseTourTest flies it over every course.
  */
 package com.woodlandweave.run.sim
 
@@ -21,7 +21,7 @@ import kotlin.math.sin
 /** How long (s) the flights last after the wake-up; the countdown ([RACE_COUNTDOWN]) comes after them. */
 const val RACE_TOUR = 3.8
 
-class CourseTour(private val world: CourseWorld) {
+class CourseTour(val world: CourseWorld) {
     /** What the course has to show, the best first; [lead]: how far (m) before it the flight towards it begins. */
     enum class Sight(val worth: Double, val lead: Double) { LOOP(6.0, 88.0), TWIST(5.0, 88.0), PIPE(4.5, 34.0), LEAP(4.0, 52.0), FALL(3.9, 58.0), CAVE(3.0, 46.0), BRIDGE(2.0, 50.0), VIEW(1.0, 30.0) }
     class Shot(val sight: Sight, val at: Int, val middle: V3?, val path: Path)

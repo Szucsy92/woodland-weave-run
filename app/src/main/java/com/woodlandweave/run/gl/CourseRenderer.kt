@@ -16,6 +16,7 @@ import com.woodlandweave.run.world.Solid
 import com.woodlandweave.run.world.Stuff
 import com.woodlandweave.run.world.Terrain
 import java.nio.ByteBuffer
+import java.util.concurrent.Callable
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.PI
@@ -142,7 +143,7 @@ class CourseRenderer(private val context: Context) {
     /** A new GL context: everything of the old one is gone. */
     fun create() {
         ground = null; solid = null; viewers.clear(); soils.clear(); rockTex = 0; shown = null; next = null; heightT.lost(); lookT.lost(); hillT.lost(); hillGoes = -1; world = null; hillVersion = -1
-        parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); lava = emptyList(); water = null; groves = emptyList(); treeVao.fill(0); maskTex = 0
+        parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); lava = emptyList(); water = null; groves = emptyList(); treeVao.fill(0); maskTex = 0; kit = null; coming = null
         skyP = Prog(GlUtil.program(CourseShaders.SKY_VS, CourseShaders.SKY_FS))
         waterP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.WATER_FS)); fallP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.FALL_FS))
         glassP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.GLASS_FS)); markP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.MARK_FS))
@@ -198,29 +199,75 @@ class CourseRenderer(private val context: Context) {
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE); GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE)
     }
 
-    /** Puts a whole course on the GPU, when it is not there already; the one before it goes. */
+    /**
+     * What a course has besides its ground, on its way to the GPU: some hundred small steps (a wall, a stretch of the crystals, the trees' places...), a few a frame ([step]), while the one before it is
+     * still in the picture. Until 5.9.3 all of it (five to eight megabytes) went up in the one frame in which the course was changed.
+     */
+    private inner class Kit(val w: CourseWorld) {
+        val parts = ArrayList<Part>(); var marks: Part? = null; var crystals: Part? = null; var posts: Part? = null; val falls = ArrayList<Part>(); val lava = ArrayList<Part>(); var water: Part? = null
+        var groves: List<Grove> = emptyList(); val vao = IntArray(6); val buf = IntArray(13); val idx = IntArray(6); var mask = 0; val box = FloatArray(3)
+        private val places = maker.submit(Callable { places(w) }); private val todo = ArrayDeque<() -> Unit>()
+        init {
+            for (q in w.solids) todo += { parts += Part(q.stuff, q) }
+            todo += { marks = Part(Stuff.RIBBON, w.placed.marks) }; w.placed.crystals?.let { q -> todo += { crystals = Part(Stuff.ROCK, q) } }; w.placed.posts?.let { q -> todo += { posts = Part(Stuff.ROCK, q) } }
+            for (q in w.placed.falls) todo += { falls += Part(Stuff.GLASS, q.sheet) }; for (q in w.lava?.solids ?: emptyList()) todo += { lava += Part(Stuff.LAVA, q) }; w.lake?.let { q -> todo += { water = Part(Stuff.GLASS, disk(q)) } }
+            w.lakeMask?.let { k -> todo += { mask(k) } }; todo += { soil(w.spec.look.soil) }; for (k in 0 until 7) todo += { plant(k) }
+        }
+        val done get() = todo.isEmpty()
+        /** One small step. [wait]: also for what another thread still works at (else it is asked again later). */
+        fun step(wait: Boolean): Boolean { if (todo.isEmpty()) return false; if (todo.size == 7 && !wait && !places.isDone) return false; todo.removeFirst()(); return true }
+        private fun mask(k: com.woodlandweave.run.world.LakeMask) {
+            val id = IntArray(1); GL.glGenTextures(1, id, 0); mask = id[0]; val b = ByteBuffer.allocateDirect(k.data.size).order(ByteOrder.nativeOrder()); b.put(k.data).position(0)
+            GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GL.GL_TEXTURE_2D, mask); GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 1)
+            GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_R8, k.n, k.n, 0, GL.GL_RED, GL.GL_UNSIGNED_BYTE, b); GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4); nearest()
+            GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR); GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
+            box[0] = (k.x0 - k.step / 2).toFloat(); box[1] = (k.z0 - k.step / 2).toFloat(); box[2] = (1.0 / (k.n * k.step)).toFloat()
+        }
+        /** The far trees: first where they stand (made on the other thread), then the three species, each at two levels. */
+        private fun plant(step: Int) {
+            val (at, fb) = places.get(); if (fb == null) return
+            if (step == 0) { groves = at; GL.glGenVertexArrays(6, vao, 0); GL.glGenBuffers(13, buf, 0); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, buf[12]); GL.glBufferData(GL.GL_ARRAY_BUFFER, fb.capacity() * 4, fb, GL.GL_STATIC_DRAW); return }
+            val k = step - 1; val (v, ix) = Geo.farTree(k % 3, 1 + k / 3); idx[k] = ix.size
+            val vb = GlUtil.floatBuffer(v.size); vb.put(v).position(0)
+            val ib = ByteBuffer.allocateDirect(ix.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer(); ib.put(ix).position(0)
+            GL.glBindVertexArray(vao[k])
+            GL.glBindBuffer(GL.GL_ARRAY_BUFFER, buf[k * 2]); GL.glBufferData(GL.GL_ARRAY_BUFFER, v.size * 4, vb, GL.GL_STATIC_DRAW)
+            GL.glEnableVertexAttribArray(0); GL.glVertexAttribPointer(0, 4, GL.GL_FLOAT, false, 28, 0); GL.glEnableVertexAttribArray(1); GL.glVertexAttribPointer(1, 3, GL.GL_FLOAT, false, 28, 16)
+            for (a in 2..5) { GL.glEnableVertexAttribArray(a); GL.glVertexAttribDivisor(a, 1) }
+            GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, buf[k * 2 + 1]); GL.glBufferData(GL.GL_ELEMENT_ARRAY_BUFFER, ix.size * 2, ib, GL.GL_STATIC_DRAW)
+            GL.glBindVertexArray(0)
+        }
+        fun release() {
+            parts.forEach { it.release() }; marks?.release(); crystals?.release(); posts?.release(); falls.forEach { it.release() }; water?.release(); lava.forEach { it.release() }
+            if (vao[0] != 0) { GL.glDeleteVertexArrays(6, vao, 0); GL.glDeleteBuffers(13, buf, 0) }; if (mask != 0) GL.glDeleteTextures(1, intArrayOf(mask), 0)
+        }
+    }
+    private var kit: Kit? = null; private var coming: Kit? = null
+    private val maker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "groves").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } } }
+
+    /** Brings course [w] up aside, for [ns] at most; true when it is all there and [show] will cost nothing. The one in the picture stays until then. */
+    fun ahead(w: CourseWorld, ns: Long): Boolean {
+        val until = System.nanoTime() + ns
+        if (kit?.w !== w) {
+            var k = coming; if (k?.w !== w) { k?.release(); k = Kit(w); coming = k }
+            while (!k!!.done) { if (!k.step(false)) return false; if (System.nanoTime() > until) return false }
+        }
+        while (!ahead(w.terrain, 48)) if (System.nanoTime() > until) return false
+        return true
+    }
+
+    /** Puts a whole course into the picture; the one before it goes. What is not up yet of it is brought up now. */
     fun show(w: CourseWorld) {
         show(w.terrain)
         if (world === w) return
-        world = w
-        parts.forEach { it.release() }; marks?.release(); crystals?.release(); posts?.release(); falls.forEach { it.release() }; water?.release()
-        parts = w.solids.map { Part(it.stuff, it) }
-        marks = Part(Stuff.RIBBON, w.placed.marks); crystals = w.placed.crystals?.let { Part(Stuff.ROCK, it) }; posts = w.placed.posts?.let { Part(Stuff.ROCK, it) }
-        lava.forEach { it.release() }; lava = w.lava?.solids?.map { Part(Stuff.LAVA, it) } ?: emptyList()
-        falls = w.placed.falls.map { Part(Stuff.GLASS, it.sheet) }; water = w.lake?.let { Part(Stuff.GLASS, disk(it)) }
-        val k = w.spec.look
-        cSoil = hex(k.ground); cGrow = hex(k.growth); cPath = hex(k.path); cRock = hex(k.rock); cDark = hex(k.rockDark); crystal = hex(k.crystal)
-        val lf = hex(k.leaf); leaf = FloatArray(3) { lf[it] * .20f + .62f * (lf[it] * .72f + .28f * (lf[0] * .21f + lf[1] * .72f + lf[2] * .07f)) }; crown = FloatArray(3) { Palette.crown[it] * .5f + lf[it] * .10f }
-        soil(k.soil)
-        plant(w)
-        if (maskTex != 0) { GL.glDeleteTextures(1, intArrayOf(maskTex), 0); maskTex = 0 }
-        w.lakeMask?.let { k ->
-            val id = IntArray(1); GL.glGenTextures(1, id, 0); maskTex = id[0]; val b = ByteBuffer.allocateDirect(k.data.size).order(ByteOrder.nativeOrder()); b.put(k.data).position(0)
-            GL.glBindTexture(GL.GL_TEXTURE_2D, maskTex); GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 1)
-            GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_R8, k.n, k.n, 0, GL.GL_RED, GL.GL_UNSIGNED_BYTE, b); GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4); nearest()
-            GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR); GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
-            maskBox[0] = (k.x0 - k.step / 2).toFloat(); maskBox[1] = (k.z0 - k.step / 2).toFloat(); maskBox[2] = (1.0 / (k.n * k.step)).toFloat()
-        }
+        world = w; com.woodlandweave.run.diag.FrameStats.did("course")
+        val k = if (kit?.w === w) kit!! else (if (coming?.w === w) coming!! else Kit(w)).also { n -> while (n.step(true)) { }; kit?.release(); kit = n; if (coming === n) coming = null }
+        parts = k.parts; marks = k.marks; crystals = k.crystals; posts = k.posts; falls = k.falls; lava = k.lava; water = k.water; groves = k.groves
+        System.arraycopy(k.vao, 0, treeVao, 0, 6); System.arraycopy(k.buf, 0, treeBuf, 0, 13); System.arraycopy(k.idx, 0, treeIdx, 0, 6); maskTex = k.mask; System.arraycopy(k.box, 0, maskBox, 0, 3)
+        val q = w.spec.look
+        cSoil = hex(q.ground); cGrow = hex(q.growth); cPath = hex(q.path); cRock = hex(q.rock); cDark = hex(q.rockDark); crystal = hex(q.crystal)
+        val lf = hex(q.leaf); leaf = FloatArray(3) { lf[it] * .20f + .62f * (lf[it] * .72f + .28f * (lf[0] * .21f + lf[1] * .72f + lf[2] * .07f)) }; crown = FloatArray(3) { Palette.crown[it] * .5f + lf[it] * .10f }
+        soil(q.soil)
     }
     internal fun disk(l: LakeSpec): Solid {
         val m = MeshMaker(Stuff.GLASS); val r = l.radius + 26.0; val rings = 10; val cols = 48
@@ -228,11 +275,10 @@ class CourseRenderer(private val context: Context) {
         m.sheet(0, rings + 1, cols + 1, true); return m.done(false)
     }
     /** All the trees of the course as far trees, sorted into groves that are culled as one, in each the three species one after the other. */
-    private fun plant(w: CourseWorld) {
-        if (treeVao[0] != 0) { GL.glDeleteVertexArrays(6, treeVao, 0); GL.glDeleteBuffers(13, treeBuf, 0); treeVao.fill(0) }
+    private fun places(w: CourseWorld): Pair<List<Grove>, FloatBuffer?> {
         val cells = HashMap<Long, ArrayList<Int>>(); val ps = w.placed.plants
         for ((i, p) in ps.withIndex()) cells.getOrPut((Math.floor(p.x / GROVE).toLong() shl 32) xor (Math.floor(p.z / GROVE).toLong() and 0xffffffffL)) { ArrayList() }.add(i)
-        groves = emptyList(); if (ps.isEmpty()) return
+        if (ps.isEmpty()) return emptyList<Grove>() to null
         val out = ArrayList<Grove>(); val fb = GlUtil.floatBuffer(ps.size * TREE_FLOATS); var at = 0; val m = FloatArray(48); val ground = { x: Double, z: Double -> w.terrain.height(x, z) }
         for (c in cells.values) {
             var x0 = 1e9; var x1 = -1e9; var y0 = 1e9; var y1 = -1e9; var z0 = 1e9; var z1 = -1e9; val first = IntArray(3); val count = IntArray(3)
@@ -250,20 +296,7 @@ class CourseRenderer(private val context: Context) {
             }
             out += Grove(x0.toFloat() - 9, y0.toFloat() - 3, z0.toFloat() - 9, x1.toFloat() + 9, y1.toFloat() + 28, z1.toFloat() + 9, first, count)
         }
-        fb.position(0); groves = out
-        GL.glGenVertexArrays(6, treeVao, 0); GL.glGenBuffers(13, treeBuf, 0)
-        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, treeBuf[12]); GL.glBufferData(GL.GL_ARRAY_BUFFER, ps.size * TREE_FLOATS * 4, fb, GL.GL_STATIC_DRAW)
-        for (k in 0 until 6) {   // three species, each at two levels
-            val (v, ix) = Geo.farTree(k % 3, 1 + k / 3); treeIdx[k] = ix.size
-            val vb = GlUtil.floatBuffer(v.size); vb.put(v).position(0)
-            val ib = ByteBuffer.allocateDirect(ix.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer(); ib.put(ix).position(0)
-            GL.glBindVertexArray(treeVao[k])
-            GL.glBindBuffer(GL.GL_ARRAY_BUFFER, treeBuf[k * 2]); GL.glBufferData(GL.GL_ARRAY_BUFFER, v.size * 4, vb, GL.GL_STATIC_DRAW)
-            GL.glEnableVertexAttribArray(0); GL.glVertexAttribPointer(0, 4, GL.GL_FLOAT, false, 28, 0); GL.glEnableVertexAttribArray(1); GL.glVertexAttribPointer(1, 3, GL.GL_FLOAT, false, 28, 16)
-            for (a in 2..5) { GL.glEnableVertexAttribArray(a); GL.glVertexAttribDivisor(a, 1) }
-            GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, treeBuf[k * 2 + 1]); GL.glBufferData(GL.GL_ELEMENT_ARRAY_BUFFER, ix.size * 2, ib, GL.GL_STATIC_DRAW)
-        }
-        GL.glBindVertexArray(0)
+        fb.position(0); return out to fb
     }
 
     // ---- drawing ----

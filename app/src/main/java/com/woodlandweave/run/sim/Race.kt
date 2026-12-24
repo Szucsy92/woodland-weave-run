@@ -206,7 +206,8 @@ interface PodBody {
 /** How many colours an orb can have (the player's choice, sent to the others in a race with friends; see ui.OrbChoice). */
 const val ORB_COLOURS = 5
 
-enum class RivalKind { AI, REMOTE }
+/** GHOST: a run that was driven before (a time trial's own best, or a friend's challenge: sim/Ghost.kt); nothing touches it. */
+enum class RivalKind { AI, REMOTE, GHOST }
 
 /**
  * Who races besides the player: an id (a remote player's device id, or "ai1".."ai7"), a name, the place on the grid ([slot], 0 = the
@@ -330,6 +331,8 @@ class Rival(val spec: RivalSpec) : PodBody {
     var heardAt = -1.0
     /** A remote pod that left the race (or was not heard of for long): it stays where it was and counts last. */
     var out = false
+    /** How much of it is seen: a ghost and one that is out are faint. */
+    val dim: Float get() = if (out) .3f else if (spec.kind == RivalKind.GHOST) .5f else 1f
     /** Seconds since it was hit by the player's pod (the catch slide of its orb, see [podSlide]; < 0 not hit) and the moment (s of the race) of the last hit between us. */
     var caughtT = -1.0
     var bumpAt = -99.0
@@ -620,7 +623,7 @@ private fun shove(b: PodBody, nx: Double, nz: Double, hit: Double, share: Double
 private fun podBumps(s: Simulation) {
     val me = s.race
     for (rv in s.rivals) {
-        if (rv.out) continue
+        if (rv.out || rv.spec.kind == RivalKind.GHOST) continue
         val rr = rv.race
         if (abs(me.y - rr.y) > POD_BUMP_VERT) continue
         val dx = s.x - rv.x; val dz = s.z - rv.z

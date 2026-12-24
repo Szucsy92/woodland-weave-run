@@ -63,12 +63,13 @@ class EffectsModel {
     /** The same punch for every event, `age` seconds after it happened. */
     private fun kick(age: Double) = if (age >= 0 && age < GLITCH_KICK_TIME) punch(1 - age / GLITCH_KICK_TIME) else 0.0
 
-    fun update(s: Simulation, delta: Double, out: EffectState, holeFor: (Simulation) -> FloatArray?, gateFor: (Simulation) -> FloatArray? = { null }) {
+    fun update(s: Simulation, delta: Double, out: EffectState, holeFor: (Simulation) -> FloatArray?, gateFor: (Simulation) -> FloatArray? = { null }, shown: Int = 0) {
         val lying = s.phase == Phase.FALLING || s.phase == Phase.FALLEN
         val awake = s.phase == Phase.AWAKENING
         val impact = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) else 0.0
-        val occasional = if (lying) max(0.0, sin(s.elapsed * .89 + 2)).pow(50.0) * .38 else 0.0
+        val occasional = if (lying && shown == 0) max(0.0, sin(s.elapsed * .89 + 2)).pow(50.0) * .38 else 0.0
         var blur = when {
+            shown > 0 -> if (shown == 2) 0.0 else .7   // (a race seen again: clear when it is watched, a little soft behind the result)
             s.phase == Phase.MENU -> 1.1
             lying -> 1.4 + .5 * sin(s.elapsed * .4)
             awake -> (1 - s.phaseTime / 1.15) * 1.2
@@ -90,7 +91,7 @@ class EffectsModel {
             PauseState.EXITING -> { val k = min(1.0, p / EXIT_TIME); pb = 1.5 + k * 2.5; pg = .3 + sin(k * PI) * .9 }
             PauseState.NONE -> {}
         }
-        val arrive = if (s.phase == Phase.MENU) max(0.0, 1 - s.phaseTime / .9) * 2.9 else 0.0
+        val arrive = if (s.phase == Phase.MENU && shown == 0) max(0.0, 1 - s.phaseTime / .9) * 2.9 else 0.0
         blur = max(blur + arrive, pb)
         glitch += pg + arrive * .15
 
