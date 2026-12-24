@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 6.2.0); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 6.3.0); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -180,6 +180,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `DazeTest` | The dazed sound of a hit: the curves, the reverb, no click. |
 | `RunLogTest` | The run diary (lines, events, cap, build and date-time). |
 | `AutoTuneTest` | The game sets itself to the phone: made-up phones, strong to very weak, hot, busy and uneven, are smooth within a minute and stay so; a strong one is left alone. |
+| `DayDiveTest` | Through a day gate behind his orb: from every side the orb goes first and stays before the eye, the eye never jumps, the world switches as the eye goes through; from within it is as it was. |
 | `RunnerViewTest` | The eye behind the runner's own orb: never in a trunk, the rock or the ground, no swing, the orb always in the picture; from within it is the eye it always was. |
 | `FallTest` | At a wall he looks where he steers; the Follow orb comes down to him after a fall; no stone is open underneath. |
 | `SeamsTest` | What stands at a place does not hang on the loaded patch of ground; trees beyond its edge stand on the ground; power-ups hang in the open. |

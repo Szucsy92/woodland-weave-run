@@ -59,6 +59,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val FAR_PLANE = 1500f
         /** How far one sees on a course with the Racer fog slider at its thickest (m). */
         const val RACE_FOG_DENSE = 60.0
+        /** How far each half of a glitching orb slides out, in its radii (6.3.0: half of what it was), everywhere the same. And how long the runner's own takes, against a trunk (s; half as well). */
+        const val ORB_SPLIT = .5; const val OWN_SPLIT_TIME = .25
         const val ORB_SLICES = 2      // a caught Follow orb slides apart into two: a green one to the left and a purple one to the right
         const val CROWN_NEAR_SUBDIVISIONS = 2     // same canopy detail as the web build, close to the runner
         const val CROWN_FAR_SUBDIVISIONS = 2      // same detail at every distance: avoids a visible LOD silhouette seam
@@ -963,6 +965,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 camFwdY = -camFwdY                       // the camera as the mirrored world sees it: the same position and look, mirrored
                 eyeY = (2 * gyP - cam.ey).toFloat()
                 clipOn = 1f; clipY = gyP.toFloat()
+                otherWorld = true
                 GL.glFrontFace(GL.GL_CW)                 // a mirror turns the triangles' winding over
                 val wasShadow = shadowActive; shadowActive = false
                 // The other time of day: where the day gate leads, or back where it came from (in Survive: its own day or night).
@@ -990,6 +993,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 mirrorPass = false
                 drawBlackHoles(s)
                 drawWarpSpores(s)
+                if (ownBelow(s, e, gyP)) { ownFlip = gyP; drawFlowOrbsPass(e, 1f, own = true); ownFlip = Double.NaN; GL.glUseProgram(litProg) }   // (his orb has gone in: it is in there)
                 if (!feat.shadows && Gallery.shows("shadows")) {
                     GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
                     bindMaps(glowTex, glowTex, glowTex)
@@ -1000,7 +1004,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 beginSprites(mirror = true)
                 for (b in spriteBatches) drawSprites(b)
                 GL.glDisable(GL.GL_SCISSOR_TEST)
-                GL.glFrontFace(GL.GL_CCW); clipOn = 0f
+                GL.glFrontFace(GL.GL_CCW); clipOn = 0f; otherWorld = false
                 shadowActive = wasShadow
                 System.arraycopy(vpMain, 0, vp, 0, 16)
                 camFwdX = fwdX; camFwdY = fwdY; camFwdZ = fwdZ
@@ -1645,13 +1649,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val o = e.runner.orb; val go = if (s.phase == Phase.RUNNING) 1.0 else .6
         val side = .05 * sin(animT * 1.37 + 1.0) * go; val rx = cos(s.heading); val rz = -sin(s.heading)
         oc[0] = o[0] + rx * side; oc[1] = o[1] + (.07 * sin(animT * 2.1) + .025 * sin(animT * 4.7 + .6)) * go; oc[2] = o[2] + rz * side
+        if (!ownFlip.isNaN()) oc[1] = 2 * ownFlip - oc[1]
     }
+    /** Set while his orb is drawn in a day gate's other world: that ground's height, over which it stands there as far as it is under it here. */
+    private var ownFlip = Double.NaN
+    private fun ownBelow(s: Simulation, e: GameEngine, gy: Double) = s.diveBehind && s.dive >= 0 && !s.diveFlipped && e.runnerShown > 0 && orbProg != 0 && e.runner.orb[1] < gy + RUNNER_ORB_R * 1.6
+    private fun ownStretch(s: Simulation): Double { if (!s.diveBehind || s.dive < 0) return 0.0; val t = s.dive; return if (t < DIVE_IN) .30 * smoothRange(t, .12, DIVE_IN) else .30 * diveLens(t) }
     /** How solid he is: with the Ghost he is only a breath of himself. */
     private fun runnerBody(e: GameEngine) = (1.0 - .45 * e.ghostK)
 
     /** The height of the Follow orb's centre: it rises and sinks ([Visuals.OrbSphere.FOLLOW_BOB]; purely visual, the simulation has no height), and its halo follows the same bob. */
     private fun followOrbY(s: Simulation) = Footing.orbGround(s.foDrawX, s.foDrawZ) + Visuals.OrbSphere.HEIGHT + sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED) * Visuals.OrbSphere.FOLLOW_BOB
 
+    private var otherWorld = false   // (all of that world's pass)
     private var mirrorPass = false   // true while the day gate's mirrored world draws its landmarks: no x-ray there
 
     /**
@@ -1697,7 +1707,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val cam = engine.camera
         GL.glUseProgram(p)
         GL.glUniformMatrix4fv(loc(p, "uVP"), 1, false, vp, 0)
-        u3(p, "uCam", cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat())
+        u3(p, "uCam", cam.ex.toFloat(), if (otherWorld) eyeY else cam.ey.toFloat(), cam.ez.toFloat())   // (in a day gate's other world the eye is mirrored too)
         u3(p, "uFog", airHere()); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar); u1(p, "uEncode", encode)
         u1(p, "uT", animT.toFloat()); u1(p, "uSteps", (4 + min(feat.rank, 2)).toFloat())
         u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f); u1(p, "uAlpha", Visuals.OrbSphere.ALPHA); u1(p, "uFade", fadeMul)
@@ -1715,7 +1725,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             } else {
                 val rx = cos(heading); val rz = -sin(heading)
                 for (i in 0 until ORB_SLICES) {
-                    val off = (if (i == 0) -1.0 else 1.0) * size * spread
+                    val off = (if (i == 0) -1.0 else 1.0) * size * spread * ORB_SPLIT
                     val ox = x + rx * off; val oz = z + rz * off
                     u3(p, "uColor", keepHue(if (i == 0) Palette.ghost else Palette.shock)); u3(p, "uVeil", keepHue(if (i == 0) Palette.ghostVeil else Palette.shockVeil))
                     u1(p, "uInk", 0f); u1(p, "uFade", (1.0 - .35 * spread).toFloat() * dim * fadeMul)
@@ -1741,12 +1751,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (mine > 0) {
             runnerCentre(sim, e); val x = oc[0]; val y = oc[1]; val z = oc[2]; val size = RUNNER_ORB_R * (1.0 + .28 * runnerKick); val body = runnerBody(e) * mine
             u1(p, "uGlow", (Visuals.OrbSphere.EMISSIVE * .8 * (RUNNER_GLOW + (1.0 - RUNNER_GLOW) * runnerPower) * (1.0 + .15 * runnerKick)).toFloat())
-            val hit = if (sim.impact > 0) sin((1 - sim.impact / IMPACT_DURATION).coerceIn(0.0, 1.0) * PI) else 0.0   // (against a trunk: he slides apart, once, and together again)
+            val hit = if (sim.impact > 0) sin(((IMPACT_DURATION - sim.impact) / OWN_SPLIT_TIME).coerceIn(0.0, 1.0) * PI) else 0.0   // (against a trunk: he slides apart, once, and together again)
             if (hit < .02) {
                 u3(p, "uColor", keepHue(runnerCol)); u3(p, "uVeil", keepHue(runnerVeil)); u1(p, "uFade", body.toFloat() * fadeMul)
-                place(parent, x, y, z, 0.0, 0.0, 0.0, size); uploadOne(orbMesh(x, y, z), parent)
+                // (into a day gate: it draws out as it falls, and quivers as it is through)
+                val q = ownStretch(sim); Mat.compose(parent, 0, x, y, z, 0.0, 0.0, 0.0, Mat.XYZ, size * (1 - .42 * q), size * (1 + q), size * (1 - .42 * q)); uploadOne(orbMesh(x, y, z), parent)
             } else for (i in 0 until ORB_SLICES) {
-                val off = (if (i == 0) -1.0 else 1.0) * size * hit; val ox = x + cos(sim.heading) * off; val oz = z - sin(sim.heading) * off
+                val off = (if (i == 0) -1.0 else 1.0) * size * hit * ORB_SPLIT; val ox = x + cos(sim.heading) * off; val oz = z - sin(sim.heading) * off
                 u3(p, "uColor", keepHue(if (i == 0) Palette.ghost else Palette.shock)); u3(p, "uVeil", keepHue(if (i == 0) Palette.ghostVeil else Palette.shockVeil)); u1(p, "uFade", ((1.0 - .35 * hit) * body).toFloat() * fadeMul)
                 place(parent, ox, y, oz, 0.0, 0.0, 0.0, size); uploadOne(orbMesh(ox, y, oz), parent)
             }
@@ -1768,7 +1779,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val rx = cos(sim.heading); val rz = -sin(sim.heading)
                 val spread = orbCatchSpread(sim)                                                  // 0 -> 1 -> 0
                 for (i in 0 until ORB_SLICES) {
-                    val off = (if (i == 0) -1.0 else 1.0) * Visuals.OrbSphere.SIZE * spread   // one sphere-radius each way: half of each copy sticks out of the orb
+                    val off = (if (i == 0) -1.0 else 1.0) * Visuals.OrbSphere.SIZE * spread * ORB_SPLIT
                     val ox = sim.foDrawX + rx * off; val oz = sim.foDrawZ + rz * off
                     // (a caught orb slides apart into a ghost-coloured and a shock-coloured half, each with that orb's ripples)
                     val ripple = if (spread < .08) Palette.followVeil else if (i == 0) Palette.ghostVeil else Palette.shockVeil
@@ -2507,8 +2518,17 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * The nearest gate on screen, for the lens inside its ring: x, y, radius (in screen heights), strength, and the horizontal
      * squash (the upright ring is an ellipse when seen at an angle, and a line when seen edge-on).
      */
-    private fun gateScreen(s: Simulation, cam: CameraPose): FloatArray? {
+    private fun gateScreen(s: Simulation, cam: CameraPose): FloatArray? = gateLensAt(s, cam)
+    /** The lens round his orb as it goes through a day gate (sim/DayDive.kt): the gate's own, small, where the orb is. */
+    private fun orbLens(s: Simulation, cam: CameraPose): FloatArray? {
+        val k = diveLens(s.dive); if (abs(k) < .01) return null
+        val o = engine.runner.orb; val x = o[0].toFloat(); val y = o[1].toFloat(); val z = o[2].toFloat(); val w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15]; if (w <= .1f) return null
+        return floatArrayOf((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * .5f + .5f, (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w * .5f + .5f,
+            (.5 * Visuals.DayGate.ORB_LENS_R / max(.6, engine.runner.gap) / tan(Math.toRadians(FOV / 2.0))).toFloat(), (k * Visuals.DayGate.ORB_LENS).toFloat(), 1f)
+    }
+    private fun gateLensAt(s: Simulation, cam: CameraPose): FloatArray? {
         val v = Visuals.GateRing
+        if (s.diveBehind && s.dive >= 0 && engine.runnerShown > 0) orbLens(s, cam)?.let { return it }
         if (!v.ON || !v.LENS || s.mode != GameMode.FREEROAM || s.warp >= 0) return null
         var best: Gate? = null; var bestD = v.SEE
         for (g in engine.gates) {
@@ -2763,15 +2783,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         fun slideGlow(b: PodBody, x: Double, y: Double, z: Double, heading: Double, spread: Double) {
             if (spread <= 0.0) return
             for (i in 0 until 2) {
-                val off = (if (i == 0) -1.0 else 1.0) * RIVAL_ORB_SIZE * spread
+                val off = (if (i == 0) -1.0 else 1.0) * RIVAL_ORB_SIZE * spread * ORB_SPLIT
                 glow(b, x + cos(heading) * off, y, z - sin(heading) * off, v.SIZE * .8, keepHue(if (i == 0) Palette.ghost else Palette.shock), v.ALPHA * spread * .8)
             }
         }
         val own = e.runnerShown
         if (own > 0) {   // his own: a faint one, stronger in a power-up's colour; and with the Boost a tail of light
-            runnerCentre(fs0, e); val x = oc[0]; val y = oc[1]; val z = oc[2]; val a = own * runnerBody(e) * (1.0 - dayLevel * v.DAY_DIM)
+            runnerCentre(fs0, e); val x = oc[0]; val y = oc[1]; val z = oc[2]; val dive = if (fs0.diveBehind && fs0.dive >= 0) fs0.dive else -1.0
+            val a = own * runnerBody(e) * (1.0 - dayLevel * v.DAY_DIM) * (if (dive >= 0) (diveHeight(dive) / .7).coerceIn(0.0, 1.0) else 1.0)   // (none under the ground)
             val sz = v.SIZE * .74 * (1.0 + .7 * runnerKick); bOrbHalo.add(x, y, z, sz, sz, keepHue(runnerCol), v.ALPHA * (RUNNER_HALO + (1.0 - RUNNER_HALO) * runnerPower) * (1.0 + .5 * runnerKick) * a, RUNNER_ORB_HIGH)
-            val go = if (fs0.phase == Phase.RUNNING) 1.0 else 0.0; val boost = e.runnerRush; val w = e.runner; val beads = 9
+            val go = if (fs0.phase == Phase.RUNNING && dive < 0) 1.0 else 0.0; val boost = e.runnerRush; val w = e.runner; val beads = 9
             if (go > 0) for (c in 1..beads) { val f = c / beads.toDouble(); val i = w.behind((.35 + 1.0 * boost) * f * min(2.4, w.gap * .55)); val q = RUNNER_ORB_R * (1.5 - .9 * f)
                 bOrbHalo.add(w.trailX(i), w.trailY(i) + (y - w.orb[1]), w.trailZ(i), q, q, keepHue(runnerCol), (.10 + .34 * boost) * (1.0 - f) * a, RUNNER_ORB_HIGH) }
         }

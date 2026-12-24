@@ -1151,7 +1151,7 @@ void main() {
   }
   // Lens inside the survive gate: the middle of the ring is magnified, and the effect dies out smoothly at the ring itself,
   // so nothing outside the ring moves and there is no seam.
-  if (gate.w > 0.001) {
+  if (abs(gate.w) > 0.001) {   // (below 0 it draws together: the orb's own lens in a day gate swings both ways)
     vec2 gq = (gate.xy - 0.5) * vec2(asp, 1.0);
     vec2 dg = q - gq;
     vec2 pg = vec2(dg.x / max(gateSx, 0.05), dg.y) / gate.z;

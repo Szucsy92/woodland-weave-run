@@ -6,6 +6,11 @@
 * A power-up melts into him (`MELT` .45 s), then `GameRenderer.updateRunner` brings his colour, and `LAMP_TINT` of it to his light, till .7 s before its end. A ring of the shockwave opens out of the orb in `WAVE_BURST` .42 s (`Shaders.postFs`, `waveAt`) and then goes on as before.
 * His orb is drawn after the gates' and holes' insides, so it stands before them.
 
+## Through a day gate behind the orb (6.3.0)
+`enterDayGate(s, gate, behind)`: the engine says whether the eye is behind his orb (Close or Far). Then `stepDiveBehind` moves him: into the ring's middle in `DIVE_IN` .42 s, on under the ground for
+`DIVE_LAG` .34 s till the eye is through as well (then the world switches, the heading turns by half a turn, and the lens kicks), and out the way he came in `DIVE_OUT` .62 s. `diveHeight` is the orb's height,
+below 0 in the other world, where `GameRenderer` draws it with the gate's own pass (`ownFlip`). `RunnerView.dive` leads the eye; `diveLens` is the lens the orb bends in. Without `behind` it is the old fall (`DAYGATE_TIME`).
+
 ## The heading is free in every mode
 * Classic and Survive used to hold the heading within 37.5 degrees of straight on (`MAX_HEADING`, removed). Now the runner may turn any way, as in Follow and Freeroam. The turning rate stays what it was in each: `CLASSIC_TURN` 1.7 rad/s for Classic and Survive, `FREEROAM_TURN` 1.5 for Follow and Freeroam.
 * The world is the same in every mode (the forest, the lights and the power-ups are made around the runner along his heading). One thing is still fixed in the world: Classic's and Survive's distant forest light (`fixedForestLights`, 100 m towards -z of the runner); after a turn it is wherever the world has it.

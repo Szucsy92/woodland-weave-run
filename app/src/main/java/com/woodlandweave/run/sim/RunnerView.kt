@@ -15,6 +15,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -37,6 +38,8 @@ class RunnerView {
         const val SWING = 5.0
         /** The orb stays this near to the picture's middle, up and down (rad): the picture reaches .63. */
         const val LOW = .40
+        /** The eye goes through a day gate this low over the ground (m): the ring's hole fills the whole picture then. */
+        const val RIM = .32
         /** How high over the orb the eye rides (m): lower than in the Racer, under the crowns. */
         fun lift(v: CameraView) = if (v == CameraView.CHASE) 1.95 else 1.2
     }
@@ -64,9 +67,10 @@ class RunnerView {
         val fx = -sin(heading); val fz = -cos(heading)
         val y = feet + RUNNER_ORB_HIGH
         orb[0] = s.x; orb[1] = y; orb[2] = s.z
+        val turned = s.diveBehind && s.dive >= 0 && s.diveFlipped   // (through a day gate: his way begins anew, straight behind him)
         val cut = !known || n == 0 || hypot(s.x - px[head], s.z - pz[head]) > 12
         // ---- the way he came
-        if (cut || s.phase == Phase.MENU) {   // (standing at the start: straight behind him, as far as it is free)
+        if (cut || turned || s.phase == Phase.MENU) {   // (standing at the start: straight behind him, as far as it is free)
             n = 0; val free = if (through) 1.0 else reach(s.x, s.z, s.x - fx * 8, s.z - fz * 8, trees, s)
             val long = 8.0 * free; var d = long; while (d > 0.0) { val qx = s.x - fx * d; val qz = s.z - fz * d; put(qx, ground(qx, qz) + RUNNER_ORB_HIGH, qz); d -= STEP }
             put(s.x, y, s.z)
@@ -91,7 +95,7 @@ class RunnerView {
         // (thrown round by a wall he runs back along it: then the eye comes round behind him, at a pace one can follow, instead of being run past)
         val rx = x - s.x; val rz = z - s.z; val rp = hypot(rx, rz); val along = if (rp > .05) atan2(rx, rz) else atan2(-fx, -fz); val after = back - left   // (how much of his way there is yet)
         val fold = soft((.86 - rp / max(.5, after)) / .3); val a = along + wrap(atan2(-fx, -fz) - along) * fold; val r0 = rp + (after - rp) * fold
-        val da = wrap(a - ang); ang = if (cut || s.phase == Phase.MENU) a else ang + da.coerceIn(-ROUND * dt, ROUND * dt); rad = if (cut || s.phase == Phase.MENU) r0 else rad + (r0 - rad).coerceIn(-14 * dt, 14 * dt)
+        val da = wrap(a - ang); ang = if (cut || turned || s.phase == Phase.MENU) a else ang + da.coerceIn(-ROUND * dt, ROUND * dt); rad = if (cut || turned || s.phase == Phase.MENU) r0 else rad + (r0 - rad).coerceIn(-14 * dt, 14 * dt)
         x = s.x + sin(ang + turn) * rad; z = s.z + cos(ang + turn) * rad; val strayed = turn != 0.0 || abs(da) > 1e-3 || fold > 0
         // ---- as far as it is free of the trunks (and, off his way, of the rock): it draws in and goes out gently
         var free = if (through) 1.0 else reach(s.x, s.z, x, z, trees, s)
@@ -114,7 +118,7 @@ class RunnerView {
         // (turned back on his own way, thrown round by a wall: the orb itself is what it looks at, till he is on his way again)
         val toOrb = .5 + .5 * soft(.6 - (cx * vx + cz * vz)); var gx = cx * toOrb + vx * (1 - toOrb); var gz = cz * toOrb + vz * (1 - toOrb); val gl = hypot(gx, gz); if (gl > 1e-3) { gx /= gl; gz /= gl } else { gx = vx; gz = vz }
         // (it turns after it softly, and never faster than one can follow)
-        val by0 = atan2(hx * gz - hz * gx, hx * gx + hz * gz); val by1 = if (cut) by0 else (by0 * min(1.0, dt * 14)).coerceIn(-SWING * dt, SWING * dt); val c1 = cos(by1); val s1 = sin(by1); val nx = hx * c1 - hz * s1; hz = hx * s1 + hz * c1; hx = nx
+        val by0 = atan2(hx * gz - hz * gx, hx * gx + hz * gz); val by1 = if (cut || turned) by0 else (by0 * min(1.0, dt * 14)).coerceIn(-SWING * dt, SWING * dt); val c1 = cos(by1); val s1 = sin(by1); val nx = hx * c1 - hz * s1; hz = hx * s1 + hz * c1; hx = nx
         val qx = s.x + hx * 17; val qz = s.z + hz * 17; val far = max(1.0, hypot(qx - bx, qz - bz))
         // (up a steep bank it does not look so high that the orb drops out of the picture, nor down one so low that it goes out at the top)
         val at = atan2(y - by, max(.3, hypot(s.x - bx, s.z - bz))); val qy = by + far * tan(atan2(y + .5 + 17 * sin(pitch) / max(.3, cos(pitch)) - by, far).coerceIn(at - LOW, at + LOW))
@@ -125,6 +129,24 @@ class RunnerView {
         if (w > 0) { val g = ground(eye[0], eye[2]) + .45 * min(1.0, w * 3); if (eye[1] < g) eye[1] = g }
         gap = sqrt((eye[0] - orb[0]) * (eye[0] - orb[0]) + (eye[1] - orb[1]) * (eye[1] - orb[1]) + (eye[2] - orb[2]) * (eye[2] - orb[2]))
         known = true
+    }
+
+    /**
+     * Through a day gate behind his orb (sim/DayDive.kt), called after [place], whose eye it leaves at the start and comes back to at the end. The orb goes first and stays in the picture; the eye
+     * follows it into the ring's middle, looking down after it, is through as the world switches over, and comes up behind it, looking up at it. [gy]: the ground's height in the ring; [feet]: at his feet.
+     */
+    fun dive(s: Simulation, gy: Double, feet: Double) {
+        val t = s.dive.coerceIn(0.0, DIVE_ALL); val away = if (t < DIVE_IN) 1 - soft(t / DIVE_IN) else if (t < DIVE_THROUGH) 0.0 else soft((t - DIVE_THROUGH) / DIVE_OUT)
+        orb[0] = s.x; orb[2] = s.z; orb[1] = gy + (feet - gy) * away + diveHeight(t)
+        val u = if (!s.diveFlipped) (t / DIVE_THROUGH).coerceAtMost(1.0) else 1 - ((t - DIVE_THROUGH) / DIVE_OUT).coerceIn(0.0, 1.0)   // (0: the eye it had; 1: in the ring)
+        val bx = target[0] - eye[0]; val by = target[1] - eye[1]; val bz = target[2] - eye[2]; val yaw0 = atan2(-bx, -bz); val pitch0 = atan2(by, max(1e-6, hypot(bx, bz)))
+        val w = u.pow(if (s.diveFlipped) 1.7 else 2.4)
+        eye[0] += (s.diveGX - eye[0]) * w; eye[1] += (gy + RIM - eye[1]) * w; eye[2] += (s.diveGZ - eye[2]) * w
+        val dx = orb[0] - eye[0]; val dz = orb[2] - eye[2]; val far = hypot(dx, dz); val yawO = s.heading + wrap(atan2(-dx, -dz) - s.heading) * soft(far / 1.6)
+        val pitchO = atan2(orb[1] - eye[1], max(far, .25)).coerceIn(-1.45, 1.45)
+        val look = soft(if (s.diveFlipped) u / .72 else u / .5); val yaw = yaw0 + wrap(yawO - yaw0) * look; val pitch = pitch0 + (pitchO - pitch0) * look
+        target[0] = eye[0] - sin(yaw) * cos(pitch) * 17; target[1] = eye[1] + sin(pitch) * 17; target[2] = eye[2] - cos(yaw) * cos(pitch) * 17
+        gap = sqrt((eye[0] - orb[0]) * (eye[0] - orb[0]) + (eye[1] - orb[1]) * (eye[1] - orb[1]) + (eye[2] - orb[2]) * (eye[2] - orb[2]))
     }
 
     /** The point of his way [d] m behind him, for his orb's tail; its place: [trailX].. */

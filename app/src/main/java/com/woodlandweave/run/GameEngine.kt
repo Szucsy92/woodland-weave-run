@@ -816,7 +816,7 @@ class GameEngine(
 
         if (s.mode == GameMode.FREEROAM) {
             for (g in gates) if (passGate(s, g)) { buzz(30, 40, 30); audio.cue(if (s.surviveTime >= 0) Cue.GHOST else Cue.END) }   // in / out of Survive
-            for (g in dayGates) if (enterDayGate(s, g)) break
+            for (g in dayGates) if (enterDayGate(s, g, settings.runView.back > 0 && runner.out > .98)) break
             for (sec in secrets) if (discoverSecret(s, sec)) onSecret()
         }
         if (s.dive >= 0 && lastDive < 0) { buzz(40, 30, 60, 30, 80); audio.cue(Cue.GHOST) }   // into the day gate
@@ -1295,7 +1295,7 @@ class GameEngine(
         menuLook += (lookTarget - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
         // Day gate: the runner falls face first into the hole, the world switches at the middle, and he comes up out of the ground and stands.
         // The camera only pitches (down into the hole, then up at the new sky, then level): it never rolls and never swings round.
-        val dive = if (s.dive >= 0) min(1.0, s.dive / DAYGATE_TIME) else -1.0
+        val dive = if (s.dive >= 0 && !s.diveBehind) min(1.0, s.dive / DAYGATE_TIME) else -1.0   // (from within; from behind the orb it is RunnerView.dive)
         val vh = s.heading + menuLook
         if (s.mode == GameMode.FOLLOW && running && !s.foIntro) {     // the glow only starts once the orb has rushed past
             var d = kotlin.math.atan2(-(s.fox - c.ex), -(s.foz - c.ez)) - vh
@@ -1349,6 +1349,7 @@ class GameEngine(
         val w = runner
         w.place(s, if (Gallery.active) CameraView.WOODLAND else settings.runView, raw, c.ex, c.ey, c.ez, c.tx, c.ty, c.tz, feet + drop, s.heading, menuLook, if (canLook) 0.0 else slopeLook, inside, s.trees,
             s.powerUp == PowerUpType.GHOST || inHole || ghostK > .01, ::groundHeight, Footing::room, Footing::rock)
+        val behind = s.dive >= 0 && s.diveBehind; val gateY = if (behind) groundHeight(s.diveGX, s.diveGZ) else 0.0; if (behind) w.dive(s, gateY, feet + drop)
         if (w.out > 0) {
             c.ex = w.eye[0]; c.ey = w.eye[1]; c.ez = w.eye[2]; c.tx = w.target[0]; c.ty = w.target[1]; c.tz = w.target[2]
             // (an orb has no steps: the sway of his stride goes, the lean of a turn and the blow of a hit stay)
@@ -1356,6 +1357,7 @@ class GameEngine(
             c.rotX -= bump * .085 * .5 * w.out; c.rotZ -= bump * .12 * .5 * w.out
             // the light is his own: it stays in the orb, wherever the eye is
             lampX = w.orb[0] + (lampX - w.orb[0]) * still; lampZ = w.orb[2] + (lampZ - w.orb[2]) * still
+            if (behind) lampY = gateY + abs(w.orb[1] - gateY) + .8   // (in the other world too, over its ground)
         }
     }
 

@@ -192,7 +192,7 @@ const val FOLLOW_RETURN_FROM = 26.0 // ...and from this gap (m) on, nearing FOLL
 const val FOLLOW_RETURN_EASE = 0.08
 const val FOLLOW_CATCH = 7.4    // closer than this and the orb is "nearly caught": lens kick, and it darts off in a new direction (m)
 const val FOLLOW_BOOST_RATIO = 1.00   // while the runner has the Boost orb the Follow orb does not sprint away from him: its pace is at most this share of his normal pace (he is 30 % faster, so he can catch it; 4.0.4: 1.00, was 1.04 - a little easier to catch)
-const val FOLLOW_CATCH_FX = 0.25      // (was 0.5) a catch: the orb slides apart once in green and purple glitch and together again, for this long (s); it keeps pace with him meanwhile
+const val FOLLOW_CATCH_FX = 0.125     // (was 0.5, then 0.25; half of that again in 6.3.0) a catch: the orb slides apart once in green and purple glitch and together again, for this long (s); it keeps pace with him meanwhile
 const val FOLLOW_CATCH_REARM = 12.0   // after a catch it can be caught again only once the gap has been this large (m)...
 const val FOLLOW_CATCH_RUN = 6.0      // ...and once it has formed again (the lens kicks then) it runs for its life for this long (s), the Boost cap off...
 const val FOLLOW_CATCH_FAR = 14.0     // ...aiming this much farther ahead than its cruise gap (m)...
@@ -632,8 +632,8 @@ fun dayGatesAround(x: Double, z: Double): List<DayGate> {
     return out
 }
 
-/** Reaching the ring starts the dive: the runner falls forward into the middle and comes out on the far edge, facing back. */
-fun enterDayGate(s: Simulation, gate: DayGate): Boolean {
+/** Reaching the ring starts the dive: the runner falls forward into the middle and comes out on the far edge, facing back. [behind]: the eye is behind his orb, then it goes as sim/DayDive.kt has it. */
+fun enterDayGate(s: Simulation, gate: DayGate, behind: Boolean = false): Boolean {
     if (s.mode != GameMode.FREEROAM || s.phase != Phase.RUNNING || s.dive >= 0 || s.warp >= 0) return false
     val dx = s.x - gate.x; val dz = s.z - gate.z
     val d = hypot(dx, dz)
@@ -647,6 +647,7 @@ fun enterDayGate(s: Simulation, gate: DayGate): Boolean {
     s.diveX0 = s.x; s.diveZ0 = s.z
     s.diveX1 = 2 * gate.x - s.x; s.diveZ1 = 2 * gate.z - s.z   // straight through the middle to the opposite point of the ring
     s.diveH0 = s.heading
+    s.diveBehind = behind; s.diveGX = gate.x; s.diveGZ = gate.z; s.divePace = runnerPace(s)
     s.pushX = 0.0; s.pushZ = 0.0
     return true
 }
@@ -657,6 +658,7 @@ fun enterDayGate(s: Simulation, gate: DayGate): Boolean {
  * exactly 180 degrees: from there he comes up out of the ground and runs back the way he came (second half), to the opposite point of the ring.
  */
 private fun stepDive(s: Simulation, dt: Double) {
+    if (s.diveBehind) { stepDiveBehind(s, dt); return }
     s.dive += dt
     // The lens kick runs in real time for the same GATE_KICK_TIME as everywhere else (this step replaces the normal one, which advances it).
     if (s.diveKick >= 0) { s.diveKick += dt; if (s.diveKick >= GATE_KICK_TIME) s.diveKick = -1.0 }
@@ -988,6 +990,8 @@ class Simulation : PodBody {
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
     var dive = -1.0; var diveFlipped = false; var daySide = 0; var lastDayGate = ""
+    /** The eye is behind his orb in this dive (sim/DayDive.kt); the ring's middle, and his pace as he came. */
+    var diveBehind = false; var diveGX = 0.0; var diveGZ = 0.0; var divePace = 0.0
     var diveX0 = 0.0; var diveZ0 = 0.0; var diveX1 = 0.0; var diveZ1 = 0.0; var diveH0 = 0.0
 
     /** Resets every field to its start-of-run value, keeping the given difficulty / mode / elapsed time. */
@@ -1016,7 +1020,7 @@ class Simulation : PodBody {
         foOpenK = 0.0; foOpenWant = 0.0; foOpenT = 0.0; foOpenN = 0
         foLeapT = -1.0; foAboveT = 0.0; steerNow = 0.0; Footing.leapY = Double.NaN
         slopeK = 1.0; foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foNook = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
-        dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
+        dive = -1.0; diveFlipped = false; diveBehind = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
         race.reset()
         if (mode.pod) placeOnGrid(this)   // (the menu too shows the pod on the grid)
     }
