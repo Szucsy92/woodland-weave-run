@@ -33,9 +33,9 @@ To read a video against it: the `t=` of the moment (the distance counter `d` is 
 
 Since 5.1.0 also: `HOLE`, `PORTAL to <sight>` (with how long the throw waited for the ground there) and `OUT of the hole` in Freeroam; `SIGHT it flees to <sight>` and `SIGHT reached` in Follow. The sights are named by kind and number (`fall22`, `water33`; `world/Sights.kt`).
 
-## Loading and frame times (6.0.1, only until the hitches are found)
+## Loading and frame times (6.0.1 and 6.0.2; off since 6.0.3)
 
-Written in every run, **also while the Run log is switched off** (*Save .txt* is there then too). `diag/LoadLog.kt`; `LoadLog.ON = false` ends it all: nothing is measured or written any more. The numbers are only added up on the game's thread, the lines are made on another.
+The hitches are found, so nothing of this is written any more. With `LoadLog.ON = true` it is back, in every run, **also while the Run log is switched off** (*Save .txt* is there then too). `diag/LoadLog.kt`. The numbers are only added up on the game's thread, the lines are made on another.
 
 - `LOADED before the start:` what the menu has loaded since the last run, the biggest amount in one frame, the late frames there.
 - `LOAD t=12.1 fps=57.6 worst=62.6ms late=1 game=0.1 drawing=0.7 | loaded ground 9x 291 kB (most 38 kB, 0.2 ms), ... | every frame 68 kB | aside ground 30.4ms | screen=120Hz scale=0.75 lite=0 gc=1/0ms heat=0 at=(x,z) v=11.4`, once a second: pictures a second, the slowest frame, the late ones; the game's reckoning and the drawing (means, ms); what was loaded in how many pieces, all of it, the biggest and the slowest piece; what goes to the GPU in every frame anyway; what other threads worked out; the screen's own rate (6.0.2; the pictures come at 60 whatever it is, or at 120 if he has set it so), the picture's scale and the easing level; how often the memory was cleared up and how long the game stood still for it; how hot the phone is (0-6); where he is.

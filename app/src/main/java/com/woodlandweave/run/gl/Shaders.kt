@@ -501,7 +501,11 @@ void main() {
   // Medium and High soften the very near field, so a trunk next to the lamp no longer burns out to white.
   // (falloff() is exactly 0 beyond its cutoff, and the lamp is dark away from the start: the whole lighting model is skipped then, same picture)
   if (uLampI > 0.0 && d < 27.0) {
-    vec3 lampIrr = uLampCol * (uLampI / max(pow(d, 1.6) + uLampSoft, 0.01)) * falloff(d, 27.0) * trunkShadow(4, uLampPos, vW);
+    float dull = uMode == 7 ? 2.4 : 1.0;   // (dark rock takes more of it, or it stays black beside the lit bark, 6.0.3)
+#ifdef WILD
+    dull = mix(dull, 2.6, uRockAll);
+#endif
+    vec3 lampIrr = uLampCol * (uLampI / max(pow(d, 1.6) + uLampSoft, 0.01)) * falloff(d, 27.0) * trunkShadow(4, uLampPos, vW) * dull;
     col += near_(n, v, tl / max(d, 1e-3), lampIrr, albedo, alpha);
   }
   // A small, quality-tiered set of nearby pickups contributes coloured local illumination.
@@ -775,12 +779,14 @@ precision highp int;
 #define GAP ${f(gap)}
 #define WSPEED ${f(speed)}
 #define RING_GLOW 0.28
+#define WBURST ${f(com.woodlandweave.run.sim.WAVE_BURST)}
 $defines
 precision highp sampler2D;
 precision highp sampler2DShadow;
 in vec2 vUv;
 uniform sampler2D tDiffuse;
 uniform sampler2D uBackdrop;
+uniform vec3 waveAt;   // the runner's own orb on the screen (from the middle, in screen heights), and how plainly it is seen
 uniform float blur, glitch, frost, lens, wave, waveT, warp, flash, hue, time;
 uniform float uBoostFx;   // the Boost orb's effect, 0..1: a sharp circle in the middle, a gently glitching edge (see below)
 uniform float uSrcSrgb;
@@ -1171,8 +1177,19 @@ void main() {
       w += exp(-e * e * 0.7) * smoothstep(0.0, 0.1, p) * (1.0 - smoothstep(0.6, 1.0, p));
     }
   }
+  vec2 wq = q;
+  // Seen from behind the orb: every ring leaves it first, a circle that opens from it out over the picture (it passes the eye), and then goes on through the wood as above.
+  if (waveAt.z > 0.001 && wave > 0.0) {
+    vec2 fo = q - waveAt.xy; float rf = length(fo); float b = 0.0;
+    for (int i = 0; i < RINGS; i++) {
+      float a = (waveT - float(i) * GAP) / WBURST;
+      if (a > 0.0 && a < 1.0) { float r1 = 0.05 + 1.35 * a * a * (1.6 - 0.6 * a); float e1 = (rf - r1) / (0.02 + 0.10 * r1); b += exp(-e1 * e1 * 0.7) * (1.0 - smoothstep(0.55, 1.0, a)); }
+    }
+    b = min(1.0, b) * waveAt.z;
+    w = max(w * mix(1.0, smoothstep(0.0, 0.5, 1.0 - b), waveAt.z), b); wq = mix(q, fo, b);
+  }
   w = min(1.0, w) * wave;
-  base += q / max(r, 0.001) * w * 0.008 * vec2(1.0 / asp, 1.0);
+  base += wq / max(length(wq), 0.001) * w * 0.008 * vec2(1.0 / asp, 1.0);
   vec2 uv = base;
   // The Boost orb: the middle of the screen (a regular circle, BOOST_R0 screen heights across at its sharpest) stays sharp and clear, and the
   // glitch's colour split and a trace of blur come in from there to the screen's edge. Nothing is computed while the effect is off.

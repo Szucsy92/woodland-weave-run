@@ -15,7 +15,7 @@ A 6.0.1 első naplójából (Galaxy S26, hét futás):
 
 - **A tájak talajtextúrái:** egy új tájra érve a játék futás közben, a rajzoló szálon csomagolta ki a JPEG-et (512 × 512, kibontva 1 MB), és egyetlen képkockában küldte fel. Most induláskor, külön szálon csomagolódik ki mind a nyolc, a menüben megy fel, futás közben képkockánként legfeljebb 64 kB (`StagedPicture`, `CourseRenderer.soilsAhead`).
 - **A futásnapló maga:** a legfeljebb 400 kB-os fájlt szünetnél és a futás végén a játék szála írta ki; most külön szál. Az első indulás képkockájában a napló első sorai asztali gépen 18–40 ms-ot vittek el; most az app nyitásakor, külön szálon bemelegszik (`RunTrace.warm`).
-- **Betöltési napló** az okok kereséséhez: `diag/LoadLog.kt`. Ha már nem kell: `LoadLog.ON = false`, és semmi nem mérődik és nem íródik.
+- **Betöltési napló** az okok kereséséhez: `diag/LoadLog.kt`. A 6.0.3 óta ki van kapcsolva (`LoadLog.ON`), mert a 6.0.2 naplója már tiszta: 120 fps mellett 22 973 képkockából 9 késett, a leghosszabb 34 ms volt.
 
 ## 6.0.0: akadás induláskor és menet közben
 

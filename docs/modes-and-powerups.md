@@ -1,5 +1,11 @@
 # Modes, the Survive intro and the power-up orbs
 
+## The runner's own orb (6.1.0)
+* Seen from outside he is an orb wandering in the wood: a pale, dim white (`Palette.runner`, not a setting). The lamp's light comes from it, from where it always came.
+* `Settings.runView`: NEAR (Close, the default), CHASE (Far), WOODLAND (Eyes: from within, the picture of the versions before). The eye is `sim/RunnerView.kt`, laid over the old one by a weight (`out`): the place on his way 3.6 or 6 m back; thrown round by a wall it comes round behind him; drawn in where a trunk would stand between; under a cave's roof it rides lower. Within: a fall, the middle of a day gate, a black hole from 15 m on.
+* A power-up melts into him (`MELT` .45 s), then `GameRenderer.updateRunner` brings his colour, and `LAMP_TINT` of it to his light, till .7 s before its end. A ring of the shockwave opens out of the orb in `WAVE_BURST` .42 s (`Shaders.postFs`, `waveAt`) and then goes on as before.
+* His orb is drawn after the gates' and holes' insides, so it stands before them.
+
 ## The heading is free in every mode
 * Classic and Survive used to hold the heading within 37.5 degrees of straight on (`MAX_HEADING`, removed). Now the runner may turn any way, as in Follow and Freeroam. The turning rate stays what it was in each: `CLASSIC_TURN` 1.7 rad/s for Classic and Survive, `FREEROAM_TURN` 1.5 for Follow and Freeroam.
 * The world is the same in every mode (the forest, the lights and the power-ups are made around the runner along his heading). One thing is still fixed in the world: Classic's and Survive's distant forest light (`fixedForestLights`, 100 m towards -z of the runner); after a turn it is wherever the world has it.

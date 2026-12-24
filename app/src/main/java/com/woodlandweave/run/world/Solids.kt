@@ -203,6 +203,13 @@ object SolidBuilder {
             val k = 1 + (if (fine) 0.07 else 0.24) * Noise.fbm(nx * 1.7 + seed, nz * 1.7 + ny * 1.3, seed, 2)
             m.v(x + nx * r * k, y - sunk + ny * high * k, z + nz * r * k, 3.0, 0.0, dark)
         }
+        // (and round underneath, to a point: it was open there, and on a slope one saw into it, 6.0.3)
+        val last = first + rows * cols; for (j in 1..2) for (c in 0 until cols) {
+            val ph = PI * (.62 + .38 * j / 3); val th = 2 * PI * c / cols; val k = 1 + (if (fine) 0.07 else 0.24) * Noise.fbm(sin(PI * .62) * cos(th) * 1.7 + seed, sin(PI * .62) * sin(th) * 1.7 + cos(PI * .62) * 1.3, seed, 2)
+            m.v(x + sin(ph) * cos(th) * r * k, y - sunk + cos(ph) * high * k, z + sin(ph) * sin(th) * r * k, 3.0, 0.0, dark)
+        }
+        for (j in 0 until 2) for (c in 0 until cols) { val d = (c + 1) % cols; val p = last + j * cols; m.tri(p + c, p + d, p + cols + c); m.tri(p + d, p + cols + d, p + cols + c) }
+        val pole = m.v(x, y - sunk - high, z, 3.0, 0.0, dark); for (c in 0 until cols) m.tri(last + 2 * cols + c, last + 2 * cols + (c + 1) % cols, pole)
         for (j in 0 until rows) for (c in 0 until cols) { val d = (c + 1) % cols; val p = first + j * cols; m.tri(p + c, p + d, p + cols + c); m.tri(p + d, p + cols + d, p + cols + c) }
     }
 }

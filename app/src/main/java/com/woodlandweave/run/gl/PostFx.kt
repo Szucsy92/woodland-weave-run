@@ -692,7 +692,7 @@ class PostFx {
         GL.glUniform1f(loc("uSharpen"), pp.sharpen); GL.glUniform1f(loc("uVig"), pp.corners)
         GL.glUniform1f(loc("blur"), e.blur.toFloat()); GL.glUniform1f(loc("glitch"), e.glitch.toFloat()); GL.glUniform1f(loc("uBoostFx"), e.boostFx.toFloat())
         GL.glUniform1f(loc("frost"), e.frost.toFloat()); GL.glUniform1f(loc("lens"), e.lens.toFloat())
-        GL.glUniform1f(loc("wave"), e.wave.toFloat()); GL.glUniform1f(loc("waveT"), e.waveT.toFloat())
+        GL.glUniform1f(loc("wave"), e.wave.toFloat()); GL.glUniform1f(loc("waveT"), e.waveT.toFloat()); GL.glUniform3f(loc("waveAt"), e.waveAt[0], e.waveAt[1], e.waveAt[2])
         GL.glUniform1f(loc("warp"), e.warp.toFloat()); GL.glUniform1f(loc("flash"), e.flash.toFloat())
         GL.glUniform1f(loc("hue"), e.hue.toFloat()); GL.glUniform1f(loc("time"), e.time.toFloat())
         GL.glUniform4f(loc("hole"), e.hole[0], e.hole[1], e.hole[2], e.hole[3])

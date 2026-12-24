@@ -92,10 +92,12 @@ data class Settings(
     val raceBest: Map<String, Int> = emptyMap(),
     val raceBestLap: Map<String, Int> = emptyMap(),
     val raceLastMs: Int = 0,
-    /** The colour of my orb: 0 until 5 (ui.OrbChoice; 0 = the Follow orb's red). Sent to the others in a race with friends. */
+    /** The colour of my orb: 0 until 6 (ui.OrbChoice; 0 = the Follow orb's red). Sent to the others in a race with friends. */
     val orbColour: Int = 0,
     /** The race camera: the wide one behind the orb (the default), the orb just ahead of the eye, or Woodland's own eye in the orb. */
     val cameraView: CameraView = CameraView.CHASE,
+    /** The running modes' camera (6.1.0): behind his own orb, close or far, or his own eyes, as it always was. */
+    val runView: CameraView = CameraView.NEAR,
     /** Where the running modes' runs begin (sim/Starts.kt). */
     val startPlace: StartPlace = StartPlace.RANDOM,
 )
@@ -127,6 +129,7 @@ class SettingsRepo(private val context: Context) {
         val raceLast = intPreferencesKey("race_last_ms")
         val orbColour = intPreferencesKey("orb_colour")
         val cameraView = stringPreferencesKey("camera_view")
+        val runView = stringPreferencesKey("run_view")
         val startPlace = stringPreferencesKey("start_place")
     }
 
@@ -170,15 +173,17 @@ class SettingsRepo(private val context: Context) {
             bestSecrets = p[K.bestSecrets] ?: 0,
             totalCatches = p[K.totalCatches] ?: 0,
             raceBest = CourseCatalog.specs.mapNotNull { c -> p[K.raceBest(c.id)]?.let { c.id to it } }.toMap(), raceBestLap = CourseCatalog.specs.mapNotNull { c -> p[K.raceLap(c.id)]?.let { c.id to it } }.toMap(), raceLastMs = p[K.raceLast] ?: 0,
-            orbColour = (p[K.orbColour] ?: 0).coerceIn(0, 4),
+            orbColour = (p[K.orbColour] ?: 0).coerceIn(0, com.woodlandweave.run.ui.OrbChoice.COUNT - 1),
             cameraView = p.enumOf(K.cameraView, CameraView.CHASE),
+            runView = p.enumOf(K.runView, CameraView.NEAR),
             startPlace = p.enumOf(K.startPlace, StartPlace.RANDOM),
         )
     }
 
     suspend fun setStartPlace(v: StartPlace) = context.store.edit { it[K.startPlace] = v.name }
     suspend fun setCameraView(v: CameraView) = context.store.edit { it[K.cameraView] = v.name }
-    suspend fun setOrbColour(v: Int) = context.store.edit { it[K.orbColour] = v.coerceIn(0, 4) }
+    suspend fun setRunView(v: CameraView) = context.store.edit { it[K.runView] = v.name }
+    suspend fun setOrbColour(v: Int) = context.store.edit { it[K.orbColour] = v.coerceIn(0, com.woodlandweave.run.ui.OrbChoice.COUNT - 1) }
     suspend fun setSound(v: Boolean) = context.store.edit { it[K.sound] = v }
     suspend fun setMusic(v: Boolean) = context.store.edit { it[K.music] = v }
     suspend fun setHaptics(v: Boolean) = context.store.edit { it[K.haptics] = v }

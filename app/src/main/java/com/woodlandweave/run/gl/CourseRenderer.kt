@@ -36,7 +36,7 @@ class CourseFrame {
     var fogNear = 100f; var fogFar = 600f; var hemi = 1f; var night = 0f; var cloud = 1f; var snow = 0f; var pulse = 0f; var lights = 1f
     /** The panorama (gl/Light.kt, AIR): its texture, its numbers, the silhouettes' colours; how much of the sun's own disc is seen. */
     var horizonTex = 0; val air = FloatArray(4); val ridge = FloatArray(9); var disc = 1f
-    val lamp = FloatArray(3); var lampI = 0f; var lampSoft = 0f
+    val lamp = FloatArray(3); var lampCol = Palette.lamp; var lampI = 0f; var lampSoft = 0f
     var localPos = FloatArray(16); var localColor = FloatArray(16)
     var shadowTex = 0; var shadowVp: FloatArray? = null; var shadowTexel = 0f; var shadowK = 0f
     /** Between these distances the far trees stand (the near ones thin out where they begin). */
@@ -307,7 +307,7 @@ class CourseRenderer(private val context: Context) {
         GL.glUseProgram(p.id)
         p.m("uVP", f.vp); GL.glUniform3f(p.loc("uCam"), f.camX, f.camY, f.camZ)
         p.v3("uFog", f.fog); p.v3("uSky", f.sky); p.v3("uGroundC", f.bounce); p.v3("uMoonDir", f.sunDir); p.v3("uMoon", f.sun); p.v3("uSunGlow", f.sunGlow); p.v3("uSunCol", f.sun)
-        p.v3("uLampPos", f.lamp); p.v3("uLampCol", Palette.lamp); p.f("uLampI", f.lampI); p.f("uLampSoft", f.lampSoft); p.f("uLights", f.lights)
+        p.v3("uLampPos", f.lamp); p.v3("uLampCol", f.lampCol); p.f("uLampI", f.lampI); p.f("uLampSoft", f.lampSoft); p.f("uLights", f.lights)
         p.f("uFogNear", f.fogNear); p.f("uFogFar", f.fogFar); p.f("uHemi", f.hemi); p.f("uTime", f.time); p.f("uEncode", f.encode); p.f("uSnow", f.snow)
         p.v3("uZenith", f.zenith); p.v4("uAir", f.air[0], f.air[1], f.air[2], f.air[3]); GL.glUniform3fv(p.loc("uRidge[0]"), 3, f.ridge, 0); p.i("uHorizon", Light.HORIZON_UNIT)
         p.f("uCave", f.cave); p.v4("uDeep", f.deep[0], f.deep[1], f.deep[2], min(300f, f.fogFar)); if (w == null) p.f("uRoofs", 0f)

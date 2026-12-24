@@ -131,6 +131,7 @@ class Actions(
     val setRaceTimeOfDay: (Float) -> Unit,
     val setOrbColour: (Int) -> Unit,
     val setCameraView: (CameraView) -> Unit,
+    val setRunView: (CameraView) -> Unit,
     val setStartPlace: (StartPlace) -> Unit,
     val setTreeSway: (Boolean) -> Unit,
     val setFast: (Boolean) -> Unit,
@@ -877,13 +878,13 @@ internal fun ResultBoard(board: List<Standing>) {
     }
 }
 
-/** An orb's colour on screen (0 until 5: ui.OrbChoice). */
+/** An orb's colour on screen (ui.OrbChoice). */
 internal fun podColour(k: Int): Color = Color(0xFF000000.toInt() or OrbChoice.rgb(k.mod(OrbChoice.COUNT)))
 
-/** The five colours an orb can have, as round swatches: the chosen one has a bright ring. */
+/** The colours an orb can have, as round swatches: the chosen one has a bright ring. */
 @Composable
 private fun OrbPicker(selected: Int, onPick: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (i in 0 until OrbChoice.COUNT) {
             val on = i == selected
             Box(
@@ -1197,6 +1198,8 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
                 SettingRow("Orb colour", "The app's icon, and your orb in the Racer") { OrbPicker(s.orbColour, a.setOrbColour) }
                 // the Racer's own, only on its tab
                 if (s.mode.pod) SettingRow("Camera", "Race: where the eye is") { Seg(listOf(CameraView.WOODLAND to "Woodland", CameraView.NEAR to "Close", CameraView.CHASE to "Far"), s.cameraView, a.setCameraView) }
+                // the running modes' own (6.1.0): from behind his orb, or from within it, as it always was
+                else SettingRow("Camera", "See your orb, or run in it") { Seg(listOf(CameraView.WOODLAND to "Eyes", CameraView.NEAR to "Close", CameraView.CHASE to "Far"), s.runView, a.setRunView) }
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
                 // Two switches (4.0.8): the sound effects and the forest music apart, so the game's sounds can stay while other music plays.
                 SettingRow("Audio") {

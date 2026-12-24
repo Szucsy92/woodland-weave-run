@@ -43,8 +43,10 @@ object TreeStand {
 
     /** A standing stone in a tree's place, as thick at the ground as the trunk would be ([high] m of it over the ground): its matrix at 0, its contact shadow at 16. */
     fun composeStone(m: FloatArray, x: Double, z: Double, scale: Double, high: Double, ground: (Double, Double) -> Double) {
-        val gy = ground(x, z); val low = minOf(ground(x + 1, z), ground(x - 1, z), ground(x, z + 1), ground(x, z - 1))
-        val sp = species(x, z); val r = GIRTH[sp] * scale * FOOT[sp]; val dir = h(x, z, 201) * PI * 2; val lean = .02 + .06 * h(x, z, 202)
+        val gy = ground(x, z); val sp = species(x, z); val r = GIRTH[sp] * scale * FOOT[sp]
+        // (its foot is in the ground all round, as wide as it is drawn; it was asked 1 m out only, and a broad one stood free on its lower side, 6.0.3)
+        var low = gy; val out = maxOf(1.0, r * 1.45); for (k in 0 until 8) low = minOf(low, ground(x + out * cos(k * PI / 4), z + out * sin(k * PI / 4)))
+        val dir = h(x, z, 201) * PI * 2; val lean = .02 + .06 * h(x, z, 202)
         Mat.compose(m, 0, x, low - .5, z, cos(dir) * lean, h(x, z, 5) * 6, sin(dir) * lean, Mat.XYZ, r * (.90 + h(x, z, 310) * .30), high + (gy - low) + .5, r * (.90 + h(x, z, 311) * .30))
         Mat.compose(m, 16, x, gy + .05, z, 0.0, 0.0, 0.0, Mat.XYZ, 2.6 * scale, 1.0, 2.6 * scale)
     }

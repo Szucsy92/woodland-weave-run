@@ -1,7 +1,7 @@
 /*
  * Woodland Weave Run - diag/LoadLog.kt
- * For the hunt after the hitches (6.0.1), and only as long as that lasts: once loading is as it should be, [ON] goes to false (nothing is measured or written any more) and this file can go.
- * In play it writes into the run log, whether the diary is switched on or not:
+ * For the hunt after the hitches (6.0.1, 6.0.2). They are found, so it is off since 6.0.3 ([ON]): nothing is measured or written any more.
+ * While it is on it writes, in play, into the run log, whether the diary is switched on or not:
  *  - a line a second: the pictures a second, the slowest frame, how many were late, and what was loaded, in how many pieces, how big the biggest was and how long it took;
  *  - a line for every late frame (HITCH): how long it took, how much of that was the game's reckoning, the drawing and the waiting for the GPU or the phone, and what was loaded in it and just before;
  *  - at the end of the run a table: of the frames in which a thing was loaded, how many were late, next to those in which nothing was. That tells which load it is, or that it is none.
@@ -13,7 +13,8 @@ import java.util.concurrent.Executors
 import kotlin.math.max
 
 object LoadLog {
-    const val ON = true
+    /** Off since 6.0.3: the hitches are found, nothing is measured or written. (true: all of it is back.) */
+    @JvmField var ON = false
 
     enum class Load(val label: String) {
         GROUND("ground"), HILLS("hill shade"), HORIZON("far hills"), CAVE("cave"), LAVA("lava"), LAKE("lake"), COURSE("course"), SOIL("soil texture"), WINDOW("trees chosen"), TREES("trees placed"),

@@ -160,6 +160,8 @@ object Placer {
         for (k in 0 until sides) { val th = 2 * PI * k / sides; m.v(x + r * cos(th), y, z + r * sin(th), 3.0, along, 1.0) }
         for (k in 0 until sides) { val th = 2 * PI * k / sides; m.v(x + ax * .8 + r * .8 * cos(th), y + len * .78, z + az * .8 + r * .8 * sin(th), 3.0, along, 1.0) }
         val tip = m.v(x + ax, y + len, z + az, 3.0, along, 1.0)
+        // (closed at its foot, 6.0.3)
+        if (len > 0) { val foot = m.v(x, y - r * .8, z, 3.0, along, 1.0); for (k in 0 until sides) m.tri(a + k, a + (k + 1) % sides, foot) }
         for (k in 0 until sides) {
             val e = (k + 1) % sides
             if (len > 0) { m.tri(a + k, a + sides + k, a + e); m.tri(a + e, a + sides + k, a + sides + e); m.tri(a + sides + k, tip, a + sides + e) }

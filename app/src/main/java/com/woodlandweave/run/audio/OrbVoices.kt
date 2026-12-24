@@ -54,7 +54,7 @@ object OrbEar {
 class OrbVoices(private val rate: Int) {
     companion object {
         /** How many makes there are: one for each orb colour (ui.OrbChoice). */
-        const val KINDS = 5
+        const val KINDS = 6
         const val VOICES = 8
         private const val SECONDS = 2
         private const val GAIN = 5200.0
@@ -69,7 +69,9 @@ class OrbVoices(private val rate: Int) {
             // hollow: only the odd ones
             arrayOf(32.0 to .50, 34.5 to .46, 66.0 to .85, 198.0 to .40, 330.0 to .16, 462.0 to .06),
             // a purr: three close together
-            arrayOf(35.0 to .45, 38.0 to .45, 72.0 to .60, 76.0 to .55, 80.0 to .50, 148.0 to .34, 222.0 to .16))
+            arrayOf(35.0 to .45, 38.0 to .45, 72.0 to .60, 76.0 to .55, 80.0 to .50, 148.0 to .34, 222.0 to .16),
+            // the pale one: a clear, thin tone, hardly any growl
+            arrayOf(36.0 to .30, 54.0 to .34, 108.0 to .80, 162.0 to .46, 216.0 to .34, 324.0 to .14))
         private val tables = arrayOfNulls<FloatArray>(KINDS)
         private var tablesRate = 0
         /** One make's loop, [SECONDS] long, -1..1, with no seam. */

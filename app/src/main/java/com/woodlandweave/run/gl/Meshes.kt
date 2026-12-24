@@ -1037,13 +1037,14 @@ object Geo {
         return pruneBuriedCrowns(mergeTreeParts(parts), parts)
     }
 
+    private const val UNDER = 3; private const val DEEP = .14
     /**
      * A standing stone, 1 high and about 1 in radius at its foot: broad and broken below, waisted, with a blunt head; a [pillar] joins floor and roof instead (as broad above as below).
-     * u goes once round, v up.
+     * u goes once round, v up. Below its foot it goes on, rounded, and is closed ([UNDER] rows and a point, 6.0.3): on a slope one looked into it from below.
      */
     fun standingStone(variant: Int, pillar: Boolean): MeshData {
-        val rows = 11; val cols = 12; val w = cols + 1; val n = (rows + 1) * w + 1
-        val pos = FloatArray(n * 3); val uv = FloatArray(n * 2); val idx = ShortArray(rows * cols * 6 + cols * 3); val seed = 40 + variant * 7 + (if (pillar) 100 else 0)
+        val rows = 11; val cols = 12; val w = cols + 1; val n = (rows + 1) * w + 1; val all = n + UNDER * w + 1
+        val pos = FloatArray(all * 3); val uv = FloatArray(all * 2); val idx = ShortArray((rows + UNDER) * cols * 6 + cols * 6); val seed = 40 + variant * 7 + (if (pillar) 100 else 0)
         for (j in 0..rows) for (c in 0..cols) {
             val t = j / rows.toDouble(); val th = 2 * PI * c / cols; val q = (c % cols).toDouble()
             val body = if (pillar) 1.05 - .55 * sin(PI * t).pow(.7) + .5 * (abs(t - .5) * 2).pow(4) else (1.16 - .34 * t + .16 * sin(t * 7 + variant * 2)) * (1 - .55 * ((t - .72) / .28).coerceIn(0.0, 1.0).pow(2.2))
@@ -1057,9 +1058,17 @@ object Geo {
         var o = 0
         for (j in 0 until rows) for (c in 0 until cols) { val a = j * w + c; val b = a + w; idx[o++] = a.toShort(); idx[o++] = b.toShort(); idx[o++] = (a + 1).toShort(); idx[o++] = (a + 1).toShort(); idx[o++] = b.toShort(); idx[o++] = (b + 1).toShort() }
         for (c in 0 until cols) { idx[o++] = (rows * w + c).toShort(); idx[o++] = (n - 1).toShort(); idx[o++] = (rows * w + c + 1).toShort() }
+        // the underside: a quarter of an ellipse from the foot in, so it goes on without an edge
+        for (j in 1..UNDER) for (c in 0..cols) {
+            val a = PI / 2 * j / (UNDER + 1); val k = n + (j - 1) * w + c; val y = pos[c * 3 + 1] - DEEP * sin(a)
+            pos[k * 3] = (pos[c * 3] * cos(a)).toFloat(); pos[k * 3 + 1] = y.toFloat(); pos[k * 3 + 2] = (pos[c * 3 + 2] * cos(a)).toFloat(); uv[k * 2] = uv[c * 2]; uv[k * 2 + 1] = y.toFloat()
+            if (c < cols) { val b = if (j == 1) c else k - w; idx[o++] = k.toShort(); idx[o++] = b.toShort(); idx[o++] = (k + 1).toShort(); idx[o++] = (k + 1).toShort(); idx[o++] = b.toShort(); idx[o++] = (b + 1).toShort() }
+        }
+        pos[(all - 1) * 3 + 1] = -DEEP.toFloat(); uv[(all - 1) * 2] = .5f; uv[(all - 1) * 2 + 1] = -DEEP.toFloat()
+        for (c in 0 until cols) { val b = n + (UNDER - 1) * w + c; idx[o++] = (all - 1).toShort(); idx[o++] = b.toShort(); idx[o++] = (b + 1).toShort() }
         val m = MeshData(pos, uv, idx); m.computeNormals()
         // (the seam's two columns are one)
-        for (j in 0..rows) { val a = j * w * 3; val b = (j * w + cols) * 3; for (k in 0..2) { val v = m.nor[a + k] + m.nor[b + k]; m.nor[a + k] = v; m.nor[b + k] = v }; for (e in intArrayOf(a, b)) { val l = sqrt(m.nor[e] * m.nor[e] + m.nor[e + 1] * m.nor[e + 1] + m.nor[e + 2] * m.nor[e + 2]); for (k in 0..2) m.nor[e + k] /= l } }
+        for (j in 0..rows + UNDER) { val a = (if (j <= rows) j * w else n + (j - rows - 1) * w) * 3; val b = a + cols * 3; for (k in 0..2) { val v = m.nor[a + k] + m.nor[b + k]; m.nor[a + k] = v; m.nor[b + k] = v }; for (e in intArrayOf(a, b)) { val l = sqrt(m.nor[e] * m.nor[e] + m.nor[e + 1] * m.nor[e + 1] + m.nor[e + 2] * m.nor[e + 2]); for (k in 0..2) m.nor[e + k] /= l } }
         return m
     }
 

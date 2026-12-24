@@ -22,6 +22,8 @@ class EffectState {
     /** 0..1: the Boost orb's screen effect (a sharp centre, a glitching edge), see [boostFxEnvelope]. */
     var boostFx = 0.0
     val reach = FloatArray(SHOCKWAVE_RINGS)
+    /** Where the shockwave's rings leave from: his own orb on the screen (x, y from the middle, in screen heights) and how plainly it is seen (0: from within, no orb). */
+    val waveAt = FloatArray(3)
     val hole = floatArrayOf(.5f, .5f, .1f, 0f)
     /** The nearest gate on screen: x, y (0..1), radius (screen heights), strength; [gateSx] squashes the circle into the ellipse the upright ring makes. */
     val gate = floatArrayOf(.5f, .5f, .1f, 0f)

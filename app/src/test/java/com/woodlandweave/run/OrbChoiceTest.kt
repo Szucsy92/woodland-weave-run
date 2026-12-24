@@ -1,6 +1,6 @@
 /*
  * Woodland Weave Run - OrbChoiceTest.kt
- * The orb's five colours (ui/OrbChoice, 1.2.0): they are five, all different; the computer orbs leave out the player's own; and the choice
+ * The orb's colours (ui/OrbChoice, 1.2.0; six since 6.1.0): all different; the computer orbs leave out the player's own; and the choice
  * travels in the invite, the answer and the start list (older phones without it still parse), the host keeping every orb's colour apart.
  */
 package com.woodlandweave.run
@@ -16,11 +16,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OrbChoiceTest {
-    @Test fun thereAreFiveDifferentColours() {
-        assertEquals(5, OrbChoice.COUNT); assertEquals(ORB_COLOURS, OrbChoice.COUNT)
-        assertEquals(5, OrbChoice.RGB.toSet().size); assertEquals(5, OrbChoice.NAMES.size)
+    @Test fun thereAreSixDifferentColours() {
+        assertEquals(6, OrbChoice.COUNT); assertEquals(ORB_COLOURS, OrbChoice.COUNT)
+        assertEquals(6, OrbChoice.RGB.toSet().size); assertEquals(6, OrbChoice.NAMES.size); assertEquals(OrbChoice.PALE, OrbChoice.rgb(5))   // (the runner's own pale white, 6.1.0)
         assertEquals(0xff1a10, OrbChoice.rgb(0))   // the first is the Follow orb's own red
-        assertEquals(OrbChoice.rgb(4), OrbChoice.rgb(99))   // (out of range: clamped)
+        assertEquals(OrbChoice.rgb(5), OrbChoice.rgb(99))   // (out of range: clamped)
     }
 
     @Test fun theComputerOrbsLeaveOutMyColour() {
@@ -28,7 +28,7 @@ class OrbChoiceTest {
             val field = aiField(3, Difficulty.NORMAL, mine)
             assertTrue("none has mine", field.none { it.colour == mine })
             assertEquals("all different", 3, field.map { it.colour }.toSet().size)
-            assertTrue(field.all { it.colour in 0 until ORB_COLOURS })
+            assertTrue("no computer orb wears the pale white", field.all { it.colour in 0 until ORB_COLOURS - 1 })
         }
     }
 

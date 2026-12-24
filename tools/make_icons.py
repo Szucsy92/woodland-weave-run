@@ -2,7 +2,7 @@
 """
 Woodland Weave Run - make_icons.py (a tool; the results are in the repo, run it only to change the launcher icon). Needs numpy and Pillow.
 
-Draws the launcher icon in the five orb colours: the three bare trees at the size they always had in this icon, and between them the glass orb at the size it has in Weave Racer's
+Draws the launcher icon in the six orb colours: the three bare trees at the size they always had in this icon, and between them the glass orb at the size it has in Weave Racer's
 icon (36 px across on the 432 px canvas), with its light on the trees and its reflection on the ground.
   tools/icon/trees.png  the trees alone, white, larger than needed   tools/icon/orb_<colour>.png  the orb alone, 48 x 48
 Usage: python3 tools/make_icons.py            (from the repo's root)
@@ -16,7 +16,7 @@ N = 432                                   # 108 dp at xxxhdpi
 TOP, FOOT, LEFT, RIGHT = 112, 308, 169, 263   # where the trees stand (as in the icon up to 5.0.0)
 ORB = (225.0, 248.0)                      # between the thin tree and the right one, where the small light was
 BACK = (0x28, 0x28, 0x28)
-COLOURS = {'red': 0xff1a10, 'blue': 0x2ea8ff, 'green': 0x3dff6a, 'gold': 0xffc21a, 'violet': 0xb04bff}
+COLOURS = {'red': 0xff1a10, 'blue': 0x2ea8ff, 'green': 0x3dff6a, 'gold': 0xffc21a, 'violet': 0xb04bff, 'pale': 0xe8e2d2}
 GLOW = .74                                # the light's reach, against Weave Racer's (its trees are larger by as much)
 
 

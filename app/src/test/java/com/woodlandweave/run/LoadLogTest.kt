@@ -12,8 +12,8 @@ import java.io.File
 /** The log of what is loaded in play and of the late frames (diag/LoadLog.kt). */
 class LoadLogTest {
     private val log = RunLog(); private var at = 1_000_000_000L; private val was = LoadLog.later
-    @Before fun setUp() { LoadLog.reset(); LoadLog.later = { it() } }
-    @After fun tearDown() { LoadLog.reset(); LoadLog.later = was }
+    @Before fun setUp() { LoadLog.ON = true; LoadLog.reset(); LoadLog.later = { it() } }
+    @After fun tearDown() { LoadLog.reset(); LoadLog.later = was; LoadLog.ON = false }
     /** The beginning of a frame, [ms] after the one before. */
     private fun frame(ms: Double, playing: Boolean = true, run: Boolean = playing, diary: Boolean = false) { at += (ms * 1e6).toLong(); LoadLog.frame(playing, run, 16.7, diary, { "mode=TEST" }, log, at) }
     private fun lines(mark: String) = log.text().lines().filter { mark in it }

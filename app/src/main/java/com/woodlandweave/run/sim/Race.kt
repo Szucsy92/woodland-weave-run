@@ -204,7 +204,7 @@ interface PodBody {
 }
 
 /** How many colours an orb can have (the player's choice, sent to the others in a race with friends; see ui.OrbChoice). */
-const val ORB_COLOURS = 5
+const val ORB_COLOURS = 6
 
 /** GHOST: a run that was driven before (a time trial's own best, or a friend's challenge: sim/Ghost.kt); nothing touches it. */
 enum class RivalKind { AI, REMOTE, GHOST }
@@ -393,7 +393,8 @@ fun placeOnGrid(s: Simulation) {
 /** A field of [n] computer pods (1..7) behind the player (slot 0): a spread of skill round the difficulty, all different colours. */
 fun aiField(n: Int, d: Difficulty, avoid: Int = -1): List<RivalSpec> {
     // the orbs' colours: the player's own one is left out, so the computer orbs are never mistaken for it
-    val free = (0 until ORB_COLOURS).filter { it != avoid }
+    // (and the pale white is a player's: the computer orbs do not wear it)
+    val free = (0 until ORB_COLOURS - 1).filter { it != avoid }
     val names = listOf("Vex", "Orla", "Brann", "Ishu", "Kade", "Nimra", "Talo")
     val base = when (d) { Difficulty.EASY -> 0.62; Difficulty.NORMAL -> 0.74; Difficulty.HARD -> 0.86 }
     return (1..n.coerceIn(1, 7)).map { k ->

@@ -47,6 +47,8 @@ import kotlin.math.tan
 class GameRenderer(private val context: Context, private val engine: GameEngine) : GLSurfaceView.Renderer {
     private companion object {
         const val XRAY_ALPHA = 0.85f   // the alpha of the see-through copy of an orb during the Ghost (its strength: ghostXray)
+        /** The runner's own orb: how strongly it glows by itself (against a power-up's), its halo likewise, and how far its light takes a power-up's colour. */
+        const val RUNNER_GLOW = .5; const val RUNNER_HALO = .34; const val LAMP_TINT = .42
         const val RIVAL_ORB_SIZE = .85     // a rival orb's radius (m): the Follow orb's sphere (.462) was made for a runner; at race speed a rival has to read from afar
         const val RIVAL_ORB_LIFT = .40     // its middle over the ball that touches the ground (m): it hovers a hand's breadth, square to the ground
         const val RIVAL_ORB_BOB = .27      // how far it rises and sinks (m): never into the ground (LIFT - BOB > 0)
@@ -497,13 +499,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val side = 2 * SHADOW_RADIUS + 1
             while (j < side * side) {
                 val a = j / side - SHADOW_RADIUS; val b = j % side - SHADOW_RADIUS; j++; if (a in -RADIUS..RADIUS && b in -RADIUS..RADIUS) continue
-                val t = treeOfCell(cx + a, cz + b, keep); if (t != null && !t.isBare && !t.isSunk && open(t.x, t.z)) ring += propOf(t); if (j and 15 == 0 && System.nanoTime() > until) return false
+                val t = treeOfCell(cx + a, cz + b, keep); if (t != null && !t.isBare && !t.isSunk && t.offLava && open(t.x, t.z)) ring += propOf(t); if (j and 15 == 0 && System.nanoTime() > until) return false
             }
             return true
         }
     }
     private var gathering: Gathering? = null; private var propsX = 0; private var propsZ = 0; private var propsCourse = false
-    private fun propOf(t: Tree): Prop = t.prop as Prop? ?: treeProp(t).also { t.prop = it }
+    /** What is drawn of a tree, made once; beyond the patch's edge its ground is only nearly known, so there it is made again until it is. */
+    private fun propOf(t: Tree): Prop = t.prop as Prop? ?: treeProp(t).also { val g = Footing.patch; if (g == null || g.terrain.inside(t.x, t.z)) t.prop = it }
 
     private val warm = Warm()
     private fun gatherProps() {
@@ -520,7 +523,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             treeGoneAt = DoubleArray(treeN + 64) { Double.POSITIVE_INFINITY }; treeIds = Array(treeN + 64) { "" }
         }
         clearedSeen = -1   // new props and a new tree list: the cleared state is copied over again (syncCleared)
-        for (i in 0 until treeN) { val t = job.trees[i]; treeIds[i] = t.id; treeX[i] = t.x.toFloat(); treeZ[i] = t.z.toFloat(); treeR[i] = (t.prop as Prop).girth }
+        for (i in 0 until treeN) { val t = job.trees[i]; treeIds[i] = t.id; treeX[i] = t.x.toFloat(); treeZ[i] = t.z.toFloat(); treeR[i] = job.next[i].girth }
     }
     private fun girth(t: Tree): Float { val species = min(2, floor(hash(floor(t.x).toInt(), floor(t.z).toInt(), 200) * 3).toInt()); return (.42 * TREE_GIRTH_R[species] * t.scale + .08).toFloat() }
 
@@ -532,7 +535,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         else if (tree.stone()) {
             val pillar = tree.id[0] == 'p'; val high = if (pillar) Footing.roof(tree.x, tree.z) + 1.5 else 1.9 + 4.6 * hash(floor(tree.x).toInt(), floor(tree.z).toInt(), 320).pow(1.6) * tree.scale + tree.scale
             TreeStand.composeStone(m, tree.x, tree.z, tree.scale, high) { x, z -> treeGround(x, z, pillar) }
-            return Prop(tree.id, tree.x, tree.z, intArrayOf(if (pillar) K_PILLAR else if (shape < 2) K_STONE else K_STONE_1, K_SHADOW), m, girth(tree))
+            return Prop(tree.id, tree.x, tree.z, intArrayOf(if (pillar) K_PILLAR else if (shape < 2) K_STONE else K_STONE_1, K_SHADOW), m, (tree.outline.first - PLAYER_COLLISION_RADIUS).toFloat())   // (as wide as it is: taken for a trunk it threw its shadow on itself, and the lamp did not light it, 6.0.3)
         }
         else TreeStand.composeWood(m, tree.x, tree.z, tree.scale) { x, z -> treeGround(x, z, false) }
         return Prop(tree.id, tree.x, tree.z, intArrayOf(bodyKind(species, shape), K_SHADOW, CROWN_KINDS[species]), m, girth(tree))
@@ -721,6 +724,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         effectState.aspect = aspectRatio.toDouble()
         effects.update(s, dt, effectState, { holeScreen(it, cam) }, { gateScreen(it, cam) }, e.replayShown)
+        waveFrom(e, effectState.waveAt)
         hueNow = effectState.hue   // (keepHue: the orbs are drawn with this taken out)
 
         // At the held 30 fps every frame looks "slow" to the scaler (it measures against 60): it must not take that for load and cut the resolution.
@@ -751,6 +755,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val rush = if (onCourse) ((camSpeed - 22.0) / 26.0).coerceIn(0.0, 1.0) * 1.5 else sp01 * sp01
         pp.motion = (rush * feat.motionBlurMax * pp.tune.motion).toFloat(); pp.dofScale = if (onCourse) 0f else 1f; pp.corners = if (onCourse) .66f else .46f
 
+        updateRunner(s, e, dt)
         updateLocalLights(s, e, cam)
 
         // The day gate whose hole is on screen (if any): its other world is rendered below, so the trees behind the camera must stay too.
@@ -826,7 +831,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             u3(p, "uSky", sky); u3(p, "uGroundC", groundC); u1(p, "uHemi", hemi)
             u3(p, "uMoonDir", moonDirV[0], moonDirV[1], moonDirV[2])
             u3(p, "uMoon", moonCol[0] * moonI, moonCol[1] * moonI, moonCol[2] * moonI)
-            u3(p, "uLampPos", e.lampX.toFloat(), e.lampY.toFloat(), e.lampZ.toFloat()); u3(p, "uLampCol", Palette.lamp); u1(p, "uLampI", e.lampIntensity.toFloat() * lampDay); u1(p, "uLampSoft", feat.lampSoft)
+            u3(p, "uLampPos", e.lampX.toFloat(), e.lampY.toFloat(), e.lampZ.toFloat()); u3(p, "uLampCol", lampTint); u1(p, "uLampI", e.lampIntensity.toFloat() * lampDay); u1(p, "uLampSoft", feat.lampSoft)
             // Local lights (the nearest pickups) and the trunks that can block them were prepared once for this frame.
             GL.glUniform4fv(loc(p, "uLocalPos[0]"), 4, localLightPositions, 0)
             GL.glUniform4fv(loc(p, "uLocalColor[0]"), 4, localLightColors, 0)
@@ -1034,6 +1039,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         drawLandmarks(s, e)
         drawBlackHoles(s)
         drawWarpSpores(s)
+        if (e.runnerShown > 0 && orbProg != 0) {   // his own orb: after the gates' and the holes' insides, which he is in front of
+            drawFlowOrbsPass(e, 1f, own = true); val k = orbXray(e)
+            if (k > 0f) { GL.glDepthFunc(GL.GL_GREATER); drawFlowOrbsPass(e, k * XRAY_ALPHA, own = true); GL.glDepthFunc(GL.GL_LESS) }
+        }
 
         // Contact shadows: soft dark decals just above the ground (High has real shadows instead).
         if (!feat.shadows && Gallery.shows("shadows")) {
@@ -1158,6 +1167,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (d < bestD && (d < Visuals.GateRing.RADIUS * 3 || (dx * fx + dz * fz) / fl > -Visuals.GateRing.RADIUS)) { best = g; bestD = d }
         }
         return best
+    }
+
+    /** Where his own orb is in the picture (from its middle, in screen heights) and how plain it is there: the rings of a shockwave leave it (6.1.0). */
+    private fun waveFrom(e: GameEngine, out: FloatArray) {
+        out[0] = 0f; out[1] = 0f; out[2] = 0f; val k = e.runnerShown; if (k <= 0) return
+        val o = e.runner.orb; val x = o[0].toFloat(); val y = o[1].toFloat(); val z = o[2].toFloat(); val w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15]; if (w <= .1f) return
+        out[0] = (vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * .5f * aspectRatio; out[1] = (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w * .5f; out[2] = k.toFloat()
     }
 
     /** Where the nearest black hole sits on screen, for the lens effect. */
@@ -1601,11 +1617,40 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (Gallery.shows("daygates")) drawDayGates(e)
     }
 
-    /** How far a picked-up power-up is into its fade-out: 0 while it is still there, 1 once it is gone (the engine keeps it .25 s). */
+    /** How far a picked-up power-up is into its melting (seen from within: its fade-out): 0 while it is still there, 1 once it is gone (the engine keeps it [MELT] s). */
     private fun pickupK(s: Simulation, o: Orb): Double {
         val t = o.taken ?: return 0.0
-        return ((s.elapsed - t) / .25).coerceIn(0.0, 1.0)
+        return ((s.elapsed - t) / (.25 + (MELT - .25) * engine.runnerShown)).coerceIn(0.0, 1.0)
     }
+
+    // ---- the runner's own orb (6.1.0) ----
+    private val runnerCol = Palette.runner.copyOf(); private val runnerVeil = Palette.runnerVeil.copyOf(); private val lampTint = Palette.lamp.copyOf()
+    private var runnerKick = 0.0; private var runnerPower = 0.0
+    /**
+     * His orb is a pale white by itself, always. While a power-up works he has its colour, and so has his light, faintly: it comes as the power-up has melted into him, and it goes over the
+     * effect's last second. [runnerKick] is how he swells: as the power-up falls in, and as every ring of a shockwave leaves him.
+     */
+    private fun updateRunner(s: Simulation, e: GameEngine, dt: Double) {
+        val type = s.powerUp; val on = !s.mode.pod && type != null && s.powerUpTime > MELT * .55 && s.powerUpTime < POWERUP_DURATION - .7
+        val c = if (on) orbColor(type!!) else Palette.runner; val v = if (on) orbVeil(type!!) else Palette.runnerVeil; val k = min(1.0, dt * (if (on) 9.0 else 4.0)).toFloat()
+        for (i in 0..2) { runnerCol[i] += (c[i] - runnerCol[i]) * k; runnerVeil[i] += (v[i] + (c[i] - v[i]) * .45f - runnerVeil[i]) * k }
+        runnerPower += ((if (on) 1.0 else 0.0) - runnerPower) * k
+        val kept = keepHue(if (on) orbColor(type!!) else Palette.lamp); val tint = (LAMP_TINT * runnerPower).toFloat(); val top = max(kept[0], max(kept[1], kept[2])).coerceAtLeast(.05f)
+        for (i in 0..2) { val want = Palette.lamp[i] + (if (on) (kept[i] / top - Palette.lamp[i]) * tint else 0f); lampTint[i] += (want - lampTint[i]) * k }
+        var kick = 0.0
+        if (type != null) { val a = s.powerUpTime; if (a < .9) kick = bump((a - MELT * .5) / .45) * .55
+            if (type == PowerUpType.SHOCKWAVE) { val ring = min(SHOCKWAVE_RINGS - 1, (a / SHOCKWAVE_GAP).toInt()); kick = max(kick, bump((a - ring * SHOCKWAVE_GAP) / .5)) } }
+        runnerKick = if (s.mode.pod) 0.0 else kick
+    }
+    private fun bump(u: Double) = if (u <= 0 || u >= 1) 0.0 else sin(u * PI)
+    /** Where his orb is drawn (into [oc]): it floats and sways a little, more while he runs; as he comes to lie it sinks. */
+    private fun runnerCentre(s: Simulation, e: GameEngine) {
+        val o = e.runner.orb; val go = if (s.phase == Phase.RUNNING) 1.0 else .6
+        val side = .05 * sin(animT * 1.37 + 1.0) * go; val rx = cos(s.heading); val rz = -sin(s.heading)
+        oc[0] = o[0] + rx * side; oc[1] = o[1] + (.07 * sin(animT * 2.1) + .025 * sin(animT * 4.7 + .6)) * go; oc[2] = o[2] + rz * side
+    }
+    /** How solid he is: with the Ghost he is only a breath of himself. */
+    private fun runnerBody(e: GameEngine) = (1.0 - .45 * e.ghostK)
 
     /** The height of the Follow orb's centre: it rises and sinks ([Visuals.OrbSphere.FOLLOW_BOB]; purely visual, the simulation has no height), and its halo follows the same bob. */
     private fun followOrbY(s: Simulation) = Footing.orbGround(s.foDrawX, s.foDrawZ) + Visuals.OrbSphere.HEIGHT + sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED) * Visuals.OrbSphere.FOLLOW_BOB
@@ -1642,11 +1687,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
     }
 
-    private fun drawFlowOrbsPass(e: GameEngine, fadeMul: Float) {
+    /** [own]: only the runner's own orb and what is melting into it; otherwise all the others. */
+    private fun drawFlowOrbsPass(e: GameEngine, fadeMul: Float, own: Boolean = false) {
         val sim = e.sim
-        val follow = followOrbShown(sim)      // the red orb of the Follow mode: the same sphere, red
-        val rivals = sim.mode.pod   // the pods (mine and the rivals') are orbs like the Follow orb (below)
-        var any = follow || rivals
+        val follow = !own && followOrbShown(sim)      // the red orb of the Follow mode: the same sphere, red
+        val rivals = !own && sim.mode.pod   // the pods (mine and the rivals') are orbs like the Follow orb (below)
+        val mine = if (own) e.runnerShown else 0.0; val melts = e.runnerShown > 0 && !mirrorPass   // his own orb in the running modes, seen from behind it (6.1.0)
+        var any = follow || rivals || mine > 0
         for (o in e.orbs) if (o.taken == null || pickupK(sim, o) < 1.0) { any = true; break }
         if (!any) return
         val p = orbProg
@@ -1684,13 +1731,29 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glEnable(GL.GL_CULL_FACE); GL.glCullFace(GL.GL_BACK)
         for (o in e.orbs) {
             val k = pickupK(sim, o)
-            if (k >= 1.0) continue
+            if (k >= 1.0 || (own != (melts && o.taken != null))) continue
             u3(p, "uColor", keepHue(orbColor(o.p.type))); u3(p, "uVeil", keepHue(orbVeil(o.p.type)))
             // Picked up: it swells and fades over the quarter second the engine keeps it (it used to vanish at once).
-            u1(p, "uFade", (1.0 - k).let { it * it }.toFloat() * fadeMul)
-            val py = groundHeight(o.p.x, o.p.z) + Visuals.OrbSphere.HEIGHT
-            place(parent, o.p.x, py, o.p.z, 0.0, 0.0, 0.0, Visuals.OrbSphere.SIZE * (1.0 + .5 * k))
-            uploadOne(orbMesh(o.p.x, py, o.p.z), parent)
+            // Seen from outside it melts into him: it is drawn to his orb, grows small in it, and he has its colour (updateRunner).
+            val far = (1.0 - k).let { it * it }; u1(p, "uFade", (far + ((1.0 - smoothRange(k, .75, 1.0)) - far) * mine).toFloat() * fadeMul)
+            var x = o.p.x; var py = groundHeight(o.p.x, o.p.z) + Visuals.OrbSphere.HEIGHT; var z = o.p.z; var size = Visuals.OrbSphere.SIZE * (1.0 + .5 * k)
+            if (mine > 0 && k > 0) { runnerCentre(sim, e); val m = meltIn(k) * mine; x += (oc[0] - x) * m; py += (oc[1] - py) * m; z += (oc[2] - z) * m; size += (Visuals.OrbSphere.SIZE * (1.0 - .55 * k) - size) * mine }
+            place(parent, x, py, z, 0.0, 0.0, 0.0, size)
+            uploadOne(orbMesh(x, py, z), parent)
+        }
+        if (mine > 0) {
+            runnerCentre(sim, e); val x = oc[0]; val y = oc[1]; val z = oc[2]; val size = RUNNER_ORB_R * (1.0 + .28 * runnerKick); val body = runnerBody(e) * mine
+            u1(p, "uGlow", (Visuals.OrbSphere.EMISSIVE * .8 * (RUNNER_GLOW + (1.0 - RUNNER_GLOW) * runnerPower) * (1.0 + .15 * runnerKick)).toFloat())
+            val hit = if (sim.impact > 0) sin((1 - sim.impact / IMPACT_DURATION).coerceIn(0.0, 1.0) * PI) else 0.0   // (against a trunk: he slides apart, once, and together again)
+            if (hit < .02) {
+                u3(p, "uColor", keepHue(runnerCol)); u3(p, "uVeil", keepHue(runnerVeil)); u1(p, "uFade", body.toFloat() * fadeMul)
+                place(parent, x, y, z, 0.0, 0.0, 0.0, size); uploadOne(orbMesh(x, y, z), parent)
+            } else for (i in 0 until ORB_SLICES) {
+                val off = (if (i == 0) -1.0 else 1.0) * size * hit; val ox = x + cos(sim.heading) * off; val oz = z - sin(sim.heading) * off
+                u3(p, "uColor", keepHue(if (i == 0) Palette.ghost else Palette.shock)); u3(p, "uVeil", keepHue(if (i == 0) Palette.ghostVeil else Palette.shockVeil)); u1(p, "uFade", ((1.0 - .35 * hit) * body).toFloat() * fadeMul)
+                place(parent, ox, y, oz, 0.0, 0.0, 0.0, size); uploadOne(orbMesh(ox, y, oz), parent)
+            }
+            u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f)
         }
         u1(p, "uFade", fadeMul)
         if (follow) {
@@ -2133,7 +2196,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         f.zenith = zenith; System.arraycopy(air, 0, f.air, 0, 4); System.arraycopy(ridge, 0, f.ridge, 0, 9)
         for (i in 0..2) f.sunGlow[i] = sunGlow(i)
         f.pulse = sin(animT * 2.4).toFloat()
-        f.lamp[0] = e.lampX.toFloat(); f.lamp[1] = e.lampY.toFloat(); f.lamp[2] = e.lampZ.toFloat(); f.lampI = e.lampIntensity.toFloat() * lampDay; f.lampSoft = feat.lampSoft
+        f.lamp[0] = e.lampX.toFloat(); f.lamp[1] = e.lampY.toFloat(); f.lamp[2] = e.lampZ.toFloat(); f.lampI = e.lampIntensity.toFloat() * lampDay; f.lampCol = lampTint; f.lampSoft = feat.lampSoft
         f.localPos = localLightPositions; f.localColor = localLightColors
         val sm = shadow
         if (sm != null && shadowActive) { f.shadowTex = sm.tex[0]; f.shadowVp = sm.vp[0]; f.shadowTexel = 1f / sm.res; f.shadowK = min(1f, pp.tune.shadows) } else { f.shadowTex = 0; f.shadowVp = null }
@@ -2698,7 +2761,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     private fun buildOrbHalos(e: GameEngine) {
         glowN = 0
-        val v = Visuals.OrbHalo
+        val v = Visuals.OrbHalo; val fs0 = e.sim
         // a hit pod's orb has slid apart: a green and a purple glow slide apart and back with it (as the caught Follow orb's do)
         fun slideGlow(b: PodBody, x: Double, y: Double, z: Double, heading: Double, spread: Double) {
             if (spread <= 0.0) return
@@ -2706,6 +2769,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val off = (if (i == 0) -1.0 else 1.0) * RIVAL_ORB_SIZE * spread
                 glow(b, x + cos(heading) * off, y, z - sin(heading) * off, v.SIZE * .8, keepHue(if (i == 0) Palette.ghost else Palette.shock), v.ALPHA * spread * .8)
             }
+        }
+        val own = e.runnerShown
+        if (own > 0) {   // his own: a faint one, stronger in a power-up's colour; and with the Boost a tail of light
+            runnerCentre(fs0, e); val x = oc[0]; val y = oc[1]; val z = oc[2]; val a = own * runnerBody(e) * (1.0 - dayLevel * v.DAY_DIM)
+            val sz = v.SIZE * .74 * (1.0 + .7 * runnerKick); bOrbHalo.add(x, y, z, sz, sz, keepHue(runnerCol), v.ALPHA * (RUNNER_HALO + (1.0 - RUNNER_HALO) * runnerPower) * (1.0 + .5 * runnerKick) * a, RUNNER_ORB_HIGH)
+            val go = if (fs0.phase == Phase.RUNNING) 1.0 else 0.0; val boost = e.runnerRush; val w = e.runner; val beads = 9
+            if (go > 0) for (c in 1..beads) { val f = c / beads.toDouble(); val i = w.behind((.35 + 1.0 * boost) * f * min(2.4, w.gap * .55)); val q = RUNNER_ORB_R * (1.5 - .9 * f)
+                bOrbHalo.add(w.trailX(i), w.trailY(i) + (y - w.orb[1]), w.trailZ(i), q, q, keepHue(runnerCol), (.10 + .34 * boost) * (1.0 - f) * a, RUNNER_ORB_HIGH) }
         }
         for (o in e.orbs) {
             if (o.taken != null) continue

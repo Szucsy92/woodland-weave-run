@@ -43,6 +43,8 @@ object Palette {
     val freezerVeil = lin(0xeaff61); val ghostVeil = lin(0xeaff61); val shockVeil = lin(0xeaff61); val boostVeil = lin(0xeaff61)
     // The Follow orb (the red one) has its own colour and ripples as well; its colour was the gate/black-hole ember before, now they are told apart.
     val followOrb = lin(0xff1a10); val followVeil = lin(0xeaff61)   // a strong red with the lemon ripples (and the black ink, see ORB_FS)
+    /** The runner's own orb in the running modes (6.1.0): a pale, warm white, like his lamp, and dim. It cannot be chosen; in the Racer it is one of the choices, brighter (ui.OrbChoice). */
+    val runner = lin(0x8a857a); val runnerVeil = lin(0xc9c2b0)
 
     // The race: the edges of the way, the ways that part from it, a jump's lip.
     val raceEdge = lin(0x8f00ff)   // electric violet: the edges of the way, on every course

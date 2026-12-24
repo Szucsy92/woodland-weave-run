@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
             setOrbColour = { v -> lifecycleScope.launch { repo.setOrbColour(v) } },
             setStartPlace = { v -> lifecycleScope.launch { repo.setStartPlace(v) } },
             setCameraView = { v -> lifecycleScope.launch { repo.setCameraView(v) } },
+            setRunView = { v -> lifecycleScope.launch { repo.setRunView(v) } },
             setFx = { k, v -> lifecycleScope.launch { repo.setFx(k, v) } },
             setDev = { k, v -> lifecycleScope.launch { repo.setDev(k, v) } },
             runLogInfo = { runLog.summary() },

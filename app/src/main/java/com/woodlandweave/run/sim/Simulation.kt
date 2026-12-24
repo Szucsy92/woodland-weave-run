@@ -974,6 +974,10 @@ class Simulation : PodBody {
     var foNook = false           // ...and it is wedged between a trunk and a rock: the rock lets nothing through, so the trunk does, to its middle
     var foGhostPinN = 0          // wedge checks in the dash in which it was pinned (1: it aims again; 2: through the wood)
     var foGhostOutT = 0.0        // how long (s) it has been out of the bark while going through the wood
+    /** The orb's leap down to him (sim/OrbLeap.kt): how long it is on (-1: not), from where, to where; and how long it has been up there. */
+    var foLeapT = -1.0; var foLeapX0 = 0.0; var foLeapZ0 = 0.0; var foLeapY0 = 0.0; var foLeapX1 = 0.0; var foLeapZ1 = 0.0; var foAboveT = 0.0
+    /** How he steers in this step (-1 left .. 1 right): a wall turns him along itself only as far as he lets it (Footing.guide). */
+    var steerNow = 0.0
     var foLostT = 0.0            // how long (s) it has been farther than FOLLOW_FAIL from him (see followOrbLost)
     var foWallT = 0.0            // how long (s) it has been braking for a trunk close ahead (see the pace in stepFollowOrb)
     var foCrawlT = 0.0           // how long (s) it has been going at less than FOLLOW_CRAWL_RATIO of his pace
@@ -1010,6 +1014,7 @@ class Simulation : PodBody {
         soOn = false; soKicked = false
         catches = 0; foCaughtT = -1.0; foCatchArm = true; foRunT = 0.0
         foOpenK = 0.0; foOpenWant = 0.0; foOpenT = 0.0; foOpenN = 0
+        foLeapT = -1.0; foAboveT = 0.0; steerNow = 0.0; Footing.leapY = Double.NaN
         slopeK = 1.0; foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foNook = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
         dive = -1.0; diveFlipped = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
         race.reset()
@@ -1058,7 +1063,7 @@ fun runSpeed(s: Simulation): Double {
 // Root fins are deliberately excluded: they remain visible but do not form an invisible collision wall.
 private val TREE_TRUNK_RADIUS_AT_GRADE = doubleArrayOf(0.827, 0.485, 0.914)
 private val TREE_GIRTH = doubleArrayOf(0.8, 0.9, 1.15)
-private const val PLAYER_COLLISION_RADIUS = 0.16
+internal const val PLAYER_COLLISION_RADIUS = 0.16
 
 /** Elliptical trunk footprint using the same per-tree width/depth scales as the rendered body. */
 private fun treeCollisionRadii(tree: Tree): Pair<Double, Double> {
@@ -1223,7 +1228,7 @@ fun timeScale(s: Simulation): Double {
 // ---- the step ---------------------------------------------------------------------------------
 
 fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
-    val real = min(delta, 0.05)
+    val real = min(delta, 0.05); s.steerNow = steering
     if (s.pause != PauseState.NONE) {
         s.pauseTime += real
         if (s.pause == PauseState.SLOWING && s.pauseTime >= PAUSE_SLOW) { s.pause = PauseState.PAUSED; s.pauseTime = 0.0 }
@@ -1368,6 +1373,7 @@ fun stepFollowOrb(s: Simulation, dt: Double) {
     val runner = runnerPace(s)
     val gap = hypot(s.fox - s.x, s.foz - s.z)
     s.foSlid = false
+    if (!s.foIntro && OrbLeap.step(s, dt)) return   // (he fell off a rock: it comes down to him)
     // The intro: the orb overtakes the runner in the runner's own frame (see placeIntroOrb, called once he has moved) and settles at its start
     // point. The lens kick (and its sound) fires as it comes into the picture. When the time is up it is handed over to its own steering.
     if (s.foIntro && s.foIntroT >= FOLLOW_INTRO_TIME) {

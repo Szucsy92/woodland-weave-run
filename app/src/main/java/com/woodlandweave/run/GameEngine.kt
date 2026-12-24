@@ -230,7 +230,7 @@ class GameEngine(
         set(v) { field = v; v?.myColour = settings.orbColour }
     /** The colour the race with friends gave my orb (the start list: the host keeps every colour apart); -1 outside one. */
     @Volatile private var netColour = -1
-    /** The colour of my orb right now: from the start list in a race with friends, otherwise my setting (0 until 5, ui.OrbChoice). */
+    /** The colour of my orb right now: from the start list in a race with friends, otherwise my setting (0 until 6, ui.OrbChoice). */
     val myOrbColour: Int get() = if (netRace && netColour >= 0) netColour else settings.orbColour
     @Volatile var netRace = false; private set
     private var lastSendNs = 0L
@@ -853,15 +853,8 @@ class GameEngine(
         if (canSpawnPowerUp(s, lastOrbSpawn, live)) {
             val index = floor(s.distance / powerUpGap()).toInt()
             val p = placePowerUp(s.x, s.z, index, floor(s.distance).toInt(), s.heading)
-            if (p != null && Volcano.gap(p.x, p.z) > 4 && Wilds.deep(p.x, p.z) < 0) {   // (none over lava or deep water)
-                // Never let a wisp hang inside a trunk: slide it to open ground beside the nearest tree.
-                for (tree in s.trees) {
-                    val clear = .45 * tree.scale + .22 + 1.3
-                    val dx = p.x - tree.x; val dz = p.z - tree.z; val d = hypot(dx, dz)
-                    if (d >= clear) continue
-                    val nx = if (d > .001) dx / d else 1.0; val nz = if (d > .001) dz / d else 0.0
-                    p.x = tree.x + nx * clear; p.z = tree.z + nz * clear
-                }
+            // In the open: clear of trunks, stones, cave walls and banks (sim/PowerUpPlace.kt), and of what stands in a gate or a ring.
+            if (p != null && PowerUpPlace.settle(s, p) { x, z -> gates.all { hypot(x - it.x, z - it.z) > 5 } && dayGates.all { hypot(x - it.x, z - it.z) > 6 } && secrets.all { hypot(x - it.x, z - it.z) > 5 } && holesAround(x, z).all { hypot(x - it.x, z - it.z) > 8 } }) {
                 orbs += Orb(p); lastOrbSpawn = s.distance
             }
         }
@@ -870,7 +863,7 @@ class GameEngine(
         for (r in 0 until orbs.size) {
             val orb = orbs[r]
             val taken = orb.taken
-            if (taken != null) { if ((s.elapsed - taken) / .25 >= 1) continue; orbs[kept++] = orb; continue }
+            if (taken != null) { if ((s.elapsed - taken) / MELT >= 1) continue; orbs[kept++] = orb; continue }
             if (hypot(orb.p.x - s.x, orb.p.z - s.z) > 70) continue
             if (collectPowerUp(s, orb.p)) { orb.taken = s.elapsed; onPowerUp(orb.p.type) }
             orbs[kept++] = orb
@@ -1350,7 +1343,28 @@ class GameEngine(
         val flicker = if (lying) .035 + .105 * smoothstep(wave, -.4, .7) else 1 - waking * .8
         lampK += (flicker - lampK) * min(1.0, raw * 10)
         lampIntensity = LAMP_INTENSITY * lampK
+        runnerRush += ((if (s.powerUp == PowerUpType.BOOST && running) 1.0 else 0.0) - runnerRush) * min(1.0, raw * 4)
+        // Seen from outside (6.1.0, sim/RunnerView): his own orb in the picture, the eye behind it on the way he came. Everything above stays as it was: it is what he sees from within.
+        val inside = if (lying) smoothstep(s.phaseTime, .05, .75) else if (dive >= 0) (1 - abs(dive - .5) * 2.0).coerceIn(0.0, .5) * 2 else if (inHole) 1.0 else 0.0
+        val w = runner
+        w.place(s, if (Gallery.active) CameraView.WOODLAND else settings.runView, raw, c.ex, c.ey, c.ez, c.tx, c.ty, c.tz, feet + drop, s.heading, menuLook, if (canLook) 0.0 else slopeLook, inside, s.trees,
+            s.powerUp == PowerUpType.GHOST || inHole || ghostK > .01, ::groundHeight, Footing::room, Footing::rock)
+        if (w.out > 0) {
+            c.ex = w.eye[0]; c.ey = w.eye[1]; c.ez = w.eye[2]; c.tx = w.target[0]; c.ty = w.target[1]; c.tz = w.target[2]
+            // (an orb has no steps: the sway of his stride goes, the lean of a turn and the blow of a hit stay)
+            val still = 1 - w.out; if (running) { c.rotX -= sin(s.stride) * .006 * w.out; c.rotZ -= sin(s.stride * .5) * .007 * w.out }
+            c.rotX -= bump * .085 * .5 * w.out; c.rotZ -= bump * .12 * .5 * w.out
+            // the light is his own: it stays in the orb, wherever the eye is
+            lampX = w.orb[0] + (lampX - w.orb[0]) * still; lampZ = w.orb[2] + (lampZ - w.orb[2]) * still
+        }
     }
+
+    /** How far his orb is in the Boost's rush (0..1): its tail grows with it. */
+    var runnerRush = 0.0; private set
+    /** The running modes' eye behind his own orb. */
+    val runner = RunnerView()
+    /** How plain his own orb is to be seen (0..1): not from within it, and it fades as the eye comes close. */
+    val runnerShown: Double get() = if (sim.mode.pod || Gallery.active || replay != null) 0.0 else runner.out.let { if (it <= 0) 0.0 else smoothstep(runner.gap, RUNNER_ORB_R + .25, RUNNER_ORB_R + 1.1) * smoothstep(it, .02, .3) }
 
     private var feetX = 0.0; private var feetZ = 0.0; private var feetY = 0.0; private var drop = 0.0; private var dropV = 0.0; private var hillLook = 0.0; private var slopeLook = 0.0; private var slopeV = 0.0
     private var hitX = 0.0; private var hitZ = 0.0; private var lieX = 0.0; private var lieZ = 0.0; private var lieSet = false
