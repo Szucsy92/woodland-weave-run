@@ -3,8 +3,19 @@
 ## The runner's own orb (6.1.0)
 * Seen from outside he is an orb wandering in the wood: a pale, dim white (`Palette.runner`, not a setting). The lamp's light comes from it, from where it always came.
 * `Settings.runView`: NEAR (Close, the default), CHASE (Far), WOODLAND (Eyes: from within, the picture of the versions before). The eye is `sim/RunnerView.kt`, laid over the old one by a weight (`out`): the place on his way 3.6 or 6 m back; thrown round by a wall it comes round behind him; drawn in where a trunk would stand between; under a cave's roof it rides lower. Within: a fall, the middle of a day gate, a black hole from 15 m on.
-* A power-up melts into him (`MELT` .45 s), then `GameRenderer.updateRunner` brings his colour, and `LAMP_TINT` of it to his light, till .7 s before its end. A ring of the shockwave opens out of the orb in `WAVE_BURST` .42 s (`Shaders.postFs`, `waveAt`) and then goes on as before.
+* A power-up melts into him (`MELT` .45 s), then `GameRenderer.updateRunner` brings his colour, and `LAMP_TINT` of it to his light, till .7 s before its end. Each wave of the shockwave is one ring (6.4.1): it opens out of the orb, grows to its full size in `WAVE_BURST` .42 s and goes on ahead with that (`Shaders.postFs`, `waveAt`).
 * His orb is drawn after the gates' and holes' insides, so it stands before them.
+
+## Black hole, survive gate and fall behind the orb (6.4.0)
+
+* `Simulation.behind`: the engine sets it before every step when the eye is all the way behind his orb (Close, Far). Then a gate or a hole takes the orb first, and what it does to the world comes as the eye goes through.
+* Black hole (`sim/HoleDive.kt`): from `HOLE_CORE` on the orb is drawn into the middle (`holeIn`, `HOLE_IN` .40 s, no steering, no hits), `RunnerView.hole` takes the eye after it, then `warp` begins as always. `HOLE_SINK` .55 s later the orb is down on its way again. The lens of a hole lets go round the orb (`GameRenderer.holeRoundOwn`, `holeOwn` in `Shaders.postFs`), so it is never pushed out of the picture, also when he only passes a hole.
+* Survive gate: `passGate` gets the eye's place; `gateLens` bends the orb as it passes the ring's plane.
+* Fall: `RunnerView.lie`: the orb drops and bounces (`fallBounce`) to the place `placeToLie` finds, the eye comes down behind it (3.2 / 4.6 m, less if a trunk is there, or from another side).
+
+## The shockwave's trees (6.4.0)
+
+* `sim/TreeThrow.kt`: the throw is fixed as the wave takes a tree (`Simulation.thrown`): straight away from him, a little aside by where it stood. Its line just clears the ground of the next 60 m, so it follows a slope up or down; it tips over only as far as the hill leaves room.
 
 ## Through a day gate behind the orb (6.3.0)
 `enterDayGate(s, gate, behind)`: the engine says whether the eye is behind his orb (Close or Far). Then `stepDiveBehind` moves him: into the ring's middle in `DIVE_IN` .42 s, on under the ground for

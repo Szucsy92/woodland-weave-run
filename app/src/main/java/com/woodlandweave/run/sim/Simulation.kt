@@ -633,8 +633,8 @@ fun dayGatesAround(x: Double, z: Double): List<DayGate> {
 }
 
 /** Reaching the ring starts the dive: the runner falls forward into the middle and comes out on the far edge, facing back. [behind]: the eye is behind his orb, then it goes as sim/DayDive.kt has it. */
-fun enterDayGate(s: Simulation, gate: DayGate, behind: Boolean = false): Boolean {
-    if (s.mode != GameMode.FREEROAM || s.phase != Phase.RUNNING || s.dive >= 0 || s.warp >= 0) return false
+fun enterDayGate(s: Simulation, gate: DayGate, behind: Boolean = s.behind): Boolean {
+    if (s.mode != GameMode.FREEROAM || s.phase != Phase.RUNNING || s.dive >= 0 || s.warp >= 0 || s.holeIn >= 0) return false
     val dx = s.x - gate.x; val dz = s.z - gate.z
     val d = hypot(dx, dz)
     if (s.lastDayGate == gate.id) {
@@ -679,9 +679,10 @@ private fun stepDive(s: Simulation, dt: Double) {
     }
 }
 
-fun passGate(s: Simulation, gate: Gate): Boolean {
+/** ([x], [z]): what has to go through: he, or the eye behind his orb. */
+fun passGate(s: Simulation, gate: Gate, x: Double = s.x, z: Double = s.z): Boolean {
     if (s.mode != GameMode.FREEROAM || s.phase != Phase.RUNNING) return false
-    val dx = s.x - gate.x; val dz = s.z - gate.z
+    val dx = x - gate.x; val dz = z - gate.z
     if (s.lastGate == gate.id) {
         if (hypot(dx, dz) > GATE_REARM) s.lastGate = ""
         return false
@@ -751,15 +752,20 @@ private fun stepPortal(s: Simulation, dt: Double) {
 }
 
 fun enterHole(s: Simulation, hole: BlackHole): Boolean {
-    if (s.mode != GameMode.FREEROAM || s.phase != Phase.RUNNING || s.warp >= 0 || s.warpOut >= 0) return false
+    if (s.mode != GameMode.FREEROAM || s.phase != Phase.RUNNING || s.warp >= 0 || s.warpOut >= 0 || s.holeIn >= 0) return false
     if (hypot(s.x - hole.x, s.z - hole.z) > HOLE_CORE) return false
+    s.warpBehind = s.behind
+    if (s.behind) { s.holeIn = 0.0; s.holeX0 = s.x; s.holeZ0 = s.z; s.holeX = hole.x; s.holeZ = hole.z; s.holeId = hole.id } else beginWarp(s, hole.id, hole.x, hole.z)
+    return true
+}
+
+private fun beginWarp(s: Simulation, id: String, x: Double, z: Double) {
     s.warp = 0.0
-    s.warpHole = hole.id
-    s.warpFrom = Point(hole.x, hole.z)
+    s.warpHole = id
+    s.warpFrom = Point(x, z)
     s.warpOut = -1.0
     s.portalN = 0; s.portalAt = -1.0; s.portalWait = 0.0
     s.portals = portalStops(s, levelPace(s), WARP_DURATION - 2 * PORTAL_EVERY, s.portalSeen)
-    return true
 }
 
 /**
@@ -790,7 +796,7 @@ fun exitWarp(s: Simulation) {
     s.pushX = 0.0; s.pushZ = 0.0
     s.universe += 1
     s.universeAt = s.elapsed
-    s.cleared.clear(); s.clearedAt.clear()
+    s.cleared.clear(); s.clearedAt.clear(); s.thrown.clear()
     s.cell = ""
 }
 
@@ -920,7 +926,7 @@ class Simulation : PodBody {
     var raceSlot = 0
     var mode = GameMode.CLASSIC; var powerUp: PowerUpType? = null; var powerUpTime = 0.0; var waveSpeed = BASE_SPEED
     var threat = 0.0
-    val cleared = LinkedHashSet<String>(); val clearedAt = HashMap<String, Double>()
+    val cleared = LinkedHashSet<String>(); val clearedAt = HashMap<String, Double>(); val thrown = HashMap<String, TreeThrow>()   // (and the way each one flies: sim/TreeThrow.kt)
     var surviveTime = -1.0; var surviveDay = false; var lastGate = ""; val found = ArrayList<String>()
     val foundAt = HashMap<String, Double>()   // when (s.elapsed) each relic of this run was found
     var gateKick = -1.0   // seconds since the gate was passed; < 0 when idle
@@ -990,6 +996,10 @@ class Simulation : PodBody {
     // Day gates: [dive] is the seconds into the fall through the ring (< 0 when idle); [daySide] counts the passes (each flips day and night).
     var diveKick = -1.0   // seconds since the world switched over in a day gate (its lens kick, nothing else); < 0 when idle
     var dive = -1.0; var diveFlipped = false; var daySide = 0; var lastDayGate = ""
+    /** The eye is behind his own orb just now (the engine says so before every step): then the gates and the holes take the orb first, and what they do comes as the eye goes through. */
+    var behind = false
+    /** A black hole has his orb and the eye is on its way in (sim/HoleDive.kt): the time since (s), or -1; from where, and the hole. [warpBehind]: this hole was gone into like that. */
+    var holeIn = -1.0; var holeX0 = 0.0; var holeZ0 = 0.0; var holeX = 0.0; var holeZ = 0.0; var holeId = ""; var warpBehind = false
     /** The eye is behind his orb in this dive (sim/DayDive.kt); the ring's middle, and his pace as he came. */
     var diveBehind = false; var diveGX = 0.0; var diveGZ = 0.0; var divePace = 0.0
     var diveX0 = 0.0; var diveZ0 = 0.0; var diveX1 = 0.0; var diveZ1 = 0.0; var diveH0 = 0.0
@@ -1002,7 +1012,7 @@ class Simulation : PodBody {
         this.difficulty = difficulty; stride = 0.0
         pause = PauseState.NONE; pauseTime = 0.0
         this.mode = mode; powerUp = null; powerUpTime = 0.0; waveSpeed = BASE_SPEED
-        threat = 0.0; cleared.clear(); clearedAt.clear()
+        threat = 0.0; cleared.clear(); clearedAt.clear(); thrown.clear()
         surviveTime = -1.0; surviveDay = false; lastGate = ""; found.clear(); foundAt.clear(); gateKick = -1.0
         warp = -1.0; warpOut = -1.0; warpHole = ""; warpFrom = Point(0.0, 0.0)
         universe = 0; universeAt = 0.0
@@ -1020,7 +1030,7 @@ class Simulation : PodBody {
         foOpenK = 0.0; foOpenWant = 0.0; foOpenT = 0.0; foOpenN = 0
         foLeapT = -1.0; foAboveT = 0.0; steerNow = 0.0; Footing.leapY = Double.NaN
         slopeK = 1.0; foPlanB = foPlan; foPhaseB = 0.0; foBlendT = -1.0; foNextSwitch = 9.0; foSeg = 0; foPlanF = 0.0; foAssist = 0.0; foPathN = 0; foPathI = 0; foPathT = 0.0; foPathTry = 0; foPathErrT = 0.0; foGhostEnd = -99.0; foClear = FOLLOW_CLEAR; foSoftT = 0.0; foSoftK = 0.0; foGhost = 0.0; foGhostThrough = false; foNook = false; foGhostPinN = 0; foGhostOutT = 0.0; foLostT = 0.0; foWallT = 0.0; foCrawlT = 0.0; foSlowWin = 0.0; foPinN = 0; foAge = 0.0; foSnapV = 0.0; foBoost = 0.0
-        dive = -1.0; diveFlipped = false; diveBehind = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
+        dive = -1.0; diveFlipped = false; diveBehind = false; holeIn = -1.0; warpBehind = false; daySide = 0; lastDayGate = ""; diveKick = -1.0
         race.reset()
         if (mode.pod) placeOnGrid(this)   // (the menu too shows the pod on the grid)
     }
@@ -1195,6 +1205,7 @@ fun sweepShockwave(s: Simulation) {
         val spread = hash(fl(o.x * 7), fl(o.z * 7), 31) * (if (hit.boundary) 0.25 else 0.08)
         s.cleared.add(o.id)
         s.clearedAt[o.id] = s.elapsed + max(0.0, hit.at - now) + spread
+        s.thrown[o.id] = treeThrow(o.id, o.x, o.z, s.x, s.z, s.heading, ::groundHeight)
     }
 }
 
@@ -1296,6 +1307,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     // always shines from behind him, as if the orb chased him. The side alternates from run to run (see nextSurviveSide). It is placed after he has moved.
     if (surviveBefore < 0 && s.surviveTime >= 0) { s.soSide = nextSurviveSide(); s.soKicked = false }
     if (s.phase != Phase.RUNNING) return
+    if (s.holeIn >= 0) { if (stepHoleIn(s, dt)) { s.holeIn = -1.0; beginWarp(s, s.holeId, s.holeX, s.holeZ) }; return }   // (a black hole has his orb: the eye follows it in)
     if (s.dive >= 0) { stepDive(s, dt); return }   // falling through a day gate: no steering, no collisions
     if (s.mode.pod) { stepRace(s, steering, dt); return }   // the pod race: its own physics (Race.kt)
     val level = levelOf(s.difficulty)

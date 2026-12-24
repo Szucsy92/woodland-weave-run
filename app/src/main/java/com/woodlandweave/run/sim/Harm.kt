@@ -48,7 +48,7 @@ class Harm {
         /** After a step of the running modes. Not in a black hole, not falling through a day gate, and not while the Ghost orb is on: then nothing touches him. */
         fun track(s: Simulation, dt: Double) {
             if (s.phase != Phase.RUNNING || s.pause == PauseState.PAUSED) return
-            val safe = s.powerUp == PowerUpType.GHOST || s.warp >= 0 || s.warpOut >= 0 || s.dive >= 0 || Footing.top
+            val safe = s.powerUp == PowerUpType.GHOST || s.warp >= 0 || s.warpOut >= 0 || s.dive >= 0 || s.holeIn >= 0 || Footing.top
             if (s.harm.step(if (safe) Peril.NONE else at(s.x, s.z, groundHeight(s.x, s.z)), dt * timeScale(s))) hurt(s, if (s.hits % 2 == 0) 1 else -1)
         }
     }

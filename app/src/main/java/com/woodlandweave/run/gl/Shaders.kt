@@ -793,6 +793,7 @@ uniform float uBoostFx;   // the Boost orb's effect, 0..1: a sharp circle in the
 uniform float uSrcSrgb;
 uniform float uSharpen, uVig;   // uVig: how bright the picture's corners stay
 uniform vec4 hole;
+uniform vec4 holeOwn;  // his own orb before a black hole: its place (from the middle, in screen heights), how far round it the pull lets go of the picture, and how much
 uniform vec4 gate;     // the survive gate: screen centre, radius, strength
 uniform float gateSx;  // horizontal squash of the ring seen at an angle
 uniform float reach[RINGS];
@@ -1146,6 +1147,7 @@ void main() {
     float tw = hole.w * 1.1 * exp(-rh / (rs * 2.6));
     vec2 dd = mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * dh;
     vec2 src = hq + dd * max(0.0, 1.0 - pull / rh);
+    if (holeOwn.w > 0.0) src = mix(q, src, 1.0 - holeOwn.w * (1.0 - smoothstep(0.0, holeOwn.z, length(q - holeOwn.xy))));   // (it stays where it is: the pull would push it out of the picture)
     q = src; d = vec2(q.x / asp, q.y);
     hring = exp(-pow((rh - rs * 1.15) / (rs * 0.3), 2.0)) * hole.w;
   }
@@ -1166,31 +1168,32 @@ void main() {
   float lensEdge = (asp * 0.5) * (asp * 0.5) + 0.25;
   float lensK = (1.0 + lens * dot(q, q) * 1.6) / max(1.0, 1.0 + lens * lensEdge * 1.6);
   vec2 base = 0.5 + d * lensK;
-  float w = 0.0;
+  float w = 0.0; vec2 wv = vec2(0.0);
   for (int i = 0; i < RINGS; i++) {
     float a = waveT - float(i) * GAP;
     float rc = reach[i];
     float life = rc / WSPEED;
+    if (waveAt.z > 0.5) { life = max(life, WBURST * 2.6); rc = life * WSPEED; }   // (time enough to grow and to be seen going on ahead)
     if (a > 0.0 && a < life) {
       float p = a / life;
       float r0 = 1.25 * 3.0 / (3.0 + p * rc);
-      float e = (r - r0) / (0.03 + 0.11 * r0);
-      w += exp(-e * e * 0.7) * smoothstep(0.0, 0.1, p) * (1.0 - smoothstep(0.6, 1.0, p));
+      float th = 0.03; float in0 = smoothstep(0.0, 0.1, p); vec2 fo = q;
+      if (waveAt.z > 0.001) {
+        // Seen from behind the orb it is one ring all the way: it opens out of the orb, grows to its full size and goes on ahead with that. (Its middle runs straight on from the orb, so in the picture it
+        // comes to the middle; it sets off gently, so that it is seen to grow, and has caught up with the wave by the time it is in the wood.)
+        float full = smoothstep(0.0, WBURST, a); float z = 3.0 + p * rc * smoothstep(-0.05, WBURST * 1.7, a);
+        r0 = mix(r0, mix(0.26, 1.25 * 3.0, full) / z, waveAt.z); th = mix(th, 0.014 + 0.016 * full, waveAt.z);
+        in0 = mix(in0, smoothstep(0.0, 0.05, a), waveAt.z); fo = q - waveAt.xy * (waveAt.z * 3.0 / z);
+      }
+      float rf = length(fo);
+      float e = (rf - r0) / (th + 0.11 * r0);
+      float g = exp(-e * e * 0.7) * in0 * (1.0 - smoothstep(0.6, 1.0, p));
+      w += g; wv += fo / max(rf, 0.001) * g;
     }
   }
-  vec2 wq = q;
-  // Seen from behind the orb: every ring leaves it first, a circle that opens from it out over the picture (it passes the eye), and then goes on through the wood as above.
-  if (waveAt.z > 0.001 && wave > 0.0) {
-    vec2 fo = q - waveAt.xy; float rf = length(fo); float b = 0.0;
-    for (int i = 0; i < RINGS; i++) {
-      float a = (waveT - float(i) * GAP) / WBURST;
-      if (a > 0.0 && a < 1.0) { float r1 = 0.05 + 1.35 * a * a * (1.6 - 0.6 * a); float e1 = (rf - r1) / (0.02 + 0.10 * r1); b += exp(-e1 * e1 * 0.7) * (1.0 - smoothstep(0.55, 1.0, a)); }
-    }
-    b = min(1.0, b) * waveAt.z;
-    w = max(w * mix(1.0, smoothstep(0.0, 0.5, 1.0 - b), waveAt.z), b); wq = mix(q, fo, b);
-  }
+  wv *= min(1.0, w) / max(w, 0.001) * wave;
   w = min(1.0, w) * wave;
-  base += wq / max(length(wq), 0.001) * w * 0.008 * vec2(1.0 / asp, 1.0);
+  base += wv * 0.008 * vec2(1.0 / asp, 1.0);
   vec2 uv = base;
   // The Boost orb: the middle of the screen (a regular circle, BOOST_R0 screen heights across at its sharpest) stays sharp and clear, and the
   // glitch's colour split and a trace of blur come in from there to the screen's edge. Nothing is computed while the effect is off.

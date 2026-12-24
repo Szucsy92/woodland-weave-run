@@ -24,6 +24,8 @@ class EffectState {
     val reach = FloatArray(SHOCKWAVE_RINGS)
     /** Where the shockwave's rings leave from: his own orb on the screen (x, y from the middle, in screen heights) and how plainly it is seen (0: from within, no orb). */
     val waveAt = FloatArray(3)
+    /** Before a black hole: his own orb on the screen (as [waveAt]), how far round it the hole's pull lets go, and how much (0: no orb there). */
+    val holeOwn = FloatArray(4)
     val hole = floatArrayOf(.5f, .5f, .1f, 0f)
     /** The nearest gate on screen: x, y (0..1), radius (screen heights), strength; [gateSx] squashes the circle into the ellipse the upright ring makes. */
     val gate = floatArrayOf(.5f, .5f, .1f, 0f)
@@ -73,7 +75,7 @@ class EffectsModel {
         var blur = when {
             shown > 0 -> if (shown == 2) 0.0 else .7   // (a race seen again: clear when it is watched, a little soft behind the result)
             s.phase == Phase.MENU -> 1.1
-            lying -> 1.4 + .5 * sin(s.elapsed * .4)
+            lying -> (1.4 + .5 * sin(s.elapsed * .4)) * (if (s.behind) .22 else 1.0)   // (from outside his orb lies there in the picture: it is to be seen, not to swim before his eyes)
             awake -> (1 - s.phaseTime / 1.15) * 1.2
             else -> impact * 1.7
         }
@@ -164,7 +166,7 @@ class EffectsModel {
         val shock = s.powerUp == PowerUpType.SHOCKWAVE
         out.waveT = if (shock) s.powerUpTime else -1.0
         if (shock) for (i in 0 until SHOCKWAVE_RINGS) out.reach[i] = shockwaveReach(i, s.waveSpeed).toFloat()
-        out.wave = if (shock) min(1.0, s.powerUpTime / .2) * min(1.0, (POWERUP_DURATION - s.powerUpTime) / .3) else 0.0
+        out.wave = if (shock) min(1.0, s.powerUpTime / (if (s.behind) .04 else .2)) * min(1.0, (POWERUP_DURATION - s.powerUpTime) / .3) else 0.0
         val frostTarget = if (s.powerUp == PowerUpType.FREEZER) min(1.0, (POWERUP_DURATION - s.powerUpTime) / .9) else 0.0
         // Frost creeps in and melts away slowly: a full fade both ways, no snap.
         frost += (frostTarget - frost) * min(1.0, delta * (if (frostTarget > frost) 2.4 else 1.6))

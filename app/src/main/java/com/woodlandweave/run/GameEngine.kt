@@ -678,6 +678,7 @@ class GameEngine(
         s.throttle = throttle; s.brake = brake
         netBeforeStep()
         val thrown = s.portalN; val wasX = s.x; val wasZ = s.z
+        s.behind = !s.mode.pod && !Gallery.active && settings.runView.back > 0 && runner.out > .98   // (the gates and the holes take his orb first, then the eye)
         stepSimulation(s, steeringNow, raw); netCatchUp()
         if (menuOpen && s.phase == Phase.MENU && ++menuFrames > 90 && thenOn == null) rehearsal.step(s, { aiField(AI_RIVALS, s.difficulty, settings.orbColour) }, 1_500_000L) else if (!menuOpen) menuFrames = 0
         // (a portal has thrown him somewhere else, or he has left the run and stands at the next start: that place is there in this very frame. Without it he stood on the old place's ground for one
@@ -815,8 +816,8 @@ class GameEngine(
         raceEvents()
 
         if (s.mode == GameMode.FREEROAM) {
-            for (g in gates) if (passGate(s, g)) { buzz(30, 40, 30); audio.cue(if (s.surviveTime >= 0) Cue.GHOST else Cue.END) }   // in / out of Survive
-            for (g in dayGates) if (enterDayGate(s, g, settings.runView.back > 0 && runner.out > .98)) break
+            for (g in gates) if (if (s.behind) passGate(s, g, runner.eye[0], runner.eye[2]) else passGate(s, g)) { buzz(30, 40, 30); audio.cue(if (s.surviveTime >= 0) Cue.GHOST else Cue.END) }   // in / out of Survive
+            for (g in dayGates) if (enterDayGate(s, g)) break
             for (sec in secrets) if (discoverSecret(s, sec)) onSecret()
         }
         if (s.dive >= 0 && lastDive < 0) { buzz(40, 30, 60, 30, 80); audio.cue(Cue.GHOST) }   // into the day gate
@@ -1166,7 +1167,7 @@ class GameEngine(
         // ...and on the trees round it, as in a run: the Shockwave's rings shove the trunks ahead of it (away from the camera) into the depth, the Ghost
         // turns the forest see-through. The trees the wave took come back once it is over (a tap shows it again).
         if (s.powerUp == PowerUpType.SHOCKWAVE) sweepShockwave(s)
-        else if (s.cleared.isNotEmpty() && s.clearedAt.values.all { s.elapsed - it > SHOCKWAVE_DISSOLVE }) { s.cleared.clear(); s.clearedAt.clear() }
+        else if (s.cleared.isNotEmpty() && s.clearedAt.values.all { s.elapsed - it > SHOCKWAVE_DISSOLVE }) { s.cleared.clear(); s.clearedAt.clear(); s.thrown.clear() }
         val ghostTarget = if (s.powerUp == PowerUpType.GHOST) smootherstep(POWERUP_DURATION - s.powerUpTime, 0.0, 1.6) else 0.0
         ghostK += (ghostTarget - ghostK) * min(1.0, raw * (if (ghostTarget > ghostK) 7.0 else 5.0))
         if (ghostK < .01) ghostK = 0.0
@@ -1340,23 +1341,27 @@ class GameEngine(
         // Lying after a fall the lamp used to blink between 14 % and 3.5 % with no way between (two fast waves, a hard threshold). Now: the same range, slower waves
         // (3.4 and 7.1 rad/s instead of 5.7 and 13.2) through a smoothstep, then the factor itself is followed softly (~0.1 s), so waking up and the first light are soft too.
         val wave = .5 * (sin(t * 3.4) + sin(t * 7.1))
-        val flicker = if (lying) .035 + .105 * smoothstep(wave, -.4, .7) else 1 - waking * .8
+        val flicker = if (lying) (.035 + .105 * smoothstep(wave, -.4, .7)) * (1 + 1.6 * runner.out) else 1 - waking * .8
         lampK += (flicker - lampK) * min(1.0, raw * 10)
         lampIntensity = LAMP_INTENSITY * lampK
         runnerRush += ((if (s.powerUp == PowerUpType.BOOST && running) 1.0 else 0.0) - runnerRush) * min(1.0, raw * 4)
         // Seen from outside (6.1.0, sim/RunnerView): his own orb in the picture, the eye behind it on the way he came. Everything above stays as it was: it is what he sees from within.
-        val inside = if (lying) smoothstep(s.phaseTime, .05, .75) else if (dive >= 0) (1 - abs(dive - .5) * 2.0).coerceIn(0.0, .5) * 2 else if (inHole) 1.0 else 0.0
-        val w = runner
+        val inside = if (dive >= 0) (1 - abs(dive - .5) * 2.0).coerceIn(0.0, .5) * 2 else 0.0   // (from behind the orb: RunnerView.dive, .hole, .lie)
+        val w = runner; val hole = s.holeIn >= 0 || s.warpBehind && s.warp in 0.0..HOLE_SINK; w.solid = if (s.powerUp == PowerUpType.GHOST || inHole) 0.0 else (1.0 - ghostK) * (1.0 - holeK)
         w.place(s, if (Gallery.active) CameraView.WOODLAND else settings.runView, raw, c.ex, c.ey, c.ez, c.tx, c.ty, c.tz, feet + drop, s.heading, menuLook, if (canLook) 0.0 else slopeLook, inside, s.trees,
-            s.powerUp == PowerUpType.GHOST || inHole || ghostK > .01, ::groundHeight, Footing::room, Footing::rock)
+            w.solid < .99 || hole, ::groundHeight, Footing::room, Footing::rock)
         val behind = s.dive >= 0 && s.diveBehind; val gateY = if (behind) groundHeight(s.diveGX, s.diveGZ) else 0.0; if (behind) w.dive(s, gateY, feet + drop)
+        if (hole) w.hole(s, groundHeight(s.holeX, s.holeZ), feet + drop)
+        if (lying && w.out > 0) w.lie(s, s.phaseTime, lieX, lieZ, settings.runView, s.trees, ::groundHeight, max(0.0, drop))
         if (w.out > 0) {
             c.ex = w.eye[0]; c.ey = w.eye[1]; c.ez = w.eye[2]; c.tx = w.target[0]; c.ty = w.target[1]; c.tz = w.target[2]
             // (an orb has no steps: the sway of his stride goes, the lean of a turn and the blow of a hit stay)
             val still = 1 - w.out; if (running) { c.rotX -= sin(s.stride) * .006 * w.out; c.rotZ -= sin(s.stride * .5) * .007 * w.out }
             c.rotX -= bump * .085 * .5 * w.out; c.rotZ -= bump * .12 * .5 * w.out
+            c.rotZ -= fall * .60 * w.out   // (outside he does not lie on his side: the picture only tilts a little)
             // the light is his own: it stays in the orb, wherever the eye is
             lampX = w.orb[0] + (lampX - w.orb[0]) * still; lampZ = w.orb[2] + (lampZ - w.orb[2]) * still
+            if (hole || lying) lampY += (w.orb[1] + (if (hole) .8 else .5) - lampY) * w.out
             if (behind) lampY = gateY + abs(w.orb[1] - gateY) + .8   // (in the other world too, over its ground)
         }
     }
@@ -1367,6 +1372,9 @@ class GameEngine(
     val runner = RunnerView()
     /** How plain his own orb is to be seen (0..1): not from within it, and it fades as the eye comes close. */
     val runnerShown: Double get() = if (sim.mode.pod || Gallery.active || replay != null) 0.0 else runner.out.let { if (it <= 0) 0.0 else smoothstep(runner.gap, RUNNER_ORB_R + .25, RUNNER_ORB_R + 1.1) * smoothstep(it, .02, .3) }
+
+    /** How bright it burns: fallen, it glows as weakly as the lamp does. */
+    val runnerGlow: Double get() = if (sim.phase == Phase.FALLING || sim.phase == Phase.FALLEN) .30 + .70 * min(1.0, lampK * 1.0) else 1.0
 
     private var feetX = 0.0; private var feetZ = 0.0; private var feetY = 0.0; private var drop = 0.0; private var dropV = 0.0; private var hillLook = 0.0; private var slopeLook = 0.0; private var slopeV = 0.0
     private var hitX = 0.0; private var hitZ = 0.0; private var lieX = 0.0; private var lieZ = 0.0; private var lieSet = false

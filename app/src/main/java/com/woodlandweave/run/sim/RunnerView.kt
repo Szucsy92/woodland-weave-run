@@ -3,12 +3,13 @@
  * The eye behind the runner's own orb in the running modes (6.1.0). Seen from outside he is an orb wandering in the wood.
  *  - The eye hangs on the way he came along: it is where he was a few metres ago, so it goes round every trunk he went round, and through every
  *    cave and over every bank as he did. What is left (a start, a turn of the view in the menu) is swept against the trunks.
- *  - It is laid over the eye the game always had ([place] gets that one, and gives back that very one with the weight 0): a fall, a day gate and a
- *    black hole are seen from within, as before; the eye draws in as they begin and falls back again afterwards.
+ *  - It is laid over the eye the game always had ([place] gets that one, and gives back that very one with the weight 0: the Eyes view).
+ *  - The orb stays before the eye everywhere: [dive] is the way through a day gate, [hole] into a black hole, [lie] a fall (6.3.0, 6.4.0).
  * Pure Kotlin: RunnerViewTest runs it through the wood.
  */
 package com.woodlandweave.run.sim
 
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -31,8 +32,6 @@ class RunnerView {
         /** The points of his way that are kept: one every [STEP] m, more than the longest arm needs. */
         const val STEP = 0.12
         private const val KEPT = 128
-        /** From this far (m) of a black hole on the eye begins to draw in; at its rim it is in the orb. */
-        const val HOLE_NEAR = 15.0
         /** The fastest the eye goes round him, and the fastest the view turns (rad/s). */
         const val ROUND = 5.0
         const val SWING = 5.0
@@ -49,6 +48,8 @@ class RunnerView {
     /** How far the view is out of the orb: 0 his own eyes, 1 all the way behind it. And how far the eye is from the orb now (m). */
     var out = 0.0; private set
     var gap = 0.0; private set
+    /** How solid the wood is for the eye (0..1): not at all with the Ghost and in a black hole, and it comes back softly after them. */
+    var solid = 1.0
     private var run = 0.0; private var arm = 1.0; private var back = 0.0; private var high = 0.0
     private val px = DoubleArray(KEPT); private val py = DoubleArray(KEPT); private val pz = DoubleArray(KEPT); private var head = 0; private var n = 0
     private var known = false; private var hx = 0.0; private var hz = -1.0; private var rise = 1.0; private var ey = 0.0; private var inner = 0.0; private var ang = 0.0; private var rad = 0.0
@@ -67,7 +68,7 @@ class RunnerView {
         val fx = -sin(heading); val fz = -cos(heading)
         val y = feet + RUNNER_ORB_HIGH
         orb[0] = s.x; orb[1] = y; orb[2] = s.z
-        val turned = s.diveBehind && s.dive >= 0 && s.diveFlipped   // (through a day gate: his way begins anew, straight behind him)
+        val turned = s.diveBehind && s.dive >= 0 && s.diveFlipped || s.warpBehind && s.warp in 0.0..HOLE_SINK   // (through a day gate, in a black hole: his way begins anew, straight behind him)
         val cut = !known || n == 0 || hypot(s.x - px[head], s.z - pz[head]) > 12
         // ---- the way he came
         if (cut || turned || s.phase == Phase.MENU) {   // (standing at the start: straight behind him, as far as it is free)
@@ -82,8 +83,7 @@ class RunnerView {
         if (view.back > 0) { back += (view.back - back) * min(1.0, dt * 4); high += (lift(view) - high) * min(1.0, dt * 4) }
         val goal = if (view.back > 0) 1.0 else 0.0
         run = if (run < goal) min(goal, run + dt / .8) else max(goal, run - dt / .5)
-        inner = if (cut) within else max(within, inner - dt / 1.1); var near = 1 - inner   // (drawn in as fast as it has to be, let out again slowly)
-        if (s.mode == GameMode.FREEROAM && s.warp < 0) for (h in holesAround(s.x, s.z)) { val d = hypot(h.x - s.x, h.z - s.z); near = min(near, (d - HOLE_RADIUS * 1.6) / (HOLE_NEAR - HOLE_RADIUS * 1.6)) }
+        inner = if (cut) within else max(within, inner - dt / 1.1); val near = 1 - inner   // (drawn in as fast as it has to be, let out again slowly)
         out = soft(run) * soft(near)
         // ---- the place on his way that far back
         var x = px[head]; var z = pz[head]; var low = py[head]; var left = back; var lx = s.x; var ly = y; var lz = s.z
@@ -107,9 +107,9 @@ class RunnerView {
         var top = (y * .55 + low * .45) + high * rise * (.45 + .55 * arm)
         val floor = ground(x, z); top = max(top, floor + .75); if (room < 7.9) top = min(top, floor + max(.75, room - 1.0))
         ey = if (cut) top else ey + (top - ey) * min(1.0, dt * 14)
-        if (!through) for (t in trees) {   // (never in the bark, however it came there)
+        if (solid > 0) for (t in trees) {   // (never in the bark, however it came there)
             val dx = x - t.x; val dz = z - t.z; if (abs(dx) > 5 || abs(dz) > 5 || s.cleared.contains(t.id)) continue
-            val (cx, cz) = t.collisionRadii; val nx = dx / (cx - PLAYER_COLLISION_RADIUS + CLEAR); val nz = dz / (cz - PLAYER_COLLISION_RADIUS + CLEAR); val l = hypot(nx, nz); if (l < 1 && l > 1e-6) { x = t.x + dx / l; z = t.z + dz / l }
+            val (cx, cz) = t.collisionRadii; val nx = dx / (cx - PLAYER_COLLISION_RADIUS + CLEAR); val nz = dz / (cz - PLAYER_COLLISION_RADIUS + CLEAR); val l = hypot(nx, nz); if (l < 1 && l > 1e-6) { x += (t.x + dx / l - x) * solid; z += (t.z + dz / l - z) * solid }
         }
         val bx = x; val bz = z; val by = max(ey, floor + .6)
         // ---- where it looks: past the orb, on his way; in a turn partly at the orb itself, so it stays in the picture
@@ -149,6 +149,53 @@ class RunnerView {
         gap = sqrt((eye[0] - orb[0]) * (eye[0] - orb[0]) + (eye[1] - orb[1]) * (eye[1] - orb[1]) + (eye[2] - orb[2]) * (eye[2] - orb[2]))
     }
 
+    /** Into a black hole behind his orb (sim/HoleDive.kt), called after [place]: the eye goes after the orb to the hole's black middle, and from there, in the hole, back to its place behind it. */
+    fun hole(s: Simulation, gy: Double, feet: Double) {
+        val inside = s.holeIn < 0; val u = if (inside) 1 - (s.warp / HOLE_SINK).coerceIn(0.0, 1.0) else (s.holeIn / HOLE_IN).coerceIn(0.0, 1.0)
+        orb[0] = s.x; orb[2] = s.z; orb[1] = (if (inside) feet else feet + (gy - feet) * soft(u * 2)) + holeHeight(s)
+        // (it comes to a stand just before the middle, on the side it comes from)
+        val bx = eye[0] - s.holeX; val bz = eye[2] - s.holeZ; val l = max(1e-6, hypot(bx, bz)); if (!inside) { inX = bx / l; inZ = bz / l }
+        val px = (if (inside) s.x else s.holeX) + inX * HOLE_EYE; val pz = (if (inside) s.z else s.holeZ) + inZ * HOLE_EYE
+        val w = if (inside) u * u * (3 - 2 * u) else u.pow(1.6); val ey = (if (inside) feet else gy) + HOLE_HEIGHT - .5
+        eye[0] += (px - eye[0]) * w; eye[1] += (ey - eye[1]) * w; eye[2] += (pz - eye[2]) * w
+        val look = soft(u / .6)   // (at the orb, wherever it is; for the rest where it looked)
+        val dx = target[0] - eye[0]; val dy = target[1] - eye[1]; val dz = target[2] - eye[2]; val dl = max(1e-6, sqrt(dx * dx + dy * dy + dz * dz))
+        val ox = orb[0] - eye[0]; val oy = orb[1] - eye[1]; val oz = orb[2] - eye[2]; val ol = max(1e-6, sqrt(ox * ox + oy * oy + oz * oz))
+        target[0] = eye[0] + (dx / dl + (ox / ol - dx / dl) * look) * 17; target[1] = eye[1] + (dy / dl + (oy / ol - dy / dl) * look) * 17; target[2] = eye[2] + (dz / dl + (oz / ol - dz / dl) * look) * 17
+        measure()
+    }
+
+    /**
+     * He has fallen: his orb drops, bounces and comes to lie at ([lx], [lz]); the eye stays outside, comes down behind it and looks on. Called after [place]. [t]: s since the fall began;
+     * [dropped]: how high the ground he left is still over him.
+     */
+    fun lie(s: Simulation, t: Double, lx: Double, lz: Double, view: CameraView, trees: List<Tree>, ground: (Double, Double) -> Double, dropped: Double) {
+        val go = soft(t / .95); orb[0] = s.x + (lx - s.x) * go; orb[2] = s.z + (lz - s.z) * go; val g = ground(orb[0], orb[2])
+        orb[1] = g + RUNNER_ORB_R * .92 + (RUNNER_ORB_HIGH - RUNNER_ORB_R * .92) * fallBounce(t) + dropped
+        var dx = eye[0] - orb[0]; var dz = eye[2] - orb[2]; val l = hypot(dx, dz); if (l > .3) { dx /= l; dz /= l } else { dx = sin(s.heading); dz = cos(s.heading) }
+        val far = if (view == CameraView.CHASE) 4.6 else 3.2
+        // (as far as it is free of the trunks; if hardly at all, from another side)
+        var bestX = dx; var bestZ = dz; var room = reach(orb[0], orb[2], orb[0] + dx * far, orb[2] + dz * far, trees, s)
+        if (t < lastT) { sideSet = false; side = 0.0; sideNow = 0.0 }
+        if (room < .7 && !sideSet) { sideSet = true; var best = room; for (k in 1..12) { val a = (if (k % 2 == 0) -1 else 1) * ((k + 1) / 2) * PI / 7; val x = dx * cos(a) + dz * sin(a); val z = dz * cos(a) - dx * sin(a); val r = reach(orb[0], orb[2], orb[0] + x * far, orb[2] + z * far, trees, s); if (r > best + .12) { best = r; side = a } } }
+        val step = if (t < lastT || t - lastT > .2) 0.0 else t - lastT; sideNow += (side - sideNow).coerceIn(-1.8 * step, 1.8 * step)
+        if (sideNow != 0.0) { val a = sideNow; bestX = dx * cos(a) + dz * sin(a); bestZ = dz * cos(a) - dx * sin(a); room = reach(orb[0], orb[2], orb[0] + bestX * far, orb[2] + bestZ * far, trees, s) }
+        val want = max(1.25, far * room); lieR = if (step == 0.0 || t < .05) want.coerceAtMost(max(1.25, l)) else lieR + (want - lieR).coerceIn(-5 * step, 2.5 * step)   // (a trunk that comes between them draws it in softly)
+        val r = lieR; val ex = orb[0] + bestX * r; val ez = orb[2] + bestZ * r; val w = soft(t / 1.25)
+        eye[0] += (ex - eye[0]) * w; eye[2] += (ez - eye[2]) * w
+        for (q in trees) { val ax = eye[0] - q.x; val az = eye[2] - q.z; if (abs(ax) > 5 || abs(az) > 5 || s.cleared.contains(q.id)) continue
+            val (cx, cz) = q.collisionRadii; val d = hypot(ax / (cx - PLAYER_COLLISION_RADIUS + CLEAR), az / (cz - PLAYER_COLLISION_RADIUS + CLEAR)); if (d < 1 && d > 1e-6) { eye[0] = q.x + ax / d; eye[2] = q.z + az / d } }
+        var low = ground(eye[0], eye[2]); for (k in 0 until 6) low = max(low, ground(eye[0] + cos(k * PI / 3) * .5, eye[2] + sin(k * PI / 3) * .5))
+        eye[1] = max(low + .55, eye[1] + (max(low + 1.0, g + 1.15) - eye[1]) * w)
+        // (it looks at him, a little over him, soon after he is hit)
+        val ax = orb[0] - eye[0]; val az = orb[2] - eye[2]; val al = max(.3, hypot(ax, az)); val see = soft(t / .55)
+        target[0] += (eye[0] + ax / al * 17 - target[0]) * see; target[2] += (eye[2] + az / al * 17 - target[2]) * see; target[1] += (eye[1] + 17 * tan(atan2(orb[1] - eye[1], al) + .17) - target[1]) * see
+        lastT = t; measure()
+    }
+    private var inX = 0.0; private var inZ = 1.0
+    private var side = 0.0; private var sideNow = 0.0; private var lieR = 3.0; private var sideSet = false; private var lastT = 1e9
+    private fun measure() { gap = sqrt((eye[0] - orb[0]) * (eye[0] - orb[0]) + (eye[1] - orb[1]) * (eye[1] - orb[1]) + (eye[2] - orb[2]) * (eye[2] - orb[2])) }
+
     /** The point of his way [d] m behind him, for his orb's tail; its place: [trailX].. */
     fun behind(d: Double): Int { var left = d; var i = head; var k = 1; while (k < n) { val j = (head - k + KEPT) % KEPT; left -= hypot(px[i] - px[j], pz[i] - pz[j]); i = j; if (left <= 0) break; k++ }; return i }
     fun trailX(i: Int) = px[i]
@@ -173,7 +220,16 @@ class RunnerView {
     private fun soft(v: Double): Double { val u = v.coerceIn(0.0, 1.0); return u * u * (3 - 2 * u) }
 }
 
-/** How long a shockwave's ring takes to open out of the orb, over the picture and past the eye (s; the drawing is in Shaders.postFs). */
+/** How high his orb still is [t] s into a fall, 1 (as he ran) .. 0 (on the ground): it drops and bounces, less each time. */
+fun fallBounce(t: Double): Double = when {
+    t < .38 -> 1 - (t / .38) * (t / .38)
+    t < .80 -> { val k = (t - .38) / .42; .42 * 4 * k * (1 - k) }
+    t < 1.08 -> { val k = (t - .80) / .28; .15 * 4 * k * (1 - k) }
+    t < 1.24 -> { val k = (t - 1.08) / .16; .05 * 4 * k * (1 - k) }
+    else -> 0.0
+}
+
+/** How long a shockwave's ring takes to grow out of the orb to the size with which it goes on ahead (s): one ring all the way (the drawing is in Shaders.postFs). */
 const val WAVE_BURST = 0.42
 
 /** How a power-up melts into him: it is drawn to the orb over [MELT] seconds. 0 where it lay, 1 in him: slow at first, then it falls in. */
