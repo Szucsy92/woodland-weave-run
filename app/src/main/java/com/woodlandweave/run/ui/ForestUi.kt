@@ -133,6 +133,7 @@ class Actions(
     val setCameraView: (CameraView) -> Unit,
     val setStartPlace: (StartPlace) -> Unit,
     val setTreeSway: (Boolean) -> Unit,
+    val setFast: (Boolean) -> Unit,
     val setTouch: (Boolean) -> Unit,
     val setAnyOrientation: (Boolean) -> Unit,
     val setDifficulty: (Difficulty) -> Unit,
@@ -1339,6 +1340,7 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
                         val strength = fxStrength(value)
                         a.setFx("dof", strength); a.setFx("motion", strength)
                     }
+                    SettingRow("120 fps", hint = "Off: an even 60. On: smoother on a 120 Hz screen, but a warmer phone") { OnOff(s.fast, a.setFast) }
                     SettingRow("Tree sway", hint = "Wind in the treetops; off is a little lighter") { OnOff(s.treeSway, a.setTreeSway) }
                     // What the automatic scaler is doing: so an eased picture on a modest phone reads as intended, not as a fault.
                     val eased by produceState(false) { while (true) { value = PerfStatus.eased; delay(500) } }

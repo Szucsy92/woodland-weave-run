@@ -1,12 +1,16 @@
 /*
  * Woodland Weave Run - gl/GameView.kt
- * The 3D surface (GLSurfaceView): buffer density, the 60 fps request on high-refresh screens, input forwarding.
+ * The 3D surface (GLSurfaceView): buffer density, the even rate of the pictures on screens of any rate (6.0.2: at the screen's beats, gl/Beat.kt), input forwarding.
  */
 package com.woodlandweave.run.gl
 
 import android.content.Context
 import android.opengl.GLSurfaceView
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
+import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceHolder
 import com.woodlandweave.run.GameEngine
@@ -20,16 +24,44 @@ class GameView(context: Context, engine: GameEngine) : GLSurfaceView(context) {
 
     // True while the renderer holds a still menu / pause screen at 30 fps: the display is asked for the same rate (see applyFrameRate).
     private var idleRate = false
+    private val renderer: GameRenderer
 
     init {
         setEGLContextClientVersion(3)
         setEGLConfigChooser(8, 8, 8, 8, 0, 0)  // the scene is drawn into the effect pass's own target; the window needs no depth
         preserveEGLContextOnPause = true
-        val renderer = GameRenderer(context.applicationContext, engine)
+        renderer = GameRenderer(context.applicationContext, engine)
         renderer.onIdleChanged = { idle -> post { idleRate = idle; applyFrameRate() } }
+        renderer.onRateChanged = { post { applyFrameRate() } }
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }
+
+    // ---- the screen's beats ----
+    // They are heard on a thread of their own, so a busy interface holds up no picture. Should they stay away (a phone that does not send them), the surface goes on by itself, as it did before 6.0.2.
+    private var ear: HandlerThread? = null
+    private inner class Ear(private val on: Handler) : Choreographer.FrameCallback {
+        @Volatile var open = true; private var heard = 0L; private var free = false
+        private val watch = object : Runnable { override fun run() {
+            if (!open) return
+            if (System.nanoTime() - heard > 700_000_000L && !free) { free = true; renderer.tick = 0L; renderMode = RENDERMODE_CONTINUOUSLY }
+            on.postDelayed(this, 700)
+        } }
+        fun start() { on.post { heard = System.nanoTime(); Choreographer.getInstance().postFrameCallback(this); on.postDelayed(watch, 700) } }
+        override fun doFrame(t: Long) {
+            if (!open) return
+            Choreographer.getInstance().postFrameCallback(this); heard = System.nanoTime()
+            if (free) { free = false; renderMode = RENDERMODE_WHEN_DIRTY }
+            if (renderer.beat.tick(t)) { renderer.tick = t; requestRender() }
+        }
+    }
+    private var ears: Ear? = null
+    override fun onResume() {
+        super.onResume(); if (ear != null) return
+        val h = HandlerThread("beat", Process.THREAD_PRIORITY_DISPLAY).also { it.start() }; ear = h
+        renderMode = RENDERMODE_WHEN_DIRTY; ears = Ear(Handler(h.looper)).also { it.start() }
+    }
+    override fun onPause() { ears?.open = false; ears = null; ear?.quitSafely(); ear = null; super.onPause() }
 
     override fun surfaceCreated(h: SurfaceHolder) {
         super.surfaceCreated(h)
@@ -38,11 +70,11 @@ class GameView(context: Context, engine: GameEngine) : GLSurfaceView(context) {
 
     /**
      * A 90 or 120 Hz screen would otherwise ask for 90-120 renders a second of this scene (more heat, more load, a less
-     * steady frame time); 60 is what it is tuned for, and 30 on a still menu / pause screen (the renderer paces itself to it).
+     * steady frame time); 60 is what it is tuned for (120 if he has set it so), and 30 on a still menu / pause screen. It is only a wish: whatever the screen does, gl/Beat.kt keeps the pictures even.
      */
     private fun applyFrameRate() {
         if (Build.VERSION.SDK_INT >= 30 && holder.surface.isValid) {
-            holder.surface.setFrameRate(if (idleRate) 30f else 60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+            holder.surface.setFrameRate(if (idleRate) 30f else if (renderer.fast) 120f else 60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
         }
     }
 

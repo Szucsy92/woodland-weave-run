@@ -67,6 +67,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val IDLE_AFTER_S = 0.35
         const val IDLE_FRAME_NS = 33_333_333L
         const val FRAME_NS = 16_666_667L
+        const val FAST_FRAME_NS = 8_333_333L
         private const val HOLE_N = 32   // the points round the day gate's hole (holeBox)
         const val MAX_PROPS = (SHADOW_RADIUS * 2 + 1) * (SHADOW_RADIUS * 2 + 1)
         const val K_TRUNK = 0; const val K_SHADOW = 1; const val K_ROOT = 2; const val K_BRANCH = 3
@@ -274,6 +275,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val glassSig = FloatArray(GlassState.SLOTS * 5)
     /** Told (on the GL thread) when the 30 fps hold starts or ends, so the view can ask the display for the same rate. */
     @Volatile var onIdleChanged: ((Boolean) -> Unit)? = null
+    /** The rate of the pictures (gl/Beat.kt), and the screen's beat this one is for (ns; 0: none are heard). */
+    val beat = Beat(); @Volatile var tick = 0L
+    /** 120 pictures a second: he wants them (the settings), and the phone has kept up with them in this run. */
+    @Volatile var fast = false; private set
+    @Volatile var onRateChanged: (() -> Unit)? = null
+    private var slowRun = false; private var missed = 0.0
 
     // ---- per-frame scene parameters ----
     private var fog = Palette.fog; private var sky = Palette.moon; private var groundC = Palette.fog
@@ -395,24 +402,30 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // moves (a panel animates, the run starts) the full rate is back. A run is never held back.
         val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S
         LoadLog.x = engine.sim.x; LoadLog.z = engine.sim.z; LoadLog.v = engine.paceNow; LoadLog.scale = (scaler.density / surfaceDensity).toDouble(); LoadLog.lite = pp.lite
-        LoadLog.frame(engine.playing, engine.stillRun, if (idle || scaler.steady30) 1000.0 / 30 else 1000.0 / 60, engine.settings.runLog, engine::runHeader, engine.runLog)
+        // The time is that of the screen's beat, not of when this thread came to it: the steps are as even as the pictures (6.0.2).
+        val begun = System.nanoTime(); val heard = tick; val now = if (heard > lastNs) heard else max(lastNs + 1_000_000L, begun)
+        LoadLog.hz = 1e9 / beat.period; LoadLog.frame(engine.playing, engine.stillRun, beat.stands / 1e6, engine.settings.runLog, engine::runHeader, engine.runLog, now)
         if (idle != idleCap) idleCap = idle
         // The same 30 fps pacing holds a run on a device that cannot keep 60 even at its lightest (see Scaler.steady30): an even 30
         // looks smoother than a frame rate jumping between 40 and 55 (4.0.9). The screen is asked for 30 Hz too (GameView).
         val at30 = idle || scaler.steady30
         if (at30 != frameCap30) { frameCap30 = at30; onIdleChanged?.invoke(at30) }
-        if (at30 && lastNs != 0L) {
+        if (!engine.playing) slowRun = false   // (every run may try again)
+        val quick = engine.settings.fast && !slowRun; if (quick != fast) { fast = quick; onRateChanged?.invoke() }
+        beat.target = if (at30) IDLE_FRAME_NS else if (quick) FAST_FRAME_NS else FRAME_NS
+        if (heard == 0L && at30 && lastNs != 0L) {   // (no beats heard: it paces itself, as before)
             val wait = lastNs + IDLE_FRAME_NS - System.nanoTime()
             if (wait > 2_000_000L) java.util.concurrent.locks.LockSupport.parkNanos(wait - 1_000_000L)
         }
-        val now = System.nanoTime()
         val real = if (lastNs == 0L) 1.0 / 60 else (now - lastNs) / 1e9
         lastNs = now
         scalerDt = real
-        val dt = pace.step(real)   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)
+        // 120 that are not kept up are worse than an even 60: more than one in ten late over some seconds, and the rest of the run is at 60
+        if (fast && engine.playing) { val late = real > 1.5 * beat.stands / 1e9; missed += ((if (late) 1.0 else 0.0) - missed) * .004; if (missed > .1) { slowRun = true; missed = 0.0 } } else missed = 0.0
+        val even = pace.step(real); val dt = if (heard != 0L) real else even   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)
         engine.frame(dt); val mid = System.nanoTime()
-        draw(dt); val end = System.nanoTime(); LoadLog.work(mid - now, end - mid)
-        reportWork(end - now, if (at30) IDLE_FRAME_NS else FRAME_NS)
+        draw(dt); val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid)
+        reportWork(end - begun, beat.stands)
     }
 
     // ---- the CPU hint (Android 12+: ADPF) -------------------------------------------------------

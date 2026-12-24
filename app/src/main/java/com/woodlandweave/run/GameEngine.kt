@@ -293,6 +293,7 @@ class GameEngine(
             }
             s.trackId = k; lastRaceTrack = k
         }
+        endReplay()   // (the race behind its result went on in the wood: the ground was made anew for both places in every frame, 6.0.2)
         applySelection()
         s.reset(s.difficulty, s.mode, Phase.MENU, s.elapsed)
         keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU
@@ -688,7 +689,7 @@ class GameEngine(
         if (s.mode == GameMode.RACE && s.phase == Phase.RUNNING && s.pause == PauseState.NONE) tape?.note(s, net?.me?.name ?: "You", myOrbColour)
         trace.onStep(s, raw)
         handleEvents(raw)
-        if (replay != null && !inRun()) { publish(force = false); playReplay(raw) } else { updateCamera(raw); publish(force = false) }
+        if (replay != null && !inRun() && s.mode.pod) { publish(force = false); playReplay(raw) } else { updateCamera(raw); publish(force = false) }
     }
 
     private fun rebuildWorldIfNeeded() {

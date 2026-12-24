@@ -2,6 +2,15 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 6.0.2: a kijelző váltakozó üteme, és két fölösleges talajtöltés
+
+A 6.0.1 első naplójából (Galaxy S26, hét futás):
+
+- **Ugrásszerű gyorsulás.** Az Android érintésre 120 Hz-re kapcsol, pár másodperc múlva vissza 60-ra, hiába kér a játék 60-at. A játék minden képernyőütemre rajzolt, így a futás hol 120, hol 60 kép volt másodpercenként; 60-ról 120-ra váltáskor pedig a lépésközt egyenletesítő kód (`FramePace`) kb. 25 képen át a régi, kétszer akkora lépéssel ment tovább: negyed másodpercig kétszeres sebesség, 0,23 s előreugrás. Most a játék a képernyő ütemét hallgatja (`Choreographer`, `gl/Beat.kt`), és egyenletes 60-at rajzol: 60 Hz-en minden, 120 Hz-en minden második ütemre. A lépés a két ütem közti pontos idő.
+- **120 fps kapcsoló** (Graphics, alapból ki): aki a simább képet kéri, állandó 120-at kap; ha a telefon nem bírja (tízből egynél több késik), a futás hátralévő része egyenletes 60.
+- **Rajt az eredménytábláról:** a következő kezdőhely talaja ugyanabban a képkockában felülírta a mostaniét, ezért a rajt 25–35 ms-ot várt rá (`Footing.start`).
+- **Verseny után az erdős fülre váltva** a háttérben futó visszajátszás nem állt le: a talaj minden képkockában kétszer épült újra (a naplóban 408-szor, 115 MB).
+
 ## 6.0.1: ami még kimaradt
 
 - **A tájak talajtextúrái:** egy új tájra érve a játék futás közben, a rajzoló szálon csomagolta ki a JPEG-et (512 × 512, kibontva 1 MB), és egyetlen képkockában küldte fel. Most induláskor, külön szálon csomagolódik ki mind a nyolc, a menüben megy fel, futás közben képkockánként legfeljebb 64 kB (`StagedPicture`, `CourseRenderer.soilsAhead`).

@@ -70,7 +70,7 @@ object LoadLog {
     private var last = 0L; private var beat = 16.7; private var inRun = false; private var t = 0.0; private var mean = 16.7; private var lines = 0
     private val second = Tally(); private val run = Tally(); private val menu = Tally()
     /** How the picture is drawn just now, and where he is: for the line. */
-    var scale = 1.0; var lite = 0; var x = 0.0; var z = 0.0; var v = 0.0
+    var hz = 60.0; var scale = 1.0; var lite = 0; var x = 0.0; var z = 0.0; var v = 0.0
 
     /** How long the frame's two halves took (ns). */
     fun work(gameNs: Long, drawNs: Long) { now.game = gameNs / 1e6; now.draw = drawNs / 1e6 }
@@ -102,9 +102,9 @@ object LoadLog {
     private fun Tally.any() = n.any { it > 0 }
 
     private fun tell(log: RunLog) {
-        val s = second.copy(); second.clear(); val at = t; val q = scale; val l = lite; val px = x; val pz = z; val pv = v; val a = takeAsides()
+        val s = second.copy(); second.clear(); val at = t; val screen = hz; val q = scale; val l = lite; val px = x; val pz = z; val pv = v; val a = takeAsides()
         later { log.line("  LOAD t=${f1(at)} fps=${f1(s.fps)} worst=${f1(s.worst)}ms late=${s.lates} game=${f1(s.game / s.count)} drawing=${f1(s.draw / s.count)} | loaded ${s.loads()} | every frame ${kb(s.steady / s.count)}" +
-            (if (a.isEmpty()) "" else " | aside$a") + " | scale=${f2(q)} lite=$l ${phone()} at=(${f1(px)},${f1(pz)}) v=${f1(pv)}") }
+            (if (a.isEmpty()) "" else " | aside$a") + " | screen=${Math.round(screen)}Hz scale=${f2(q)} lite=$l ${phone()} at=(${f1(px)},${f1(pz)}) v=${f1(pv)}") }
     }
 
     private fun close(log: RunLog) {

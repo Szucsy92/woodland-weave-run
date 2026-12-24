@@ -4,6 +4,7 @@
  */
 package com.woodlandweave.run
 
+import com.woodlandweave.run.gl.Beat
 import com.woodlandweave.run.gl.FramePace
 import com.woodlandweave.run.gl.LightSlots
 import com.woodlandweave.run.gl.Mat
@@ -28,6 +29,25 @@ class SmoothTest {
     @Test fun aLeftOutFrameIsMadeUpForAndAPauseIsNot() {
         val p = FramePace(); repeat(200) { p.step(1.0 / 60) }
         assertEquals(2.0 / 60, p.step(2.0 / 60), .002); assertEquals(1.0 / 60, p.step(1.0 / 60), .002); assertEquals(3.0, p.step(3.0), 1e-9)
+    }
+
+    /** The screen goes over to another rate in the middle of a run: the game does not run ahead (until 6.0.1 it went at twice its pace for a quarter of a second, from 60 to 120, and never gave it back). */
+    @Test fun aScreenThatChangesItsRateChangesNoPace() {
+        val rates = doubleArrayOf(60.0, 120.0, 30.0)
+        for (a in rates) for (b in rates) if (a != b) {
+            val p = FramePace(); var off = 0.0; repeat(300) { off += p.step(1 / a) - 1 / a }; val o0 = off; var worst = 0.0; for (i in 0 until 600) { off += p.step(1 / b) - 1 / b; worst = max(worst, abs(off - o0)) }
+            assertTrue("$a -> $b: ${worst * 1000} ms off", worst < 2.6 / minOf(a, b)); assertEquals("$a -> $b: made up for", o0, off, .002); assertEquals(1 / b, p.step(1 / b), .001)
+        }
+    }
+
+    /** At whatever rate the screen beats, the pictures come at theirs (gl/Beat.kt). */
+    @Test fun thePicturesComeAtAnEvenRate() {
+        for ((want, screen, get) in listOf(Triple(60, 60, 60), Triple(60, 120, 60), Triple(60, 90, 90), Triple(60, 144, 72), Triple(30, 60, 30), Triple(30, 120, 30), Triple(120, 120, 120), Triple(120, 60, 60))) {
+            val b = Beat(); b.target = 1_000_000_000L / want; var n = 0; val r = Random(5); for (i in 0 until screen * 10) if (b.tick(1_000_000_000L + i * 1_000_000_000L / screen + r.nextInt(200_000)) && i >= screen) n++
+            assertEquals("$want on $screen", get * 9.0, n.toDouble(), 2.0); assertEquals("$want on $screen", 1e9 / get, b.stands.toDouble(), 1.2e6)
+        }
+        // 60 -> 120 -> 60 on the way: never two pictures close together, never one missing
+        val b = Beat(); var t = 1_000_000_000L; var last = 0L; for (i in 0 until 900) { t += if (i / 150 % 2 == 0) 16_666_667L else 8_333_333L; if (b.tick(t)) { if (last != 0L) assertEquals("at $i", 16.67, (t - last) / 1e6, .01); last = t } }
     }
 
     @Test fun noLightJumps() {

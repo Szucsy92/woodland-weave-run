@@ -64,6 +64,8 @@ data class Settings(
     val haptics: Boolean = true,
     /** The wind in the treetops (a vertex-shader sway). Off saves a little GPU time; hardly seen while running. */
     val treeSway: Boolean = true,
+    /** 120 pictures a second on a screen that can show them (else an even 60). */
+    val fast: Boolean = false,
     /** The run log (a diary of every run, for tuning): off unless it is switched on in the developer settings. */
     val runLog: Boolean = false,
     val touch: Boolean = false,
@@ -106,6 +108,7 @@ class SettingsRepo(private val context: Context) {
         val music = booleanPreferencesKey("music")
         val haptics = booleanPreferencesKey("haptics")
         val treeSway = booleanPreferencesKey("treeSway")
+        val fast = booleanPreferencesKey("fast")
         val runLog = booleanPreferencesKey("run_log")
         val touch = booleanPreferencesKey("touch")
         val orient = booleanPreferencesKey("any_orientation")
@@ -141,6 +144,7 @@ class SettingsRepo(private val context: Context) {
             music = p[K.music] ?: true,
             haptics = p[K.haptics] ?: true,
             treeSway = p[K.treeSway] ?: true,
+            fast = p[K.fast] ?: false,
             runLog = p[K.runLog] ?: false,
             touch = p[K.touch] ?: false,
             anyOrientation = p[K.orient] ?: false,
@@ -179,6 +183,7 @@ class SettingsRepo(private val context: Context) {
     suspend fun setMusic(v: Boolean) = context.store.edit { it[K.music] = v }
     suspend fun setHaptics(v: Boolean) = context.store.edit { it[K.haptics] = v }
     suspend fun setTreeSway(v: Boolean) = context.store.edit { it[K.treeSway] = v }
+    suspend fun setFast(v: Boolean) = context.store.edit { it[K.fast] = v }
     suspend fun setRunLog(v: Boolean) = context.store.edit { it[K.runLog] = v }
     suspend fun setTouch(v: Boolean) = context.store.edit { it[K.touch] = v }
     suspend fun setAnyOrientation(v: Boolean) = context.store.edit { it[K.orient] = v }
