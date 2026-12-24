@@ -5,6 +5,7 @@
  */
 package com.woodlandweave.run.gl
 
+import com.woodlandweave.run.diag.LoadLog
 import android.opengl.GLES30 as GL
 import java.nio.Buffer
 
@@ -35,6 +36,7 @@ class Staged(private val unit: Int, private val internal: Int, private val forma
     fun rows(from: Int, n: Int, data: Buffer) {
         GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4); bind(b)
         GL.glTexSubImage2D(GL.GL_TEXTURE_2D, 0, 0, from, bw, n, format, type, data)
+        LoadLog.up(data.remaining() * when (data) { is java.nio.ByteBuffer -> 1; is java.nio.ShortBuffer -> 2; else -> 4 })
         GL.glActiveTexture(GL.GL_TEXTURE0)
     }
 
@@ -49,4 +51,26 @@ class Staged(private val unit: Int, private val internal: Int, private val forma
      * every new piece of ground some 40 m apart, the whole ground flashed up red.)
      */
     private fun bind(id: Int) { GL.glActiveTexture(GL.GL_TEXTURE0 + unit); GL.glBindTexture(GL.GL_TEXTURE_2D, id) }
+}
+
+/** A picture of the assets as a texture, like [GlUtil.assetTexture], but unpacked on [on] and sent up a strip at a time. */
+class StagedPicture(on: java.util.concurrent.Executor, context: android.content.Context, name: String) {
+    private class Pixels(val w: Int, val h: Int, val b: java.nio.ByteBuffer)
+    private val job = java.util.concurrent.FutureTask { val t = System.nanoTime(); GlUtil.assetPixels(context, name) { w, h, b -> Pixels(w, h, b) }.also { LoadLog.aside("picture", System.nanoTime() - t) } }.also { on.execute(it) }
+    private var row = 0
+    var id = 0; private set
+
+    /** [rows] more of it; the texture when it is whole, else 0. [wait]: also for the unpacking. */
+    fun step(rows: Int, wait: Boolean): Int {
+        if (!wait && !job.isDone) return 0
+        val p = job.get(); GL.glActiveTexture(GL.GL_TEXTURE0 + UNIT); val first = id == 0
+        if (first) { val t = IntArray(1); GL.glGenTextures(1, t, 0); id = t[0] }
+        GL.glBindTexture(GL.GL_TEXTURE_2D, id); GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4)
+        if (first) GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, p.w, p.h, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, null)
+        val n = minOf(rows, p.h - row); p.b.position(row * p.w * 4); GL.glTexSubImage2D(GL.GL_TEXTURE_2D, 0, 0, row, p.w, n, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, p.b); LoadLog.up(n * p.w * 4); row += n
+        val done = row >= p.h; if (done) GlUtil.finish(repeat = true, mipmaps = true)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, 0); GL.glActiveTexture(GL.GL_TEXTURE0)
+        return if (done) id else 0
+    }
+    private companion object { /** A unit nothing else is bound to. */ const val UNIT = 14 }
 }

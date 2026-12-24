@@ -4,6 +4,7 @@
  */
 package com.woodlandweave.run.ui
 
+import com.woodlandweave.run.diag.LoadLog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -1272,8 +1273,8 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         }
         // The diary of every run (with the Follow orb's track and his own way): off by default; switched on, it is saved as a .txt to send in.
         val logInfo by produceState(a.runLogInfo(), a) { while (true) { value = a.runLogInfo(); delay(1000) } }
-        SettingRow("Run log", hint = if (s.runLog) logInfo else "Off: nothing is recorded.") { OnOff(s.runLog, a.setRunLog) }
-        if (s.runLog) SettingRow("Log file") {
+        SettingRow("Run log", hint = if (s.runLog) logInfo else if (LoadLog.ON) "Off: only loading and frame times. $logInfo" else "Off: nothing is recorded.") { OnOff(s.runLog, a.setRunLog) }
+        if (s.runLog || LoadLog.ON) SettingRow("Log file") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pill("Save .txt", false) { a.saveRunLog() }; Pill("Clear", false) { a.clearRunLog() } }
         }
         // The last tab: every element of the game on its own, drawn by the game's own shaders (no settings there, only the picture).

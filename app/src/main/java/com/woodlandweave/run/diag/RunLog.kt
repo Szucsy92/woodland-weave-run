@@ -14,8 +14,9 @@ import java.util.Locale
  * The diary of the runs: every start of a game opens a "=== RUN" block and the engine writes into it (see [RunTrace]) until the run is over.
  * It is kept in memory and in a file of the app (it survives the app being closed), the oldest runs are dropped when it passes [maxChars],
  * and the settings can save all of it as a .txt (Run log, Save). Nothing leaves the phone by itself.
+ * [aside] does what it is given on another thread: the file has up to some 400 kB, and it was written on the game's own (a hitch at every pause and end, 6.0.1).
  */
-class RunLog(private val file: File? = null, private val maxChars: Int = 400_000) {
+class RunLog(private val file: File? = null, private val maxChars: Int = 400_000, private val aside: (() -> Unit) -> Unit = { it() }) {
     private val sb = StringBuilder()
 
     /** What the header of every run says about the app (set by the activity: version and build). */
@@ -42,9 +43,9 @@ class RunLog(private val file: File? = null, private val maxChars: Int = 400_000
     @Synchronized fun line(text: String) { sb.append(text).append('\n') }
 
     /** Writes the diary to its file (at the end of a run, and when the game is paused). */
-    @Synchronized fun flush() {
+    fun flush() {
         if (file == null) return
-        try { file.writeText(sb.toString()) } catch (_: Exception) { /* the diary is best effort */ }
+        aside { synchronized(file) { try { file.writeText(text()) } catch (_: Exception) { /* the diary is best effort */ } } }
     }
 
     @Synchronized fun text(): String = sb.toString()
@@ -63,7 +64,7 @@ class RunLog(private val file: File? = null, private val maxChars: Int = 400_000
     /** "3 runs, 41 KB", for the settings. */
     @Synchronized fun summary(): String = "${runs()} runs, ${(sb.length + 512) / 1024} KB"
 
-    @Synchronized fun clear() { sb.setLength(0); flush() }
+    fun clear() { synchronized(this) { sb.setLength(0) }; flush() }
 
     private fun trim() {
         if (sb.length <= maxChars) return

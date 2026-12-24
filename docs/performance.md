@@ -2,6 +2,12 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 6.0.1: ami még kimaradt
+
+- **A tájak talajtextúrái:** egy új tájra érve a játék futás közben, a rajzoló szálon csomagolta ki a JPEG-et (512 × 512, kibontva 1 MB), és egyetlen képkockában küldte fel. Most induláskor, külön szálon csomagolódik ki mind a nyolc, a menüben megy fel, futás közben képkockánként legfeljebb 64 kB (`StagedPicture`, `CourseRenderer.soilsAhead`).
+- **A futásnapló maga:** a legfeljebb 400 kB-os fájlt szünetnél és a futás végén a játék szála írta ki; most külön szál. Az első indulás képkockájában a napló első sorai asztali gépen 18–40 ms-ot vittek el; most az app nyitásakor, külön szálon bemelegszik (`RunTrace.warm`).
+- **Betöltési napló** az okok kereséséhez: `diag/LoadLog.kt`. Ha már nem kell: `LoadLog.ON = false`, és semmi nem mérődik és nem íródik.
+
 ## 6.0.0: akadás induláskor és menet közben
 
 Az ok: néhány nagy falat egyetlen képkockában töltődött be, sokszor olyasmi, ami még nem is látszott.
@@ -20,7 +26,7 @@ Az ok: néhány nagy falat egyetlen képkockában töltődött be, sokszor olyas
 
 Mérés asztali gépen, a rajzoló nélkül (a telefon lassabb, az arány számít): a rajt képkockája 15 ms-ról 4–11 ms-ra, egy átlagos képkocka 0,6–0,75 ms, a legnagyobb feltöltés futás közben 30 kB (Racer) és 90 kB (erdő).
 
-**Futásnapló:** minden 34 ms-nál hosszabb képkocka kap egy sort (futásonként legfeljebb 40): `late 52ms: game 3.1, drawing 4.0, loaded trees+horizon`. Ha a két szám kicsi, nem a játék számolása késett, hanem a GPU vagy maga a telefon.
+A késő képkockák naplója 6.0.1 óta részletes: lásd docs/run-log.md, *Loading and frame times*.
 
 ## 5.9.0: akadás és villódzás
 

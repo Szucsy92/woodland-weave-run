@@ -6,7 +6,7 @@
  */
 package com.woodlandweave.run.gl
 
-import com.woodlandweave.run.diag.FrameStats
+import com.woodlandweave.run.diag.LoadLog
 import com.woodlandweave.run.world.Wilds
 import com.woodlandweave.run.world.ramp
 import com.woodlandweave.run.world.Horizon
@@ -394,7 +394,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // stood still for a moment, the frames are paced to 30 fps (the render thread waits out the rest of the interval); the moment anything
         // moves (a panel animates, the run starts) the full rate is back. A run is never held back.
         val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S
-        FrameStats.frame(!idle, engine.runLog)
+        LoadLog.x = engine.sim.x; LoadLog.z = engine.sim.z; LoadLog.v = engine.paceNow; LoadLog.scale = (scaler.density / surfaceDensity).toDouble(); LoadLog.lite = pp.lite
+        LoadLog.frame(engine.playing, engine.stillRun, if (idle || scaler.steady30) 1000.0 / 30 else 1000.0 / 60, engine.settings.runLog, engine::runHeader, engine.runLog)
         if (idle != idleCap) idleCap = idle
         // The same 30 fps pacing holds a run on a device that cannot keep 60 even at its lightest (see Scaler.steady30): an even 30
         // looks smoother than a frame rate jumping between 40 and 55 (4.0.9). The screen is asked for 30 Hz too (GameView).
@@ -410,7 +411,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         scalerDt = real
         val dt = pace.step(real)   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)
         engine.frame(dt); val mid = System.nanoTime()
-        draw(dt); val end = System.nanoTime(); FrameStats.work(mid - now, end - mid)
+        draw(dt); val end = System.nanoTime(); LoadLog.work(mid - now, end - mid)
         reportWork(end - now, if (at30) IDLE_FRAME_NS else FRAME_NS)
     }
 
@@ -498,8 +499,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val cut = builtVersion < 0 || onCourse != propsCourse || abs(e.worldCx - propsX) > 7 || abs(e.worldCz - propsZ) > 7 || Gallery.active
         val job = if (g != null && (g.version == e.worldVersion || !cut)) g else Gathering(e.worldVersion, e.sim.trees, e.roofTrees, e.worldCx, e.worldCz)
         gathering = job
-        if (!job.go(if (cut) Long.MAX_VALUE else System.nanoTime() + GATHER_NS)) return
-        FrameStats.did("trees"); gathering = null; builtVersion = job.version; propsX = job.cx; propsZ = job.cz; propsCourse = onCourse; props = job.next; shadowRing = job.ring
+        if (!LoadLog.load(LoadLog.Load.TREES) { job.go(if (cut) Long.MAX_VALUE else System.nanoTime() + GATHER_NS) }) return
+        gathering = null; builtVersion = job.version; propsX = job.cx; propsZ = job.cz; propsCourse = onCourse; props = job.next; shadowRing = job.ring
         treeN = job.trees.size
         if (treeX.size < treeN) {
             treeX = FloatArray(treeN + 64); treeZ = FloatArray(treeN + 64); treeR = FloatArray(treeN + 64)
@@ -623,7 +624,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         pp.idle = idleCap
         // a course that comes: a little of it a frame, so nobody notices (gl/CourseRenderer.Kit)
         e.aheadWorld?.let { w -> if (e.courseUp !== w && course.ahead(w, if (e.playing) 900_000L else 2_500_000L)) e.courseUp = w }
-        if (onCourse) course.show(RaceTrack.world) else Footing.patch?.let { p -> wilds.show(p, cam.ex, cam.ez); feelLand(cam, dt); Footing.arriving?.let { if (course.ahead(it.terrain)) Footing.onGpu = true } }
+        course.soilsAhead(if (e.playing) 32 else 512)
+        if (onCourse) course.show(RaceTrack.world) else Footing.patch?.let { p -> wilds.show(p, cam.ex, cam.ez); feelLand(cam, dt); Footing.arriving?.let { if (!Footing.onGpu && LoadLog.load(LoadLog.Load.GROUND) { course.ahead(it.terrain) }) Footing.onGpu = true } }
         gatherProps()
         syncCleared(s)
         animT += dt
@@ -635,7 +637,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         shadowActive = shadow != null && feat.shadows && tune.shadows > 0.01f
         if (post.depthFailed && qualityCap.ordinal > Quality.MEDIUM.ordinal) qualityCap = Quality.MEDIUM
         val wantQ = Quality.values()[minOf(e.settings.quality.ordinal, qualityCap.ordinal)]
-        if (appliedQuality != wantQ) { FrameStats.did("quality"); applyQuality(wantQ) }
+        if (appliedQuality != wantQ) LoadLog.load(LoadLog.Load.SHADER) { applyQuality(wantQ) }
 
         // The day gate's sky program and second target are made here, once, before the first gate comes near: compiling and allocating them
         // in the middle of a run would be a hitch.
@@ -709,7 +711,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         hueNow = effectState.hue   // (keepHue: the orbs are drawn with this taken out)
 
         // At the held 30 fps every frame looks "slow" to the scaler (it measures against 60): it must not take that for load and cut the resolution.
-        if (!idleCap && scaler.tick(scalerDt, engine.playing)) { FrameStats.did("scale"); post.setScale(scaler.density / surfaceDensity) }
+        if (!idleCap && scaler.tick(scalerDt, engine.playing)) LoadLog.load(LoadLog.Load.TARGET) { post.setScale(scaler.density / surfaceDensity) }
         PerfStatus.eased = pp.lite > 0 || scaler.density < scaler.topDensity - 0.01f || scaler.steady30
         post.setMsaa(if (pp.lite >= 4) 1 else 2)   // (lite 4: the multisampled target goes too, the biggest single cost on a weak GPU)
         encode = if (post.linear) 0f else 1f
@@ -2089,8 +2091,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         air[0] = .25f + .5f * horizon.mix
         if (horizonTex == 0) { val id = IntArray(1); GL.glGenTextures(1, id, 0); horizonTex = id[0]; horizonSent = -1; horizonMade = false }
         GL.glActiveTexture(GL.GL_TEXTURE0 + Light.HORIZON_UNIT); GL.glBindTexture(GL.GL_TEXTURE_2D, horizonTex)
-        if (horizonSent != horizon.version) {
-            FrameStats.did("horizon"); horizonSent = horizon.version; val b = GlUtil.floatBuffer(horizon.rows.size); b.put(horizon.rows).position(0)
+        if (horizonSent != horizon.version) LoadLog.load(LoadLog.Load.HORIZON) {
+            LoadLog.up(horizon.rows.size * 4); horizonSent = horizon.version; val b = GlUtil.floatBuffer(horizon.rows.size); b.put(horizon.rows).position(0)
             GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4)
             if (!horizonMade) GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA16F, Horizon.N, 2, 0, GL.GL_RGBA, GL.GL_FLOAT, b) else GL.glTexSubImage2D(GL.GL_TEXTURE_2D, 0, 0, 0, Horizon.N, 2, GL.GL_RGBA, GL.GL_FLOAT, b)
             if (!horizonMade) { horizonMade = true
@@ -2781,7 +2783,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         var n = 0; for (b in spriteBatches) { b.at = n; n += b.count }
         if (n > 0) {
             GL.glBindVertexArray(0); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, spriteVbo); GL.glBufferData(GL.GL_ARRAY_BUFFER, n * 40, null, GL.GL_STREAM_DRAW)
-            for (b in spriteBatches) if (b.count > 0) { b.data.position(0).limit(b.count * 10); GL.glBufferSubData(GL.GL_ARRAY_BUFFER, b.at * 40, b.count * 40, b.data); b.data.limit(b.data.capacity()).position(b.count * 10) }
+            for (b in spriteBatches) if (b.count > 0) { b.data.position(0).limit(b.count * 10); GL.glBufferSubData(GL.GL_ARRAY_BUFFER, b.at * 40, b.count * 40, b.data); b.data.limit(b.data.capacity()).position(b.count * 10) }; LoadLog.up(n * 40)
         }
     }
 

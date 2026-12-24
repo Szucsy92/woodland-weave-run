@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (project.findProperty("ciVersionCode") as String?)?.toInt() ?: 1
-        versionName = (project.findProperty("ciVersionName") as String?) ?: "6.0.0"
+        versionName = (project.findProperty("ciVersionName") as String?) ?: "6.0.1"
         // The phones' two ARM families (the Racer's multiplayer brings a native WebRTC library: ~5 MB each, packed)
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
         // Multiplayer signalling: public Nostr relays (replaceable), an optional TURN server for hard networks (as in OurPlace)

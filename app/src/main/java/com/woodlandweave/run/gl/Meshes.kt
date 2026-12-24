@@ -5,6 +5,7 @@
  */
 package com.woodlandweave.run.gl
 
+import com.woodlandweave.run.diag.LoadLog
 import android.opengl.GLES30 as GL
 import com.woodlandweave.run.sim.hash
 import java.nio.ByteBuffer
@@ -1148,7 +1149,7 @@ class Mesh(data: MeshData, private val instanceCapacity: Int) {
         }
         inter.position(0)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, vbo[0])
-        GL.glBufferData(GL.GL_ARRAY_BUFFER, inter.capacity() * 4, inter, GL.GL_STATIC_DRAW)
+        GL.glBufferData(GL.GL_ARRAY_BUFFER, inter.capacity() * 4, inter, GL.GL_STATIC_DRAW); LoadLog.load(LoadLog.Load.MESH) { LoadLog.up(inter.capacity() * 4 + indexCount * 2) }
         GL.glEnableVertexAttribArray(0); GL.glVertexAttribPointer(0, 3, GL.GL_FLOAT, false, 32, 0)
         GL.glEnableVertexAttribArray(1); GL.glVertexAttribPointer(1, 3, GL.GL_FLOAT, false, 32, 12)
         GL.glEnableVertexAttribArray(2); GL.glVertexAttribPointer(2, 2, GL.GL_FLOAT, false, 32, 24)
@@ -1229,7 +1230,7 @@ class Mesh(data: MeshData, private val instanceCapacity: Int) {
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, instVbo[0])
         // Re-specify (orphan) the store with the new matrices instead of patching it: the GPU may still be reading last frame's
         // copy, and glBufferSubData on a buffer in flight can stall the driver on tiling mobile GPUs.
-        GL.glBufferData(GL.GL_ARRAY_BUFFER, n * 64, matrices, GL.GL_STREAM_DRAW)
+        GL.glBufferData(GL.GL_ARRAY_BUFFER, n * 64, matrices, GL.GL_STREAM_DRAW); LoadLog.up(n * 64)
         GL.glDrawElementsInstanced(GL.GL_TRIANGLES, indexCount, GL.GL_UNSIGNED_SHORT, 0, n)
         GL.glBindVertexArray(0)
         matrices.limit(matrices.capacity())

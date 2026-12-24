@@ -5,6 +5,7 @@
  */
 package com.woodlandweave.run.gl
 
+import com.woodlandweave.run.diag.LoadLog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -42,7 +43,7 @@ object GlUtil {
     /** Every program linked since the surface was made (gl/Warm.kt draws with each once). */
     val made = ArrayList<Int>()
 
-    fun program(vs: String, fs: String): Int = link(vs, fs).also { made += it }
+    fun program(vs: String, fs: String): Int = LoadLog.load(LoadLog.Load.SHADER) { link(vs, fs) }.also { made += it }
 
     private fun link(vs: String, fs: String): Int {
         val key = binaryDir?.let { programKey(vs, fs) }
@@ -146,6 +147,12 @@ object GlUtil {
         } else {
             GLUtils.texImage2D(GL.GL_TEXTURE_2D, 0, bitmap, 0)
         }
+        finish(repeat, mipmaps)
+        return t[0]
+    }
+
+    /** The texture that is bound has all of its picture: its smaller sizes, and how it is read. */
+    fun finish(repeat: Boolean, mipmaps: Boolean) {
         if (mipmaps) GL.glGenerateMipmap(GL.GL_TEXTURE_2D)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, if (mipmaps) GL.GL_LINEAR_MIPMAP_LINEAR else GL.GL_LINEAR)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
@@ -164,7 +171,13 @@ object GlUtil {
                 }
             }
         }
-        return t[0]
+    }
+
+    /** A picture of the assets, unpacked: width, height, RGBA. Any thread. */
+    fun <T> assetPixels(context: Context, name: String, then: (Int, Int, ByteBuffer) -> T): T {
+        val bmp = context.assets.open(name).use { BitmapFactory.decodeStream(it) }; val src = if (bmp.config == Bitmap.Config.ARGB_8888) bmp else bmp.copy(Bitmap.Config.ARGB_8888, false)
+        val b = ByteBuffer.allocateDirect(src.width * src.height * 4).order(ByteOrder.nativeOrder()); src.copyPixelsToBuffer(b); b.position(0)
+        val w = src.width; val h = src.height; if (src !== bmp) src.recycle(); bmp.recycle(); return then(w, h, b)
     }
 
     fun assetTexture(context: Context, name: String, srgb: Boolean = false, gray: Boolean = false): Int {

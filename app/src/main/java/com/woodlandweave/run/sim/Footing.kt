@@ -9,6 +9,7 @@
  */
 package com.woodlandweave.run.sim
 
+import com.woodlandweave.run.diag.LoadLog
 import com.woodlandweave.run.world.Pond
 import com.woodlandweave.run.world.Terrain
 import com.woodlandweave.run.world.TerrainPatch
@@ -82,7 +83,7 @@ object Footing {
     /** Makes it; not on the game's thread. */
     fun ahead(x: Double, z: Double) { next = make(x, z) }
     /** The ground round (x, z), worked out on the thread for it; whoever asks waits. */
-    fun make(x: Double, z: Double): WildPatch = baker.submit(Callable { bake(x, z) }).get()
+    fun make(x: Double, z: Double): WildPatch = baker.submit(Callable { bakeAside(x, z) }).get()
     /** ...or it is made already (StartShelf). */
     fun ahead(p: WildPatch) { next = p }
 
@@ -91,7 +92,7 @@ object Footing {
     /** Orders the ground at these places (a portal's), so it is there when he is. What was ordered before and not fetched is dropped. */
     fun expect(places: List<PortalStop>) {
         for (o in ordered) o.third.cancel(false); ordered.clear()
-        for (q in places) ordered += Triple(q.x, q.z, baker.submit(Callable { bake(q.x, q.z) }))
+        for (q in places) ordered += Triple(q.x, q.z, baker.submit(Callable { bakeAside(q.x, q.z) }))
     }
     /** Whether he could be put to (x, z) now without waiting for its ground. */
     fun ready(x: Double, z: Double): Boolean = patch == null || ordered.all { it.first != x || it.second != z || it.third.isDone }
@@ -102,7 +103,7 @@ object Footing {
     /** In the wilds round (x, z). */
     fun forest(x: Double, z: Double, wayX: Double = 0.0, wayZ: Double = 0.0) {
         val p = patch; if (ordered.isNotEmpty()) for (o in ordered) if (max(abs(x - o.first), abs(z - o.second)) < 12 && (p == null || max(abs(x - p.x), abs(z - p.z)) > NEED)) {
-            ordered.remove(o); coming = null; put(o.third.get()); return
+            ordered.remove(o); coming = null; put(LoadLog.load(LoadLog.Load.WAIT) { o.third.get() }); return
         }
         forestNear(x, z, wayX, wayZ)
     }
@@ -113,12 +114,12 @@ object Footing {
         if (d > NEED) for (q in arrayOf(before, next, home)) if (q != null && max(abs(x - q.x), abs(z - q.z)) < BEGIN) { put(q); return }
         val c = coming
         if (c != null && (c.isDone || d > LAST)) {
-            coming = null; val n = c.get()
+            coming = null; val n = if (c.isDone) c.get() else LoadLog.load(LoadLog.Load.WAIT) { c.get() }
             if (max(abs(x - n.x), abs(z - n.z)) < NEED) { if (d > LAST) put(n) else { arriving = n; waited = 0 }; return }
         }
         arriving?.let { n -> if (max(abs(x - n.x), abs(z - n.z)) > NEED) { arriving = null; onGpu = false } else { if (onGpu || ++waited > WAIT || d > LAST) put(n); return } }
-        if (d > LAST) { put(bake(x, z)); return }
-        if (coming == null) { val qx = x + wayX * LEAD; val qz = z + wayZ * LEAD; coming = baker.submit(Callable { bake(qx, qz) }) }
+        if (d > LAST) { put(LoadLog.load(LoadLog.Load.WAIT) { bake(x, z) }); return }
+        if (coming == null) { val qx = x + wayX * LEAD; val qz = z + wayZ * LEAD; coming = baker.submit(Callable { bakeAside(qx, qz) }) }
     }
     private fun put(p: WildPatch) { patch = p; terrain = p.terrain; arriving = null; onGpu = false }
 
@@ -129,6 +130,7 @@ object Footing {
     private const val WAIT = 30
     fun none() { terrain = null; patch = null; arriving = null; onGpu = false; top = false; at = null; lastY = Double.NaN; orbTop = false; orbAt = null; orbY = Double.NaN; orbLow.clear() }
 
+    private fun bakeAside(x: Double, z: Double): WildPatch { val t = System.nanoTime(); return bake(x, z).also { LoadLog.aside("ground", System.nanoTime() - t) } }
     /** Makes the patch round (x, z): the world's heights, level spots under the gates, the caves' own ground, and the look. */
     fun bake(x: Double, z: Double): WildPatch {
         val reach = CHUNKS * Terrain.CHUNK * Terrain.STEP / 2 + 40

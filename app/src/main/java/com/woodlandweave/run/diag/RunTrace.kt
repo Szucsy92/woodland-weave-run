@@ -39,6 +39,17 @@ class RunTrace(private val log: RunLog) {
 
     fun flush() = log.flush()
 
+    companion object {
+        private const val SAMPLE_FOLLOW = 0.25; private const val SAMPLE_OTHER = 1.0
+        /** A run of a second written into nowhere, off the game's thread while the app opens: the first lines a phone ever writes take some 30 ms, and that was in the frame of the first start (6.0.1). */
+        fun warm() {
+            for (m in listOf(GameMode.FOLLOW, GameMode.FREEROAM)) {
+                val s = Simulation(); s.mode = m; val t = RunTrace(RunLog()); t.onStep(s, .016); s.phase = Phase.AWAKENING; t.onStep(s, .016); s.phase = Phase.RUNNING
+                repeat(60) { t.onStep(s, .1) }; s.hits = 1; t.onStep(s, .1); s.phase = Phase.FALLEN; t.onStep(s, .1)
+            }
+        }
+    }
+
     /** Off: nothing is sampled or written (the run in progress when it is switched off simply stops, without an END line). */
     @Volatile var enabled = true
 
@@ -162,5 +173,4 @@ class RunTrace(private val log: RunLog) {
     private fun deg(r: Double) = "%+d".format((wrap(r) * 180.0 / PI).roundToInt())
     private fun wrap(a: Double): Double { var d = a; while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI; return d }
 
-    private companion object { const val SAMPLE_FOLLOW = 0.25; const val SAMPLE_OTHER = 1.0 }
 }

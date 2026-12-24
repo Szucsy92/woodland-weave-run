@@ -6,6 +6,7 @@
  */
 package com.woodlandweave.run
 
+import com.woodlandweave.run.diag.LoadLog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -61,12 +62,14 @@ class MainActivity : ComponentActivity() {
 
         repo = SettingsRepo(applicationContext)
         audio = ForestAudio(applicationContext).also { it.start() }
-        val runLog = RunLog(File(filesDir, "run-log.txt")).also {
+        val runLog = RunLog(File(filesDir, "run-log.txt"), if (LoadLog.ON) 1_200_000 else 400_000, aside = { LoadLog.later(it) }).also {
             it.appInfo = try {
                 val info = packageManager.getPackageInfo(packageName, 0)
                 "v${info.versionName}(${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)})"
             } catch (_: Exception) { "" }
         }
+        watchPhone()
+        LoadLog.later { com.woodlandweave.run.diag.RunTrace.warm() }
         engine = GameEngine(lifecycleScope, repo, audio, Haptics(applicationContext), runLog, com.woodlandweave.run.data.Trials(File(filesDir, "trials")))
         // the Racer's multiplayer: signalling on the Nostr relays of the build, a TURN server if the build has one (as in OurPlace)
         val turn = BuildConfig.TURN_URLS.split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -165,6 +168,15 @@ class MainActivity : ComponentActivity() {
         inFront = true; syncNet()
     }
 
+    /** What the phone says of itself, for the loading log (diag/LoadLog.kt): the memory's clearing-up since the last time (how often, how long the game stood still for it) and how hot it is (0 cool .. 6). */
+    private fun watchPhone() {
+        val power = getSystemService(POWER_SERVICE) as? android.os.PowerManager; var n = 0L; var ms = 0L
+        fun stat(k: String) = android.os.Debug.getRuntimeStat(k)?.toLongOrNull() ?: 0L
+        LoadLog.phone = {
+            val a = stat("art.gc.gc-count"); val b = stat("art.gc.blocking-gc-time"); val heat = if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus ?: 0 else 0
+            "gc=${a - n}/${b - ms}ms heat=$heat".also { n = a; ms = b }
+        }
+    }
     override fun onStop() { super.onStop(); syncLauncherIcon() }
 
     /**

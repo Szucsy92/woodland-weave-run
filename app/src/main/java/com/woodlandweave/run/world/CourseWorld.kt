@@ -5,6 +5,8 @@
  */
 package com.woodlandweave.run.world
 
+import com.woodlandweave.run.diag.LoadLog
+
 class CourseWorld(val index: Int, val spec: CourseSpec) {
     val route: Route = LineBuilder.route(spec)
     val ground: Ground = TerrainBuilder.build(spec, route)
@@ -42,7 +44,7 @@ object CourseWorlds {
     /** The world of course [i], built the first time (a second or so on a phone); the last two are kept. */
     @Synchronized fun get(i: Int): CourseWorld {
         val k = CourseCatalog.norm(i)
-        val w = kept.remove(k) ?: CourseWorld(k, CourseCatalog.specs[k])
+        val t = System.nanoTime(); val w = kept.remove(k) ?: CourseWorld(k, CourseCatalog.specs[k]).also { LoadLog.aside("course", System.nanoTime() - t) }
         kept[k] = w
         while (kept.size > 2) kept.remove(kept.keys.first())
         built = kept.keys.toSet()

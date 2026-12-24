@@ -6,6 +6,7 @@
  */
 package com.woodlandweave.run.gl
 
+import com.woodlandweave.run.diag.LoadLog
 import android.content.Context
 import android.opengl.GLES30 as GL
 import com.woodlandweave.run.CameraPose
@@ -52,11 +53,11 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
 
     /** Brings the piece of the wilds the runner is on to the GPU. Its caves come up piece by piece, one piece a frame, the nearest first, and only when he comes near enough to see them soon (6.0.0). */
     fun show(p: WildPatch, x: Double, z: Double) {
-        course.show(p.terrain)   // (here, before anything is drawn)
+        LoadLog.load(LoadLog.Load.GROUND) { course.show(p.terrain) }   // (here, before anything is drawn)
         val far = patch?.let { maxOf(abs(it.x - p.x), abs(it.z - p.z)) > 90 } ?: true   // (thrown somewhere else: all of it at once, nothing of it comes in late)
         if (patch !== p) { patch = p; for (k in caves.keys.filter { k -> p.caves.none { it.cave.number == k } }) caves.remove(k)?.release() }
-        if (far) for (c in p.caves) { val q = caves.getOrPut(c.cave.number) { CaveParts(c) }; if (hypot(x - c.sx - c.cave.x, z - c.sz - c.cave.z) < c.cave.len / 2 + COMES) while (!q.done) q.step() }
-        else p.caves.filter { caves[it.cave.number]?.done != true }.minByOrNull { hypot(x - it.sx - it.cave.x, z - it.sz - it.cave.z) }?.let { c -> if (hypot(x - c.sx - c.cave.x, z - c.sz - c.cave.z) < c.cave.len / 2 + COMES) { com.woodlandweave.run.diag.FrameStats.did("cave"); caves.getOrPut(c.cave.number) { CaveParts(c) }.step() } }
+        if (far) for (c in p.caves) { val q = caves.getOrPut(c.cave.number) { CaveParts(c) }; if (hypot(x - c.sx - c.cave.x, z - c.sz - c.cave.z) < c.cave.len / 2 + COMES) LoadLog.load(LoadLog.Load.CAVE) { while (!q.done) q.step() } }
+        else p.caves.filter { caves[it.cave.number]?.done != true }.minByOrNull { hypot(x - it.sx - it.cave.x, z - it.sz - it.cave.z) }?.let { c -> if (hypot(x - c.sx - c.cave.x, z - c.sz - c.cave.z) < c.cave.len / 2 + COMES) LoadLog.load(LoadLog.Load.CAVE) { caves.getOrPut(c.cave.number) { CaveParts(c) }.step() } }
         var best = 150.0; pond = null
         for (q in Wilds.ponds) { val d = hypot(Wilds.near(q.x - x), Wilds.near(q.z - z)) - q.reach; if (d < best) { best = d; pond = q } }
         pondAt = pond?.let { LakeSpec(x + Wilds.near(it.x - x), z + Wilds.near(it.z - z), it.reach, it.level, Wilds.WADE) }
@@ -114,7 +115,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     fun drawLava(f: CourseFrame, w: WildPatch) {
         if (!w.hot) return
         val from = Volcano.built.field.solids; val all = lava ?: ArrayList<CourseRenderer.Part>(from.size).also { lava = it }
-        for (k in 0 until 2) if (all.size < from.size) all += CourseRenderer.Part(Stuff.LAVA, from[all.size])   // (a few a frame: all at once was a hitch, 5.9.0)
+        if (all.size < from.size) LoadLog.load(LoadLog.Load.LAVA) { for (k in 0 until 2) if (all.size < from.size) all += CourseRenderer.Part(Stuff.LAVA, from[all.size]) }   // (a few a frame: all at once was a hitch, 5.9.0)
         val p = course.lavaP; course.use(p, f, null); p.i("uRock", 1); p.f("uShine", .82f); course.tex(1, course.rock()); GL.glDisable(GL.GL_CULL_FACE)   // (the running modes' fog is thick: it glows through it)
         fun draw(parts: List<CourseRenderer.Part>, x: Float, z: Float) { GL.glUniform3f(p.loc("uShift"), x, 0f, z); for (q in parts) if (course.near(f, q, x, z)) q.draw() }
         draw(all, Volcano.shiftX(f.camX.toDouble()).toFloat(), Volcano.shiftZ(f.camZ.toDouble()).toFloat())
@@ -129,7 +130,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
             GL.glDisable(GL.GL_CULL_FACE); val p = course.crystalP; course.use(p, f, null); p.v3("uCrystal", caves[c.cave.number]!!.tint); GL.glUniform3f(p.loc("uShift"), c.sx.toFloat(), 0f, c.sz.toFloat()); cr.draw(); GL.glUniform3f(p.loc("uShift"), 0f, 0f, 0f) }
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)
         if (l != null && q != null && hypot(l.x - f.camX, l.z - f.camZ) < l.radius + f.fogFar) {
-            val part = water.getOrPut(q) { CourseRenderer.Part(Stuff.GLASS, course.disk(LakeSpec(q.x, q.z, q.reach - 26, q.level, 0.0))) }
+            val part = water.getOrPut(q) { LoadLog.load(LoadLog.Load.LAKE) { CourseRenderer.Part(Stuff.GLASS, course.disk(LakeSpec(q.x, q.z, q.reach - 26, q.level, 0.0))) } }
             if (dry == 0) { val t = IntArray(1); GL.glGenTextures(1, t, 0); dry = t[0]; GL.glBindTexture(GL.GL_TEXTURE_2D, dry); val b = ByteBuffer.allocateDirect(4); b.put(byteArrayOf(-1, -1, -1, -1)).position(0)
                 GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA8, 1, 1, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, b); course.nearest() }
             val p = course.waterP; course.use(p, f, null); p.v4("uWater", l.x.toFloat(), l.z.toFloat(), l.radius.toFloat(), l.level.toFloat()); p.f("uWade", 5f); GL.glUniform3f(p.loc("uShift"), (l.x - q.x).toFloat(), 0f, (l.z - q.z).toFloat())

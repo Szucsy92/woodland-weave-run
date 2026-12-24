@@ -5,6 +5,7 @@
  */
 package com.woodlandweave.run
 
+import com.woodlandweave.run.diag.LoadLog
 import android.os.SystemClock
 import com.woodlandweave.run.audio.Cue
 import com.woodlandweave.run.audio.ForestAudio
@@ -615,6 +616,10 @@ class GameEngine(
     private fun nowMs() = SystemClock.uptimeMillis().toDouble()   // the same clock the tilt sensor stamps its samples with
     /** The run gone through unseen in the menu, so that its code is quick when it is wanted (sim/Rehearsal.kt). */
     private val rehearsal = Rehearsal(); private var menuFrames = 0
+    /** For the loading log (diag/LoadLog.kt): a run that is going on, also while it is paused; what it is; how fast he is. */
+    val stillRun: Boolean get() = sim.phase == Phase.AWAKENING || sim.phase == Phase.RUNNING || sim.phase == Phase.FALLING
+    fun runHeader() = "mode=${sim.mode} level=${sim.difficulty}" + if (sim.mode.pod) " course=${RaceTrack.name}" else ""
+    val paceNow: Double get() = if (sim.mode.pod) sim.race.speed else runSpeed(sim)
     private fun inRun() = (sim.phase == Phase.AWAKENING || sim.phase == Phase.RUNNING) && sim.pause == PauseState.NONE
 
     /** The menu, or a fully paused run: nothing on screen moves fast, so the renderer may hold 30 fps (see GameRenderer.onDrawFrame). */
@@ -695,6 +700,10 @@ class GameEngine(
         val fly = if (flying) tour?.eye else if (!inRun()) replay?.eye else null; val ax = fly?.x ?: s.x; val az = fly?.z ?: s.z   // (the trees stand round the eye, wherever it is)
         val cx = floor(ax / (CELL * step)).toInt() * step; val cz = floor(az / (CELL * step)).toInt() * step
         if (s.cell.isNotEmpty() && cx == keyCx && cz == keyCz && s.universe == keyUniverse && keyLevel == Footing.level) return
+        LoadLog.load(LoadLog.Load.WINDOW) { rebuildWorld(cx, cz, ax, az) }
+    }
+    private fun rebuildWorld(cx: Int, cz: Int, ax: Double, az: Double) {
+        val s = sim; val race = s.mode.pod
         keyCx = cx; keyCz = cz; keyUniverse = s.universe; keyLevel = Footing.level
         roofTrees = emptyList()
         s.cell = "$cx,${cz}u${s.universe}"

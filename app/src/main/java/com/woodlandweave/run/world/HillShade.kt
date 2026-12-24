@@ -6,6 +6,7 @@
  */
 package com.woodlandweave.run.world
 
+import com.woodlandweave.run.diag.LoadLog
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -60,7 +61,7 @@ class HillShade {
             if (c.isDone) { coming = null; if (goes === w) { if (world !== w) strength = 0f; heights = c.get(); world = w; System.arraycopy(going, 0, sun, 0, 3); version++ } }
         }
         val far = world !== w || max(abs(light[0] - sun[0]), max(abs(light[1] - sun[1]), abs(light[2] - sun[2]))) > MOVED
-        if (far && coming == null) { System.arraycopy(light, 0, going, 0, 3); goes = w; val l = light.copyOf(); coming = maker.submit(Callable { bake(w, l) }) }
+        if (far && coming == null) { System.arraycopy(light, 0, going, 0, 3); goes = w; val l = light.copyOf(); coming = maker.submit(Callable { val t = System.nanoTime(); bake(w, l).also { LoadLog.aside("hill shade", System.nanoTime() - t) } }) }
         if (world === w) strength = minOf(1f, strength + (dt / .6).toFloat())
     }
 }
