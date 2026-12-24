@@ -14,6 +14,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -204,8 +205,8 @@ object SolidBuilder {
         val m = MeshMaker(Stuff.RIM); val o = V3(); val cols = 65; val rows = MOUTH.size / 2
         for (r in 0 until rows) for (c in 0 until cols) {
             val on = MOUTH[r * 2] * out; val wide = PIPE_R + MOUTH[r * 2 + 1]; val th = 2 * PI * (c % (cols - 1)) / (cols - 1)
-            // (the collar keeps to the pipe where it bends)
-            val at = l.at((l.s[i] + min(0.0, MOUTH[r * 2]) * out).let { if (l.closed) (it + l.length) % l.length else it.coerceIn(0.0, l.length) }); val rest = if (MOUTH[r * 2] < 0) 0.0 else on
+            // (the collar keeps to the pipe where it bends: from the sample nearest to it, and the rest of the way along that)
+            val at = if (on * out >= 0) i else l.wrap(i + (on / LINE_STEP).roundToInt()); val rest = if (on * out >= 0) on else on - (on / LINE_STEP).roundToInt() * LINE_STEP
             l.point(at, wide * sin(th), PIPE_R - wide * cos(th), o); m.v(o.x + l.tx[at] * rest, o.y + l.ty[at] * rest, o.z + l.tz[at] * rest, r / (rows - 1.0), th * PIPE_R, 0.0)
         }
         m.sheet(0, rows, cols, out > 0)
@@ -214,8 +215,8 @@ object SolidBuilder {
         for (r in 0 until rows) { val e = r * cols * 3; val f = e + (cols - 1) * 3; for (k in 0..2) { val q = s.nor[e + k] + s.nor[f + k]; s.nor[e + k] = q; s.nor[f + k] = q } }
         return s
     }
-    /** Its profile: metres out of the mouth, metres over the bore; from the bore over the lip to where the collar runs out on the glass. */
-    private val MOUTH = doubleArrayOf(-.9, .05, -.2, .10, .4, .20, .9, .42, 1.3, .78, 1.5, 1.2, 1.5, 1.62, 1.28, 2.0, .85, 2.24, .3, 2.28, -.3, 2.10, -.9, 1.74, -1.5, 1.36, -2.3, 1.0, -3.2, .68, -4.4, .36, -5.6, .06)
+    /** Its profile: metres out of the mouth, metres over the bore; along the bore over the lip and back to where the collar runs out on the glass. */
+    private val MOUTH = doubleArrayOf(-5.6, .03, -3.8, .04, -1.8, .05, .0, .06, .55, .11, 1.0, .32, 1.34, .72, 1.5, 1.2, 1.5, 1.62, 1.28, 2.0, .85, 2.24, .3, 2.28, -.3, 2.10, -.9, 1.74, -1.5, 1.36, -2.3, 1.0, -3.2, .68, -4.4, .36, -5.6, .06)
 
     /** A boulder: a lumpy ball squashed to (r, hr, r), sunk so [show] of its height is out of the ground; smooth enough to be rolled over. */
     fun boulder(m: MeshMaker, x: Double, y: Double, z: Double, r: Double, high: Double, sunk: Double, seed: Int, fine: Boolean, dark: Double) {

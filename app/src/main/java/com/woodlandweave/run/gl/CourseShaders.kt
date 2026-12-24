@@ -153,8 +153,23 @@ uniform float uFire; uniform float uLampSoft, uSnow, uPulse;   // (uFire 1: ther
  uniform vec3 uCaveGlow, uVein;   // the light a cave has of itself: the crystals', the stone's
 ${Light.SHADOW}${Light.HILL_FS}
 out vec4 o;
+#ifdef BORE
+uniform vec4 uMouth[2]; uniform vec3 uMouthN[2];   // a glass pipe's two mouths: the middle and the radius, the way out
+// Is it inside the pipe or in the thickness of its collar (SolidBuilder.mouth)? There the ground's coarse triangles stuck through as splinters: nothing of it is drawn there.
+bool inBore(vec3 w) {
+  for (int i = 0; i < 2; i++) {
+    vec3 q = w - uMouth[i].xyz; float a = dot(q, uMouthN[i]); if (a > 0.5 || a < -9.0) continue;
+    float over = a > -0.9 ? mix(1.66, 2.20, (a + 0.9) / 1.25) : a > -2.3 ? mix(0.92, 1.66, (a + 2.3) / 1.4) : max(mix(0.0, 0.92, (a + 5.6) / 3.3), -0.05);
+    float r = uMouth[i].w - 0.2 + over; if (dot(q, q) - a * a < r * r) return true;
+  }
+  return false;
+}
+#endif
 float onWay(float lat) { return 1.0 - smoothstep(0.95, 1.12, abs(lat)); }
 void main() {
+#ifdef BORE
+  if (inBore(vW)) discard;
+#endif
   vec3 toCam = uCam - vW; float dist = length(toCam); vec3 v = toCam / max(dist, 1e-3);
   if (mist(dist) * (1.0 - vLook.y * uCave) > 0.997) { o = show(air(vec3(0.0), vW, vLook.y), 1.0); return; }   // (it is air already: no rock, no soil, no light is worked out)
   vec3 g = normalize(vN);
@@ -423,9 +438,10 @@ void main() {
   vec3 h = normalize(v + uMoonDir); col += uMoon * pow(max(dot(n, h), 0.0), 60.0) * 0.30;                       // it is polished
   vec3 tl = uLampPos - vW; float d = length(tl); tl /= max(d, 0.01); col += uLampCol * uLampI * falloff(d, 34.0) * (body * facing(n, tl, 0.15) * 0.012 + pow(max(dot(reflect(-v, n), tl), 0.0), 36.0) * 0.0022);
   float w = fwidth(vD.x) + 0.004;
-  float line = 1.0 - smoothstep(0.030, 0.030 + w, abs(vD.x - 0.345)); float line2 = 1.0 - smoothstep(0.012, 0.012 + w, abs(vD.x - 0.66)); float glow = exp(-abs(vD.x - 0.345) * 13.0);
+  float line = 1.0 - smoothstep(0.030, 0.030 + w, abs(vD.x - 0.425)); float line2 = 1.0 - smoothstep(0.012, 0.012 + w, abs(vD.x - 0.70)); float glow = exp(-abs(vD.x - 0.425) * 14.0);
   float run = 0.5 + 0.5 * sin(vD.y * 0.444 - uTime * 2.2);
-  col += uEdge * (line * (1.5 + 0.7 * run) + line2 * 0.8 + glow * 0.34);
+  float in_ = 1.0 - smoothstep(0.006, 0.006 + w, abs(vD.x - 0.142)), inGlow = exp(-abs(vD.x - 0.142) * 42.0);   // (and a thinner one in the bore, for who flies out)
+  col += uEdge * (line * (1.5 + 0.7 * run) + line2 * 0.8 + glow * 0.34 + in_ * (1.2 + 0.6 * run) + inGlow * 0.22);
   o = show(air(col, vW), 1.0);
 }
 """

@@ -282,13 +282,18 @@ object TerrainBuilder {
                 val pipe = wy == Way.PIPE
                 // before a pipe's mouth the ground takes the pipe's own shape: a chute that leads into it
                 val bowl = l.mouth[i]
-                if (bowl > 0) { val e = min(a, PIPE_R * 0.88); y += bowl * (PIPE_R - sqrt(PIPE_R * PIPE_R - e * e)) }
+                // (the pipe's own underside, however it leans and climbs: 6.4.3; until then the bowl stood level, and beside a leaning pipe it missed it)
+                fun bore(): Double { val lean = (-l.ux[i] * dz + l.uz[i] * dx) * PIPE_R; val e = side.coerceIn(lean - PIPE_R * 0.84, lean + PIPE_R * 0.84); val h = underPipe(l, i, l.x[i] + dx * along - dz * e, l.z[i] + dz * along + dx * e, PIPE_R); return if (h < 1e8) h else y }
+                if (bowl > 0) y = mix(y, bore(), bowl)
+                // (right at its mouth the ground still carries: it goes down only behind the lip, and there CourseShaders cuts it off clean, 6.4.3)
+                val outward = if (!pipe) 0.0 else { var o = -99.0; for (e in 0..1) { if (l.way[l.wrap(i + e + 1)] != Way.PIPE) o = max(o, along - e * LINE_STEP); if (l.way[l.wrap(i - e - 1)] != Way.PIPE) o = max(o, -along - e * LINE_STEP) }; o }; val atLip = pipe && outward > -2.6
                 if (pipe) {   // the ground lies under the glass; at its ends it cradles it, so the chute goes over into the pipe with no step
                     val near = 1 - ramp(4.0, 26.0, off[p / Route.STRIDE][i]); val e = min(a, PIPE_R * 0.88)
                     y = l.y[i] + slope * along.coerceIn(-2.0, 2.0) - 1.2 + near * (PIPE_R - sqrt(PIPE_R * PIPE_R - e * e))
-                    lat = min(lat, a / half + ramp(1.0, 9.0, off[p / Route.STRIDE][i]) * 2)
+                    if (atLip) y = bore()
+                    lat = min(lat, if (atLip) a / half else 2.0)   // (the edge's violet ends at the lip: under the glass it ran on over the ground)
                     // and nothing of the land stands into its bore or through its lip (a hill beside it did, at the way out, 6.4.2)
-                    if (abs(along) < 2.5) under = min(under, underPipe(l, i, x, z, PIPE_R + .45 + 2.2 * (1 - ramp(4.0, 9.0, off[p / Route.STRIDE][i]))))
+                    if (abs(along) < 2.5 && !atLip) under = min(under, underPipe(l, i, x, z, PIPE_R + .45))
                 }
                 val rest = if (pipe) 11.0 else half + 1.0 + 2.5 * bowl
                 // the verge: a soft shoulder first, then the bank. A deep cutting gets a wider one, so it stays a hillside and no slab

@@ -123,7 +123,7 @@ class CourseRenderer(private val context: Context) {
         fun hex(c: Int) = Palette.linear(c)
     }
 
-    private var ground: Prog? = null; private var solid: Prog? = null; private val viewers = HashMap<Int, Prog>()
+    private var ground: Prog? = null; private var bored: Prog? = null; private var solid: Prog? = null; private val viewers = HashMap<Int, Prog>()
     private lateinit var treeWholeP: Prog; private lateinit var skyP: Prog; internal lateinit var waterP: Prog; internal lateinit var fallP: Prog; internal lateinit var lavaP: Prog; private lateinit var glassP: Prog; private lateinit var rimP: Prog; private lateinit var markP: Prog; internal lateinit var crystalP: Prog; private lateinit var treeP: Prog
     private lateinit var lattices: List<Lattice>
     private var emptyVao = 0
@@ -144,7 +144,7 @@ class CourseRenderer(private val context: Context) {
 
     /** A new GL context: everything of the old one is gone. */
     fun create() {
-        ground = null; solid = null; viewers.clear(); soils.clear(); soilsComing.clear(); rockTex = 0; shown = null; next = null; heightT.lost(); lookT.lost(); hillT.lost(); hillGoes = -1; world = null; hillVersion = -1
+        ground = null; bored = null; solid = null; viewers.clear(); soils.clear(); soilsComing.clear(); rockTex = 0; shown = null; next = null; heightT.lost(); lookT.lost(); hillT.lost(); hillGoes = -1; world = null; hillVersion = -1
         parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); lava = emptyList(); water = null; groves = emptyList(); treeVao.fill(0); maskTex = 0; kit = null; coming = null
         skyP = Prog(GlUtil.program(CourseShaders.SKY_VS, CourseShaders.SKY_FS))
         waterP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.WATER_FS)); fallP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.FALL_FS))
@@ -159,8 +159,9 @@ class CourseRenderer(private val context: Context) {
 
     /** The ground's shaders for a graphics tier (its defines are the lit shader's). */
     fun tier(defines: String) {
-        ground?.let { GL.glDeleteProgram(it.id) }; solid?.let { GL.glDeleteProgram(it.id) }
+        ground?.let { GL.glDeleteProgram(it.id) }; bored?.let { GL.glDeleteProgram(it.id) }; solid?.let { GL.glDeleteProgram(it.id) }
         ground = Prog(GlUtil.program(CourseShaders.TERRAIN_VS, CourseShaders.groundFs(defines)))
+        bored = Prog(GlUtil.program(CourseShaders.TERRAIN_VS, CourseShaders.groundFs(defines + "#define BORE\n")))
         solid = Prog(GlUtil.program(CourseShaders.SOLID_VS, CourseShaders.groundFs(defines + "#define SOLID\n")))
         viewers.clear()
     }
@@ -411,8 +412,8 @@ class CourseRenderer(private val context: Context) {
         val fire = if (w.lava != null) 1f else 0f
         if (ground == null) farTrees(f, w)
         for (pass in 0..1) {
-            val p = (if (pass == 0) solid else ground) ?: continue
-            use(p, f, w)
+            val p = (if (pass == 0) solid else if (byMouth(f, w)) bored else ground) ?: continue
+            use(p, f, w); if (p === bored) { GL.glUniform4fv(p.loc("uMouth[0]"), 2, mouth, 0); GL.glUniform3fv(p.loc("uMouthN[0]"), 2, mouthN, 0) }
             p.i("uSoil", 0); p.i("uRock", 1); p.i("uShadow0", 5); hill(p.loc("uHillAt"), p.loc("uHill"), p.loc("uHillK"))
             p.v3("uCSoil", cSoil); p.v3("uCGrow", cGrow); p.v3("uCPath", cPath); p.v3("uCRock", cRock); p.v3("uCDark", cDark); p.v3("uEdge", Palette.raceEdge)
             p.f("uPulse", f.pulse); p.f("uFire", fire)
@@ -482,6 +483,11 @@ class CourseRenderer(private val context: Context) {
     }
 
     private val mouth = FloatArray(8); private val mouthN = FloatArray(6); private var mouthsOf: CourseWorld? = null
+    /** Is a pipe's mouth so near that one sees how the ground meets it? (Only then is the ground drawn with the shader that cuts it off there: elsewhere it costs nothing.) */
+    private fun byMouth(f: CourseFrame, w: CourseWorld): Boolean {
+        mouths(w); for (e in 0..1) if (mouth[e * 4 + 3] > 0f) { val dx = mouth[e * 4] - f.camX; val dz = mouth[e * 4 + 2] - f.camZ; if (dx * dx + dz * dz < 260f * 260f) return true }
+        return false
+    }
     /** Where the pipe of the course opens (a course has one at the most), for the glass's shader. */
     private fun mouths(w: CourseWorld) {
         if (mouthsOf === w) return; mouthsOf = w; mouth.fill(0f)
