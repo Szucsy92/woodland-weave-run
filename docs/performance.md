@@ -2,6 +2,19 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 6.2.0: a játék magától áll be a telefonra (`gl/AutoTune.kt`)
+
+- **Mit figyel:** időben érkeznek-e a képek. Rövid ablak (0,8 s): legalább a negyede késik. Hosszú ablak (5 s, kétszer): 6% felett késik. Egy-egy magányos akadás nem számít.
+- **Létra:** 12 fok, felbontás (1,5 -> 0,6 képpont/dp) és `pp.lite` (0 -> 4) együtt, mindig olcsóbb. Annyi fokot lép, amennyivel késik.
+- **60 / 30:** ha a létra alján sem megy a 60, egyenletes 30, és ahhoz a legjobb kép, amire idő van.
+- **Visszaadás:** csak két futás között, 45 s tiszta futás után, egy próba egyszerre. Ha nem válik be (40 s-on, vagy utólag 600 s-on belül), vissza, és a következő próba négyszer annyit vár.
+- **Ha a könnyítés nem segít** (nem a kép a lassú): a kép visszakapja a minőségét; ha 12%-nál több késik, egyenletes 30.
+- **Mentve** a telefonon (`perf`: at60, at30, held30, wait, waitRate); az első indítás a menüben méri ki.
+
+Szimulált telefonokon, 40 perc, a késő képek aránya a 6. perctől (`AutoTuneTest`): 18 ms-os telefon régen kb. 10%, most 0,4%; 35 ms: 16% -> 0,2% (a régi 66-szor állított ide-oda); 90 ms: 14% -> 0,9%.
+
+**Ugyanaz a kép, kevesebb munka:** a 2x mintázott jelenet és mélysége a feloldás után nem íródik ki a memóriába (`glInvalidateFramebuffer`; képpontonként 16 bájt, 1,5-es sűrűségnél kb. 13 MB képenként), a teljes képet festő menetek törléssel kezdenek (nem olvassák be a régit); a távoli ligetek és a talajdarabok közelről távolra; a teljes ligetek `discard` nélkül. Szoftveresen mérve a pályákon 0-3% (a memória-forgalom ott nem látszik), telefonon nem mértem.
+
 ## 6.0.2: a kijelző váltakozó üteme, és két fölösleges talajtöltés
 
 A 6.0.1 első naplójából (Galaxy S26, hét futás):

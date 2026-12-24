@@ -73,9 +73,19 @@ class GameView(context: Context, engine: GameEngine) : GLSurfaceView(context) {
      * steady frame time); 60 is what it is tuned for (120 if he has set it so), and 30 on a still menu / pause screen. It is only a wish: whatever the screen does, gl/Beat.kt keeps the pictures even.
      */
     private fun applyFrameRate() {
+        askFor60()
         if (Build.VERSION.SDK_INT >= 30 && holder.surface.isValid) {
             holder.surface.setFrameRate(if (idleRate) 30f else if (renderer.fast) 120f else 60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
         }
+    }
+
+    /** A 90 or 144 Hz screen shows 60 even pictures a second only if it runs at 60 itself (they are not whole beats of it): it is asked to, when it can. A 120 Hz one is left alone: 60 is every second beat of it. */
+    private var asked = false
+    private fun askFor60() {
+        val w = (context as? android.app.Activity)?.window ?: return; val d = display ?: return
+        val now = d.refreshRate; val odd = kotlin.math.abs(now / 60f - Math.round(now / 60f)) > .04f; val can = d.supportedModes.any { kotlin.math.abs(it.refreshRate - 60f) < 1.5f }
+        val want = !renderer.fast && can && (odd || asked); if (want == asked) return
+        asked = want; w.attributes = w.attributes.apply { preferredRefreshRate = if (want) 60f else 0f }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

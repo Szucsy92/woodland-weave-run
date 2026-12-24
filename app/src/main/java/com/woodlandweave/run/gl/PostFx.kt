@@ -89,6 +89,7 @@ class PostFx {
     val targetW: Int get() = w
     val targetH: Int get() = h
     private var scale = 1f
+    private val LEAST = .2f   // (it was .4: on a fine screen the last steps down, half of all there were, changed nothing, 6.2.0)
     private var hdrAllowed = true
     private var requested = Features(Quality.LOW)
     private var blitChecks = 3
@@ -172,7 +173,7 @@ class PostFx {
 
     fun resize(width: Int, height: Int, newScale: Float = scale) {
         sw = max(2, width); sh = max(2, height)
-        scale = newScale.coerceIn(0.4f, 1f)
+        scale = newScale.coerceIn(LEAST, 1f)
         rebuild()
     }
 
@@ -195,13 +196,14 @@ class PostFx {
     private val hdrFmt get() = if (packedOk) GL.GL_R11F_G11F_B10F else GL.GL_RGBA16F
 
     fun setScale(s: Float) {
-        val c = s.coerceIn(0.4f, 1f)
+        val c = s.coerceIn(LEAST, 1f)
         if (kotlin.math.abs(c - scale) < 0.01f) return
         scale = c
         rebuild()
     }
 
     private fun rebuild() {
+        errorChecks = 90
         w = max(2, (sw * scale).toInt()); h = max(2, (sh * scale).toInt())
         var attempts = 0
         while (true) {
@@ -441,7 +443,7 @@ class PostFx {
         GL.glUniform1f(loc(bloomDownProg, "uThreshold"), threshold)
         for (i in 0 until n) {
             GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, bloomFbo[i])
-            GL.glViewport(0, 0, bloomW[i], bloomH[i])
+            GL.glViewport(0, 0, bloomW[i], bloomH[i]); anew()
             val srcW = if (i == 0) w else bloomW[i - 1]; val srcH = if (i == 0) h else bloomH[i - 1]
             tex(0, if (i == 0) resolveTex else bloomTex[i - 1])
             GL.glUniform2f(loc(bloomDownProg, "uTexel"), 1f / srcW, 1f / srcH)
@@ -490,12 +492,12 @@ class PostFx {
      */
     private fun shaftLowPass(pp: PostParams, f: Features, steps: Float): Boolean {
         if (shaftLowBroken || shaftProg == 0 || shaftBlurProg == 0 || shaftTex[0] == 0 || shaftTex[1] == 0 || shaftZTex == 0 || histTex[0] == 0 || histTex[1] == 0 || depthTex == 0) return false
-        while (GL.glGetError() != GL.GL_NO_ERROR) { /* isolate the small passes' errors */ }
+        dropErrors()
         GL.glViewport(0, 0, shaftW, shaftH)
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND)
         // 1. March.
         var p = shaftProg
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, shaftFbo[0])
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, shaftFbo[0]); anew()
         GL.glUseProgram(p)
         tex(1, depthTex); GL.glUniform1i(loc(p, "uDepth"), 1)
         GL.glUniform2f(loc(p, "uNF"), pp.near, pp.far)
@@ -521,7 +523,7 @@ class PostFx {
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         // 2. Depth-weighted 4x4 average.
         p = shaftBlurProg
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, shaftFbo[1])
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, shaftFbo[1]); anew()
         GL.glUseProgram(p)
         tex(1, depthTex); GL.glUniform1i(loc(p, "uDepth"), 1)
         tex(6, shaftTex[0]); GL.glUniform1i(loc(p, "uShaftTex"), 6)
@@ -534,7 +536,7 @@ class PostFx {
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         // 3. Blend with last frame's beams, into the other history pair.
         val src = histCur; val dst = 1 - histCur
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, histFbo[dst])
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, histFbo[dst]); anew()
         tex(6, shaftTex[1]); GL.glUniform1i(loc(p, "uShaftTex"), 6)
         tex(7, histTex[src]); GL.glUniform1i(loc(p, "uShaftHist"), 7)
         tex(8, histZ[src]); GL.glUniform1i(loc(p, "uShaftHistZ"), 8)
@@ -545,7 +547,7 @@ class PostFx {
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
         GL.glActiveTexture(GL.GL_TEXTURE0)
-        if (GL.glGetError() != GL.GL_NO_ERROR) { shaftLowBroken = true; histValid = false; return false }
+        if (!noError()) { shaftLowBroken = true; histValid = false; return false }
         histCur = dst; histValid = true
         System.arraycopy(pp.vp, 0, prevVp, 0, 16)
         beamCam[0] = pp.camX; beamCam[1] = pp.camY; beamCam[2] = pp.camZ
@@ -580,9 +582,9 @@ class PostFx {
         // On a still screen at 30 fps the beams are marched every other frame; in between the last result (the history texture the prepass reads
         // anyway) stands in, but only while the camera is where it was for that march. Moving or in a run, every frame is marched as before.
         val low = shaftsOn && ((skipMarch && histValid && sameViewAsLastMarch(pp)) || shaftLowPass(pp, f, shaftSteps))
-        while (GL.glGetError() != GL.GL_NO_ERROR) { /* isolate prepass errors */ }
+        dropErrors()
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, prepassFbo)
-        GL.glViewport(0, 0, w, h)
+        GL.glViewport(0, 0, w, h); anew()
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND)
         GL.glUseProgram(prepassProg)
         tex(0, resolveTex); tex(1, depthTex)
@@ -623,11 +625,22 @@ class PostFx {
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
         GL.glActiveTexture(GL.GL_TEXTURE0)
-        return GL.glGetError() == GL.GL_NO_ERROR
+        return noError()
     }
 
     /** True when the depth resolve failed on this device: the renderer should drop to MEDIUM. */
     var depthFailed = false; private set
+
+    // ---- what a phone's GPU need not carry to and from memory (6.2.0) ----
+    // It draws in small tiles, and moves every target's old contents in before a pass and all of it out after, unless it is told that nobody wants them. So every pass that fills its whole target
+    // begins with a clear (nothing is moved in), and the many-sampled scene is let go once it is resolved (nothing is moved out: it was the biggest single traffic of a frame). The picture is the same.
+    private val letGo by lazy { val g = GL.glGetString(GL.GL_RENDERER) ?: ""; !Regex("Adreno.*\\b[34]\\d\\d\\b").containsMatchIn(g) }   // (drivers of the Adreno 300s and 400s are known to spoil targets by it)
+    private val sceneParts = intArrayOf(GL.GL_COLOR_ATTACHMENT0, GL.GL_DEPTH_ATTACHMENT)
+    private fun anew() { GL.glClear(GL.GL_COLOR_BUFFER_BIT) }
+    /** The first frames with new targets are checked for errors; after that nobody asks (a question the driver may have to stop for). */
+    private var errorChecks = 0
+    private fun noError(): Boolean = errorChecks <= 0 || GL.glGetError() == GL.GL_NO_ERROR
+    private fun dropErrors() { if (errorChecks > 0) while (GL.glGetError() != GL.GL_NO_ERROR) { /* isolate this pass's errors */ } }
 
     fun present(e: EffectState, glass: GlassState?, pp: PostParams) {
         val f = effective
@@ -636,8 +649,11 @@ class PostFx {
         if (blitChecks > 0) { while (GL.glGetError() != GL.GL_NO_ERROR) { /* attribute errors to the blit only */ } }
         val mask = GL.GL_COLOR_BUFFER_BIT or (if (depthTex != 0) GL.GL_DEPTH_BUFFER_BIT else 0)
         GL.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, mask, GL.GL_NEAREST)
+        if (letGo) GL.glInvalidateFramebuffer(GL.GL_READ_FRAMEBUFFER, 2, sceneParts, 0)
         if (blitChecks > 0) { blitChecks--; if (depthTex != 0 && GL.glGetError() != GL.GL_NO_ERROR) depthFailed = true }
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND)
+        GL.glDisable(GL.GL_SCISSOR_TEST); GL.glColorMask(true, true, true, true); GL.glClearColor(0f, 0f, 0f, 1f)
+        if (errorChecks > 0) errorChecks--
 
         val skip = idleSkip(pp)
         val t = pp.tune
@@ -647,7 +663,7 @@ class PostFx {
         val prepassed = depthPrepass(pp, skip)
 
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
-        GL.glViewport(0, 0, sw, sh)
+        GL.glViewport(0, 0, sw, sh); anew()
 
         // Which glass panels are on screen right now (Compose publishes them in dp, top left origin).
         var glassCount = 0

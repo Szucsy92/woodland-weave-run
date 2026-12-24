@@ -2,7 +2,7 @@
  * Woodland Weave Run - gl/GameRenderer.kt
  * The OpenGL ES 3.0 renderer: the course's world (CourseRenderer: ground, rock, sky, water, marks), the instanced forest with crown LOD and ghost trunks, the orbs (glass spheres,
  * halos, the Ghost x-ray), gates, black holes, relics, sprites and the day gate's other world; hands the frame to PostFx;
- * the dynamic resolution scaler.
+ * the picture and the pace set to the phone (gl/AutoTune.kt).
  */
 package com.woodlandweave.run.gl
 
@@ -109,7 +109,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val WORM_COUNTS = intArrayOf(260, 3, 5)
         const val FOV = 72f
         // Dynamic resolution: start close to the device's own pixel density and only give ground when 60 fps is lost.
-        const val MIN_DENSITY = 0.8f
         const val START_DENSITY = 1.5f
         const val TREE_SWAY = .15f
         private const val CULL_MARGIN = 1f       // m around a tree's box: the wind moves it
@@ -158,7 +157,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var spriteVao = 0; private var spriteVbo = 0
     private val post = PostFx()
     private val surfaceDensity = minOf(context.resources.displayMetrics.density, GameView.MAX_DENSITY)
-    private val scaler = Scaler()
+    private val tuner = Tuner()
 
     // ---- graphics tiers ----
     private var feat = Features(Quality.LOW)
@@ -282,7 +281,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** 120 pictures a second: he wants them (the settings), and the phone has kept up with them in this run. */
     @Volatile var fast = false; private set
     @Volatile var onRateChanged: (() -> Unit)? = null
-    private var slowRun = false; private var missed = 0.0
+    private var wasIdle = false; private var wasPlaying = false; private var dueNs = FRAME_NS
 
     // ---- per-frame scene parameters ----
     private var fog = Palette.fog; private var sky = Palette.moon; private var groundC = Palette.fog
@@ -395,25 +394,26 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glViewport(0, 0, w, h)
         aspectRatio = w.toFloat() / max(1, h)
         fovNow = 0f   // (made anew in draw, with the camera's own angle)
-        post.resize(w, h, scaler.density / surfaceDensity)
+        val lite = tuner.auto.step.lite; pp.lite = lite; post.resize(w, h, tuner.scale); post.setMsaa(if (lite >= 4) 1 else 2); tuner.auto.pardon(2.5)
     }
 
     override fun onDrawFrame(gl: GL10?) {
         // A menu or pause screen that is not being touched changes slowly: 60 fps there is heat and battery for nothing. After the glass panels have
         // stood still for a moment, the frames are paced to 30 fps (the render thread waits out the rest of the interval); the moment anything
         // moves (a panel animates, the run starts) the full rate is back. A run is never held back.
-        val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S
-        LoadLog.x = engine.sim.x; LoadLog.z = engine.sim.z; LoadLog.v = engine.paceNow; LoadLog.scale = (scaler.density / surfaceDensity).toDouble(); LoadLog.lite = pp.lite
+        // (On the very first start the menu keeps the full rate for some seconds: in that time the game finds out what this phone can do, before the first run.)
+        val auto = tuner.auto; val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S && !auto.learning
+        LoadLog.x = engine.sim.x; LoadLog.z = engine.sim.z; LoadLog.v = engine.paceNow; LoadLog.scale = tuner.scale.toDouble(); LoadLog.lite = pp.lite
         // The time is that of the screen's beat, not of when this thread came to it: the steps are as even as the pictures (6.0.2).
         val begun = System.nanoTime(); val heard = tick; val now = if (heard > lastNs) heard else max(lastNs + 1_000_000L, begun)
         LoadLog.hz = 1e9 / beat.period; LoadLog.frame(engine.playing, engine.stillRun, beat.stands / 1e6, engine.settings.runLog, engine::runHeader, engine.runLog, now)
         if (idle != idleCap) idleCap = idle
-        // The same 30 fps pacing holds a run on a device that cannot keep 60 even at its lightest (see Scaler.steady30): an even 30
-        // looks smoother than a frame rate jumping between 40 and 55 (4.0.9). The screen is asked for 30 Hz too (GameView).
-        val at30 = idle || scaler.steady30
+        // The same even 30 fps holds a run on a phone that cannot keep 60 even with the lightest picture (gl/AutoTune.kt). The screen is asked for 30 Hz too (GameView).
+        val at30 = idle || auto.rate == 30
         if (at30 != frameCap30) { frameCap30 = at30; onIdleChanged?.invoke(at30) }
-        if (!engine.playing) slowRun = false   // (every run may try again)
-        val quick = engine.settings.fast && !slowRun; if (quick != fast) { fast = quick; onRateChanged?.invoke() }
+        // (120 a second only if he has switched them on, and only as long as the phone keeps up with them: else an even 60)
+        auto.allow120 = engine.settings.fast
+        val quick = auto.rate == 120; if (quick != fast) { fast = quick; onRateChanged?.invoke() }
         beat.target = if (at30) IDLE_FRAME_NS else if (quick) FAST_FRAME_NS else FRAME_NS
         if (heard == 0L && at30 && lastNs != 0L) {   // (no beats heard: it paces itself, as before)
             val wait = lastNs + IDLE_FRAME_NS - System.nanoTime()
@@ -421,9 +421,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
         val real = if (lastNs == 0L) 1.0 / 60 else (now - lastNs) / 1e9
         lastNs = now
-        scalerDt = real
-        // 120 that are not kept up are worse than an even 60: more than one in ten late over some seconds, and the rest of the run is at 60
-        if (fast && engine.playing) { val late = real > 1.5 * beat.stands / 1e9; missed += ((if (late) 1.0 else 0.0) - missed) * .004; if (missed > .1) { slowRun = true; missed = 0.0 } } else missed = 0.0
+        // did the picture before this one come on time? (not asked while the world is being made, or on a still screen held at 30)
+        if (idle != wasIdle || engine.playing != wasPlaying) { wasIdle = idle; wasPlaying = engine.playing; auto.pardon(.6) }
+        if (auto.picture(real, dueNs / 1e9, engine.playing, !idle && (engine.playing || warm.done))) LoadLog.load(LoadLog.Load.TARGET) { pp.lite = auto.step.lite; post.setMsaa(if (pp.lite >= 4) 1 else 2); post.setScale(tuner.scale) }
+        dueNs = beat.stands; tuner.keep(real); PerfStatus.say(auto)
         val even = pace.step(real); val dt = if (heard != 0L) real else even   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)
         engine.frame(dt); val mid = System.nanoTime()
         draw(dt); val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid)
@@ -435,7 +436,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // rather than after (fewer sudden slow frames, less heat from over-clocking). It changes nothing on screen (4.0.9).
     private var hint: Any? = null   // (PerformanceHintManager.Session, kept as Any: the class exists from Android 12 only)
 
-    private val pace = FramePace(); private var scalerDt = 1.0 / 60
+    private val pace = FramePace()
 
     private fun startHint() {
         if (Build.VERSION.SDK_INT < 31) return
@@ -727,10 +728,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         waveFrom(e, effectState.waveAt)
         hueNow = effectState.hue   // (keepHue: the orbs are drawn with this taken out)
 
-        // At the held 30 fps every frame looks "slow" to the scaler (it measures against 60): it must not take that for load and cut the resolution.
-        if (!idleCap && scaler.tick(scalerDt, engine.playing)) LoadLog.load(LoadLog.Load.TARGET) { post.setScale(scaler.density / surfaceDensity) }
-        PerfStatus.eased = pp.lite > 0 || scaler.density < scaler.topDensity - 0.01f || scaler.steady30
-        post.setMsaa(if (pp.lite >= 4) 1 else 2)   // (lite 4: the multisampled target goes too, the biggest single cost on a weak GPU)
         encode = if (post.linear) 0f else 1f
         camFwdX = -view[2]; camFwdY = -view[6]; camFwdZ = -view[10]
         System.arraycopy(vp, 0, pp.vp, 0, 16); System.arraycopy(proj, 0, pp.proj, 0, 16)
@@ -2892,96 +2889,20 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (b === bWarpSpores) b.clear()   // filled while drawing the world, before the sprites
     }
 
-    /**
-     * Dynamic resolution: starts at [START_DENSITY] (capped at the device's density) and steps down towards [MIN_DENSITY]
-     * on sustained frame-time pressure, then takes the mildest effects away. Only the effect target is resized.
-     */
-    private inner class Scaler {
-        // A device that reports itself as low-memory or has few cores starts lower and with the mildest effects trimmed, so it does not
-        // spend its first seconds (the visible stutter) finding that out.
+    /** How fine the picture is and how many of them a second there are, set to this phone by itself (gl/AutoTune.kt); what was found is kept for the next start. */
+    private inner class Tuner {
         private val weak = (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.let {
             it.isLowRamDevice || (Runtime.getRuntime().availableProcessors() <= 4 && it.memoryClass <= 192)
         } ?: false
-        // What this device settled at last time (the level it held without hitching for a while): the next start begins there, so it does not
-        // re-learn it with a stutter every launch. It is only a start: the scaler keeps adapting, and probes upwards again after a couple of minutes.
         private val prefs = context.getSharedPreferences("perf", Context.MODE_PRIVATE)
-        private val savedDensity = prefs.getFloat("density", 0f)
-        private val savedLite = prefs.getInt("lite", -1)
-        val topDensity = minOf(if (weak) 1.0f else START_DENSITY, surfaceDensity)
-        var density = if (savedDensity > 0f) savedDensity.coerceIn(minOf(MIN_DENSITY, surfaceDensity), topDensity) else topDensity
-        private var started = false   // (pp is built after the scaler: the first tick applies the start level)
-        private var saveIn = -1.0
-        private var settle = 2.5      // the first moments (the world being built, shaders warming up) are not held against the device
-        private fun changed() { saveIn = 12.0 }   // written once the level has stood for 12 s
-        private val minDensity = minOf(MIN_DENSITY, surfaceDensity)
-        private var avg = 1.0 / 60
-        private var slowFor = 0.0
-        private var fastFor = 0.0
-        private var cooldown = 3.0
-        private val maxDensity = topDensity
-        private var ceiling = density
-        private var ceilingHold = if (density < topDensity) 120.0 else 0.0
-        private var holdNext = 90.0   // every try at more that fails doubles the wait for the next (each one is a hitch: the targets are made anew, twice)
-
-        /**
-         * At its lightest (lowest resolution, lite 4) and still too slow for 60: the run is held at an even 30 fps (4.0.9). Every
-         * [probeEvery] s it tries 60 again; slow again within a few seconds, it goes back to 30 and waits twice as long (up to 8 min).
-         */
-        var steady30 = prefs.getBoolean("steady30", false); private set
-        private var probeEvery = 120.0
-        private var probeIn = if (steady30) 120.0 else 0.0
-        private var probeWatch = 0.0   // after a probe: the seconds in which a slow-down counts as "the probe failed"
-
-        /** @return true when [density] changed. */
-        fun tick(dt: Double, running: Boolean): Boolean {
-            if (!started) { started = true; pp.lite = if (savedLite >= 0) savedLite.coerceIn(0, 4) else if (weak) 2 else 0 }
-            val d = dt.coerceIn(0.002, 0.25)
-            avg += (d - avg) * 0.1
-            if (saveIn >= 0) { saveIn -= d; if (saveIn < 0) prefs.edit().putFloat("density", density).putInt("lite", pp.lite).putBoolean("steady30", steady30).apply() }
-            if (settle > 0) { settle -= d; avg = if (steady30) 1.0 / 30 else 1.0 / 60; return false }
-            if (steady30) {
-                // Held at 30: nothing else changes (the resolution and the effects stay where they are) until the next try at 60.
-                probeIn -= d
-                if (probeIn <= 0 && !running) { steady30 = false; settle = 1.0; probeWatch = 5.0; slowFor = 0.0; fastFor = 0.0; changed() }
-                return false
-            }
-            if (probeWatch > 0) probeWatch -= d
-            cooldown = max(0.0, cooldown - d)
-            if (ceilingHold > 0) { ceilingHold -= d; if (ceilingHold <= 0) ceiling = maxDensity }
-            val budget = 1.0 / 60
-            if (avg > budget * 1.38) { slowFor += d; fastFor = 0.0 }
-            else if (avg < budget * 1.12) { fastFor += d; slowFor = 0.0 }
-            else { slowFor = 0.0; fastFor = 0.0 }
-            if (slowFor > 0.7 && density > minDensity + 0.01f) {
-                ceiling = max(minDensity, density - 0.01f); ceilingHold = holdNext; holdNext = min(1440.0, holdNext * 2)
-                // Far from 60 fps: a bigger step, so fewer of the (hitching) render-target rebuilds are needed.
-                density = max(minDensity, density - (if (avg > budget * 1.9) 0.25f else 0.125f))
-                slowFor = 0.0; cooldown = 10.0; avg = budget; changed()
-                return true
-            }
-            // Already at the lowest resolution and still too slow: take the mildest effects away, one level at a time
-            // (shorter beam march, then no depth of field / motion blur). A device that holds 60 fps never gets here.
-            if (slowFor > 1.5 && density <= minDensity + 0.01f && pp.lite < 4) {
-                pp.lite++; changed()
-                slowFor = 0.0; avg = budget
-                return false
-            }
-            // Lightest of all and still slow: an even 30 fps (a failed try at 60 waits twice as long before the next one).
-            if (slowFor > 2.0 && density <= minDensity + 0.01f && pp.lite >= 4) {
-                probeEvery = if (probeWatch > 0) min(480.0, probeEvery * 2) else 120.0
-                steady30 = true; probeIn = probeEvery; probeWatch = 0.0; settle = 1.0; slowFor = 0.0; changed()
-                return false
-            }
-            val cap = minOf(maxDensity, ceiling)
-            // A stretch of easy frames gives the trimmed effects back, one level at a time, once the resolution is back up too.
-            if (fastFor > 8.0 && pp.lite > 0 && density >= minOf(maxDensity, ceiling) - 0.01f) { pp.lite--; changed(); fastFor = 0.0; return false }
-            // (more pixels only while the menu is open: the targets are made anew for it, a hitch nobody wants in a run)
-            if (!running && fastFor > 2.0 && cooldown <= 0.0 && density < cap - 0.01f) {
-                density = minOf(cap, density + 0.125f); changed()
-                fastFor = 0.0; cooldown = 3.0
-                return true
-            }
-            return false
-        }
+        private val memory = AutoTune.Memory(prefs.getInt("at60", -1), prefs.getInt("at30", -1), prefs.getBoolean("held30", false), prefs.getFloat("wait", AutoTune.WAIT.toFloat()).toDouble(), prefs.getFloat("waitRate", AutoTune.WAIT_RATE.toFloat()).toDouble())
+        val auto = AutoTune(minOf(START_DENSITY, surfaceDensity), weak, memory)
+        private var saveIn = 4.0
+        /** What part of the surface's pixels the scene is drawn with. */
+        val scale get() = auto.step.density / surfaceDensity
+        /** Kept once it has stood for some seconds, and as the app goes away. */
+        fun keep(dt: Double) { if (!auto.dirty) return; saveIn -= dt; if (saveIn < 0) save() }
+        fun save() { auto.dirty = false; saveIn = 4.0
+            prefs.edit().putInt("at60", memory.at60).putInt("at30", memory.at30).putBoolean("held30", memory.held30).putFloat("wait", memory.wait.toFloat()).putFloat("waitRate", memory.waitRate.toFloat()).apply() }
     }
 }

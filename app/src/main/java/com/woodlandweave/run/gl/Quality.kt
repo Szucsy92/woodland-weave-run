@@ -120,7 +120,13 @@ class Features(val quality: Quality, val depthOk: Boolean = true) {
     }
 }
 
-/** What the automatic performance scaler is doing right now, for the settings screen to show (written by the renderer, read by the UI). */
+/** What the game has set itself to on this phone (gl/AutoTune.kt), for the settings screen and the run log (written by the renderer). */
 object PerfStatus {
-    @Volatile var eased = false
+    @Volatile var text = "Auto: full picture, 60 fps"; private set
+    private var seen: Any? = null; private var at = 0
+    fun say(a: AutoTune) {
+        val s = a.step; if (s === seen && at == a.rate) return
+        seen = s; at = a.rate; val part = Math.round(100 * s.density / a.steps[0].density)
+        text = "Auto: " + (if (!a.eased || part == 100 && s.lite == 0) "full picture" else if (s.lite == 0) "$part % resolution" else "$part % resolution, lighter effects") + ", ${a.rate} fps"
+    }
 }

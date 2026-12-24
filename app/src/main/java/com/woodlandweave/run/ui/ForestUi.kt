@@ -1343,12 +1343,12 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
                         val strength = fxStrength(value)
                         a.setFx("dof", strength); a.setFx("motion", strength)
                     }
-                    SettingRow("120 fps", hint = "Off: an even 60. On: smoother on a 120 Hz screen, but a warmer phone") { OnOff(s.fast, a.setFast) }
+                    SettingRow("120 fps", hint = "On: up to 120 on a 120 Hz screen, but a warmer phone. If it cannot keep up, it goes back to 60 by itself") { OnOff(s.fast, a.setFast) }
                     SettingRow("Tree sway", hint = "Wind in the treetops; off is a little lighter") { OnOff(s.treeSway, a.setTreeSway) }
-                    // What the automatic scaler is doing: so an eased picture on a modest phone reads as intended, not as a fault.
-                    val eased by produceState(false) { while (true) { value = PerfStatus.eased; delay(500) } }
+                    // What it has set itself to on this phone: nothing here has to be set by hand.
+                    val auto by produceState(PerfStatus.text) { while (true) { value = PerfStatus.text; delay(500) } }
                     Text(
-                        if (eased) "Auto: eased a little to keep it smooth" else "Auto: full quality",
+                        auto,
                         color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp),
                     )
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {

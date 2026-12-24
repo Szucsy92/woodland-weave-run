@@ -465,17 +465,21 @@ void main() {
   gl_Position = d < uRange.x - 24.0 || d > uRange.w + 24.0 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(vW, 1.0);
 }
 """
-    val FAR_TREE_FS = """#version 300 es
-precision highp float;
+    /** [whole]: for groves of which no tree is coming in or going out: no screen of dots. */
+    fun farTreeFs(whole: Boolean) = """#version 300 es
+${if (whole) "#define WHOLE\n" else ""}precision highp float;
 in vec3 vN; in vec3 vW; in vec2 vC; in float vHill;
 $COMMON
 ${Light.HILL_FS}uniform vec3 uCrown, uTrunk, uLeafCol; uniform float uSnow; uniform float uSnowLine; uniform vec4 uRange;   // it comes in from x to y, it goes out from z to w (m)
 out vec4 o;
 void main() {
   // (the same dots, the same distance and the same curve as the whole trees': Shaders.LIT_FS)
-  float dist = distance(uCam, vW); float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float dist = distance(uCam, vW);
+#ifndef WHOLE
+  float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (1.0 - smoothstep(uRange.x, uRange.y, dist) > dots) discard;
   if (1.0 - smoothstep(uRange.z, uRange.w, dist) <= dots) discard;
+#endif
   vec3 v = (uCam - vW) / max(dist, 1e-3); vec3 n = normalize(vN); vec3 L = uMoonDir; float knl = dot(n, L);
   float up = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine, vW.y) * 0.75) * smoothstep(0.12, 0.55, n.y);
   vec3 col; float sun = 1.0 - (1.0 - HILL_LEAF) * inHill(vHill);

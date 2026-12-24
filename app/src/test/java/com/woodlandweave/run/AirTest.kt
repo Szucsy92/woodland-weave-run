@@ -55,7 +55,7 @@ class AirTest {
     }
 
     @Test fun everyWorldShaderHasTheSameAir() {
-        for (src in listOf(Shaders.litFs(""), CourseShaders.groundFs(""), CourseShaders.WATER_FS, CourseShaders.SKY_FS, CourseShaders.FAR_TREE_FS, CourseShaders.CRYSTAL_FS)) {
+        for (src in listOf(Shaders.litFs(""), CourseShaders.groundFs(""), CourseShaders.WATER_FS, CourseShaders.SKY_FS, CourseShaders.farTreeFs(false), CourseShaders.farTreeFs(true), CourseShaders.CRYSTAL_FS)) {
             assertEquals(1, Regex("vec3 behind\\(vec3 d\\)").findAll(src).count()); assertEquals(1, Regex("float mist\\(float r\\)").findAll(src).count())
         }
         for (src in listOf(Shaders.litFs("#define Q_SHADOW\n"), CourseShaders.groundFs("#define Q_SHADOW\n"))) { assertEquals(1, Regex("float shadowAt\\(").findAll(src).count()); assertEquals(1, Regex("float falloff\\(").findAll(src).count()) }

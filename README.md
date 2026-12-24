@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 6.1.1); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 6.2.0); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -154,10 +154,11 @@ Every source file opens with a short header saying what it is and what it is for
 - The game always asks for the full effect set (`Quality.HIGH`: filmic tone mapping, key-light shadows, light shafts, depth of
   field, motion blur, bloom). `Quality.LOW` / `MEDIUM` exist only as a fallback when a device cannot compile the shaders or
   allocate the float / depth targets (`PostFx.configure`, `GameRenderer.applyQuality`).
-- Resolution is dynamic: the effect target starts at 1.5x the device density (capped at the device's own) and steps down to 1.0x
-  when 60 fps is lost; only on a device that still cannot hold it are the mildest effects dropped (`GameRenderer.Scaler`).
+- The game sets itself to the phone (`gl/AutoTune.kt`): the scene starts at 1.5x the device density (capped at the device's own); late pictures
+  lead down a ladder of 12 steps (resolution, then the mildest effects), and from 60 to an even 30 fps where the ladder's foot is not enough. What was
+  found is kept for the next start; the settings show it (`PerfStatus`).
 - The surface asks for 60 fps on high-refresh screens (`GameView`). A still menu or pause screen (glass panels unmoved for 0.35 s) is
-  paced to 30 fps, the display is asked for the same, and the scaler is not fed those frames; every other frame there reuses the beam
+  paced to 30 fps, the display is asked for the same, and those frames are not judged; every other frame there reuses the beam
   march (only while the camera has not moved) and the glass mip chain. A run is never held back.
 
 ## Tests
@@ -178,6 +179,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `HarmTest` | Deep water and lava: the first touch, then every three seconds; in water only with the head under; the Ghost orb keeps it off; the Follow orb leads into neither. |
 | `DazeTest` | The dazed sound of a hit: the curves, the reverb, no click. |
 | `RunLogTest` | The run diary (lines, events, cap, build and date-time). |
+| `AutoTuneTest` | The game sets itself to the phone: made-up phones, strong to very weak, hot, busy and uneven, are smooth within a minute and stay so; a strong one is left alone. |
 | `RunnerViewTest` | The eye behind the runner's own orb: never in a trunk, the rock or the ground, no swing, the orb always in the picture; from within it is the eye it always was. |
 | `FallTest` | At a wall he looks where he steers; the Follow orb comes down to him after a fall; no stone is open underneath. |
 | `SeamsTest` | What stands at a place does not hang on the loaded patch of ground; trees beyond its edge stand on the ground; power-ups hang in the open. |

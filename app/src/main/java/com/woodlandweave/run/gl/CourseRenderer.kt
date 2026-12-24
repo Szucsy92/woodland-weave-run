@@ -124,7 +124,7 @@ class CourseRenderer(private val context: Context) {
     }
 
     private var ground: Prog? = null; private var solid: Prog? = null; private val viewers = HashMap<Int, Prog>()
-    private lateinit var skyP: Prog; internal lateinit var waterP: Prog; internal lateinit var fallP: Prog; internal lateinit var lavaP: Prog; private lateinit var glassP: Prog; private lateinit var markP: Prog; internal lateinit var crystalP: Prog; private lateinit var treeP: Prog
+    private lateinit var treeWholeP: Prog; private lateinit var skyP: Prog; internal lateinit var waterP: Prog; internal lateinit var fallP: Prog; internal lateinit var lavaP: Prog; private lateinit var glassP: Prog; private lateinit var markP: Prog; internal lateinit var crystalP: Prog; private lateinit var treeP: Prog
     private lateinit var lattices: List<Lattice>
     private var emptyVao = 0
     private val soils = HashMap<String, Int>(); private var rockTex = 0
@@ -150,7 +150,7 @@ class CourseRenderer(private val context: Context) {
         waterP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.WATER_FS)); fallP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.FALL_FS))
         glassP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.GLASS_FS)); markP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.MARK_FS))
         lavaP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.LAVA_FS))
-        crystalP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.CRYSTAL_FS)); treeP = Prog(GlUtil.program(CourseShaders.FAR_TREE_VS, CourseShaders.FAR_TREE_FS))
+        crystalP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.CRYSTAL_FS)); treeP = Prog(GlUtil.program(CourseShaders.FAR_TREE_VS, CourseShaders.farTreeFs(false))); treeWholeP = Prog(GlUtil.program(CourseShaders.FAR_TREE_VS, CourseShaders.farTreeFs(true)))
         glowP = Prog(GlUtil.program(CourseShaders.GLOW_VS, CourseShaders.GLOW_FS)); rushP = Prog(GlUtil.program(CourseShaders.RUSH_VS, CourseShaders.RUSH_FS))
         lattices = listOf(1, 2, 4, 8).map { Lattice(it) }
         val v = IntArray(1); GL.glGenVertexArrays(1, v, 0); emptyVao = v[0]
@@ -347,19 +347,24 @@ class CourseRenderer(private val context: Context) {
     private fun roofs(p: Prog, w: CourseWorld) { p.f("uRoofs", 1f); grid(p, w.terrain); GL.glActiveTexture(GL.GL_TEXTURE0) }
 
     /** Which chunks are seen, and how finely, from the camera. */
+    private var order = LongArray(256)   // (what is drawn, the nearest first: distance, then which it is)
     private fun choose(f: CourseFrame, t: Terrain) {
         for (l in lattices) { l.n = 0; l.inst.clear() }
         val cx = (t.nx - 1) / Terrain.CHUNK; val cz = (t.nz - 1) / Terrain.CHUNK; val size = (Terrain.CHUNK * Terrain.STEP).toFloat()
         // near ones first: what they hide is not shaded
-        for (pass in 0 until 4) for (j in 0 until cz) for (i in 0 until cx) {
+        var m = 0
+        for (j in 0 until cz) for (i in 0 until cx) {
             val x = t.x0.toFloat() + i * size; val z = t.z0.toFloat() + j * size; val lo = chunkLow[j * cx + i]; val hi = chunkHigh[j * cx + i]
             val dx = max(max(x - f.camX, f.camX - x - size), 0f); val dz = max(max(z - f.camZ, f.camZ - z - size), 0f); val dy = max(max(lo - f.camY, f.camY - hi), 0f)
             val d = sqrt(dx * dx + dz * dz + dy * dy * 0.25f)
             val lod = if (d < DETAIL[0] * f.detail) 0 else if (d < DETAIL[1] * f.detail) 1 else if (d < DETAIL[2] * f.detail) 2 else 3
-            if (lod != pass || d > f.fogFar + 60f || !seen(f, x, lo - 6f, z, x + size, hi + 1f, z + size)) continue
-            val l = lattices[lod]; if (l.n >= MAX_CHUNKS) continue
-            l.inst.put((i * Terrain.CHUNK).toFloat()).put((j * Terrain.CHUNK).toFloat()).put(l.step.toFloat()).put(0f); l.n++
+            if (d > f.fogFar + 60f || !seen(f, x, lo - 6f, z, x + size, hi + 1f, z + size)) continue
+            if (m == order.size) { order = order.copyOf(m * 2) }
+            order[m++] = (d * 16).toLong() shl 32 or (lod.toLong() shl 28) or (j.toLong() shl 14) or i.toLong()
         }
+        java.util.Arrays.sort(order, 0, m)
+        for (k in 0 until m) { val o = order[k]; val l = lattices[(o shr 28 and 3).toInt()]; if (l.n >= MAX_CHUNKS) continue
+            l.inst.put(((o and 16383) * Terrain.CHUNK).toFloat()).put(((o shr 14 and 16383) * Terrain.CHUNK).toFloat()).put(l.step.toFloat()).put(0f); l.n++ }
     }
     private fun seen(f: CourseFrame, x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float): Boolean {
         val pl = f.planes
@@ -404,6 +409,7 @@ class CourseRenderer(private val context: Context) {
         tex(0, soils[k.soil] ?: 0); tex(1, rockTex)
         if (f.shadowTex != 0) tex(5, f.shadowTex)
         val fire = if (w.lava != null) 1f else 0f
+        if (ground == null) farTrees(f, w)
         for (pass in 0..1) {
             val p = (if (pass == 0) solid else ground) ?: continue
             use(p, f, w)
@@ -418,12 +424,11 @@ class CourseRenderer(private val context: Context) {
             if (pass == 0) {
                 if (fire > 0f) { grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0) }
                 for (s in arrayOf(Stuff.ROCK, Stuff.LAND, Stuff.RIBBON)) { kind(if (s == Stuff.ROCK) 1f else if (s == Stuff.LAND) 0f else 2f); for (q in parts) if (q.stuff == s && near(f, q)) q.draw() }
-            } else { kind(0f); grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0); for (l in lattices) l.draw() }
+            } else { farTrees(f, w); use(p, f, w); tex(0, soils[k.soil] ?: 0); tex(1, rockTex); if (f.shadowTex != 0) tex(5, f.shadowTex); kind(0f); grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0); for (l in lattices) l.draw() }
         }
         if (lava.isNotEmpty()) { use(lavaP, f, w); lavaP.i("uRock", 1); lavaP.f("uShine", .35f); tex(1, rockTex); roofs(lavaP, w); for (q in lava) if (near(f, q)) q.draw() }
         crystals?.let { if (near(f, it)) { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", crystal); it.draw() } }
         posts?.let { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", POST); it.draw() }
-        farTrees(f, w)
         // the sky, where nothing stands
         drawSky(f, w)
     }
@@ -437,19 +442,34 @@ class CourseRenderer(private val context: Context) {
 
     private fun farTrees(f: CourseFrame, w: CourseWorld) {
         if (treeVao[0] == 0) return
-        use(treeP, f, w); treeP.v3("uCrown", crown); treeP.v3("uLeafCol", leaf); treeP.v3("uTrunk", FloatArray(3) { Palette.trunk[it] * .30f }); treeP.f("uSnowLine", w.spec.look.snow.toFloat()); hill(treeP.loc("uHillAt"), treeP.loc("uHill"), treeP.loc("uHillK"))
+        val tone = FloatArray(3) { Palette.trunk[it] * .30f }
+        // The nearest groves first: what they hide is not shaded. And a grove that is whole at its distance, no tree of it coming in or going out, is drawn without the screen of dots
+        // (no pixel of it is thrown away then, so the GPU knows at once what lies behind it): the same picture for less (6.2.0).
+        var m = 0; val far = f.treeFar + 1f
+        for (g in groves.indices) { val q = groves[g]; val dx = max(max(q.x0 - f.camX, f.camX - q.x1), 0f); val dz = max(max(q.z0 - f.camZ, f.camZ - q.z1), 0f); val d2 = dx * dx + dz * dz
+            if (d2 > far * far || !seen(f, q.x0, q.y0, q.z0, q.x1, q.y1, q.z1)) continue
+            if (m == order.size) order = order.copyOf(m * 2); order[m++] = (sqrt(d2) * 16).toLong() shl 32 or g.toLong() }
+        if (m == 0) return
+        java.util.Arrays.sort(order, 0, m)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, treeBuf[12])
         val half = min(f.treeNear + 9f + TREE_LEVEL * f.detail, f.treeFar * .8f)
-        for (level in 0..1) {
+        var on: Prog? = null
+        for (level in 0..1) for (whole in 0..1) {
             val x = if (level == 0) f.treeNear else half; val y = if (level == 0) f.treeNear + 9f else half + 12f; val z = if (level == 0) half else f.treeFar * .84f; val q = if (level == 0) half + 12f else f.treeFar
-            treeP.v4("uRange", x, y, z, q)
+            var ready = false
             for (sp in 0..2) {
-                GL.glBindVertexArray(treeVao[level * 3 + sp])
-                for (g in groves) {
+                var bound = false
+                for (k in 0 until m) { val g = groves[(order[k] and 0xffffffffL).toInt()]
                     if (g.count[sp] == 0) continue
-                    val dx = max(max(g.x0 - f.camX, f.camX - g.x1), 0f); val dz = max(max(g.z0 - f.camZ, f.camZ - g.z1), 0f); if (dx * dx + dz * dz > q * q || !seen(f, g.x0, g.y0, g.z0, g.x1, g.y1, g.z1)) continue
+                    val dx = max(max(g.x0 - f.camX, f.camX - g.x1), 0f); val dz = max(max(g.z0 - f.camZ, f.camZ - g.z1), 0f); if (dx * dx + dz * dz > q * q) continue
                     val ex = max(kotlin.math.abs(g.x0 - f.camX), kotlin.math.abs(g.x1 - f.camX)); val ez = max(kotlin.math.abs(g.z0 - f.camZ), kotlin.math.abs(g.z1 - f.camZ)); val ey = max(kotlin.math.abs(g.y0 - f.camY), kotlin.math.abs(g.y1 - f.camY))
-                    if (ex * ex + ez * ez + ey * ey < x * x) continue   // (all of it nearer than this level begins)
+                    val most = ex * ex + ez * ez + ey * ey
+                    if (most < x * x) continue   // (all of it nearer than this level begins)
+                    val all = dx * dx + dz * dz > (y + 1f) * (y + 1f) && most < (z - 1f) * (z - 1f); if (all != (whole == 1)) continue
+                    if (!ready) { val p = if (whole == 1) treeWholeP else treeP; ready = true
+                        if (on !== p) { on = p; use(p, f, w); p.v3("uCrown", crown); p.v3("uLeafCol", leaf); p.v3("uTrunk", tone); p.f("uSnowLine", w.spec.look.snow.toFloat()); hill(p.loc("uHillAt"), p.loc("uHill"), p.loc("uHillK")) }
+                        p.v4("uRange", x, y, z, q) }
+                    if (!bound) { bound = true; GL.glBindVertexArray(treeVao[level * 3 + sp]) }
                     val o = g.first[sp] * TREE_FLOATS * 4
                     for (a in 0..2) GL.glVertexAttribPointer(2 + a, 4, GL.GL_FLOAT, false, TREE_FLOATS * 4, o + a * 16)
                     GL.glVertexAttribPointer(5, 2, GL.GL_FLOAT, false, TREE_FLOATS * 4, o + 48)
