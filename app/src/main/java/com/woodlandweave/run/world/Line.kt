@@ -25,6 +25,12 @@ const val LINE_STEP = 2.0
 /** The speed (m/s) the corners are banked for, and the gravity the banking reckons with. */
 private const val BANK_SPEED = 36.0
 private const val BANK_MAX = 0.40
+/** The paces (m/s) at which the flights are reckoned: from a slow run-up to the fastest boost down a mountain. */
+private val FLIGHT_PACES = doubleArrayOf(24.0, 34.0, 44.0, 54.0, 64.0, 75.0, 88.0)
+/** So much more room than the highest flight (m, from the orb's foot): itself, its hover, and the eye over it. */
+private const val FLIGHT_ROOM = 4.6
+/** The share of a hall's height that is left at the edge of the way, at the lowest dent of its roof. */
+private const val HALL_SHARE = 0.72
 /** A glass pipe's radius, and half the way in it (m). */
 const val PIPE_R = 9.0
 const val PIPE_HALF = 6.0
@@ -47,6 +53,8 @@ class Line(val closed: Boolean, val branch: BranchSpec?, val n: Int) {
     val main = DoubleArray(n)
     /** The height of the cave's roof over the floor (m; 0 in the open), and how dark it is there (0 at a mouth or an opening, 1 well inside). */
     val roof = DoubleArray(n); val dark = DoubleArray(n)
+    /** How high over the way an orb can fly there (m; see [reckonFlights]): so much room is kept free over it. 0: it stays on the ground. And 0..1 how upright a cave's walls stand for that. */
+    val fly = DoubleArray(n); val tall = DoubleArray(n)
     /** Whether the cave is open to the sky there; and how deep a pit goes down in it (a leap or a bridge in a cave; 0: none). */
     val hole = BooleanArray(n); val pit = DoubleArray(n)
     /** Within how many metres the banks rise to the country. */
@@ -85,6 +93,30 @@ class Line(val closed: Boolean, val branch: BranchSpec?, val n: Int) {
         }
         return best
     }
+    /**
+     * The flights from everywhere on the way, at every pace an orb may have there (6.4.2): from the lips, and over the crests where the ground falls away faster than it does. Seen from the side: the bends
+     * are left out, what stands beside the way keeps its distance for them.
+     */
+    fun reckonFlights() {
+        val g = 22.0; val cave = DoubleArray(n)
+        fun floor(i: Int) = y[i] + kick(s[i], kicks.firstOrNull { val d = it.s - s[i]; d >= 0 && d < it.run }?.lane ?: 0.0)
+        val h = DoubleArray(n) { floor(it) }
+        for (i in 0 until n) {
+            if (ring[i] || way[i] == Way.AIR || way[i] == Way.PIPE || !closed && (i == 0 || i == n - 1)) continue
+            val a = wrap(i - 1); if (way[a] == Way.AIR) continue
+            val flat = hypot(x[i] - x[a], z[i] - z[a]).coerceAtLeast(.5); val rise = (h[i] - h[a]) / flat; val l = kotlin.math.sqrt(1 + rise * rise)
+            for (v in FLIGHT_PACES) {
+                val vh = v / l; var t = 0.0; var j = i; var up = rise * vh; var high = h[i]
+                for (k in 1..160) {
+                    val e = wrap(j + 1); if (e == j || ring[e]) break
+                    val d = hypot(x[e] - x[j], z[e] - z[j]).coerceAtLeast(.5) / vh; high += up * d - g * d * d / 2; up -= g * d; t += d; j = e
+                    val over = high - y[j]; if (high < h[j]) break
+                    if (over > fly[j]) fly[j] = over
+                }
+            }
+        }
+    }
+
     /** The point [l] m right of the line and [h] m over it at sample [i]. */
     fun point(i: Int, l: Double, h: Double, out: V3): V3 {
         right(i, out); val rx = out.x; val ry = out.y; val rz = out.z
@@ -197,6 +229,18 @@ object LineBuilder {
             l
         }
         return Route(main, br)
+    }
+
+    /** A cave over a leap is a hall: its walls stand more upright and its roof is so high that the orb flies under it, whatever its pace (6.4.2: it flew against it, and through the stalactites). */
+    private fun roomToFly(l: Line) {
+        val want = DoubleArray(l.n) { if (l.roof[it] > 0 && l.fly[it] > 2.0) l.fly[it] + FLIGHT_ROOM else 0.0 }
+        for (i in 0 until l.n) {
+            if (l.roof[i] <= 0) continue
+            // (it rises and comes down again softly, over some 40 m)
+            var top = 0.0; var share = 0.0
+            for (e in -30..30) { val j = i + e; if (!l.closed && (j < 0 || j >= l.n)) continue; val w = want[l.wrap(j)]; if (w <= 0) continue; val d = abs(e) * LINE_STEP; val k = 1 - ramp(8.0, 60.0, d); val need = w * k; if (need > top) top = need; if (w > 9.0) share = max(share, k) }
+            l.tall[i] = share; val roof = 3.4 + (top - 3.4) / HALL_SHARE; if (top > 0 && roof > l.roof[i]) l.roof[i] = roof
+        }
     }
 
     private fun build(
@@ -342,7 +386,9 @@ object LineBuilder {
         if (branch == null) for (r in spec.ravines) for (i in line.atKnot(r.from)..line.atKnot(r.to)) if (line.roof[i] > 0 && line.way[i] == Way.DECK) line.pit[i] = r.depth
         // a pipe's mouths: the way narrows to them
         for (r in line.runs(Way.PIPE)) for (i in 0 until n) { var d = min(abs(i - r.first), abs(i - r.last)); if (closed) d = min(d, min(abs(i + n - r.first), abs(i + n - r.last))); if (line.way[i] == Way.PIPE) line.half[i] = PIPE_HALF else { line.mouth[i] = max(line.mouth[i], 1 - ramp(1.0, 24.0, d * LINE_STEP)); line.half[i] = mix(line.half[i], PIPE_HALF, 1 - ramp(8.0, 70.0, d * LINE_STEP)) } }
-        line.kicks = kicks.map { Kick(line.s[line.atKnot(it.at)], it.rise, it.run, it.lane, it.half) } + jumps.map { Kick(line.s[line.atKnot(it.at)] + 0.5, it.rise, it.run, 0.0, 0.0) }
+        val lips = kicks.map { Kick(line.s[line.atKnot(it.at)], it.rise, it.run, it.lane, it.half) } + jumps.map { Kick(line.s[line.atKnot(it.at)] + 0.5, it.rise, it.run, 0.0, 0.0) }
+        line.kicks = lips
+        if (lips.isNotEmpty()) { line.reckonFlights(); roomToFly(line) }
         return line
     }
 }

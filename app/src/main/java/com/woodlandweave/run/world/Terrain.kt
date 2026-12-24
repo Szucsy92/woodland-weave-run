@@ -287,6 +287,8 @@ object TerrainBuilder {
                     val near = 1 - ramp(4.0, 26.0, off[p / Route.STRIDE][i]); val e = min(a, PIPE_R * 0.88)
                     y = l.y[i] + slope * along.coerceIn(-2.0, 2.0) - 1.2 + near * (PIPE_R - sqrt(PIPE_R * PIPE_R - e * e))
                     lat = min(lat, a / half + ramp(1.0, 9.0, off[p / Route.STRIDE][i]) * 2)
+                    // and nothing of the land stands into its bore or through its lip (a hill beside it did, at the way out, 6.4.2)
+                    if (abs(along) < 2.5) under = min(under, underPipe(l, i, x, z, PIPE_R + .45 + 2.2 * (1 - ramp(4.0, 9.0, off[p / Route.STRIDE][i]))))
                 }
                 val rest = if (pipe) 11.0 else half + 1.0 + 2.5 * bowl
                 // the verge: a soft shoulder first, then the bank. A deep cutting gets a wider one, so it stays a hillside and no slab
@@ -336,6 +338,15 @@ object TerrainBuilder {
             t.look[k * 4 + 3] = (((mean - t.h[k]) * 0.16 + 0.35).coerceIn(0.0, 1.0) * 255).toInt().toByte()
         }
     }
+    /** The height of the lower side of a pipe of radius [r] round the way at sample [i], over (or under) the place (x, z), however the pipe leans; far over it beside the pipe. */
+    private fun underPipe(l: Line, i: Int, x: Double, z: Double, r: Double): Double {
+        val cx = l.x[i] + l.ux[i] * PIPE_R; val cy = l.y[i] + l.uy[i] * PIPE_R; val cz = l.z[i] + l.uz[i] * PIPE_R
+        val qx = x - cx; val qz = z - cz; val k = qx * l.tx[i] + qz * l.tz[i]     // (what lies along the pipe does not count)
+        val px = qx - l.tx[i] * k; val py = -l.ty[i] * k; val pz = qz - l.tz[i] * k; val ex = -l.tx[i] * l.ty[i]; val ey = 1 - l.ty[i] * l.ty[i]; val ez = -l.tz[i] * l.ty[i]
+        val a = ex * ex + ey * ey + ez * ez; val b = px * ex + py * ey + pz * ez; val d = b * b - a * (px * px + py * py + pz * pz - r * r)
+        return if (d <= 0) 1e9 else cy + (-b - sqrt(d)) / a
+    }
+
     /** From the verge up the bank: soft at the foot, then steady, soft at the top. */
     private fun rampUp(t: Double): Double { val c = t.coerceIn(0.0, 1.0); return c * c * (3 - 2 * c) }
 }

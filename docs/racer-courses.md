@@ -48,3 +48,9 @@ lays it on the finished ground: a **pool** fills the ground from its lowest plac
 pit. So none of it comes from nowhere or ends nowhere. `LavaField` knows for every node how high the lava stands and how warm the rock is; the warmth goes to the GPU in the look byte that is dampness elsewhere
 (`uFire`): rock by the lava is lit by it, and red-hot at its very edge. The surface is `CourseShaders.LAVA_FS` (plates that part, bubbles that swell and burst); smoke, sparks and falling ash are `GameRenderer.lavaAir`.
 An orb that touches it for 0.45 s is burnt and put back on the way (`OrbState.burnt`).
+
+## Room to fly (6.4.2)
+
+`Line.reckonFlights` flies an orb off every place of a line at seven paces (24 to 88 m/s) and keeps the greatest height over the way (`Line.fly`). From it a cave over a leap gets its roof and upright walls (`roomToFly`, `Line.tall`), the stalactites keep off (`Placement`), and no tree stands whose crown (7.2 m for a size of 1) would reach into a flight, up to 3 m beside the way. `FlightTest` holds it.
+
+A glass pipe ends in a collar with a round lip (`SolidBuilder.mouth`, `Stuff.RIM`, drawn only: it lies outside the bore). The ground keeps under the pipe (`TerrainBuilder.underPipe`) and under the collar. The water is drawn before the glass; the glass's shader knows by the two mouths (`uMouth`) whether a look goes in through one, where it is dry.

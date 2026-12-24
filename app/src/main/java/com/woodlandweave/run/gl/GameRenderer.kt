@@ -2144,7 +2144,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             hemi *= 1f + (.70f + .60f * snowHere) * w
         }
         airLight = sky; zenith = FloatArray(3) { fog[it] + (sky[it] * .80f - fog[it]) * .75f }
-        air[1] = (.10f + .75f * open) * (1f - .8f * red); air[2] = 2.4f; air[3] = if (!wide) 0f else (1f - .75f * red)
+        air[1] = (.10f + .75f * open) * (1f - .8f * red); air[2] = 2.4f; air[3] = if (!wide || !Visuals.FAR_HILLS) 0f else (1f - .75f * red)
         // his head under water: it is the water he looks through, blue-green and near
         val wet = if (!wide) 0.0 else ramp(-.05, .30, wilds.over(engine.camera))
         if (wet > 0) {
@@ -2172,7 +2172,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         cf.cave = d; cf.deep = FloatArray(3) { rock[it] * .10f + glow[it] * .016f + .002f }
         // the beams there are those the shadow map lets in; without one there are none
         if (shadowActive) { pp.cave = d; pp.shaftScale *= 1f + CAVE_DUST * d } else pp.shaftScale *= 1f - d
-        air[1] = 1f; air[2] = (7.0 - 5.6 * haze).toFloat(); air[3] = 1f
+        air[1] = 1f; air[2] = (7.0 - 5.6 * haze).toFloat(); air[3] = if (Visuals.FAR_HILLS) 1f else 0f
         Air.ridges(fog, sky, .9f, ridge)
         // the beams and the thresholds were made for a dark wood: in the open they would only wash the picture out
         pp.shaftScale *= .40f; pp.bloomScale *= .92f; pp.exposureScale *= 1.02f
@@ -2182,6 +2182,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** Brings the panorama of where the eye is to the GPU (a new one about every 12 m). */
     private fun panorama(cam: CameraPose, dt: Double) {
+        if (!Visuals.FAR_HILLS) { air[0] = .5f; return }
         if (onCourse) { val t = RaceTrack.world.terrain; horizon.follow(t, cam.ex, cam.ey, cam.ez, dt, fogFar * .85, min(1.0, RaceTrack.world.spec.look.trees * 1.6), { x, z -> t.height(x, z) }, !engine.playing) }
         else horizon.follow(Wilds, cam.ex, cam.ey, cam.ez, dt, 0.0, 1.0, { x, z -> Wilds.land(x, z) }, !engine.playing)
         air[0] = .25f + .5f * horizon.mix

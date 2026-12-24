@@ -388,7 +388,14 @@ precision highp float;
 in vec3 vW; in vec3 vD; in vec3 vN;
 $COMMON
 uniform vec3 uEdge; uniform float uInside;
+uniform vec4 uMouth[2]; uniform vec3 uMouthN[2];   // the pipe's two mouths: the middle and the radius, the way out
 out vec4 o;
+// Seen in through a mouth: then there is no water between (the inside is dry); from anywhere else outside there may be.
+bool throughMouth(vec3 w) {
+  vec3 d = w - uCam;
+  for (int i = 0; i < 2; i++) { float a = dot(uCam - uMouth[i].xyz, uMouthN[i]), b = dot(d, uMouthN[i]); if (a > 0.0 && a + b < 0.0) { vec3 p = uCam + d * (a / -b) - uMouth[i].xyz; if (dot(p, p) < uMouth[i].w * uMouth[i].w) return true; } }
+  return false;
+}
 void main() {
   vec3 v = normalize(uCam - vW); vec3 n = normalize(vN); float f = 1.0 - abs(dot(n, v));
   float fr = pow(f, 3.0);
@@ -396,7 +403,30 @@ void main() {
   float ring = 1.0 - smoothstep(0.14, 0.14 + fw * 1.5, 6.0 - s); float halo = exp(-(6.0 - s) * 2.2);
   float run = smoothstep(0.90, 1.0, sin(vD.y * 0.10 - uTime * 5.0));
   vec3 col = mix(vec3(0.10, 0.34, 0.42), vec3(0.55, 0.85, 0.95), fr) * (0.25 + uHemi * 0.7) + uEdge * (ring * (1.1 + 1.6 * run) + halo * 0.22);
-  o = show(uInside > 0.5 ? dry(col, vW) : air(col, vW), clamp(0.10 + 0.55 * fr + ring * 0.75 + halo * 0.12, 0.0, 0.95));
+  bool clear = uInside > 0.5 || throughMouth(vW); float under = clear ? 0.0 : 1.0 - exp(-wetWay(vW) * 0.05);
+  o = show(clear ? dry(col, vW) : air(col, vW), clamp(0.10 + 0.55 * fr + ring * 0.75 + halo * 0.12, 0.0, 0.95) * (1.0 - 0.55 * under));
+}
+"""
+    /** A pipe's mouth: thick, dark glass, rolled over into a round lip with the edge's own violet light in it. vD: how far round the lip (0..1), metres round the pipe. */
+    val RIM_FS = """#version 300 es
+precision highp float;
+in vec3 vW; in vec3 vD; in vec3 vN;
+$COMMON
+uniform vec3 uEdge;
+out vec4 o;
+void main() {
+  vec3 v = normalize(uCam - vW); vec3 n = normalize(vN); if (dot(n, v) < 0.0) n = -n;
+  float f = 1.0 - max(dot(n, v), 0.0); float fr = pow(f, 3.0);
+  vec3 body = mix(vec3(0.030, 0.050, 0.105), vec3(0.30, 0.52, 0.74), fr * 0.75 + 0.10 * max(n.y, 0.0));
+  vec3 amb = mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * 1.1 + 0.05;
+  vec3 col = body * (amb + uMoon * max(dot(n, uMoonDir), 0.0) * 0.40);
+  vec3 h = normalize(v + uMoonDir); col += uMoon * pow(max(dot(n, h), 0.0), 60.0) * 0.30;                       // it is polished
+  vec3 tl = uLampPos - vW; float d = length(tl); tl /= max(d, 0.01); col += uLampCol * uLampI * falloff(d, 34.0) * (body * facing(n, tl, 0.15) * 0.012 + pow(max(dot(reflect(-v, n), tl), 0.0), 36.0) * 0.0022);
+  float w = fwidth(vD.x) + 0.004;
+  float line = 1.0 - smoothstep(0.030, 0.030 + w, abs(vD.x - 0.345)); float line2 = 1.0 - smoothstep(0.012, 0.012 + w, abs(vD.x - 0.66)); float glow = exp(-abs(vD.x - 0.345) * 13.0);
+  float run = 0.5 + 0.5 * sin(vD.y * 0.444 - uTime * 2.2);
+  col += uEdge * (line * (1.5 + 0.7 * run) + line2 * 0.8 + glow * 0.34);
+  o = show(air(col, vW), 1.0);
 }
 """
     /** The marks on the way (MarkKind): u across (-1..1), v metres along, the kind. */

@@ -30,6 +30,9 @@ class Placement(val plants: List<Plant>, val solids: List<Solid>, val crystals: 
 
 object Placer {
     private const val LATTICE = 6.0
+    /** How far a crown of size 1 spreads from its stem (m), and how far beside the way an orb may still fly. */
+    private const val CROWN = 7.2
+    private const val FLY_ASIDE = 3.0
 
     /** [touch] what is solid so far (the caves, the decks): nothing is put into it. */
     fun place(spec: CourseSpec, route: Route, ground: Ground, touch: Collision, base: List<Solid>): Placement {
@@ -47,11 +50,13 @@ object Placer {
             val grove = 0.25 + 0.75 * ramp(-0.35, 0.35, Noise.fbm(x / 85, z / 85, seed + 11, 2))
             val h = t.height(x, z)
             if (h > look.snow + 12 * Noise.value(x / 30, z / 30, seed + 13)) continue
-            var lat = 9.0; var gap = 1e9; var blocked = false
+            var lat = 9.0; var gap = 1e9; var blocked = false; val scale = 0.72 + 0.62 * Noise.dice(i, j, seed + 17)
             route.near(x, z, 60.0) { l, k ->
                 val dl = hypot(l.tx[k], l.tz[k]).coerceAtLeast(0.2); val ox = x - l.x[k]; val oz = z - l.z[k]
                 val along = (ox * l.tx[k] + oz * l.tz[k]) / dl; val side = (-ox * l.tz[k] + oz * l.tx[k]) / dl
                 if (!l.closed && (k == 0 || k == l.n - 1) && hypot(ox, oz) < l.half[k] + 14) blocked = true   // (nor in front of the first metre or behind the last)
+                // (nor where the orb flies: neither its stem nor the spread of its crown, 6.4.2)
+                if (l.fly[k] > 2.5 && abs(along) < CROWN * scale && abs(side) < l.half[k] + FLY_ASIDE + CROWN * scale && h + 3.4 * scale < l.y[k] + l.fly[k] + 3.6) blocked = true
                 if (abs(along) < 3) {
                     val q = abs(side) / l.half[k]
                     if (q < lat) lat = q
@@ -72,7 +77,6 @@ object Placer {
             if (spec.lakes.any { hypot(x - it.x, z - it.z) < it.radius + 26 && h < it.level + 0.8 }) continue
             t.normal(x, z, n)
             if (n.y < 0.80) continue
-            val scale = 0.72 + 0.62 * Noise.dice(i, j, seed + 17)
             val r = 1.0 * scale
             val low = min(h, min(min(t.height(x + r, z), t.height(x - r, z)), min(t.height(x, z + r), t.height(x, z - r))))
             plants += Plant(x, z, scale, low)
@@ -131,7 +135,8 @@ object Placer {
                     val f = touch.sweep(p.x, p.y, p.z, p.x, p.y + up, p.z, 0.15, hit, w)
                     val ceil = p.y + up * f
                     val room = ceil - l.y[i]
-                    if (f < 0.98 && room > 9.0) spike(drips, p.x, ceil + 1.2, p.z, 0.0, 0.0, .5 + .7 * Noise.dice(k, li, seed + 61), -(min(1.2 + 3.4 * Noise.dice(k, li, seed + 67), room - 7.5) + 1.2), 6, l.s[i])
+                    val keep = max(7.5, (-3..3).maxOf { e -> l.fly[l.wrap(i + e)] } + 3.6)   // (so much is free under it, for whoever flies there too)
+                    if (f < 0.98 && room > keep + 1.5) spike(drips, p.x, ceil + 1.2, p.z, 0.0, 0.0, .5 + .7 * Noise.dice(k, li, seed + 61), -(min(1.2 + 3.4 * Noise.dice(k, li, seed + 67), room - keep) + 1.2), 6, l.s[i])
                 }
                 s += 7.0
             }

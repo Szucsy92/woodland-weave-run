@@ -124,7 +124,7 @@ class CourseRenderer(private val context: Context) {
     }
 
     private var ground: Prog? = null; private var solid: Prog? = null; private val viewers = HashMap<Int, Prog>()
-    private lateinit var treeWholeP: Prog; private lateinit var skyP: Prog; internal lateinit var waterP: Prog; internal lateinit var fallP: Prog; internal lateinit var lavaP: Prog; private lateinit var glassP: Prog; private lateinit var markP: Prog; internal lateinit var crystalP: Prog; private lateinit var treeP: Prog
+    private lateinit var treeWholeP: Prog; private lateinit var skyP: Prog; internal lateinit var waterP: Prog; internal lateinit var fallP: Prog; internal lateinit var lavaP: Prog; private lateinit var glassP: Prog; private lateinit var rimP: Prog; private lateinit var markP: Prog; internal lateinit var crystalP: Prog; private lateinit var treeP: Prog
     private lateinit var lattices: List<Lattice>
     private var emptyVao = 0
     private val soils = HashMap<String, Int>(); private var rockTex = 0
@@ -148,7 +148,7 @@ class CourseRenderer(private val context: Context) {
         parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); lava = emptyList(); water = null; groves = emptyList(); treeVao.fill(0); maskTex = 0; kit = null; coming = null
         skyP = Prog(GlUtil.program(CourseShaders.SKY_VS, CourseShaders.SKY_FS))
         waterP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.WATER_FS)); fallP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.FALL_FS))
-        glassP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.GLASS_FS)); markP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.MARK_FS))
+        rimP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.RIM_FS)); glassP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.GLASS_FS)); markP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.MARK_FS))
         lavaP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.LAVA_FS))
         crystalP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.CRYSTAL_FS)); treeP = Prog(GlUtil.program(CourseShaders.FAR_TREE_VS, CourseShaders.farTreeFs(false))); treeWholeP = Prog(GlUtil.program(CourseShaders.FAR_TREE_VS, CourseShaders.farTreeFs(true)))
         glowP = Prog(GlUtil.program(CourseShaders.GLOW_VS, CourseShaders.GLOW_FS)); rushP = Prog(GlUtil.program(CourseShaders.RUSH_VS, CourseShaders.RUSH_FS))
@@ -427,6 +427,7 @@ class CourseRenderer(private val context: Context) {
             } else { farTrees(f, w); use(p, f, w); tex(0, soils[k.soil] ?: 0); tex(1, rockTex); if (f.shadowTex != 0) tex(5, f.shadowTex); kind(0f); grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0); for (l in lattices) l.draw() }
         }
         if (lava.isNotEmpty()) { use(lavaP, f, w); lavaP.i("uRock", 1); lavaP.f("uShine", .35f); tex(1, rockTex); roofs(lavaP, w); for (q in lava) if (near(f, q)) q.draw() }
+        if (parts.any { it.stuff == Stuff.RIM && near(f, it) }) { use(rimP, f, w); rimP.v3("uEdge", Palette.raceEdge); for (q in parts) if (q.stuff == Stuff.RIM && near(f, q)) q.draw() }
         crystals?.let { if (near(f, it)) { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", crystal); it.draw() } }
         posts?.let { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", POST); it.draw() }
         // the sky, where nothing stands
@@ -480,15 +481,26 @@ class CourseRenderer(private val context: Context) {
         GL.glBindVertexArray(0)
     }
 
+    private val mouth = FloatArray(8); private val mouthN = FloatArray(6); private var mouthsOf: CourseWorld? = null
+    /** Where the pipe of the course opens (a course has one at the most), for the glass's shader. */
+    private fun mouths(w: CourseWorld) {
+        if (mouthsOf === w) return; mouthsOf = w; mouth.fill(0f)
+        for (l in w.route.lines) for (r in l.runs(com.woodlandweave.run.world.Way.PIPE)) for (e in 0..1) {
+            val i = l.wrap(if (e == 0) r.first else r.last); val s = if (e == 0) -1.0 else 1.0; val h = com.woodlandweave.run.world.PIPE_R
+            mouth[e * 4] = (l.x[i] + l.ux[i] * h).toFloat(); mouth[e * 4 + 1] = (l.y[i] + l.uy[i] * h).toFloat(); mouth[e * 4 + 2] = (l.z[i] + l.uz[i] * h).toFloat(); mouth[e * 4 + 3] = h.toFloat() + .2f
+            mouthN[e * 3] = (l.tx[i] * s).toFloat(); mouthN[e * 3 + 1] = (l.ty[i] * s).toFloat(); mouthN[e * 3 + 2] = (l.tz[i] * s).toFloat()
+        }
+    }
+
     /** What is seen through and stands behind the orbs: the marks, the water, the glass (after everything solid, before the orbs, so none of it ever covers them). */
     fun drawClear(f: CourseFrame, w: CourseWorld, inside: Boolean) {
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)
         marks?.let { m -> use(markP, f, w); roofs(markP, w); markP.v3("uEdge", Palette.raceEdge); markP.v3("uHigh", Palette.forkHigh); markP.v3("uLow", Palette.forkLow); markP.v3("uCover", Palette.forkCover); 
             GL.glEnable(GL.GL_POLYGON_OFFSET_FILL); GL.glPolygonOffset(-2f, -4f); m.draw(); GL.glDisable(GL.GL_POLYGON_OFFSET_FILL) }
-        fun glass() { var on = false; for (q in parts) if (q.stuff == Stuff.GLASS && near(f, q)) { if (!on) { use(glassP, f, w); glassP.v3("uEdge", Palette.raceEdge); glassP.f("uInside", if (inside) 1f else 0f); on = true }; q.draw() } }
+        fun glass() { var on = false; for (q in parts) if (q.stuff == Stuff.GLASS && near(f, q)) { if (!on) { use(glassP, f, w); glassP.v3("uEdge", Palette.raceEdge); glassP.f("uInside", if (inside) 1f else 0f); mouths(w); GL.glUniform4fv(glassP.loc("uMouth[0]"), 2, mouth, 0); GL.glUniform3fv(glassP.loc("uMouthN[0]"), 2, mouthN, 0); on = true }; q.draw() } }
         fun lake() { water?.let { if (near(f, it)) { use(waterP, f, w); waterP.i("uSoil", 0); tex(0, rockTex); waterP.i("uMask", 1); tex(1, maskTex); waterP.v3("uMaskBox", maskBox); grid(waterP, w.terrain); it.draw() } } }
-        // from inside the pipe the water is beyond the glass; from outside the pipe is in the water
-        if (inside) { lake(); glass() } else { glass(); lake() }
+        // The water first, always: the glass itself knows whether there is water before it (6.4.2; it lay over the glass seen in through a mouth, and cut the pipe level with the lake)
+        lake(); glass()
         GL.glBindVertexArray(0); GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
     }

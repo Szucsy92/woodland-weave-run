@@ -15,6 +15,8 @@ They are two lights on one path, east - north - west (`SkyLights.SUN`, `MOON`); 
 The beams (`shaftTerm`) had become milk: lit air everywhere, most of it right before the eye. Now the canopy's holes decide more strongly between lit and dark (`shadowMarch`: 0.44 to 2.05), the first 7 m before the eye count less, and what adds up goes over softly to a limit (`SHAFT_KNEE`) instead of to white. The number of samples is the same.
 
 ## Fog and panorama
+
+**Since 6.4.2 the silhouettes are off** (`Visuals.FAR_HILLS = false`): they read as mountains that are not there, rippled as a new panorama was made every 12 m, and their crest ran across what stood before it. What follows about them is how they work when they are on; the rest of the fog is as described.
 The fog closes where it always did (about 43 m in the wood, trees are drawn to 46 m), and that is what makes the picture cheap. But a thing far off no longer fades into one flat colour: it fades into
 **what lies behind it in that direction** (`behind()` in `Light.AIR`): the sky, the sun's glow, and the silhouettes of the land in three distances (46-130, -420, -1600 m), each paler than the one before, each
 paling downwards as fog lies in valleys. The same function paints the background, so where a tree dissolves nothing can be told.

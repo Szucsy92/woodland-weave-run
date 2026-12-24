@@ -11,6 +11,12 @@ package com.woodlandweave.run.gl
  * (Colours stay in Palette; the geometry of a mesh stays in Meshes.)
  */
 object Visuals {
+    /**
+     * The land beyond the fog painted into it as silhouettes (world/Horizon.kt), 5.2.0 to 6.4.1. Off since 6.4.2: they read as mountains that are not there, they changed with every 12 m one went, so the
+     * fog rippled, and their hard crest ran across whatever stood before it (a glass pipe looked cut through). The fog is one soft depth now, and it is cheaper.
+     */
+    const val FAR_HILLS = false
+
     /** The power-up glass sphere: still, translucent, nothing inside it. */
     object OrbSphere {
         const val ON = true

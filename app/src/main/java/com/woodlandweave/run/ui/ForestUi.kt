@@ -1123,12 +1123,11 @@ private fun RaceHudView(r: RaceHud) {
             r.time in 0.0..0.8 -> "GO!"
             else -> null
         }
-        if (centre != null) Text(centre, color = if (r.finished) Color(0xFFEAFF40) else TextC, fontSize = if (r.finished || r.grid) 30.sp else 64.sp, fontWeight = FontWeight.Light,
+        // (3, 2, 1, GO! in the tale's own letters: ui/TaleLetters.kt; what is raced on is not said here any more, 6.4.2)
+        if (centre != null && TaleLetters.knows(centre)) TaleText(centre, if (r.countdown > 0) 96.dp else 84.dp, Modifier.align(Alignment.Center))
+        else if (centre != null) Text(centre, color = if (r.finished) Color(0xFFEAFF40) else TextC, fontSize = 30.sp, fontWeight = FontWeight.Light,
             modifier = Modifier.align(Alignment.Center), style = big)
         if (r.wrongWay && centre == null) WrongWay(Modifier.align(Alignment.Center).padding(bottom = 96.dp), shadow)
-        // 1.8.0: the name of the course, under the countdown and the GO
-        if (!r.ride && (r.countdown > 0 || r.time in 0.0..2.5)) Text(RaceTrack.name.uppercase(), color = Muted, fontSize = 13.sp, letterSpacing = 3.sp,
-            modifier = Modifier.align(Alignment.Center).padding(top = 84.dp), style = small)
     }
 }
 
