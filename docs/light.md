@@ -53,3 +53,9 @@ Where it comes from:
 * The Racer's fog stands at 50 instead of 30: fewer far trees, and one sees farther than before because of the panorama.
 
 `AirTest` holds the panorama, the colours, and that no shader grows a second fog.
+
+## The shadows of the lamp and the orbs (6.1.1)
+`trunkShadow` (gl/Shaders.kt) works out, for each light with a place (the lamp in his orb, the power-ups, the Follow orb), whether one of the six nearest trunks, stones or pillars stands
+between it and the point. They are upright round bodies; no shadow map is drawn. How near the ray comes to a body's middle is measured against the smaller of three: 1.35 times its radius (the soft edge), how far
+the point is from that middle, and how far the light is. By that the shadow begins at the very foot, the side that looks at the light is lit up to the bark, and the far side is dark. The Racer's ground
+has no such shadow (tried: nothing of it was to be seen, the trees stand too far off).

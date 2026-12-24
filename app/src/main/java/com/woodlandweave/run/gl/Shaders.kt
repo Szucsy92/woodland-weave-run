@@ -166,8 +166,10 @@ vec3 linearToSrgb(vec3 c) {
   );
 }
 ${Light.POINT}
-// Analytic shadow of the nearby trunks (vertical cylinders) for a point light: the ray from the light to the shaded
-// point must clear every listed trunk. Soft edges; a point on the trunk itself is never blocked by its own trunk.
+// Analytic shadow of the nearby trunks and stones (upright round bodies) for a light with a place: the ray from the light to the shaded point must clear
+// every listed one. Soft edges. The shadow begins at the very foot (6.1.1): how near the ray comes to a body's middle is measured against how far from it
+// the point itself and the light are. So what looks at the light is lit up to the bark, the bark's own far side and the ground behind it are dark. (A ring half as
+// wide again as the trunk used to be left out, so that a trunk did not shade itself: the ground glowed all round every foot.)
 float trunkShadow(int slot, vec3 lp, vec3 p) {
   vec2 a = lp.xz; vec2 ab = p.xz - a;
   float len2 = max(dot(ab, ab), 1e-4);
@@ -177,9 +179,8 @@ float trunkShadow(int slot, vec3 lp, vec3 p) {
     if (t.z <= 0.0) break;
     vec2 ac = t.xy - a;
     float h = clamp(dot(ac, ab) / len2, 0.0, 1.0);
-    float dd = length(ac - ab * h);
-    float self = smoothstep(t.z * 1.05, t.z * 1.5, length(p.xz - t.xy));
-    s *= mix(1.0, smoothstep(t.z * 0.75, t.z * 1.35, dd), self);
+    float clear = max(min(t.z * 1.35, 0.98 * min(length(p.xz - t.xy), length(ac))), 1e-3);
+    s *= smoothstep(clear * 0.556, clear, length(ac - ab * h));
   }
   return s;
 }
