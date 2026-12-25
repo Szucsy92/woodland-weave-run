@@ -270,7 +270,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             // (the settings panel reaches up to where the HUD is: with it open the HUD is not shown, so the two never overlap)
             Soft(ui.takeIf { !inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING) }) { u -> val r = u.race; if (r != null) RaceHudView(r) else Hud(u) }
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW && ui.race == null) OrbCompass(engine)
-            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true && room == null) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
+            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true && room == null && ui.lesson == null) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
             // (a race with friends: no pause; the back button leaves it)
             Soft(ui.takeIf { !inGallery && running && (ui.race?.net == true || room != null) }) { u -> LeaveButton(onClick = engine::exitToMenu, race = u.race) }
             val panel = when { inGallery || film -> null; settingsOpen -> PanelKind.SETTINGS; pickOpen && room != null -> PanelKind.PICK; menu && multiOpen && net != null -> PanelKind.MULTI; menu && timesOpen -> PanelKind.TIMES; menu && room != null -> PanelKind.ROOM; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
@@ -286,6 +286,8 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             // in a room's game: who is there, whose turn it is, when it starts; a race seen again: its own few buttons
             if (net != null) Soft(room?.takeIf { !inGallery && !settingsOpen && running && ui.race?.ride == true && !pickOpen }) { RoomStrip(it, net, onPick = { pickOpen = true }) }
             Soft(ui.replay?.takeIf { film }) { ReplayOverlay(it, engine) }
+            // what a new player has to know, once (sim/Lesson.kt); on the pause menu and the settings it is not there
+            Soft(ui.lesson?.takeIf { !inGallery && !settingsOpen && running && ui.pause == PauseState.NONE }) { LessonOverlay(it, leave = ui.race?.net == true || room != null, onPause = engine::pause) }
             FxReadout(fxDrag)
             Soft(ui.gallery) { GalleryOverlay(engine, it) { engine.galleryOpen(null) } }
         }
@@ -626,7 +628,7 @@ private val EnergyBlue = Color(0xFF1E9BFF); private val EnergyLight = Color(0xFF
  * fired (two taps on the accelerator); while the boost lasts it runs back. The place, the line and the restraint are the tree hits' ([HitOutline]).
  */
 @Composable
-private fun EnergyRing(r: RaceHud, corner: Float, modifier: Modifier) {
+internal fun EnergyRing(r: RaceHud, corner: Float, modifier: Modifier) {
     // (the numbers come some eleven times a second: the line glides between them)
     val fill = animateFloatAsState(r.energy.coerceIn(0f, 1f), tween(if (r.turbo) 90 else 140, easing = LinearEasing), label = "energy")
     val lit = animateFloatAsState(if (r.ready) 1f else 0f, tween(if (r.ready) 380 else 160), label = "ready")
@@ -661,7 +663,7 @@ private val HitRed = Color(0xFFFF4A44)
  * on round the button (no joints), with a soft glow; no number, nothing else on the screen.
  */
 @Composable
-private fun HitOutline(hits: Int, modifier: Modifier) {
+internal fun HitOutline(hits: Int, modifier: Modifier) {
     val shown = hits.coerceIn(0, 4)
     val fill = remember { Animatable(shown / 4f) }   // starts at the present count: coming back from the pause menu plays nothing again
     LaunchedEffect(shown) {
@@ -1124,6 +1126,7 @@ private fun RaceHudView(r: RaceHud) {
             Text("km/h", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp), style = small)
         }
         val centre = when {
+            r.quiet -> null
             r.finished -> "FINISH  ${raceClock(r.finishTime)}"
             r.countdown > 0 -> "${r.countdown}"
             r.grid -> "READY"

@@ -80,3 +80,10 @@ Every orb has two colours, both in `Palette`, and both can be tuned in GameStudi
 - The Follow orb also has black ink flowing inside its red glass: `ORB_FS` has a `uInk` uniform (0 for the power-up orbs, set to 1 for the Follow orb in
   `GameRenderer.drawFlowOrbs`). The ink is a second set of the same ripples (the same field, turning and ray steps, offset in space and time and without the speckle);
   where it adds up the pixel turns opaque black, with a soft ramp so the edge is feathered. At `uInk = 0` the shader draws exactly as before.
+
+## The first time
+
+`sim/Lesson.kt` says what a new player is shown and when, `ui/LessonUi.kt` draws it, `GameEngine.teach` slows the game down meanwhile (`LESSON_SLOW` in a run, `LESSON_COUNT` while a race is counted down, `LESSON_WAIT` until the double tap) and sees
+whether he has done it: steered as hard as `LESSON_TURN` for `LESSON_TURNED` s, or fired the boost on the grid. A time against the clock gets no boost for nothing. If nothing comes at all it ends after `LESSON_LONGEST` s (a phone without the sensor).
+What he has seen is kept as bits in the settings (`taught`: 1 tilt, 2 touch, 4 the run's ring, 8 the race); they go with the app's data, so it all comes again only after a fresh install. Whoever updates from a version before 6.6.0 sees it once too.
+The darkness is `VEIL`.

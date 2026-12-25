@@ -99,6 +99,8 @@ data class UiState(
     val race: RaceHud? = null,
     /** A race shown again (null: none is). */
     val replay: ReplayUi? = null,
+    /** What a new player is shown right now (sim/Lesson.kt). */
+    val lesson: Lesson? = null,
 )
 
 /** The race on the tape: [full] it is watched, the picture is its own (else it runs behind the result); the scene's name, which of how many, and whether laps are shown (else the best scenes). */
@@ -132,6 +134,8 @@ data class RaceHud(
     val net: Boolean = false,
     /** The free ride (no course: no laps, no places): what one drives while the others are waited for. */
     val ride: Boolean = false,
+    /** Nothing is written in the middle (a lesson lies over it). */
+    val quiet: Boolean = false,
     /** On the grid, the countdown not yet begun (the course's flight was skipped, the others still watch it). */
     val grid: Boolean = false,
     /** A time trial, and how it ended. */
@@ -167,7 +171,7 @@ class GameEngine(
     /** The pedals (Weave Racer): a finger on the right half of the screen holds the accelerator down, one on the left half the brake (see ForestUi). */
     @Volatile var throttle = false
     /** Two quick taps on the accelerator: the boost, when its energy is full (RaceState.fire). */
-    fun boost() { commands.add { if (sim.mode.pod && sim.phase == Phase.RUNNING && sim.pause == PauseState.NONE && !Gallery.active) sim.race.fire() } }
+    fun boost() { commands.add { if (lesson?.start == true) { if (lessonT >= LESSON_LEAST && sim.pause == PauseState.NONE) shoot = true } else if (sim.mode.pod && sim.phase == Phase.RUNNING && sim.pause == PauseState.NONE && !Gallery.active) sim.race.fire() } }
     @Volatile var brake = false
     private val touchSteer = TouchSteer()
     @Volatile var tilt = 0.0
@@ -414,6 +418,55 @@ class GameEngine(
         val dx = filmAim.x - filmEye.x; val dz = filmAim.z - filmEye.z; val k = cos(menuLook); val q = sin(menuLook)
         c.ex = filmEye.x; c.ey = filmEye.y; c.ez = filmEye.z; c.tx = filmEye.x + dx * k + dz * q; c.ty = filmAim.y; c.tz = filmEye.z - dx * q + dz * k; c.upX = 0.0; c.upY = 1.0; c.upZ = 0.0; c.fov = 68.0; c.rotX = 0.0; c.rotY = 0.0; c.rotZ = 0.0
         lampX = c.ex; lampY = c.ey + .35; lampZ = c.ez; lampK += (1.0 - lampK) * min(1.0, raw * 10); lampIntensity = LAMP_INTENSITY * lampK; orbHintOn = false
+    }
+
+    // ---- the first time (sim/Lesson.kt) ----
+    @Volatile private var lesson: Lesson? = null; private var lessonT = 0.0; private var taughtNow = 0; private var turnedFor = 0.0; private var doneAt = 0.0; private var shoot = false
+    /** How fast the game goes (1: as ever; the lessons slow it down). */
+    private var slow = 1.0
+    private fun endLesson(known: Boolean) {
+        val l = lesson ?: return; lesson = null
+        if (known) { taughtNow = taughtNow or l.bits; val b = l.bits; scope.launch { repo.addTaught(b) } }   // (one that was cut short comes again)
+        publish(force = true)
+    }
+    /** Before the step of a frame ([real] s): is there anything to be shown, has he done it, and how slowly does the game go meanwhile? A race with friends cannot wait, there it lies over the look at the course. */
+    private fun teach(real: Double) {
+        val s = sim; val r = s.race; val on = s.phase == Phase.RUNNING && s.pause == PauseState.NONE && !(s.mode.pod && r.finished); var want = 1.0
+        val l = lesson
+        if (l == null) { if (on) offer(real) }
+        else if (s.phase != Phase.RUNNING || l.race && r.finished) endLesson(false)
+        else {
+            if (l.start && !shoot) r.energy = 1.0   // (so he sees what it is like when it is full)
+            if (on) {
+                lessonT += min(real, .1)
+                if (!l.held) { if (lessonT > LESSON_LIVE || s.mode == GameMode.RACE && !flying) endLesson(lessonT >= 2.5) }
+                else if (l.start) {
+                    if (lessonT > LESSON_LONGEST) shoot = true
+                    if (!shoot) want = if (r.countdown > .05) LESSON_COUNT else LESSON_WAIT
+                    else if (r.countdown > 0) r.countdown = max(1e-4, r.countdown - real * 7)   // (what is left of the countdown runs off, and the eye comes down behind the orb)
+                    else { if (trialOn) r.energy = RACE_ENERGY_START else r.fire(); slow = 1.0; endLesson(true) }   // (a time against the clock gets no boost for nothing)
+                } else {
+                    want = LESSON_SLOW
+                    if (l.steer == Steer.NONE) { if (lessonT > LESSON_WORDS) endLesson(true) }
+                    else if (l.done) { want = 1.0; if (lessonT > doneAt + .7) endLesson(true) }
+                    else {
+                        if (lessonT > LESSON_LEAST && abs(steeringNow) > LESSON_TURN) turnedFor += real
+                        if (turnedFor > LESSON_TURNED || lessonT > LESSON_LONGEST) { doneAt = lessonT; lesson = l.copy(done = true); buzz(20); publish(force = true) }
+                    }
+                }
+            }
+        }
+        slow += (want - slow) * min(1.0, real * 7); if (want == 1.0 && slow > .995) slow = 1.0
+    }
+    private fun offer(real: Double) {
+        val s = sim; val r = s.race; if (s.warp >= 0 || s.dive >= 0 || s.holeIn >= 0) return
+        val live = netRace || net?.playing == true; val n = lessonFor(s.mode.pod, touchMode, settings.taught or taughtNow, !live) ?: return
+        if (s.mode == GameMode.RACE) {
+            if (live) { if (!flying) return }
+            else if (n.start) { if (r.countdown <= 0 || r.countdown - real > RACE_COUNTDOWN) return; r.countdown = min(r.countdown, RACE_COUNTDOWN) }   // (alone: once the course has been shown)
+            else if (r.countdown > 0) return
+        }
+        lesson = n; lessonT = 0.0; turnedFor = 0.0; shoot = false; publish(force = true)
     }
 
     // ---- no hard cuts (gl/Dissolve.kt) ----
@@ -720,24 +773,26 @@ class GameEngine(
 
     // ---- the frame ------------------------------------------------------------------------
 
-    fun frame(raw: Double) {
+    fun frame(real: Double) {
         theatre.back(sim)   // (the tape's orbs out of the picture: whatever is worked out is worked out with the live ones)
         var command = commands.poll()
         while (command != null) { command(); command = commands.poll() }
-        if (Gallery.active) { galleryFrame(raw); return }
+        if (Gallery.active) { galleryFrame(real); return }
         val s = sim
         courseComes()
-        flyTour(); runFilm(raw)
+        flyTour(); runFilm(real)
         rebuildWorldIfNeeded()
         // In the menu and while paused a drag (or tilt) looks around; while running it steers.
         val lookMode = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
         steeringNow = when {
             lookMode && abs(touch) > 0.06 -> touch.coerceIn(-1.0, 1.0)
             // Touch steering is a spring after the finger's side and drag, not the finger itself (see TouchSteer): no jerk, no corner.
-            touchMode -> if (lookMode) { touchSteer.reset(); 0.0 } else touchSteer.step(touchTarget(touchHold, nowMs().toLong()), raw, if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
+            touchMode -> if (lookMode) { touchSteer.reset(); 0.0 } else touchSteer.step(touchTarget(touchHold, nowMs().toLong()), real, if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
             else -> getSteering(false, touch, tilt)
         }
         s.throttle = throttle; s.brake = brake
+        teach(real); val raw = if (s.pause == PauseState.NONE) real * slow else real
+        if (lesson?.start == true && !shoot) s.race.countdown = max(s.race.countdown, raw + .001)   // (it is not over before he starts)
         netBeforeStep()
         val thrown = s.portalN; val wasX = s.x; val wasZ = s.z
         s.behind = !s.mode.pod && !Gallery.active && settings.runView.back > 0 && runner.out > .98   // (the gates and the holes take his orb first, then the eye)
@@ -1649,9 +1704,10 @@ class GameEngine(
             ready = true,
             gallery = if (Gallery.active) gWanted ?: Gallery.item?.id else null,
             replay = replay?.let { q -> ReplayUi(watched, q.scene.label, q.k + 1, q.scenes.size, !q.slow, max(0.0, q.t), q.pace < .8, replayTitle) },
+            lesson = lesson,
             race = if (!s.mode.pod) null else s.race.let { r ->
                 RaceHud(
-                    tour = flying, countdown = if (r.countdown <= 0 || r.countdown > RACE_COUNTDOWN || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(), grid = !flying && r.countdown > RACE_COUNTDOWN && s.phase == Phase.RUNNING,
+                    quiet = lesson?.let { !it.start || shoot || r.countdown <= .05 } ?: false, tour = flying, countdown = if (r.countdown <= 0 || r.countdown > RACE_COUNTDOWN || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(), grid = !flying && r.countdown > RACE_COUNTDOWN && s.phase == Phase.RUNNING,
                     time = if (r.finished) r.finishTime else r.time,
                     lap = min(RaceTrack.laps, r.lap + 1), laps = RaceTrack.laps, done = (if (r.finished) 100.0 else 100 * r.progress() / RaceTrack.total).toInt().coerceIn(0, 100), lastLap = r.lastLap, bestLap = r.bestLap,
                     kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0, energy = r.energy.toFloat(), ready = r.energy >= 1.0 && r.turbo <= 0 && r.ignite <= 0 && !r.finished, wrongWay = r.wrongWay,

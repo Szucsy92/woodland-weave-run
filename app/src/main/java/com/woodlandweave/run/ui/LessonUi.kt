@@ -1,0 +1,166 @@
+/*
+ * Woodland Weave Run - ui/LessonUi.kt
+ * What a new player is shown, once (sim/Lesson.kt): no window, only the game a good deal darker and slower, and on it a few words and small moving pictures, each where the thing itself is on the screen:
+ * the ring round the pause button, the brake on the left half, the gas and the boost on the right half. It takes no touch away from the game: what it shows can be done at once, and that ends it.
+ */
+package com.woodlandweave.run.ui
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.woodlandweave.run.RaceHud
+import com.woodlandweave.run.sim.Lesson
+import com.woodlandweave.run.sim.Steer
+import kotlin.math.PI
+import kotlin.math.sin
+
+/** How dark the game gets behind it: a quarter of its light is left (.53 of its values, as a screen shows them). */
+private const val VEIL = .47f
+private val Line = Color(0xFFF4F2FA); private val BoostC = Color(0xFFA6ECFF); private val DoneC = Color(0xFF8CF5AE); private val Words = TextStyle(shadow = Shadow(Color(0xCC030306), Offset(0f, 1f), 10f))
+
+/** [leave]: there is a leave button in the corner, no pause button (with friends). */
+@Composable
+internal fun LessonOverlay(l: Lesson, leave: Boolean, onPause: () -> Unit) {
+    // one clock for all of it (s): what the finger does, and what the ring does for it
+    val clock = rememberInfiniteTransition(label = "lesson").animateFloat(0f, CYCLE, infiniteRepeatable(tween((CYCLE * 1000).toInt(), easing = LinearEasing), RepeatMode.Restart), label = "clock")
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = VEIL))) {
+        if (l.ring && l.race) RaceHalves({ clock.value })
+        if (l.ring) Corner(l, leave, onPause) { clock.value }
+        if (l.steer != Steer.NONE) Column(
+            Modifier.align(if (l.ring && l.race) Alignment.BottomCenter else Alignment.Center).safeDrawingPadding().padding(bottom = if (l.ring && l.race) 38.dp else 0.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val small = l.ring && l.race
+            Canvas(Modifier.size(if (small) 104.dp else 190.dp, if (small) 62.dp else 112.dp)) { val turn = sin(clock.value / CYCLE * 4 * PI).toFloat(); if (l.steer == Steer.TILT) tilting(turn) else dragging(turn) }
+            Text((if (l.steer == Steer.TILT) "Tilt to steer" else "Hold and drag to steer") + (if (l.done) "  ✓" else ""), color = if (l.done) DoneC else Line, fontSize = if (small) 15.sp else 22.sp, fontWeight = FontWeight.Medium, style = Words)
+        }
+        if (l.start) Text("Double tap right to start!", color = BoostC, fontSize = 15.sp, fontWeight = FontWeight.Medium, style = Words, modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 10.dp))
+    }
+}
+
+/** The pause button and what goes round it, at its own place, with the words beside it. */
+@Composable
+private fun BoxScope.Corner(l: Lesson, leave: Boolean, onPause: () -> Unit, clock: () -> Float) {
+    Row(Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(start = 12.dp, top = if (leave) 52.dp else 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            if (!leave) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).border(1.dp, Line.copy(alpha = .5f), RoundedCornerShape(10.dp)).clickable(onClick = onPause))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { repeat(2) { Box(Modifier.size(width = 4.dp, height = 15.dp).clip(RoundedCornerShape(1.dp)).background(Line)) } }
+            }
+            if (l.race) EnergyRing(FullRing, 10f, Modifier.fillMaxSize())
+            else { val hits by remember { derivedStateOf { (clock() / CYCLE * 5.6f).toInt().coerceAtMost(4) } }; HitOutline(hits, Modifier.fillMaxSize()) }
+        }
+        Column(Modifier.widthIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (!leave) Text("Pause", color = Line, fontSize = 15.sp, fontWeight = FontWeight.Medium, style = Words)
+            if (l.race) Text("Full blue ring: your boost is ready.\nIt charges as you drive", color = BoostC, fontSize = 13.sp, style = Words)
+            else Text("Red ring: your hits. When it is full, the next hit ends the run", color = Color(0xFFFF9A94), fontSize = 13.sp, style = Words)
+        }
+    }
+}
+
+/** The screen's two halves in a race: the brake, and the gas with the boost. */
+@Composable
+private fun BoxScope.RaceHalves(clock: () -> Float) {
+    Row(Modifier.align(Alignment.Center).fillMaxWidth().safeDrawingPadding()) {
+        Half("Hold left", "Brake", Line, null) { val c = clock(); finger(press(c, .1f, 1.3f), 0f, Line) }
+        Half("Hold right", "Gas", Line, "Ring full? Double tap: boost") { val c = clock(); finger(gasAt(c), if (c >= FIRED) (1 - (c - FIRED) / .9f).coerceIn(0f, 1f) else 0f, if (c > TAPS) BoostC else Line) }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.Half(how: String, what: String, colour: Color, more: String?, picture: DrawScope.() -> Unit) {
+    Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.size(96.dp, 84.dp)) { picture() }
+        Text(what, color = colour, fontSize = 22.sp, fontWeight = FontWeight.Medium, style = Words)
+        Text(how, color = Muted, fontSize = 13.sp, style = Words)
+        Text(more ?: "", color = BoostC, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, style = Words, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+// ---- the clock: the brake is held; the gas is held; two quick taps, and the boost goes off ----
+internal const val CYCLE = 5f
+private const val TAPS = 3.0f; private const val FIRED = 3.5f
+private val FullRing = RaceHud(energy = 1f, ready = true)
+/** 0..1: how far the finger is down between [from] and [to]. */
+private fun press(c: Float, from: Float, to: Float): Float = (minOf(c - from, to - c) / .1f).coerceIn(0f, 1f)
+private fun gasAt(c: Float): Float = maxOf(press(c, 1.5f, 2.7f), press(c, 3.05f, 3.27f), press(c, 3.4f, 3.62f))
+
+/** A fingertip on the glass: [down] 0..1; rings go out from where it presses, and [burst] 1..0 a wide one as the boost goes off. */
+private fun DrawScope.finger(down: Float, burst: Float, colour: Color) {
+    val u = size.height / 84f; val tip = Offset(size.width / 2, 30 * u); val lift = (1 - down) * 9 * u; val w = 21 * u
+    if (down > 0f) { drawCircle(colour.copy(alpha = .22f * down), 25 * u * (.6f + .4f * down), tip); drawCircle(colour.copy(alpha = .85f * down), 25 * u * (.6f + .4f * down), tip, style = Stroke(1.8f * u)) }
+    if (burst > 0f) drawCircle(colour.copy(alpha = burst), (25 + 24 * (1 - burst)) * u, tip, style = Stroke(2.4f * u))
+    rotate(-14f, tip) {
+        val at = Offset(tip.x - w / 2, tip.y - w / 2 + lift); val box = Size(w, 47 * u)
+        drawRoundRect(Color(0xFF14121C).copy(alpha = .55f), at, box, CornerRadius(w / 2)); drawRoundRect(Line, at, box, CornerRadius(w / 2), style = Stroke(2.2f * u))
+        drawRoundRect(Line.copy(alpha = .55f), Offset(at.x + w * .25f, at.y + 3.5f * u), Size(w * .5f, 9 * u), CornerRadius(w * .25f), style = Stroke(1.5f * u))   // (the nail)
+    }
+}
+
+/** The phone on its side, leaning to and fro ([turn] -1..1); the orb in it goes where it leans. */
+private fun DrawScope.tilting(turn: Float) {
+    val u = size.height / 112f; val m = Offset(size.width / 2, size.height / 2)
+    for (side in intArrayOf(-1, 1)) arrow(m, 84 * u, side, u, .25f + .75f * (turn * side).coerceAtLeast(0f))
+    rotate(turn * 20f, m) { phone(m, u); drawCircle(Line, 7 * u, Offset(m.x + turn * 32 * u, m.y)) }
+}
+/** The finger held on the glass and drawn aside; the orb goes with it. */
+private fun DrawScope.dragging(turn: Float) {
+    val u = size.height / 112f; val m = Offset(size.width / 2, size.height / 2); phone(m, u)
+    val x = m.x + turn * 30 * u; drawLine(Line.copy(alpha = .35f), Offset(m.x - 38 * u, m.y + 8 * u), Offset(m.x + 38 * u, m.y + 8 * u), 2 * u, StrokeCap.Round)
+    drawCircle(Line, 6 * u, Offset(m.x + turn * 32 * u, m.y - 16 * u))
+    drawCircle(BoostC.copy(alpha = .30f), 13 * u, Offset(x, m.y + 8 * u)); drawCircle(BoostC, 13 * u, Offset(x, m.y + 8 * u), style = Stroke(2 * u))
+    for (side in intArrayOf(-1, 1)) { val a = .25f + .75f * (turn * side).coerceAtLeast(0f); val ax = m.x + side * 74 * u; for (k in intArrayOf(-1, 1)) drawLine(Line.copy(alpha = a), Offset(ax + side * 7 * u, m.y), Offset(ax, m.y + k * 8 * u), 2.4f * u, StrokeCap.Round) }
+}
+private fun DrawScope.phone(m: Offset, u: Float) {
+    val s = Size(112 * u, 62 * u); val at = Offset(m.x - s.width / 2, m.y - s.height / 2)
+    drawRoundRect(Color(0xFF14121C).copy(alpha = .45f), at, s, CornerRadius(10 * u)); drawRoundRect(Line, at, s, CornerRadius(10 * u), style = Stroke(2.4f * u))
+}
+/** A bent arrow at the phone's side, the way it leans. */
+private fun DrawScope.arrow(m: Offset, r: Float, side: Int, u: Float, a: Float) {
+    val c = Line.copy(alpha = a); val from = if (side > 0) -24f else 204f; val sweep = 48f * side
+    drawArc(c, from, sweep, false, Offset(m.x - r, m.y - r), Size(2 * r, 2 * r), style = Stroke(2.4f * u, cap = StrokeCap.Round))
+    val end = (from + sweep) * PI / 180; val e = Offset(m.x + r * kotlin.math.cos(end).toFloat(), m.y + r * sin(end).toFloat())
+    rotate(from + sweep + (if (side > 0) 90f else -90f), e) { for (k in intArrayOf(-1, 1)) drawLine(c, e, Offset(e.x - 8 * u, e.y + k * 6 * u), 2.4f * u, StrokeCap.Round) }
+}

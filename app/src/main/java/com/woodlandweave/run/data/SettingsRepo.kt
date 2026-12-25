@@ -88,6 +88,8 @@ data class Settings(
     val bestSecrets: Int = 0,
     /** Follow mode: every catch of the orb (with the Boost orb), over all runs. */
     val totalCatches: Int = 0,
+    /** What the player has been shown of the controls (bits, sim/Lesson.kt): everything once. */
+    val taught: Int = 0,
     /** Race: the fastest race and the fastest lap of every course (ms, by the course's id; none: not there), and the last race's time. */
     val raceBest: Map<String, Int> = emptyMap(),
     val raceBestLap: Map<String, Int> = emptyMap(),
@@ -124,6 +126,7 @@ class SettingsRepo(private val context: Context) {
         val last = intPreferencesKey("last")
         val bestSecrets = intPreferencesKey("best_secrets")
         val totalCatches = intPreferencesKey("total_catches")
+        val taught = intPreferencesKey("taught")
         fun raceBest(course: String) = intPreferencesKey("race3_best_$course")   // (every course its own records; those from before 3.0 were of other courses)
         fun raceLap(course: String) = intPreferencesKey("race3_lap_$course")
         val raceLast = intPreferencesKey("race_last_ms")
@@ -172,6 +175,7 @@ class SettingsRepo(private val context: Context) {
             last = p[K.last] ?: 0,
             bestSecrets = p[K.bestSecrets] ?: 0,
             totalCatches = p[K.totalCatches] ?: 0,
+            taught = p[K.taught] ?: 0,
             raceBest = CourseCatalog.specs.mapNotNull { c -> p[K.raceBest(c.id)]?.let { c.id to it } }.toMap(), raceBestLap = CourseCatalog.specs.mapNotNull { c -> p[K.raceLap(c.id)]?.let { c.id to it } }.toMap(), raceLastMs = p[K.raceLast] ?: 0,
             orbColour = (p[K.orbColour] ?: 0).coerceIn(0, com.woodlandweave.run.ui.OrbChoice.COUNT - 1),
             cameraView = p.enumOf(K.cameraView, CameraView.CHASE),
@@ -203,6 +207,7 @@ class SettingsRepo(private val context: Context) {
     suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = min(v, FX_MAX) }   // no fine-tune goes above High (150%)
     suspend fun setDev(name: String, v: Float) = context.store.edit { it[devKey(name)] = v.coerceIn(0f, 2000f) }
     suspend fun setBestSecrets(v: Int) = context.store.edit { it[K.bestSecrets] = max(it[K.bestSecrets] ?: 0, v) }
+    suspend fun addTaught(bits: Int) = context.store.edit { it[K.taught] = (it[K.taught] ?: 0) or bits }
     suspend fun addCatches(n: Int) = context.store.edit { it[K.totalCatches] = (it[K.totalCatches] ?: 0) + n }
     suspend fun recordScore(score: Int) = context.store.edit {
         it[K.last] = score
