@@ -1145,12 +1145,13 @@ class GameEngine(
 
     /**
      * One finger turns the camera round the element (pixels), to every side, over it and down to the ground, from where it is looked up at; two fingers zoom ([zoom] > 1 = closer). It is the same
-     * at every element and every area (6.5.0), and the camera stays where it was put. In a cave the finger looks round, and two fingers go on along it.
+     * at every element and every area (6.5.0), and the camera stays where it was put. In a cave the finger looks round, and two fingers go on along it. Nowhere is it the other way about (6.6.1): the look
+     * swings to the side the finger goes, down when it goes down, and what is looked at goes with the finger.
      */
     fun galleryOrbit(dx: Float, dy: Float, zoom: Float) = post {
         val item = Gallery.item ?: return@post
         gYaw -= dx * (if (item.view == GalleryView.CAVE) 0.006 else 0.0085)
-        gPitch = if (item.view == GalleryView.CAVE) (gPitch + dy * 0.0045).coerceIn(-1.35, 1.35) else (gPitch + dy * 0.006).coerceIn(if (item.view == GalleryView.RACE) -1.0 else GALLERY_LOWEST, if (item.view == GalleryView.RACE) 1.2 else GALLERY_HIGHEST)
+        gPitch = if (item.view == GalleryView.CAVE) (gPitch - dy * 0.0045).coerceIn(-1.35, 1.35) else (gPitch + dy * 0.006).coerceIn(if (item.view == GalleryView.RACE) -1.0 else GALLERY_LOWEST, if (item.view == GalleryView.RACE) 1.2 else GALLERY_HIGHEST)
         if (zoom > 0f && zoom != 1f) { if (item.view == GalleryView.CAVE) gRide += ln(zoom.toDouble()) * 9 * (if (gBack) -1 else 1) else gDist = (gDist / zoom).coerceIn(item.dist * 0.30, item.dist * 2.5) }
     }
     /** Two fingers together push the view: aside, up and down (pixels). */
@@ -1312,6 +1313,8 @@ class GameEngine(
         } else {
             val hill = Footing.hill(c.ex, c.ez); c.ey = max((if (hill.isNaN()) groundHeight(c.ex, c.ez) else hill) + 0.45, ty + gDist * sin(gPitch))
             if (!gLevel.isNaN()) c.ey = min(c.ey, gLevel - .5)   // (under water it stays under)
+            // (where the ground or the water's face keeps the eye from its place, it still looks as far down or up as the finger has turned it: else, going out over a slope, the look rose as the finger went down)
+            if (item.view == GalleryView.PLACE && item.id != "stone") c.ty = c.ey - gDist * sin(gPitch)
         }
         c.fov = 60.0; c.upX = 0.0; c.upY = 1.0; c.upZ = 0.0
         c.rotX = 0.0; c.rotY = 0.0; c.rotZ = 0.0

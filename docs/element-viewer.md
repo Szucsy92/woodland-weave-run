@@ -8,7 +8,8 @@ Tested by `GalleryTest` (the elements, the camera, the layers); the picture itse
 - **How it is placed:** the engine puts the (never stepped) simulation at the element (`Gallery.locate`: the nearest gate, day gate, relic of the type, black hole by walking the
   lattice round the origin; a lone tree of the species asked; the power-up orbs on cleared ground), shows only that element in the lists, and clears every trunk within 18 m, so
   the camera can turn all round it. The camera orbits the element: one finger turns it, to every side, over the element and down to the ground, from where
-  it is looked up at (`GALLERY_LOWEST`, `GALLERY_HIGHEST`); two fingers zoom (.3 to 2.5 times the first distance) and push the view aside, up and down (`galleryShift`). The same at every element and area, and it stays as it was put (6.5.0).
+  it is looked up at (`GALLERY_LOWEST`, `GALLERY_HIGHEST`); two fingers zoom (.3 to 2.5 times the first distance) and push the view aside, up and down (`galleryShift`). The same at every element and area, and it stays as it was put (6.5.0). It is inverted nowhere
+  (6.6.1): the look swings to the side the finger goes, and down when it goes down.
 - **The row** (5.9.1): one row at the bottom. Its first button is the group on show: a tap lays the five groups out in the row, a tap on one brings its elements. The small tab over the row puts it (and the cross) away, so that
   only the tab is left on the picture; Back still closes the viewer. No text over the picture.
 - **Elements** (42 since 5.8.0, in five groups): *Forest* (the wood, Oak, Pine, Ancient, Christmas), *Orbs* (the four power-ups, the Follow orb, the pursuer of Survive), *Secrets* (Gate, Day gate,
