@@ -155,7 +155,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var holeGlowTex = 0; private var warpSporeTex = 0; private var ringTex = 0   // the black hole's own textures
     private var wormBase = FloatArray(0)
     // Every sprite element owns its texture (see Visuals): changing one never changes another.
-    private var orbHaloTex = 0; private var forestLightTex = 0; private var pollenGlowTex = 0; private var pollenCoreTex = 0; private var mistTex = 0
+    private var orbHaloTex = 0; private var forestLightTex = 0; private var pollenGlowTex = 0; private var pollenCoreTex = 0; private var smokeTex = 0
     private var spriteVao = 0; private var spriteVbo = 0
     private val post = PostFx()
     private val surfaceDensity = minOf(context.resources.displayMetrics.density, GameView.MAX_DENSITY)
@@ -216,7 +216,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val bPollenGlow = Sprites(32 + Visuals.Relic.MAX * (Visuals.Relic.CLUSTER_COUNT + Visuals.Relic.SWIRL_COUNT), { pollenGlowTex }, true, false)
     private val bRelicMotes = bPollenGlow
     private val bPollenCore = Sprites(XMAS_FLAKES + XMAS_BULBS_MAX, { pollenCoreTex }, false, true)
-    private val bMist = Sprites(8, { mistTex }, false, true)
     private val bOrbHalo = Sprites(16, { orbHaloTex }, true, true)
     // Same texture, additive, no fog: a black hole's halo and sparks, the relics' glow and the gates' glow are ONE batch (one draw).
     private val bHoleGlow = Sprites(64 + Visuals.Relic.MAX * (1 + Visuals.Relic.FAIRY_COUNT) + Visuals.GateRing.GLOW_MAX * Visuals.GateRing.GLOW_COUNT + Visuals.DayGate.MAX * Visuals.DayGate.GLOW_COUNT, { holeGlowTex }, true, false)
@@ -231,9 +230,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // pod's engines (additive, fogged so the far edge lights sink into the mist).
     private val bRaceFlat = Sprites(160, { forestLightTex }, false, false, true)
     /** A volcano's smoke: big soft clouds, alpha-blended. */
-    private val bSmoke = Sprites(96, { mistTex }, false, false)
+    private val bSmoke = Sprites(96, { smokeTex }, false, false)
     private val bRace = Sprites(2800, { forestLightTex }, true, true)
-    private val spriteBatches = arrayOf(bSnowGlow, bRaceFlat, bSmoke, bMist, bPollenCore, bForestLights, bPollenGlow, bRace, bOrbHalo, bHoleGlow, bWarpSpores)
+    private val spriteBatches = arrayOf(bSnowGlow, bRaceFlat, bSmoke, bPollenCore, bForestLights, bPollenGlow, bRace, bOrbHalo, bHoleGlow, bWarpSpores)
     // The key-light shadow map is re-rendered every SHADOW_EVERY-th frame (the light is fixed and the map snaps to whole texels, so a
     // one-frame-old map is still exactly consistent with itself); the first frame after it (re)appears is always rendered.
     private var shadowTick = 0
@@ -370,7 +369,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             .62f * (1f - s).toDouble().pow(.9).toFloat() + .38f * kotlin.math.exp(-(r / .12f) * (r / .12f))
         }
         glowTex = glowLow
-        orbHaloTex = 0; forestLightTex = 0; pollenGlowTex = 0; pollenCoreTex = 0; mistTex = 0   // the old context's ids are gone
+        orbHaloTex = 0; forestLightTex = 0; pollenGlowTex = 0; pollenCoreTex = 0; smokeTex = 0   // the old context's ids are gone
         rebuildSpriteTextures(false)
         holeGlowTex = GlUtil.glowTexture(floatArrayOf(0f, .35f, 1f), intArrayOf(255, 89, 0))
         warpSporeTex = GlUtil.glowTexture(floatArrayOf(0f, .35f, 1f), intArrayOf(255, 89, 0))
@@ -1419,10 +1418,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         } else GlUtil.glowTexture(floatArrayOf(0f, .2f, 1f), intArrayOf(255, 153, 0))
 
     private fun rebuildSpriteTextures(smooth: Boolean) {
-        val old = intArrayOf(orbHaloTex, forestLightTex, pollenGlowTex, pollenCoreTex, mistTex).filter { it != 0 }.toIntArray()
+        val old = intArrayOf(orbHaloTex, forestLightTex, pollenGlowTex, pollenCoreTex, smokeTex).filter { it != 0 }.toIntArray()
         if (old.isNotEmpty()) GL.glDeleteTextures(old.size, old, 0)
         orbHaloTex = makeGlowTexture(smooth); forestLightTex = makeGlowTexture(smooth)
-        pollenGlowTex = makeGlowTexture(smooth); pollenCoreTex = makeGlowTexture(smooth); mistTex = makeGlowTexture(smooth)
+        pollenGlowTex = makeGlowTexture(smooth); pollenCoreTex = makeGlowTexture(smooth); smokeTex = makeGlowTexture(smooth)
     }
 
     private fun applyQuality(q: Quality) {
@@ -2116,7 +2115,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     // ---- sprites ----
     private fun buildSprites(s: Simulation, e: GameEngine) {
-        bForestLights.clear(); bPollenGlow.clear(); bPollenCore.clear(); bMist.clear(); bOrbHalo.clear(); bHoleGlow.clear(); bSnowGlow.clear()
+        bForestLights.clear(); bPollenGlow.clear(); bPollenCore.clear(); bOrbHalo.clear(); bHoleGlow.clear(); bSnowGlow.clear()
         bRace.clear(); bRaceFlat.clear(); bSmoke.clear()
         val t = s.elapsed
         if (s.mode.pod && !Gallery.active) { buildRace(s, e, t) }
@@ -2127,7 +2126,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (xmas && Gallery.shows("trees")) buildXmasLights(s, t)
         if (Visuals.OrbHalo.ON && Gallery.shows("orbs")) buildOrbHalos(e)
         if (onVolcano()) { val v = com.woodlandweave.run.world.Volcano; lavaAir(v.built.field.pools, v.shiftX(s.x), v.shiftZ(s.z), 150.0, caveHere, e.camera, t) }
-        if (Visuals.Mist.ON && Gallery.shows("atmos")) buildMist(s, t)
         if (Visuals.BlackHole.GLOW && Gallery.shows("holes")) buildBlackHoleGlow(s, t)
         if (Visuals.GateRing.ON && Visuals.GateRing.GLOW && Gallery.shows("gates")) buildGateGlow(s, e, t)
         if (Visuals.DayGate.ON && Gallery.shows("daygates")) buildDayGateGlow(s, e, t)
@@ -2873,20 +2871,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 bHoleGlow.add(h.x + cos(a) * rad, hy + sin(a * .9 + k) * .5, h.z + sin(a) * rad, .55, .55, Palette.lavender, .8)
             }
             hi++
-        }
-    }
-
-    /** Low drifting mist ahead (ordinary alpha blending, not additive). */
-    private fun buildMist(s: Simulation, t: Double) {
-        val v = Visuals.Mist
-        if (onCourse) return   // (a course has its own air)
-        val sheltered = false
-        for (i in 0 until v.COUNT) {
-            val d = v.DISTANCE_FIRST + i * v.DISTANCE_STEP
-            val a = s.heading + sin(t * .05 + i * 2.1) * .5 + (if (i % 2 == 1) .35 else -.35)
-            val mx = s.x - sin(a) * d; val mz = s.z - cos(a) * d
-            if (onVolcano() && com.woodlandweave.run.world.Volcano.gap(mx, mz) < 12) continue   // (over the lava lies smoke, not mist)
-            if (!sheltered) bMist.add(mx, groundHeight(mx, mz) + v.LIFT + i * v.LIFT_STEP, mz, v.WIDTH_BASE + i * v.WIDTH_STEP, v.HEIGHT, Palette.moon, v.ALPHA)
         }
     }
 

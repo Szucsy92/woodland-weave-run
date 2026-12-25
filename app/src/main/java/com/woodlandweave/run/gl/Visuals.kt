@@ -182,18 +182,4 @@ object Visuals {
         const val CORE_ALPHA_NIGHT = .45
         const val CORE_ALPHA_DAY = .5
     }
-
-    /** The low drifting mist ahead of the runner. */
-    object Mist {
-        const val ON = true
-        const val COUNT = 4
-        const val DISTANCE_FIRST = 10
-        const val DISTANCE_STEP = 6
-        const val WIDTH_BASE = 14.0
-        const val WIDTH_STEP = 3.0
-        const val HEIGHT = 3.2
-        const val ALPHA = .07
-        const val LIFT = .7
-        const val LIFT_STEP = .15
-    }
 }

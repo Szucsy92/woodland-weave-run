@@ -61,6 +61,11 @@ Kiindulás: az 5.7.0-978 futásnapló (átlag 16,7 ms, de a képkockák 5 %-a 20
 
 Mindez szoftveres mérés és képkocka-összehasonlítás; telefonon nem mértem.
 
+## 6.8.1: fényfoltok és tócsák az erdőben
+
+Kipróbálva, olcsóbb-e, ha kevesebb van belőlük: nem. Mindkettőt képpontonként egy képlet adja, a számuk nem számít. Szoftveres mérés (két hely, a talaj ideje képkockánként): most 59–65 ms, feleannyi fényfolttal 58–75, a zárt lombok alatt az
+árnyékminták kihagyásával is 60–66, harmadannyi tócsával 62–74: a különbség a mérés szórásán belül van. Ezért maradtak, ahogy voltak. Az előre lebegő köd négy nagy, átlátszó lapja kikerült (kb. 1 %).
+
 ## 6.7.0: a dombok árnyéka a futó módokban
 
 A futó módok talajdarabjára (193 x 193 csomópont) a `HillShade` néhány ezredmásodperc külön szálon, csak új darabnál vagy ha a nap elmozdult; a feltöltés 24 részletben megy. A képponti árnyaló egy szorzással több, mély árnyékban
