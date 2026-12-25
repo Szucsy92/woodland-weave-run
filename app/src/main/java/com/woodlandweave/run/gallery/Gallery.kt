@@ -72,9 +72,9 @@ object Gallery {
     val items: List<GalleryItem> = listOf(
         // (where the camera stands: as the GameStudio game view frames each element)
         GalleryItem("forest", "Forest", "forest", EVERYTHING, GameMode.FREEROAM, 24.0, 0.32, 4.0),
-        GalleryItem("oak", "Oak", "tree0", setOf("trees", "shadows"), GameMode.FREEROAM, 32.0, 0.06, 10.0),
-        GalleryItem("pine", "Pine", "tree1", setOf("trees", "shadows"), GameMode.FREEROAM, 32.0, 0.06, 10.0),
-        GalleryItem("ancient", "Ancient", "tree2", setOf("trees", "shadows"), GameMode.FREEROAM, 36.8, 0.06, 11.5),
+        GalleryItem("oak", "Oak", "tree0", setOf("trees", "shadows"), GameMode.FREEROAM, 17.0, 0.04, 5.6),
+        GalleryItem("pine", "Pine", "tree1", setOf("trees", "shadows"), GameMode.FREEROAM, 17.0, 0.04, 5.6),
+        GalleryItem("ancient", "Ancient", "tree2", setOf("trees", "shadows"), GameMode.FREEROAM, 18.0, 0.04, 6.0),
         GalleryItem("xmas", "Christmas", "xmas", EVERYTHING, GameMode.FREEROAM, 20.0, 0.20, 3.5, xmas = true),
 
         element("orb-boost", "Boost", GalleryGroup.ORBS, 3.6, 0.12, 1.2, "orbs", PowerUpType.BOOST),

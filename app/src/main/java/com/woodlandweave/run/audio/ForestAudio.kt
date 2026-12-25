@@ -100,6 +100,7 @@ class ForestAudio(private val context: Context) {
     fun release() {
         released = true
         loop?.interrupt()
+        cueThread.shutdown()   // (its thread went on for every time the activity was made anew)
     }
 
     fun setMode(enabled: Boolean, music: Boolean, running: Boolean) { this.enabled = enabled; this.music = music; this.running = running }
@@ -137,7 +138,7 @@ class ForestAudio(private val context: Context) {
 
     fun play(sting: Sting) {
         val data = stings[sting] ?: return
-        if (canPlay()) playPcm(data, 2)
+        aside { if (canPlay()) playPcm(data, 2) }   // (until 6.5.0 on the game's thread: a hitch at every start, and as the pursuer came)
     }
 
     // Building an AudioTrack takes a few milliseconds: never on the game thread, or every cue would be a hitch in the frame it starts in.
@@ -145,8 +146,9 @@ class ForestAudio(private val context: Context) {
 
     fun cue(cue: Cue) {
         val data = cues[cue] ?: return
-        cueThread.execute { if (canPlay()) playPcm(data, 1) }
+        aside { if (canPlay()) playPcm(data, 1) }
     }
+    private fun aside(what: () -> Unit) { if (!released) runCatching { cueThread.execute(what) } }
 
     // ---- one-shot playback -----------------------------------------------------------------
 

@@ -1358,6 +1358,16 @@ void main() {
 """
     }
 
+    /** The old picture over the new one, [uK] of it (gl/Dissolve.kt). */
+    const val OVER_FS = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uWas;
+uniform float uK;
+out vec4 o;
+void main() { o = vec4(texture(uWas, vUv).rgb, uK); }
+"""
+
     /** Half-resolution screen-space ambient occlusion from the resolved depth. */
     const val SSAO_FS = """#version 300 es
 precision highp float;

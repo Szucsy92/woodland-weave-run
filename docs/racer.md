@@ -27,7 +27,8 @@ There are no pads on the ground any more. Every orb has an energy (`RaceState.en
 Before the countdown the course is shown (`sim/CourseTour.kt`, 5.9.3): three flights of 64 m in 3.8 s (`RACE_TOUR`), one in each third of the course, at the best thing it has there (a loop, a twist, a pipe, a leap, a fall, a cave, a bridge, else a wide view).
 The eye flies along the course's own line 9.5 m up, lower under a roof, in the middle of a pipe, so it cannot hit anything; CourseTourTest flies all eight. Then it settles from behind the grid into the race's own view. A touch skips it. With friends (6.0.0) all phones show it together, and who skips it waits on the grid.
 
-Countdown 3 s, then the clock runs.
+Countdown 3 s (`ui/CountLetters.kt`), then the clock runs and everybody is shot off the grid (6.5.0): `RACE_LAUNCH_PUSH` m/s2 until `RACE_LAUNCH` of the top speed or for `RACE_LAUNCH_TIME`
+ s, pedal or not, the computer's orbs like his own; the orbs flare and the picture springs (`RACE_GO_LENS`). Times driven before 6.5.0 lack it: a new run beats them by about a second.
 Against the course for 0.8 s (`RaceState.wrongWay`: the speed against the line, not where the nose points) the HUD says WRONG WAY, with a sound and a buzz every 3 s, until it goes on in the right direction.
  A lap counts only if the far side was passed. After the finish it coasts for 3 s, then the menu shows the result.
 

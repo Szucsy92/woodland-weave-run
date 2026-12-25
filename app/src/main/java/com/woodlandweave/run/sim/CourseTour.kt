@@ -12,6 +12,7 @@ import com.woodlandweave.run.world.Line
 import com.woodlandweave.run.world.Touch
 import com.woodlandweave.run.world.V3
 import com.woodlandweave.run.world.Way
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -21,7 +22,8 @@ import kotlin.math.sin
 /** How long (s) the flights last after the wake-up; the countdown ([RACE_COUNTDOWN]) comes after them. */
 const val RACE_TOUR = 3.8
 
-class CourseTour(val world: CourseWorld) {
+/** [film]: not one flight in each third, but as many as this towards all that the course has, each kind before a second one of it (the menu's film, sim/Film.kt); 0: the look before a race. */
+class CourseTour(val world: CourseWorld, film: Int = 0) {
     /** What the course has to show, the best first; [lead]: how far (m) before it the flight towards it begins. */
     enum class Sight(val worth: Double, val lead: Double) { LOOP(6.0, 88.0), TWIST(5.0, 88.0), PIPE(4.5, 34.0), LEAP(4.0, 52.0), FALL(3.9, 58.0), CAVE(3.0, 46.0), BRIDGE(2.0, 50.0), VIEW(1.0, 30.0) }
     class Shot(val sight: Sight, val at: Int, val middle: V3?, val path: Path)
@@ -43,14 +45,28 @@ class CourseTour(val world: CourseWorld) {
         }
         for (k in world.spec.falls) found += Sight.FALL to l.atKnot(k)
         val out = ArrayList<Shot>(); val seen = HashSet<Sight>()
-        for (k in 0 until SHOTS) {
-            val lo = max(60, l.n * k / SHOTS); val hi = l.n * (k + 1) / SHOTS - 50
+        val parts = SHOTS
+        if (film > 0) gather(found, film, out) else for (k in 0 until parts) {
+            val lo = max(60, l.n * k / parts); val hi = l.n * (k + 1) / parts - 50
             // (another kind than before, if there is one; without anything the highest place)
             val q = found.filter { it.second in lo..hi && clear(it.first, it.second) }.maxByOrNull { it.first.worth - (if (it.first in seen) 3.2 else 0.0) } ?: (Sight.VIEW to ((lo..hi).filter { clear(Sight.VIEW, it) }.maxByOrNull { l.y[it] } ?: (lo + hi) / 2))
             seen += q.first
             out += Shot(q.first, q.second, if (q.first == Sight.LOOP || q.first == Sight.TWIST) middle(q.second) else null, path(l.s[q.second] - q.first.lead))
         }
         shots = out
+    }
+
+    /** Nothing of the course's rock or built things in the eye's way. */
+    private fun free(p: Path): Boolean { val a = V3(); p.at(p.first, a); for (i in 1..32) { p.at(p.first + RUN * i / 32, b); if (world.collision.sweep(a.x, a.y, a.z, b.x, b.y, b.z, .8, touch, w) < 1) return false; a.set(b) }; return true }
+
+    /** The best of each kind first, then more of them, none by another one; if there is little to see, the highest places too. In the order they lie along the course. */
+    private fun gather(found: List<Pair<Sight, Int>>, most: Int, out: ArrayList<Shot>) {
+        val take = ArrayList<Pair<Sight, Int>>(); fun apart(i: Int, far: Double = APART) = take.all { val d = abs(l.s[it.second] - l.s[i]); min(d, l.length - d) > far }
+        val good = found.filter { it.second in 40 until l.n - 40 && clear(it.first, it.second) }
+        for (round in 0..3) for (s in Sight.entries) if (take.size < most) good.firstOrNull { it.first == s && it !in take && apart(it.second) && free(path(l.s[it.second] - s.lead)) }?.let { take += it }
+        fun open(i: Int): Boolean { var a = l.s[i] - Sight.VIEW.lead; while (a < l.s[i] + RUN) { val k = l.at(a); if (l.roof[k] > 0) return false; a += LOOK * 2 }; return true }
+        while (take.size < 5) { val i = (40 until l.n - 40 step 4).filter { apart(it, 2.4 * APART) && clear(Sight.VIEW, it) && open(it) && free(path(l.s[it] - Sight.VIEW.lead)) }.maxByOrNull { l.y[it] } ?: break; take += Sight.VIEW to i }
+        for (q in take.sortedBy { it.second }) out += Shot(q.first, q.second, if (q.first == Sight.LOOP || q.first == Sight.TWIST) middle(q.second) else null, path(l.s[q.second] - q.first.lead))
     }
 
     /** No loop and no ribbon on the way the eye flies: there the line stands on its head. */
@@ -87,7 +103,11 @@ class CourseTour(val world: CourseWorld) {
 
     /** The flights: [t] 0..1 through all of them. */
     fun fly(t: Double) {
-        val q = (t.coerceIn(0.0, .99999)) * shots.size; val shot = shots[q.toInt()]; val p = shot.path; val d = p.first + RUN * (q - floor(q))
+        val q = (t.coerceIn(0.0, .99999)) * shots.size; fly(q.toInt(), q - floor(q))
+    }
+    /** Flight [k], [u] 0..1 of it. */
+    fun fly(k: Int, u: Double) {
+        val shot = shots[k]; val p = shot.path; val d = p.first + RUN * u
         index = p.at(d, eye)
         val low = world.terrain.height(eye.x, eye.z); if (l.way[index] != Way.PIPE && l.roof[index] <= 0 && eye.y < low + 1.0) eye.y = low + 1.0
         // ahead along the way, a little down; a loop is looked at as a whole
@@ -113,7 +133,7 @@ class CourseTour(val world: CourseWorld) {
     }
 
     companion object {
-        const val SHOTS = 3
+        const val SHOTS = 3; private const val APART = 90.0
         /** How far (m) each flight goes; how high (m) over the way in the open. */
         const val RUN = 64.0; const val HIGH = 9.5
         private const val LOOK = 2.0; private const val TURN = 2.7

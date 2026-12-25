@@ -31,8 +31,6 @@ class Replay(val tape: RaceTape, private val world: CourseWorld, val scenes: Lis
     val scene get() = scenes[k.coerceIn(0, scenes.size - 1)]
     /** Counts the cuts (what is smoothed over time begins anew at one). */
     var cuts = 0; private set
-    /** How far the scene is faded to black at its ends (0 clear .. 1). */
-    var fade = 1.0; private set
     val eye = V3(); val target = V3(); val up = V3(0.0, 1.0, 0.0); var fov = 60.0; private set; var dark = 0.0; private set
     /** The course's sample the eye is by, for whoever draws. */
     var index = 0; private set
@@ -53,7 +51,6 @@ class Replay(val tape: RaceTape, private val world: CourseWorld, val scenes: Lis
         val r = tape.pods[0].at(t)!!.resets; val set = r != resets; resets = r   // (it was set back onto the way: the eye goes there with it)
         if (t >= shotTo || shotTo < 0 || set) cut()
         look(dt)
-        fade = if (slow) max(1 - (t - scene.from) / .22, 1 - (scene.to - t) / .22).coerceIn(0.0, 1.0) else max(0.0, 1 - (t - scenes[0].from) / .3).coerceIn(0.0, 1.0)
     }
 
     /** On to scene [i]. */

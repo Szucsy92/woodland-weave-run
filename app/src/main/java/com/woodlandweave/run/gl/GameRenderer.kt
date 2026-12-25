@@ -636,11 +636,17 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         glassStill = if (same) glassStill + dt else 0.0
     }
 
+    private val cuts = CutWatch(); private var cutSeen = 0; private var portalSeen = 0
     private fun draw(dt: Double) {
         frameDt = dt
         val e = engine; val s = e.sim; val cam = e.camera
         trackGlass(dt)
-        pp.idle = idleCap
+        pp.idle = idleCap && !e.showing; pp.dt = dt
+        // (before anything of this frame is drawn: the last picture goes softly over into it where the eye was put somewhere else)
+        val jumped = cuts.seen(cam.ex, cam.ey, cam.ez, cam.tx, cam.ty, cam.tz, if (onCourse) 1 + RaceTrack.epoch else 0, dt); val ownWay = s.warp >= 0 || s.warpOut >= 0 || s.holeIn >= 0 || s.dive >= 0 || s.portalN != portalSeen
+        portalSeen = s.portalN
+        if (jumped && !ownWay || e.cutAsked != cutSeen) { post.keep(e.dissolve); if (e.showing) tuner.auto.pardon(.6) }
+        cutSeen = e.cutAsked
         // a course that comes: a little of it a frame, so nobody notices (gl/CourseRenderer.Kit)
         e.aheadWorld?.let { w -> if (e.courseUp !== w && course.ahead(w, if (e.playing) 900_000L else 2_500_000L)) e.courseUp = w }
         course.soilsAhead(if (e.playing) 32 else 512)
@@ -656,6 +662,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         shadowActive = shadow != null && feat.shadows && tune.shadows > 0.01f
         if (post.depthFailed && qualityCap.ordinal > Quality.MEDIUM.ordinal) qualityCap = Quality.MEDIUM
         val wantQ = Quality.values()[minOf(e.settings.quality.ordinal, qualityCap.ordinal)]
+        if (appliedQuality != wantQ && appliedQuality != null && !e.playing) post.keep(DISSOLVE_SHOT)
         if (appliedQuality != wantQ) LoadLog.load(LoadLog.Load.SHADER) { applyQuality(wantQ) }
 
         // The day gate's sky program and second target are made here, once, before the first gate comes near: compiling and allocating them
@@ -726,7 +733,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
 
         effectState.aspect = aspectRatio.toDouble()
-        effects.update(s, dt, effectState, { holeScreen(it, cam) }, { gateScreen(it, cam) }, e.replayShown)
+        effects.update(s, dt, effectState, { holeScreen(it, cam) }, { gateScreen(it, cam) }, if (e.showing) 3 else e.replayShown)
         waveFrom(e, effectState.waveAt); holeRoundOwn(e, effectState)
         hueNow = effectState.hue   // (keepHue: the orbs are drawn with this taken out)
 

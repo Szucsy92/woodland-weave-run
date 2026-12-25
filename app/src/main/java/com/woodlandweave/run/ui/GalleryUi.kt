@@ -13,7 +13,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +50,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -79,7 +83,7 @@ private val Bark = Color(0xFF8A6A4A)
 
 /**
  * The element viewer's screen (developer settings, bottom tab): nothing but the picture and the elements to pick at the bottom. One finger turns the
- * camera round the element, two fingers zoom, a tap on the screen touches it (the game's own pickup sounds). No settings, nothing to tune.
+ * camera round the element or the area, to every side, up and down; two fingers zoom and push the view, a tap on the screen touches it (the game's own pickup sounds). No settings, nothing to tune.
  * 5.9.1: one row again. The groups of 5.8.0 are its first button, there is no text over the picture, and the small tab puts the row away altogether.
  */
 @Composable
@@ -87,7 +91,18 @@ fun GalleryOverlay(engine: GameEngine, selected: String, onClose: () -> Unit) {
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { detectTapGestures(onTap = { engine.galleryTap() }) }
-            .pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> engine.galleryOrbit(pan.x, pan.y, zoom) } },
+            .pointerInput(Unit) {
+                // one finger turns the camera, two zoom and push the view; nothing happens before the finger has gone a little way (that is a tap)
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false); var gone = Offset.Zero; var grown = 1f; var on = false
+                    while (true) {
+                        val ev = awaitPointerEvent(); if (ev.changes.any { it.isConsumed } || ev.changes.none { it.pressed }) break
+                        val pan = ev.calculatePan(); val zoom = ev.calculateZoom(); val two = ev.changes.count { it.pressed } > 1
+                        if (!on) { gone += pan; grown *= zoom; on = gone.getDistance() > viewConfiguration.touchSlop || two && kotlin.math.abs(1 - grown) > .03f }
+                        if (on) { if (two) { engine.galleryOrbit(0f, 0f, zoom); engine.galleryShift(pan.x, pan.y) } else engine.galleryOrbit(pan.x, pan.y, 1f); ev.changes.forEach { if (it.positionChanged()) it.consume() } }
+                    }
+                }
+            },
     ) {
         var open by remember { mutableStateOf(true) }        // the row; put away, nothing but the picture and the small tab is left
         if (open) Box(

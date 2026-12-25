@@ -7,15 +7,16 @@ Tested by `GalleryTest` (the elements, the camera, the layers); the picture itse
   trees, tree shadows, orbs, gates, relics, day gates, black holes, lights, atmosphere); outside the viewer it is always true, so the game is unchanged.
 - **How it is placed:** the engine puts the (never stepped) simulation at the element (`Gallery.locate`: the nearest gate, day gate, relic of the type, black hole by walking the
   lattice round the origin; a lone tree of the species asked; the power-up orbs on cleared ground), shows only that element in the lists, and clears every trunk within 18 m, so
-  the camera can turn all round it. The camera orbits the element: one finger turns, two fingers zoom (limits per element).
+  the camera can turn all round it. The camera orbits the element: one finger turns it, to every side, over the element and down to the ground, from where
+  it is looked up at (`GALLERY_LOWEST`, `GALLERY_HIGHEST`); two fingers zoom (.3 to 2.5 times the first distance) and push the view aside, up and down (`galleryShift`). The same at every element and area, and it stays as it was put (6.5.0).
 - **The row** (5.9.1): one row at the bottom. Its first button is the group on show: a tap lays the five groups out in the row, a tap on one brings its elements. The small tab over the row puts it (and the cross) away, so that
   only the tab is left on the picture; Back still closes the viewer. No text over the picture.
 - **Elements** (42 since 5.8.0, in five groups): *Forest* (the wood, Oak, Pine, Ancient, Christmas), *Orbs* (the four power-ups, the Follow orb, the pursuer of Survive), *Secrets* (Gate, Day gate,
   Spore spiral, Fairy ring, Black hole), *World* (a standing stone, cave, crystals, waterfall, lake, under water, the volcano, a lava river, a lava cave, and the six lands), *Racer* (the five orbs on the start line, loop,
   corkscrew, glass pipe, leap, bridge, summit, cavern, through a fall, crater rim, fire cave). Add one in `Gallery.items`, and its glyph in `GalleryUi.glyphOf`.
 - **How they are shown** (`GalleryView`): ELEMENT, a lone thing in the old wood as before; PLACE, a place of the wilds as it lies there (`Gallery.scenic`: sky, water, lava, the land's own air), the camera turns round it and stays
-  out of the hills, under the vault or under the water; CAVE, the camera goes through a cave and back by itself, a finger looks round, a tap stops it; RACE, five orbs race through a piece of a course again and again
-  with the race's own motion and camera (`GameEngine.galleryRace`), a finger turns the view round mine, a tap is a boost; GRID, the orbs on the start line.
+  out of the hills, under the vault or under the water; CAVE, the camera goes through a cave and back by itself, a finger looks round, up and down, two fingers go on along it and aside, a tap stops it; RACE, five orbs race through a piece of a course again and again
+  with the race's own motion and camera (`GameEngine.galleryRace`), a finger turns the view round mine, over it and under it, a tap is a boost; GRID, the orbs on the start line.
 - A far place's ground, a cave or a course is made off the game's thread; what was on show stays until it is there.
 - **Tap:** a tap on the screen touches the element as in the game: a power-up orb stays where it hovers and its pickup runs as in a run (its sound, the frame,
   its screen effects, the Shockwave's rings with their sound, for `POWERUP_DURATION`, then its fading and sound), and on the trees round it as in a run: the

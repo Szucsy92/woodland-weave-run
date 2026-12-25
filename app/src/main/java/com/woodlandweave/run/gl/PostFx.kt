@@ -45,6 +45,8 @@ class PostParams {
     var lite = 0
     /** A still menu / pause screen at 30 fps: the effect pass may reuse what cannot have changed (see PostFx.present). */
     var idle = false
+    /** How long (s) this frame is. */
+    var dt = 0.0
 }
 
 /**
@@ -76,6 +78,9 @@ class PostFx {
     private val prevVp = FloatArray(16)
     private val beamCam = FloatArray(3)   // where the camera was when the beams were last marched
     private var idleTick = 0
+    // The last picture, kept at a cut (gl/Dissolve.kt): the last pass drawn once more into a texture, while everything it read is still there.
+    private var overProg = 0; private var wasFbo = 0; private var wasTex = 0; private var wasW = 0; private var wasH = 0
+    private var inPicture = 0; private var inAo = 0; private var inShadow = 0; private var whole = false; private val fading = Fading()
     private var shaftLowBroken = false   // a GL error in the small passes: the beams are marched at full size again, as before
     private var ssaoProg = 0; private var aoBlurProg = 0; private var bloomDownProg = 0; private var bloomUpProg = 0
     private var msaaFbo = 0; private var colorRb = 0; private var depthRb = 0
@@ -106,6 +111,7 @@ class PostFx {
         ssaoProg = 0; aoBlurProg = 0; bloomDownProg = 0; bloomUpProg = 0
         msaaFbo = 0; colorRb = 0; depthRb = 0; resolveFbo = 0; resolveTex = 0; depthTex = 0
         aoFbo = IntArray(2); aoTex = IntArray(2); bloomFbo = IntArray(0); bloomTex = IntArray(0)
+        wasFbo = 0; wasTex = 0; wasW = 0; wasH = 0; whole = false; fading.stop(); overProg = GlUtil.programOrNull(Shaders.POST_VS, Shaders.OVER_FS)
         val ext = GL.glGetString(GL.GL_EXTENSIONS).orEmpty()
         val ver = GL.glGetString(GL.GL_VERSION).orEmpty()
         hdrAllowed = ext.contains("GL_EXT_color_buffer_float") || ver.contains("OpenGL ES 3.2")
@@ -130,6 +136,7 @@ class PostFx {
     }
 
     private fun buildPrograms(f: Features) {
+        whole = false
         var feat = clampForDevice(f)
         locs.clear()
         var p = 0
@@ -233,6 +240,7 @@ class PostFx {
     }
 
     private fun destroyTargets() {
+        whole = false
         if (msaaFbo != 0) {
             GL.glDeleteFramebuffers(2, intArrayOf(msaaFbo, resolveFbo), 0)
             GL.glDeleteRenderbuffers(2, intArrayOf(colorRb, depthRb), 0)
@@ -642,6 +650,37 @@ class PostFx {
     private fun noError(): Boolean = errorChecks <= 0 || GL.glGetError() == GL.GL_NO_ERROR
     private fun dropErrors() { if (errorChecks > 0) while (GL.glGetError() != GL.GL_NO_ERROR) { /* isolate this pass's errors */ } }
 
+    /**
+     * The picture that is on the screen stays, and goes over [seconds] while the next ones are drawn. To be called before anything of the next one is drawn: what the last pass read is still as it
+     * was, and so are its uniforms, so it is drawn just once more, into a texture. In the middle of one way over, what is left of the older picture goes in with it.
+     */
+    fun keep(seconds: Double) {
+        if (!whole || overProg == 0) return
+        if (wasTex == 0 || wasW != sw || wasH != sh) {
+            if (wasTex != 0) { GL.glDeleteFramebuffers(1, intArrayOf(wasFbo), 0); GL.glDeleteTextures(1, intArrayOf(wasTex), 0) }
+            val f = IntArray(1); val t = IntArray(1); val ok = smallTex(GL.GL_RGBA8, sw, sh, f, t, 0); wasFbo = f[0]; wasTex = t[0]; wasW = sw; wasH = sh; fading.stop()
+            if (!ok) { GL.glDeleteProgram(overProg); overProg = 0; GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0); return }
+        }
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, wasFbo); GL.glViewport(0, 0, wasW, wasH)
+        GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_SCISSOR_TEST); GL.glColorMask(true, true, true, true)
+        if (fading.on) { GL.glEnable(GL.GL_BLEND); GL.glBlendColor(0f, 0f, 0f, 1f - fading.share); GL.glBlendFunc(GL.GL_CONSTANT_ALPHA, GL.GL_ONE_MINUS_CONSTANT_ALPHA) }
+        else { GL.glDisable(GL.GL_BLEND); GL.glClearColor(0f, 0f, 0f, 1f); anew() }
+        GL.glUseProgram(program)
+        tex(5, resolveTex); if (bloomTex.isNotEmpty()) tex(3, bloomTex[0]); if (depthTex != 0) { tex(1, depthTex); tex(2, inAo) }; if (inShadow != 0) tex(4, inShadow); tex(0, inPicture)
+        GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        GL.glDisable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glEnable(GL.GL_DEPTH_TEST)
+        fading.begin(seconds)
+    }
+
+    /** What is left of the old picture, over the new one. */
+    private fun over(dt: Double) {
+        if (!fading.on) return
+        fading.step(dt); val k = fading.share; if (k <= .002f || wasW != sw || wasH != sh) { fading.stop(); return }
+        GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+        GL.glUseProgram(overProg); tex(0, wasTex); GL.glUniform1i(loc(overProg, "uWas"), 0); GL.glUniform1f(loc(overProg, "uK"), k)
+        GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4); GL.glDisable(GL.GL_BLEND)
+    }
+
     fun present(e: EffectState, glass: GlassState?, pp: PostParams) {
         val f = effective
         GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, msaaFbo)
@@ -679,7 +718,8 @@ class PostFx {
             }
         }
 
-        tex(0, if (prepassed) prepassTex else resolveTex)
+        inPicture = if (prepassed) prepassTex else resolveTex; inAo = if (useAo) aoTex[1] else resolveTex; inShadow = pp.shadowTex0
+        tex(0, inPicture)
         tex(5, resolveTex)
         if (glassCount > 0) {
             GL.glActiveTexture(GL.GL_TEXTURE5)
@@ -697,7 +737,7 @@ class PostFx {
         val depthFx = f.needsDepth && depthTex != 0
         if (depthFx) {
             tex(1, depthTex); GL.glUniform1i(loc("uDepth"), 1)
-            tex(2, if (useAo) aoTex[1] else resolveTex); GL.glUniform1i(loc("uAO"), 2)
+            tex(2, inAo); GL.glUniform1i(loc("uAO"), 2)
         }
         if (depthFx && f.shadows && pp.shadowTex0 != 0) {
             tex(4, pp.shadowTex0); GL.glUniform1i(loc("uShadowC0"), 4)
@@ -744,6 +784,7 @@ class PostFx {
             GL.glUniform1f(loc("uMotion"), if (f.motionBlur && pp.lite < 2 && !Gallery.active) pp.motion else 0f)
         }
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        whole = true; over(pp.dt)
         GL.glEnable(GL.GL_DEPTH_TEST)
     }
 }

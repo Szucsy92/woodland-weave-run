@@ -375,7 +375,7 @@ void main() {
   heat = clamp(heat * (0.94 + 0.06 * sin(t * 1.3 + a * 20.0)), 0.0, 1.35);
   vec3 col = mix(vec3(0.035, 0.012, 0.009), vec3(0.85, 0.075, 0.008), smoothstep(0.10, 0.45, heat)); col = mix(col, vec3(2.3, 0.50, 0.045), smoothstep(0.40, 0.80, heat)); col = mix(col, vec3(3.9, 1.75, 0.28), smoothstep(0.78, 1.25, heat));
   vec3 seen = air(col, vW, vDark);
-  o = show(mix(seen, col, uShine * exp(-dist * 0.004)), 1.0);   // (it shines through its own smoke)
+  o = show(mix(seen, col, uShine * exp(-dist * 0.004) * (1.0 - smoothstep(uFogFar - 8.0, uFogFar + 50.0, distance(vW.xz, uCam.xz)))), 1.0);   // (it shines through its own smoke)
 }
 """
     /** Falling water: vD = across (-1..1), metres fallen, 0. */

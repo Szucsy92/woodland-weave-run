@@ -268,11 +268,11 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             if (power != null) PowerFrame(power, active = ui.power != null)
 
             // (the settings panel reaches up to where the HUD is: with it open the HUD is not shown, so the two never overlap)
-            if (!inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING)) { val r = ui.race; if (r != null) RaceHudView(r) else Hud(ui) }
+            Soft(ui.takeIf { !inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING) }) { u -> val r = u.race; if (r != null) RaceHudView(r) else Hud(u) }
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW && ui.race == null) OrbCompass(engine)
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true && room == null) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
             // (a race with friends: no pause; the back button leaves it)
-            if (!inGallery && running && (ui.race?.net == true || room != null)) LeaveButton(onClick = engine::exitToMenu, race = ui.race)
+            Soft(ui.takeIf { !inGallery && running && (ui.race?.net == true || room != null) }) { u -> LeaveButton(onClick = engine::exitToMenu, race = u.race) }
             val panel = when { inGallery || film -> null; settingsOpen -> PanelKind.SETTINGS; pickOpen && room != null -> PanelKind.PICK; menu && multiOpen && net != null -> PanelKind.MULTI; menu && timesOpen -> PanelKind.TIMES; menu && room != null -> PanelKind.ROOM; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
             PanelHost(
                 panel, ui, actions, updates, fxDrag, { fxDrag = it },
@@ -284,10 +284,10 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             // The riddle in the bottom left corner: only while the menu is what the player sees (not in the settings, not in the gallery, and not beside the Racer's wide panel).
             MenuRiddle(show = menu && !settingsOpen && !inGallery && !s.mode.pod && ui.race == null, starting = ui.phase == Phase.AWAKENING)
             // in a room's game: who is there, whose turn it is, when it starts; a race seen again: its own few buttons
-            if (net != null && room != null && !inGallery && !settingsOpen && running && ui.race?.ride == true && !pickOpen) RoomStrip(room, net, onPick = { pickOpen = true })
-            if (film) ui.replay?.let { ReplayOverlay(it, engine) }
+            if (net != null) Soft(room?.takeIf { !inGallery && !settingsOpen && running && ui.race?.ride == true && !pickOpen }) { RoomStrip(it, net, onPick = { pickOpen = true }) }
+            Soft(ui.replay?.takeIf { film }) { ReplayOverlay(it, engine) }
             FxReadout(fxDrag)
-            ui.gallery?.let { GalleryOverlay(engine, it) { engine.galleryOpen(null) } }
+            Soft(ui.gallery) { GalleryOverlay(engine, it) { engine.galleryOpen(null) } }
         }
       }
     }
@@ -355,6 +355,14 @@ private fun FxReadout(drag: FxDrag?) {
             }
         }
     }
+}
+
+/** Nothing of the UI cuts in or out over the picture: [content] comes and goes softly, and while it goes it shows what it last had. */
+@Suppress("UNCHECKED_CAST")
+@Composable
+internal fun <T : Any> Soft(value: T?, content: @Composable (T) -> Unit) {
+    val last = remember { arrayOfNulls<Any>(1) }; if (value != null) last[0] = value   // (no state: nothing is drawn again for it)
+    AnimatedVisibility(visible = value != null, enter = fadeIn(tween(320)), exit = fadeOut(tween(240))) { (value ?: last[0] as T?)?.let { content(it) } }
 }
 
 /** What the player is dragging in the graphics fine-tuning right now. */
@@ -1123,8 +1131,8 @@ private fun RaceHudView(r: RaceHud) {
             r.time in 0.0..0.8 -> "GO!"
             else -> null
         }
-        // (3, 2, 1, GO! in the tale's own letters: ui/TaleLetters.kt; what is raced on is not said here any more, 6.4.2)
-        if (centre != null && TaleLetters.knows(centre)) TaleText(centre, if (r.countdown > 0) 96.dp else 84.dp, Modifier.align(Alignment.Center))
+        // (3, 2, 1, GO! bold, with a glowing edge: ui/CountLetters.kt; what is raced on is not said here any more, 6.4.2)
+        if (centre != null && isCount(centre)) CountText(centre, if (r.countdown > 0) 96.dp else 84.dp, Modifier.align(Alignment.Center))
         else if (centre != null) Text(centre, color = if (r.finished) Color(0xFFEAFF40) else TextC, fontSize = 30.sp, fontWeight = FontWeight.Light,
             modifier = Modifier.align(Alignment.Center), style = big)
         if (r.wrongWay && centre == null) WrongWay(Modifier.align(Alignment.Center).padding(bottom = 96.dp), shadow)

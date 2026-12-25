@@ -373,7 +373,9 @@ class CourseRenderer(private val context: Context) {
         return true
     }
     /** The same for a part that is drawn moved by ([sx], [sz]). */
-    internal fun near(f: CourseFrame, p: Part, sx: Float, sz: Float): Boolean { val dx = max(max(p.box[0] + sx - f.camX, f.camX - p.box[3] - sx), 0f); val dz = max(max(p.box[2] + sz - f.camZ, f.camZ - p.box[5] - sz), 0f); return dx * dx + dz * dz < f.fogFar * f.fogFar && seen(f, p.box[0] + sx, p.box[1], p.box[2] + sz, p.box[3] + sx, p.box[4], p.box[5] + sz) }
+    /** The lava's glow is seen through the fog, so far (m) beyond its end; there it is gone (LAVA_FS). Until 6.5.0 its sheets ended with the fog, and across the crater the lake was a glowing tent. */
+    internal val LAVA_SHINES = 55f
+    internal fun near(f: CourseFrame, p: Part, sx: Float, sz: Float, more: Float = 0f): Boolean { val dx = max(max(p.box[0] + sx - f.camX, f.camX - p.box[3] - sx), 0f); val dz = max(max(p.box[2] + sz - f.camZ, f.camZ - p.box[5] - sz), 0f); return dx * dx + dz * dz < (f.fogFar + more) * (f.fogFar + more) && seen(f, p.box[0] + sx, p.box[1], p.box[2] + sz, p.box[3] + sx, p.box[4], p.box[5] + sz) }
     /** A soil's texture (uploaded the first time it is asked for), and the rock's. */
     /** The soil [name]: it is there already ([soilsAhead]); if not yet, what is missing of it is done now. */
     internal fun soil(name: String): Int { soils[name]?.let { return it }; return LoadLog.load(LoadLog.Load.SOIL) { val s = coming(name); while (s.step(512, true) == 0) { }; keep(name, s) } }
@@ -427,7 +429,7 @@ class CourseRenderer(private val context: Context) {
                 for (s in arrayOf(Stuff.ROCK, Stuff.LAND, Stuff.RIBBON)) { kind(if (s == Stuff.ROCK) 1f else if (s == Stuff.LAND) 0f else 2f); for (q in parts) if (q.stuff == s && near(f, q)) q.draw() }
             } else { farTrees(f, w); use(p, f, w); tex(0, soils[k.soil] ?: 0); tex(1, rockTex); if (f.shadowTex != 0) tex(5, f.shadowTex); kind(0f); grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0); for (l in lattices) l.draw() }
         }
-        if (lava.isNotEmpty()) { use(lavaP, f, w); lavaP.i("uRock", 1); lavaP.f("uShine", .35f); tex(1, rockTex); roofs(lavaP, w); for (q in lava) if (near(f, q)) q.draw() }
+        if (lava.isNotEmpty()) { use(lavaP, f, w); lavaP.i("uRock", 1); lavaP.f("uShine", .35f); tex(1, rockTex); roofs(lavaP, w); for (q in lava) if (near(f, q, 0f, 0f, LAVA_SHINES)) q.draw() }
         if (parts.any { it.stuff == Stuff.RIM && near(f, it) }) { use(rimP, f, w); rimP.v3("uEdge", Palette.raceEdge); for (q in parts) if (q.stuff == Stuff.RIM && near(f, q)) q.draw() }
         crystals?.let { if (near(f, it)) { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", crystal); it.draw() } }
         posts?.let { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", POST); it.draw() }

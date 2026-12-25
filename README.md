@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 6.4.3); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 6.5.0); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -158,7 +158,7 @@ Every source file opens with a short header saying what it is and what it is for
   lead down a ladder of 12 steps (resolution, then the mildest effects), and from 60 to an even 30 fps where the ladder's foot is not enough. What was
   found is kept for the next start; the settings show it (`PerfStatus`).
 - The surface asks for 60 fps on high-refresh screens (`GameView`). A still menu or pause screen (glass panels unmoved for 0.35 s) is
-  paced to 30 fps, the display is asked for the same, and those frames are not judged; every other frame there reuses the beam
+  paced to 30 fps (since 6.5.0 only once the menu's film has run untouched for two and a half minutes), the display is asked for the same, and those frames are not judged; every other frame there reuses the beam
   march (only while the camera has not moved) and the glass mip chain. A run is never held back.
 
 ## Tests
@@ -182,6 +182,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `AutoTuneTest` | The game sets itself to the phone: made-up phones, strong to very weak, hot, busy and uneven, are smooth within a minute and stay so; a strong one is left alone. |
 | `FlightTest` | Where an orb flies on a course nothing is in its way: no roof (the Volcano's fire cave of the run log), no stalactite; a glass pipe's mouth is clear of the land. |
 | `HoleDiveTest` | His own orb before the eye into a black hole, at its throws and out of it, through a survive gate and in a fall, at 30 and 60 fps, Close and Far; from within all is as it was. |
+| `FilmTest` | The menu's film: in every land and on every course there is always a next look, none goes through the ground, a trunk or rock, none jerks; a jump of the eye is seen as a cut and no pace of the game is; at the go everybody is shot off the grid. |
 | `TreeThrowTest` | The shockwave throws the trunks along the hill, up and down, never into it, and on the way they were hit, however he turns. |
 | `DayDiveTest` | Through a day gate behind his orb: from every side the orb goes first and stays before the eye, the eye never jumps, the world switches as the eye goes through; from within it is as it was. |
 | `RunnerViewTest` | The eye behind the runner's own orb: never in a trunk, the rock or the ground, no swing, the orb always in the picture; from within it is the eye it always was. |

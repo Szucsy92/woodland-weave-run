@@ -38,11 +38,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -368,12 +366,10 @@ internal fun FilmRow(r: RaceHud, engine: GameEngine) = Row(Modifier.padding(vert
     Pill("▶ Best scenes", on = false) { engine.watch(false) }; Pill(if (r.tapeLaps > 1) "▶ All laps" else "▶ Whole run", on = false) { engine.watch(true) }
 }
 
-/** What is on, and the few things to be done with it. The picture darkens at the ends of the scenes. */
+/** What is on, and the few things to be done with it. (From scene to scene the pictures go over into each other: gl/Dissolve.kt.) */
 @Composable
 internal fun ReplayOverlay(r: ReplayUi, engine: GameEngine) {
-    var fade by remember { mutableStateOf(0f) }
-    LaunchedEffect(engine) { while (true) withFrameNanos { fade = engine.replayFade } }
-    Box(Modifier.fillMaxSize().drawBehind { if (fade > .003f) drawRect(Color.Black.copy(alpha = fade)) }) {
+    Box(Modifier.fillMaxSize()) {
         Column(Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(start = 20.dp, top = 12.dp)) {
             Text("▶  ${r.title ?: if (r.laps) "THE RACE AGAIN" else "BEST SCENES"}", color = Muted, fontSize = 11.sp, letterSpacing = 2.sp)
             Text(r.label, color = TextC, fontSize = 20.sp, fontWeight = FontWeight.Light)

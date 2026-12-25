@@ -43,7 +43,7 @@ In all four running modes. Lava: a hit as from a trunk at the first touch, and o
 ## Where a run begins (5.6.0)
 `sim/Starts.kt`. The menu's row `Start` (`StartPlace`, kept in the settings) says in which land; *Random* takes another land than the last time, *Old wood* is the middle of the world, where every run began before. In any other
 land it is another place each time: free ground (`Wilds.free`), 5 m clear of trunks and stones, a free lane of 24 m before him, no gate or hole close by, and he faces the nearest sight if there is one within 420 m.
-The place of the *next* run is looked for, and its ground made, while this one begins (`GameEngine.rollStart`, `Footing.ahead`), so nobody waits for it; the menu stands at it. The Racer has its grid and Elements its own spots.
+The place of the *next* run is looked for, and its ground made, while this one begins (`GameEngine.rollStart`, `Footing.ahead`), so nobody waits for it; the menu's film begins at it. The Racer has its grid and Elements its own spots.
 Since 5.9.2 a start in every land lies ready with its ground (`StartShelf`, filled while the menu is open, stopped by a run): picking a land shows it in the next frame. Only a second pick of the same land within moments, or the very first one after the app has opened, still waits for the ground.
 
 ## Rules it keeps
@@ -54,3 +54,10 @@ Since 5.9.2 a start in every land lies ready with its ground (`StartShelf`, fill
 * Patches agree to the millimetre where they overlap, so nothing moves when the next one takes over.
 
 `WildsTest` checks all of this: the seam, the slopes, the start, the lands, the waters, every cave run through from end to end along its wall, every hill run over.
+
+## The menu's film
+
+`sim/Film.kt` (6.5.0). Behind the menu the eye goes slowly from one look to the next, some 6 to 10 s each, and the pictures go over into each other (`gl/Dissolve.kt`). In the running modes `WildFilm.plan` thinks the next look out off
+the game's thread, its ground made with it: first the place the run will begin at, then by turns a sight of the land that is picked (`Sights`) and the land itself, never the same twice running; every way is tried against the ground, trunks,
+stones and crowns, and of several the one with the clearest view is taken. In a cave it goes round the pillars. The simulation stands where the eye is, so the trees, gates and holes are there as in a run; a start puts it back to the start's
+place, whose ground is kept. On a course it is `CourseTour` with `film` flights: each kind of thing the course has before a second one of it, no flight through rock. Nothing is run and nothing is recorded.

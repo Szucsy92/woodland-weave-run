@@ -41,7 +41,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     private val water = HashMap<Pond, CourseRenderer.Part>(); private var dry = 0
     private var patch: WildPatch? = null
     /** The volcano's lake and rivers, brought up when it is near. */
-    private var lava: ArrayList<CourseRenderer.Part>? = null
+    private var lava: ArrayList<CourseRenderer.Part>? = null; private var lavaSoon = 0   // (put right before it: more of it a frame)
     /** The water nearest to the runner, moved to his round of the world. */
     private var pond: Pond? = null; private var pondAt: LakeSpec? = null
 
@@ -55,6 +55,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     fun show(p: WildPatch, x: Double, z: Double) {
         LoadLog.load(LoadLog.Load.GROUND) { course.show(p.terrain) }   // (here, before anything is drawn)
         val far = patch?.let { maxOf(abs(it.x - p.x), abs(it.z - p.z)) > 90 } ?: true   // (thrown somewhere else: all of it at once, nothing of it comes in late)
+        if (far) lavaSoon = 30
         if (patch !== p) { patch = p; for (k in caves.keys.filter { k -> p.caves.none { it.cave.number == k } }) caves.remove(k)?.release() }
         if (far) for (c in p.caves) { val q = caves.getOrPut(c.cave.number) { CaveParts(c) }; if (hypot(x - c.sx - c.cave.x, z - c.sz - c.cave.z) < c.cave.len / 2 + COMES) LoadLog.load(LoadLog.Load.CAVE) { while (!q.done) q.step() } }
         else p.caves.filter { caves[it.cave.number]?.done != true }.minByOrNull { hypot(x - it.sx - it.cave.x, z - it.sz - it.cave.z) }?.let { c -> if (hypot(x - c.sx - c.cave.x, z - c.sz - c.cave.z) < c.cave.len / 2 + COMES) LoadLog.load(LoadLog.Load.CAVE) { caves.getOrPut(c.cave.number) { CaveParts(c) }.step() } }
@@ -115,9 +116,10 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     fun drawLava(f: CourseFrame, w: WildPatch) {
         if (!w.hot) return
         val from = Volcano.built.field.solids; val all = lava ?: ArrayList<CourseRenderer.Part>(from.size).also { lava = it }
-        if (all.size < from.size) LoadLog.load(LoadLog.Load.LAVA) { for (k in 0 until 2) if (all.size < from.size) all += CourseRenderer.Part(Stuff.LAVA, from[all.size]) }   // (a few a frame: all at once was a hitch, 5.9.0)
+        if (all.size < from.size) LoadLog.load(LoadLog.Load.LAVA) { for (k in 0 until (if (lavaSoon > 0) 12 else 2)) if (all.size < from.size) all += CourseRenderer.Part(Stuff.LAVA, from[all.size]) }   // (a few a frame: all at once was a hitch, 5.9.0)
+        if (lavaSoon > 0) lavaSoon--
         val p = course.lavaP; course.use(p, f, null); p.i("uRock", 1); p.f("uShine", .82f); course.tex(1, course.rock()); GL.glDisable(GL.GL_CULL_FACE)   // (the running modes' fog is thick: it glows through it)
-        fun draw(parts: List<CourseRenderer.Part>, x: Float, z: Float) { GL.glUniform3f(p.loc("uShift"), x, 0f, z); for (q in parts) if (course.near(f, q, x, z)) q.draw() }
+        fun draw(parts: List<CourseRenderer.Part>, x: Float, z: Float) { GL.glUniform3f(p.loc("uShift"), x, 0f, z); for (q in parts) if (course.near(f, q, x, z, course.LAVA_SHINES)) q.draw() }
         draw(all, Volcano.shiftX(f.camX.toDouble()).toFloat(), Volcano.shiftZ(f.camZ.toDouble()).toFloat())
         for (c in w.caves) if (near(f, c)) caves[c.cave.number]?.let { if (it.lava.isNotEmpty()) draw(it.lava, c.sx.toFloat(), c.sz.toFloat()) }
         GL.glUniform3f(p.loc("uShift"), 0f, 0f, 0f); GL.glBindVertexArray(0); GL.glActiveTexture(GL.GL_TEXTURE0)

@@ -48,6 +48,8 @@ const val RACE_TURBO = 1.32         // the boost: top speed and thrust x this...
 const val RACE_TURBO_TIME = 2.4     // (s) ...for this long
 const val RACE_IGNITE = 0.34         // (s) the orb gathers its light before it shoots off...
 const val RACE_SHOT = 0.45           // ...and for so long (s) it is pushed twice as hard
+/** The go (6.5.0): everybody is shot off the grid: for so long (s) at the most, with this push (m/s2), until this share of the top speed; the picture springs with it (gl/Effects.kt). */
+const val RACE_LAUNCH_TIME = 0.7; const val RACE_LAUNCH_PUSH = 72.0; const val RACE_LAUNCH = 0.80
 const val RACE_ENERGY_TIME = 13.0   // (s) the boost's energy fills in this time at full speed (twice as long at a crawl)...
 const val RACE_ENERGY_AIR = 1.8     // ...so many times faster in the air: a leap is worth it
 const val RACE_ENERGY_START = 0.35  // what is in it at the go
@@ -154,8 +156,10 @@ class RaceState {
     fun fire(): Boolean { if (energy < 1.0 || turbo > 0 || ignite > 0 || countdown > 0 || finished) return false; ignite = RACE_IGNITE; return true }
     /** Fired (5.9.3): first the orb lights up (s left of [RACE_IGNITE]), then it shoots off; [shotT]: how long (s) ago that was (-1: long ago). */
     var ignite = 0.0; var shotT = -1.0
+    /** (s) since the go it was shot off at (-1: no such start, or long ago). */
+    var goT = -1.0
     /** 0..1: how brightly the orb glows of it: up while it gathers, at its height as it goes, gone in half a second. */
-    val flare: Double get() = if (ignite > 0) ((1 - ignite / RACE_IGNITE)).let { it * it } else if (shotT in 0.0..0.55) (1 - shotT / 0.55).let { it * it } else 0.0
+    val flare: Double get() = if (ignite > 0) ((1 - ignite / RACE_IGNITE)).let { it * it } else max(if (shotT in 0.0..0.55) (1 - shotT / 0.55).let { it * it } else 0.0, if (goT in 0.0..0.55) (1 - goT / 0.55).let { it * it } else 0.0)
     var crashes = 0; var crashCool = 0.0
     var lastCrash = -99.0                  // time of the last crash (for the camera, the sound, the haptics)
     /** It goes against the course: how long by now (s), and whether that is told (after [WRONG_AFTER] s, until it goes the right way again). */
@@ -182,7 +186,7 @@ class RaceState {
     fun reset() {
         orb.v.set(0.0, 0.0, 0.0); orb.up.set(0.0, 1.0, 0.0); orb.air = 0.0; orb.level = 0.0; orb.on = null; orb.placed = false; orb.hit = 0.0; orb.landed = 0.0
         countdown = RACE_COUNTDOWN; time = 0.0; lap = 0; lapStart = 0.0; lastLap = -1.0; bestLap = -1.0
-        finished = false; finishTime = -1.0; coast = 0.0; arc = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; energy = RACE_ENERGY_START; fullT = 0.0; ignite = 0.0; shotT = -1.0; wrongT = 0.0; wrongWay = false
+        finished = false; finishTime = -1.0; coast = 0.0; arc = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; energy = RACE_ENERGY_START; fullT = 0.0; ignite = 0.0; shotT = -1.0; goT = -1.0; wrongT = 0.0; wrongWay = false
         crashes = 0; crashCool = 0.0; lastCrash = -99.0; hurt = 0.0; driveT = 0.0; steerNow = 0.0
         landAt = -99.0; landV = 0.0; bounceAt = -99.0; bounceK = 0.0; splash = 0.0; burnT = 0.0; burntAt = -99.0; shoveX = 0.0; shoveZ = 0.0; shovedAt = -99.0; shovedK = 0.0; sweepX = 0.0; sweepZ = 0.0; lostT = 0.0; stuckT = 0.0; goodLine = 0; goodAt = 0; resets++
     }
@@ -415,7 +419,7 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
     if (r.countdown > 0) {
         r.countdown -= dt
         if (r.countdown > 0) return
-        r.countdown = 0.0
+        r.countdown = 0.0; r.goT = 0.0; for (rv in s.rivals) if (rv.spec.kind == RivalKind.AI) rv.race.goT = 0.0
     }
     val count = max(1, kotlin.math.ceil(dt / ORB_STEP - 1e-9).toInt())
     val sub = dt / count
@@ -483,6 +487,7 @@ private fun direction(r: RaceState, dt: Double) {
 private fun tick(r: RaceState, dt: Double) {
     if (!r.finished) r.time += dt else r.coast += dt
     r.turbo = max(0.0, r.turbo - dt)
+    if (r.goT >= 0) { r.goT += dt; if (r.goT > 2.0) r.goT = -1.0 }
     if (r.shotT >= 0) { r.shotT += dt; if (r.shotT > 2.0) r.shotT = -1.0 }
     if (r.ignite > 0) { r.ignite -= dt; if (r.ignite <= 0) { r.ignite = 0.0; if (!r.finished) { r.turbo = RACE_TURBO_TIME; r.shotT = 0.0 } } }
     if (r.turbo > 0) { r.energy = r.turbo / RACE_TURBO_TIME; r.fullT = 0.0 } else if (r.drained) r.energy = 0.0
@@ -510,6 +515,7 @@ private fun engines(r: RaceState, steer: Double, top: Double, pedal: Double, cru
     if (r.finished) { d.brake = 7.0; d.brakeTo = 7.0; d.cruise = 0.0; return }
     if (pedal < 0 && r.turbo <= 0) { d.brake = RACE_BRAKE_SOFT; d.brakeTo = cruise * RACE_BRAKE_FLOOR; d.cruise = cruise * RACE_BRAKE_FLOOR; return }
     if (pedal > 0 || r.turbo > 0) { val u = ease01(r.driveT / RACE_THRUST_RAMP); d.push = (if (r.turbo > 0) RACE_ACCEL * RACE_TURBO * (if (r.shotT in 0.0..RACE_SHOT) 2.0 else 1.0) else RACE_ACCEL_BASE + (RACE_ACCEL - RACE_ACCEL_BASE) * u) }
+    if (r.goT in 0.0..RACE_LAUNCH_TIME && r.speed < top * RACE_LAUNCH) d.push = max(d.push, RACE_LAUNCH_PUSH)
 }
 
 /** Through a waterfall's sheet: the splash. */

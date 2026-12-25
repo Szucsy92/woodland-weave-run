@@ -43,7 +43,7 @@ class EffectsModel {
         const val GLITCH_KICK_TIME = .24   // 75% of the former .32 s: quicker
     }
 
-    private var frost = 0.0
+    private var frost = 0.0; private var menuBefore = false
     private var clock = 0.0
     private var hueNow = 0.0
     private var hadPower = false
@@ -73,7 +73,7 @@ class EffectsModel {
         val impact = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) else 0.0
         val occasional = if (lying && shown == 0) max(0.0, sin(s.elapsed * .89 + 2)).pow(50.0) * .38 else 0.0
         var blur = when {
-            shown > 0 -> if (shown == 2) 0.0 else .7   // (a race seen again: clear when it is watched, a little soft behind the result)
+            shown > 0 -> if (shown >= 2) 0.0 else .7   // (a race seen again and the menu's film: clear when it is watched, a little soft behind the result)
             s.phase == Phase.MENU -> 1.1
             lying -> (1.4 + .5 * sin(s.elapsed * .4)) * (if (s.behind) .22 else 1.0)   // (from outside his orb lies there in the picture: it is to be seen, not to swim before his eyes)
             awake -> (1 - s.phaseTime / 1.15) * 1.2
@@ -95,7 +95,8 @@ class EffectsModel {
             PauseState.EXITING -> { val k = min(1.0, p / EXIT_TIME); pb = 1.5 + k * 2.5; pg = .3 + sin(k * PI) * .9 }
             PauseState.NONE -> {}
         }
-        val arrive = if (s.phase == Phase.MENU && shown == 0) max(0.0, 1 - s.phaseTime / .9) * 2.9 else 0.0
+        val arrive = if (s.phase == Phase.MENU && shown == 0 && !menuBefore) max(0.0, 1 - s.phaseTime / .9) * 2.9 else 0.0   // (not from one course's card to the next: the pictures go over into each other there)
+        if (s.phase != Phase.MENU) menuBefore = false else if (s.phaseTime > .9) menuBefore = true
         blur = max(blur + arrive, pb)
         glitch += pg + arrive * .15
 
@@ -140,7 +141,8 @@ class EffectsModel {
         // A day gate: only this lens, at the moment of the cut (the world switches over): full zoom exactly then, and it springs back from there.
         if (s.diveKick >= 0 && s.diveKick < GATE_KICK_TIME) gateLens += gateSpring(s.diveKick, aspect) * Visuals.DayGate.LENS_GAIN
         // The Racer's boost (5.9.3): the picture draws in a little while the orb gathers its light, and springs as it shoots off.
-        if (s.mode.pod) { val r = s.race; if (r.ignite > 0) lens -= gateSpring(0.0, aspect) * .22 * r.flare else if (r.shotT >= 0 && r.shotT < GATE_KICK_TIME) { gateLens += gateSpring(r.shotT, aspect) * RACE_SHOT_LENS } }
+        if (s.mode.pod) { val r = s.race; if (r.ignite > 0) lens -= gateSpring(0.0, aspect) * .22 * r.flare else if (r.shotT >= 0 && r.shotT < GATE_KICK_TIME) { gateLens += gateSpring(r.shotT, aspect) * RACE_SHOT_LENS }
+            if (r.goT >= 0 && r.goT < GATE_KICK_TIME) gateLens += gateSpring(r.goT, aspect) * RACE_GO_LENS }   // (and it springs with the go, as everybody is shot off the grid)
         if (s.gateKick >= 0 && s.gateKick < GATE_KICK_TIME) {
             gateLens += gateSpring(s.gateKick, aspect)
             flash += max(0.0, 1 - s.gateKick / .25) * .25
@@ -198,6 +200,8 @@ const val PORTAL_FX = 1.35
 
 /** In a race a hit bends the picture only by this share of the runner's lens kick (3.0.0). */
 const val RACE_HIT_LENS = 0.12
+/** The go: as much of it. */
+const val RACE_GO_LENS = 1.0
 /** The boost's shot: as much of the lens kick of a gate. */
 const val RACE_SHOT_LENS = 0.6
 

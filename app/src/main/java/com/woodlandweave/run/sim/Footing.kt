@@ -83,6 +83,9 @@ object Footing {
     @Volatile private var next: WildPatch? = null
     /** ...and the one this run starts on: the next start is chosen in the very frame he starts from this one, and its ground took this one's place (he was made to wait 25 ms for it, 6.0.2). */
     @Volatile private var start: WildPatch? = null
+    /** The piece the menu's film is at (sim/Film.kt); and the one the next run starts on. */
+    var film: WildPatch? = null
+    val atStart: WildPatch? get() = next ?: home
     /** Makes it; not on the game's thread. */
     fun ahead(x: Double, z: Double) = ahead(make(x, z))
     /** The ground round (x, z), worked out on the thread for it; whoever asks waits. */
@@ -114,7 +117,7 @@ object Footing {
         val p = patch; val d = if (p == null) 1e9 else max(abs(x - p.x), abs(z - p.z))
         // (made ahead of him, he comes to its middle first: only when he is past that, and going on, is the next one begun)
         if (d < BEGIN || p != null && d < NEED && coming == null && arriving == null && (x - p.x) * wayX + (z - p.z) * wayZ < 0) return
-        if (d > NEED) for (q in arrayOf(before, start, next, home)) if (q != null && max(abs(x - q.x), abs(z - q.z)) < BEGIN) { put(q); return }
+        if (d > NEED) for (q in arrayOf(film, before, start, next, home)) if (q != null && max(abs(x - q.x), abs(z - q.z)) < BEGIN) { put(q); return }
         val c = coming
         if (c != null && (c.isDone || d > LAST)) {
             coming = null; val n = if (c.isDone) c.get() else LoadLog.load(LoadLog.Load.WAIT) { c.get() }
@@ -370,6 +373,8 @@ object Footing {
 
     /** The trees as they stand in the wilds: [round] him (what he can run into), and [over] him (those on the hill over the cave he is in: only seen). */
     class Stand(val round: List<Tree>, val over: List<Tree>)
+    /** In a cave a trunk's place is a pillar's, or free. */
+    fun pillarAt(t: Tree) = hash((t.x * 4).toInt(), (t.z * 4).toInt(), 811) < .34
     /** Sorts [all] trees by the caves: none stands in a mouth, those over a cave stand on its hill, and in the cave itself every third is a pillar of stone (its id begins with 'p'). */
     fun stand(all: List<Tree>): Stand {
         // (none in deep water, none by the lava, few on the volcano's land. Asked of the place alone, never of the patch: until 6.0.2 the volcano's land was thinned out only while the patch he was on reached
@@ -384,7 +389,7 @@ object Footing {
                 if (i < 0) { if (c.beforeMouth(t.x - q.sx, t.z - q.sz) || hypot(t.x - q.sx - c.x, t.z - q.sz - c.z) < c.len / 2 + BANKS && steep(p.terrain, t.x, t.z)) { t.clear = 2; continue@next }; continue }   // (nor on the broken banks of the cutting that leads to it)
                 if (c.roofed(i)) (if (top) round else over) += t
                 val l = c.built.line; val e = min(i - c.built.first, c.built.last - i)
-                if (!top && c.roofed(i) && e > 5 && abs(c.side) < l.half[i] - 1.0 && hash((t.x * 4).toInt(), (t.z * 4).toInt(), 811) < .34) round += t.pillar ?: Tree(t.x, t.z, t.scale, "p" + t.id).also { t.pillar = it }
+                if (!top && c.roofed(i) && e > 5 && abs(c.side) < l.half[i] - 1.0 && pillarAt(t)) round += t.pillar ?: Tree(t.x, t.z, t.scale, "p" + t.id).also { t.pillar = it }
                 continue@next
             }
             if (p.terrain.inside(t.x, t.z)) t.clear = 1; round += t   // (beyond the patch's edge its ground is not known yet: asked again)
