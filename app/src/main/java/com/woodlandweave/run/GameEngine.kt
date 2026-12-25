@@ -422,37 +422,46 @@ class GameEngine(
     }
 
     // ---- the first time (sim/Lesson.kt) ----
-    @Volatile private var lesson: Lesson? = null; private var lessonT = 0.0; private var taughtNow = 0; private var turnedFor = 0.0; private var doneAt = 0.0; private var shoot = false
+    @Volatile private var lesson: Lesson? = null; private var lessonT = 0.0; private var taughtNow = 0; private var doingFor = 0.0; private var doneAt = 0.0; private var shoot = false
+    /** (s) since he set off or was last shown something, and since he was hurt. */
+    private var calm = 0.0; private var hurtFor = 0.0
     /** How fast the game goes (1: as ever; the lessons slow it down). */
     private var slow = 1.0
     private fun endLesson(known: Boolean) {
-        val l = lesson ?: return; lesson = null
-        if (known) { taughtNow = taughtNow or l.bits; val b = l.bits; scope.launch { repo.addTaught(b) } }   // (one that was cut short comes again)
+        val l = lesson ?: return; lesson = null; calm = 0.0
+        if (known) { val b = l.card.bit; taughtNow = taughtNow or b; scope.launch { repo.addTaught(b) } }   // (one that was cut short comes again)
         publish(force = true)
     }
-    /** Before the step of a frame ([real] s): is there anything to be shown, has he done it, and how slowly does the game go meanwhile? A race with friends cannot wait, there it lies over the look at the course. */
+    /** Before the step of a frame ([real] s): is there anything to be shown, has he done it, and how slowly does the game go meanwhile? A race with friends cannot wait. */
     private fun teach(real: Double) {
         val s = sim; val r = s.race; val on = s.phase == Phase.RUNNING && s.pause == PauseState.NONE && !(s.mode.pod && r.finished); var want = 1.0
-        val l = lesson
-        if (l == null) { if (on) offer(real) }
-        else if (s.phase != Phase.RUNNING || l.race && r.finished) endLesson(false)
+        val l = lesson; val t = min(real, .1)
+        if (l == null) {
+            if (s.phase != Phase.RUNNING || s.mode.pod && (flying || r.countdown > 0)) calm = 0.0 else if (on) calm += t
+            if (s.hits == 0 || s.phase != Phase.RUNNING) hurtFor = 0.0 else if (on) hurtFor += t
+            if (on) offer(real)
+        }
+        // (he has left it, or steers the other way now)
+        else if (s.phase != Phase.RUNNING || s.mode.pod && r.finished || l.card.race?.let { it != s.mode.pod } == true || l.card.steers && (l.card != Card.TILT) != touchMode) endLesson(false)
         else {
             if (l.start && !shoot) r.energy = 1.0   // (so he sees what it is like when it is full)
-            if (on) {
-                lessonT += min(real, .1)
-                if (!l.held) { if (lessonT > LESSON_LIVE || s.mode == GameMode.RACE && !flying) endLesson(lessonT >= 2.5) }
-                else if (l.start) {
+            if (!on) { if (l.card == Card.HIT) lessonT = 0.0 }   // (paused: the ring begins again)
+            else {
+                lessonT += t
+                if (l.start) {
                     if (lessonT > LESSON_LONGEST) shoot = true
                     if (!shoot) want = if (r.countdown > .05) LESSON_COUNT else LESSON_WAIT
                     else if (r.countdown > 0) r.countdown = max(1e-4, r.countdown - real * 7)   // (what is left of the countdown runs off, and the eye comes down behind the orb)
                     else { if (trialOn) r.energy = RACE_ENERGY_START else r.fire(); slow = 1.0; endLesson(true) }   // (a time against the clock gets no boost for nothing)
                 } else {
-                    want = LESSON_SLOW
-                    if (l.steer == Steer.NONE) { if (lessonT > LESSON_WORDS) endLesson(true) }
-                    else if (l.done) { want = 1.0; if (lessonT > doneAt + .7) endLesson(true) }
+                    if (l.held && !l.done) want = LESSON_SLOW
+                    val does = when (l.card) { Card.HIT -> false; Card.BOOST -> r.turbo > 0 || r.ignite > 0; Card.GAS -> throttle; Card.BRAKE -> brake; else -> abs(steeringNow) > LESSON_TURN }
+                    if (l.done) { if (lessonT > doneAt + .7) endLesson(true) }
+                    else if (l.card == Card.HIT) { if (lessonT > ringOver(l.hits)) endLesson(true) }
+                    else if (!l.held && lessonT > LESSON_LIVE) endLesson(true)
                     else {
-                        if (lessonT > LESSON_LEAST && abs(steeringNow) > LESSON_TURN) turnedFor += real
-                        if (turnedFor > LESSON_TURNED || lessonT > LESSON_LONGEST) { doneAt = lessonT; lesson = l.copy(done = true); buzz(20); publish(force = true) }
+                        if (lessonT > LESSON_LEAST && does) doingFor += real else if (!does) doingFor = 0.0
+                        if (doingFor > LESSON_TURNED || l.card == Card.BOOST && does || lessonT > LESSON_LONGEST) { doneAt = lessonT; lesson = l.copy(done = true); buzz(20); publish(force = true) }
                     }
                 }
             }
@@ -460,14 +469,19 @@ class GameEngine(
         slow += (want - slow) * min(1.0, real * 7); if (want == 1.0 && slow > .995) slow = 1.0
     }
     private fun offer(real: Double) {
-        val s = sim; val r = s.race; if (s.warp >= 0 || s.dive >= 0 || s.holeIn >= 0) return
-        val live = netRace || net?.playing == true; val n = lessonFor(s.mode.pod, touchMode, settings.taught or taughtNow, !live) ?: return
-        if (s.mode == GameMode.RACE) {
-            if (live) { if (!flying) return }
-            else if (n.start) { if (r.countdown <= 0 || r.countdown - real > RACE_COUNTDOWN) return; r.countdown = min(r.countdown, RACE_COUNTDOWN) }   // (alone: once the course has been shown)
-            else if (r.countdown > 0) return
-        }
-        lesson = n; lessonT = 0.0; turnedFor = 0.0; shoot = false; publish(force = true)
+        val s = sim; val r = s.race; val pod = s.mode.pod; if (s.warp >= 0 || s.dive >= 0 || s.holeIn >= 0 || pod && flying) return
+        val live = netRace || net?.playing == true; val known = settings.taught or taughtNow
+        val grid = s.mode == GameMode.RACE && r.countdown > 0 && r.countdown - real <= RACE_COUNTDOWN
+        val m = Situation(hurtFor > LESSON_HURT, s.hits, grid, pod && r.countdown <= 0, r.turbo > 0 || r.ignite > 0, r.energy >= 1.0, pod && !Card.BRAKE.known(known) && tooFast(), calm)
+        val n = lessonFor(pod, touchMode, known, m, !live) ?: return
+        if (n.start) r.countdown = min(r.countdown, RACE_COUNTDOWN)   // (alone: once the course has been shown)
+        lesson = n; lessonT = 0.0; doingFor = 0.0; shoot = false; publish(force = true)
+    }
+    /** Is there a bend ahead that he would rather brake for? */
+    private fun tooFast(): Boolean {
+        val r = sim.race; val l = RaceTrack.world.main; val v = r.speed; if (v < 25 || r.air > .1) return false
+        var u = v * .5; while (u < v * 1.8) { val i = l.at(r.arc + u); if (!l.ring[i] && v * v * abs(l.curve[i]) > LESSON_BEND) return true; u += 6.0 }
+        return false
     }
 
     // ---- no hard cuts (gl/Dissolve.kt) ----
@@ -1720,7 +1734,7 @@ class GameEngine(
             lesson = lesson,
             race = if (!s.mode.pod) null else s.race.let { r ->
                 RaceHud(
-                    quiet = lesson?.let { !it.start || shoot || r.countdown <= .05 } ?: false, tour = flying, countdown = if (r.countdown <= 0 || r.countdown > RACE_COUNTDOWN || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(), grid = !flying && r.countdown > RACE_COUNTDOWN && s.phase == Phase.RUNNING,
+                    quiet = lesson?.let { it.held && (!it.start || shoot || r.countdown <= .05) } ?: false, tour = flying, countdown = if (r.countdown <= 0 || r.countdown > RACE_COUNTDOWN || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(), grid = !flying && r.countdown > RACE_COUNTDOWN && s.phase == Phase.RUNNING,
                     time = if (r.finished) r.finishTime else r.time,
                     lap = min(RaceTrack.laps, r.lap + 1), laps = RaceTrack.laps, done = (if (r.finished) 100.0 else 100 * r.progress() / RaceTrack.total).toInt().coerceIn(0, 100), lastLap = r.lastLap, bestLap = r.bestLap,
                     kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0, energy = r.energy.toFloat(), ready = r.energy >= 1.0 && r.turbo <= 0 && r.ignite <= 0 && !r.finished, wrongWay = r.wrongWay,

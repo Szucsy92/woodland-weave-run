@@ -83,7 +83,17 @@ Every orb has two colours, both in `Palette`, and both can be tuned in GameStudi
 
 ## The first time
 
-`sim/Lesson.kt` says what a new player is shown and when, `ui/LessonUi.kt` draws it, `GameEngine.teach` slows the game down meanwhile (`LESSON_SLOW` in a run, `LESSON_COUNT` while a race is counted down, `LESSON_WAIT` until the double tap) and sees
-whether he has done it: steered as hard as `LESSON_TURN` for `LESSON_TURNED` s, or fired the boost on the grid. A time against the clock gets no boost for nothing. If nothing comes at all it ends after `LESSON_LONGEST` s (a phone without the sensor).
-What he has seen is kept as bits in the settings (`taught`: 1 tilt, 2 touch, 4 the run's ring, 8 the race); they go with the app's data, so it all comes again only after a fresh install. Whoever updates from a version before 6.6.0 sees it once too.
+One thing at a time, when it is needed (6.8.0). `lessonFor` in `sim/Lesson.kt` says which (`Card`) from what he has seen and what is going on (`Situation`), `ui/LessonUi.kt` draws it, `GameEngine.teach` slows the game down meanwhile and sees whether he has done it.
+
+| Card | When | Until |
+| --- | --- | --- |
+| `TILT` / `TOUCH` | a run begins (tilt: in a race after the gas, if no run has shown it) | he has steered as hard as `LESSON_TURN` for `LESSON_TURNED` s |
+| `HIT` | `LESSON_HURT` s after the first hit | the ring has filled up (`ringAt`), was full, and is back at what it is |
+| `BOOST` | on the grid, the ring filled for him (`LESSON_COUNT`, then `LESSON_WAIT`) | the double tap, which is his start; a time against the clock gets no boost for nothing |
+| `GAS` | that boost has burnt out | he has held the right half |
+| `DRAG` | touch steering in a race, after the gas | he has dragged the finger |
+| `BRAKE` | he is too fast for a bend ahead (`tooFast`, `LESSON_BEND`), or `LESSON_BRAKE` s | he has held the left half |
+
+At least `LESSON_BETWEEN` s lie between two of them, at full pace. Nothing counts in the first `LESSON_LEAST` s (he has to read), and after `LESSON_LONGEST` s it ends by itself. With friends nothing slows down or waits: each lies there `LESSON_LIVE` s, hardly darker, the gas during the countdown, the boost when its ring is full.
+What he has seen is kept as bits in the settings (`taught`: 1 tilt, 2 touch, 4 the hits' ring, 16 boost, 32 gas, 64 brake, 128 touch in a race; 8 is all of a race at once, as the versions up to 6.7.0 wrote it); they go with the app's data, so it all comes again only after a fresh install or when that data is deleted.
 The darkness is `VEIL`.

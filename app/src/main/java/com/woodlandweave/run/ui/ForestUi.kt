@@ -270,7 +270,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             // (the settings panel reaches up to where the HUD is: with it open the HUD is not shown, so the two never overlap)
             Soft(ui.takeIf { !inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING) }) { u -> val r = u.race; if (r != null) RaceHudView(r) else Hud(u) }
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW && ui.race == null) OrbCompass(engine)
-            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true && room == null && ui.lesson == null) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
+            if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true && room == null && ui.lesson?.ring != true) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
             // (a race with friends: no pause; the back button leaves it)
             Soft(ui.takeIf { !inGallery && running && (ui.race?.net == true || room != null) }) { u -> LeaveButton(onClick = engine::exitToMenu, race = u.race) }
             val panel = when { inGallery || film -> null; settingsOpen -> PanelKind.SETTINGS; pickOpen && room != null -> PanelKind.PICK; menu && multiOpen && net != null -> PanelKind.MULTI; menu && timesOpen -> PanelKind.TIMES; menu && room != null -> PanelKind.ROOM; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
