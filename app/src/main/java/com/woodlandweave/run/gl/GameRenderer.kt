@@ -97,7 +97,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val ALL_CROWNS = CROWN_KINDS + CROWN_FAR_KINDS
         /** The programs in [only]: bark near, bark far, crowns near, crowns far, the stones, the ground with no day gate in it. */
         const val BARK = 0; const val CROWN = 2; const val STONE = 4; const val GROUND = 5
-        val ONLY = arrayOf("#define ONLY 4\n#define HILL\n#define PLAIN\n#define NEAR\n", "#define ONLY 4\n#define HILL\n#define PLAIN\n#define FAR\n", "#define ONLY 5\n#define HILL\n#define PLAIN\n#define NEAR\n", "#define ONLY 5\n#define HILL\n#define PLAIN\n#define FAR\n", "#define ONLY 7\n#define PLAIN\n", WildsRenderer.DEFINE + "#define ONLY 3\n#define PLAIN\n")
+        val ONLY = arrayOf("#define ONLY 4\n#define HILL\n#define PLAIN\n#define NEAR\n", "#define ONLY 4\n#define HILL\n#define PLAIN\n#define FAR\n", "#define ONLY 5\n#define HILL\n#define PLAIN\n#define NEAR\n", "#define ONLY 5\n#define HILL\n#define PLAIN\n#define FAR\n", "#define ONLY 7\n#define HILL\n#define PLAIN\n", WildsRenderer.DEFINE + "#define ONLY 3\n#define PLAIN\n")
         val STONE_KINDS = intArrayOf(K_STONE, K_STONE_1, K_PILLAR)
         const val TREE_PARTS = 3
         const val XMAS_FLAKES = 240
@@ -515,7 +515,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun gatherProps() {
         val e = engine; val g = gathering
         if (builtVersion == e.worldVersion) return
-        val cut = builtVersion < 0 || onCourse != propsCourse || abs(e.worldCx - propsX) > 7 || abs(e.worldCz - propsZ) > 7 || Gallery.active
+        val cut = builtVersion < 0 || onCourse != propsCourse || abs(e.worldCx - propsX) > 7 || abs(e.worldCz - propsZ) > 7 || Gallery.active && !e.galleryGoes
         val job = if (g != null && (g.version == e.worldVersion || !cut)) g else Gathering(e.worldVersion, e.sim.trees, e.roofTrees, e.worldCx, e.worldCz)
         gathering = job
         if (!LoadLog.load(LoadLog.Load.TREES) { job.go(if (cut) Long.MAX_VALUE else System.nanoTime() + GATHER_NS) }) return
@@ -645,7 +645,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (before anything of this frame is drawn: the last picture goes softly over into it where the eye was put somewhere else)
         val jumped = cuts.seen(cam.ex, cam.ey, cam.ez, cam.tx, cam.ty, cam.tz, if (onCourse) 1 + RaceTrack.epoch else 0, dt); val ownWay = s.warp >= 0 || s.warpOut >= 0 || s.holeIn >= 0 || s.dive >= 0 || s.portalN != portalSeen
         portalSeen = s.portalN
-        if (jumped && !ownWay || e.cutAsked != cutSeen) { post.keep(e.dissolve); if (e.showing) tuner.auto.pardon(.6) }
+        // (in the gallery only another element is another place: however fast a finger turns the camera, it is one look round, 6.7.0)
+        if (jumped && !ownWay && !Gallery.active || e.cutAsked != cutSeen) { post.keep(e.dissolve); if (e.showing) tuner.auto.pardon(.6) }
         cutSeen = e.cutAsked
         // a course that comes: a little of it a frame, so nobody notices (gl/CourseRenderer.Kit)
         e.aheadWorld?.let { w -> if (e.courseUp !== w && course.ahead(w, if (e.playing) 900_000L else 2_500_000L)) e.courseUp = w }
@@ -833,7 +834,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val fadeEnd = if (onCourse) TREES_WHOLE.toFloat() else (fogReach() + 8).toFloat() + Gallery.fogPush
             GL.glUniform2f(loc(p, "uTreeFade"), if (onCourse) fadeEnd - 9f else min(fogFar, fadeEnd - 3f), fadeEnd)
             if (onCourse) { val lf = course.leaf; GL.glUniform4f(loc(p, "uLeaf"), lf[0], lf[1], lf[2], .22f) } else GL.glUniform4f(loc(p, "uLeaf"), leafCol[0], leafCol[1], leafCol[2], 1f)
-            course.hill(loc(p, "uHillAt"), loc(p, "uHill"), loc(p, "uHillK"), onCourse)
+            course.hill(loc(p, "uHillAt"), loc(p, "uHill"), loc(p, "uHillK"))
             u3(p, "uSky", sky); u3(p, "uGroundC", groundC); u1(p, "uHemi", hemi)
             u3(p, "uMoonDir", moonDirV[0], moonDirV[1], moonDirV[2])
             u3(p, "uMoon", moonCol[0] * moonI, moonCol[1] * moonI, moonCol[2] * moonI)
@@ -1345,9 +1346,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** The land round the runner in what has one colour for the whole picture: the leaves, the stones, the snow on the crowns; and how high the land lies. It goes over softly as he runs. */
     private fun feelLand(cam: CameraPose, dt: Double) {
         val w = com.woodlandweave.run.world.Wilds
-        w.shares(cam.ex, cam.ez, shareHere); val y = w.land(cam.ex, cam.ez); pp.base = y.toFloat()
-        val cut = hypot(cam.ex - feltX, cam.ez - feltZ) > 40; feltX = cam.ex; feltZ = cam.ez; if (cut) { shadowValid = false; caveHere = Footing.dark(cam.ex, cam.ez) }   // (thrown somewhere else: no easing over)
-        val k = if (cut) 1f else min(1.0, dt * .9).toFloat(); val sn = (w.snow(y, shareHere, cam.ex, cam.ez) * .85).toFloat(); snowHere += (sn - snowHere) * k; if (snowHere < .002f) snowHere = 0f; for (q in shareHere.indices) landShare[q] += (shareHere[q] - landShare[q]) * k
+        // (while the gallery's camera turns round a place, that place says it: the leaves, the stones and the snow do not change with the side one looks from)
+        val held = engine.galleryHeld; val ax = if (held) engine.gFx else cam.ex; val az = if (held) engine.gFz else cam.ez; pp.base = w.land(cam.ex, cam.ez).toFloat()
+        w.shares(ax, az, shareHere); val y = w.land(ax, az)
+        val cut = hypot(ax - feltX, az - feltZ) > 40; feltX = ax; feltZ = az; if (cut) { shadowValid = false; caveHere = Footing.dark(cam.ex, cam.ez) }   // (thrown somewhere else: no easing over)
+        val k = if (cut) 1f else min(1.0, dt * .9).toFloat(); val sn = (w.snow(y, shareHere, ax, az) * .85).toFloat(); snowHere += (sn - snowHere) * k; if (snowHere < .002f) snowHere = 0f; for (q in shareHere.indices) landShare[q] += (shareHere[q] - landShare[q]) * k
         val lf = floatArrayOf(0f, 0f, 0f); val st = floatArrayOf(0f, 0f, 0f); val cr = floatArrayOf(0f, 0f, 0f)
         for (q in shareHere.indices) { val a = shareHere[q]; if (a <= 0f) continue
             val look = com.woodlandweave.run.world.CourseCatalog.specs[q].look; val l = Palette.linear(look.leaf); val r = Palette.linear(look.rock); val lum = .21f * l[0] + .72f * l[1] + .07f * l[2]
@@ -1514,7 +1517,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glUniform2f(loc(shadowProg, "uFade"), 1e8f, 2e8f)
             course.castShadows(cam.ex, cam.ez, ext + 30f)
             GL.glUniform2f(loc(shadowProg, "uFade"), SHADOW_FADE_START, SHADOW_FADE_END)
-        }
+        } else Footing.patch?.let { GL.glUniform2f(loc(shadowProg, "uFade"), 1e8f, 2e8f); wilds.castShadows(it, cam.ex, cam.ez, ext + 30f); GL.glUniform2f(loc(shadowProg, "uFade"), SHADOW_FADE_START, SHADOW_FADE_END) }
         for (kind in STONE_KINDS) if (kind != K_PILLAR) meshes[kind].draw(bufs[kind], shadowCounts[kind])
         for (i in BODY_KINDS.indices) {
             val kind = BODY_KINDS[i]
@@ -2228,7 +2231,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         f.localPos = localLightPositions; f.localColor = localLightColors
         val sm = shadow
         if (sm != null && shadowActive) { f.shadowTex = sm.tex[0]; f.shadowVp = sm.vp[0]; f.shadowTexel = 1f / sm.res; f.shadowK = min(1f, pp.tune.shadows) } else { f.shadowTex = 0; f.shadowVp = null }
-        if (onCourse) course.shadeOfHills(RaceTrack.world, moonDirV, if (shadowActive) f.shadowK else 0f, frameDt)
+        if (onCourse) course.shadeOfHills(RaceTrack.world, moonDirV, if (shadowActive) f.shadowK else 0f, frameDt) else Footing.patch?.let { course.shadeOfHills(it, moonDirV, if (shadowActive) f.shadowK else 0f, frameDt) }
         f.detail = if (pp.lite >= 3) .45f else if (pp.lite >= 2) .65f else 1f
         f.treeNear = TREES_WHOLE.toFloat() - 9f; f.treeFar = min(fogFar * .92f, if (pp.lite >= 3) 280f else if (pp.lite >= 2) 400f else 720f)
     }

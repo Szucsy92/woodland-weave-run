@@ -21,6 +21,7 @@ import com.woodlandweave.run.world.ramp
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -183,6 +184,13 @@ object Footing {
         val p = patch ?: return Double.NaN
         for (q in p.caves) { val px = x - q.sx; val pz = z - q.sz; val i = q.cave.place(px, pz, WildCave.COVER); if (i >= 0 && q.cave.roofed(i)) return max(q.cave.top(i, q.cave.side, px, pz), p.terrain.height(x, z)) }   // (towards its edges the land itself comes up through it)
         return Double.NaN
+    }
+    /** The land of [p] as it stands, node by node: over a cave its hill, not the cave's floor (for the shadow the hills throw, world/HillShade.kt). Not on the game's thread. */
+    fun land(p: WildPatch): FloatArray {
+        val t = p.terrain; val out = t.h.copyOf(); val side = DoubleArray(1)
+        for (q in p.caves) { val c = q.cave; val r = c.len / 2 + 60; val i0 = ((c.x + q.sx - r - t.x0) / Terrain.STEP).toInt().coerceIn(0, t.nx - 1); val i1 = ((c.x + q.sx + r - t.x0) / Terrain.STEP).toInt().coerceIn(0, t.nx - 1); val j0 = ((c.z + q.sz - r - t.z0) / Terrain.STEP).toInt().coerceIn(0, t.nz - 1); val j1 = ((c.z + q.sz + r - t.z0) / Terrain.STEP).toInt().coerceIn(0, t.nz - 1)
+            for (j in j0..j1) for (i in i0..i1) { val x = t.x0 + i * Terrain.STEP - q.sx; val z = t.z0 + j * Terrain.STEP - q.sz; val on = c.place(x, z, WildCave.COVER, side); if (on >= 0 && c.roofed(on)) { val k = j * t.nx + i; out[k] = max(out[k], c.top(on, side[0], x, z).toFloat()) } } }
+        return out
     }
     /** How high the vault stands over the floor at (x, z) (m), 8 where there is none. */
     fun roof(x: Double, z: Double): Double { val p = patch ?: return 8.0; for (q in p.caves) { val i = q.cave.place(x - q.sx, z - q.sz, 4.0); if (i >= 0) return q.cave.built.line.roof[i] }; return 8.0 }
@@ -371,6 +379,24 @@ object Footing {
     private const val BANKS = 70.0
     private fun steep(t: Terrain, x: Double, z: Double) = hypot(t.height(x + 1.5, z) - t.height(x - 1.5, z), t.height(x, z + 1.5) - t.height(x, z - 1.5)) > 3.0
 
+    /**
+     * By a cave, on its hill and round its mouths and the openings of its roof (6.7.0): does the land break off under the foot of [t], or a step beside it? There a trunk or a stone would stick out over
+     * the edge, half in the air. (On the hill its middle alone was asked for ground until 6.6.1.)
+     */
+    private fun edge(p: WildPatch, t: Tree): Boolean {
+        if (t.rim != 0) return t.rim == 2
+        val r = max(t.collisionRadii.first, if (t.stone()) t.outline.first else 0.0) + 1.4; val side = DoubleArray(1); val y = lie(p, t.x, t.z, side); var off = false
+        for (k in 0 until 12) { val a = k * PI / 6; for (u in EDGE_AT) if (y - lie(p, t.x + sin(a) * r * u, t.z + cos(a) * r * u, side) > .9 + r * u * .75) off = true }
+        if (p.terrain.inside(t.x, t.z)) t.rim = if (off) 2 else 1
+        return off
+    }
+    private val EDGE_AT = doubleArrayOf(.5, 1.0)
+    /** The land one walks on in the open: over a cave its hill. */
+    private fun lie(p: WildPatch, x: Double, z: Double, side: DoubleArray): Double {
+        for (q in p.caves) { val i = q.cave.place(x - q.sx, z - q.sz, WildCave.COVER, side); if (i >= 0 && q.cave.roofed(i)) return max(q.cave.top(i, side[0], x - q.sx, z - q.sz), p.terrain.height(x, z)) }
+        return p.terrain.height(x, z)
+    }
+
     /** The trees as they stand in the wilds: [round] him (what he can run into), and [over] him (those on the hill over the cave he is in: only seen). */
     class Stand(val round: List<Tree>, val over: List<Tree>)
     /** In a cave a trunk's place is a pillar's, or free. */
@@ -381,15 +407,15 @@ object Footing {
         //  the volcano, so along its border some 40 trees came and went with the patches, most of all when he turned back.)
         val p = patch; val trees = all.filter { !it.isSunk && it.offLava && !it.isBare }
         if (p == null || p.caves.isEmpty()) return Stand(trees, emptyList())
-        val round = ArrayList<Tree>(trees.size); val over = ArrayList<Tree>()
+        val round = ArrayList<Tree>(trees.size); val over = ArrayList<Tree>(); val side = DoubleArray(1)
         next@ for (t in trees) {
             if (t.clear != 0) { if (t.clear == 1) round += t; continue }
             for (q in p.caves) {
-                val c = q.cave; val i = c.place(t.x - q.sx, t.z - q.sz, WildCave.COVER + 2)
-                if (i < 0) { if (c.beforeMouth(t.x - q.sx, t.z - q.sz) || hypot(t.x - q.sx - c.x, t.z - q.sz - c.z) < c.len / 2 + BANKS && steep(p.terrain, t.x, t.z)) { t.clear = 2; continue@next }; continue }   // (nor on the broken banks of the cutting that leads to it)
-                if (c.roofed(i)) (if (top) round else over) += t
+                val c = q.cave; val i = c.place(t.x - q.sx, t.z - q.sz, WildCave.COVER + 2, side)
+                if (i < 0) { if (c.beforeMouth(t.x - q.sx, t.z - q.sz) || hypot(t.x - q.sx - c.x, t.z - q.sz - c.z) < c.len / 2 + BANKS && (steep(p.terrain, t.x, t.z) || edge(p, t))) { t.clear = 2; continue@next }; continue }   // (nor on the broken banks of the cutting that leads to it)
+                if (c.roofed(i) && !edge(p, t)) (if (top) round else over) += t
                 val l = c.built.line; val e = min(i - c.built.first, c.built.last - i)
-                if (!top && c.roofed(i) && e > 5 && abs(c.side) < l.half[i] - 1.0 && pillarAt(t)) round += t.pillar ?: Tree(t.x, t.z, t.scale, "p" + t.id).also { t.pillar = it }
+                if (!top && c.roofed(i) && e > 5 && abs(side[0]) < l.half[i] - 1.0 && pillarAt(t)) round += t.pillar ?: Tree(t.x, t.z, t.scale, "p" + t.id).also { t.pillar = it }
                 continue@next
             }
             if (p.terrain.inside(t.x, t.z)) t.clear = 1; round += t   // (beyond the patch's edge its ground is not known yet: asked again)

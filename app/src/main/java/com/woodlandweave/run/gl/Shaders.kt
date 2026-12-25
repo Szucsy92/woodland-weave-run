@@ -445,12 +445,16 @@ void main() {
   // their own blob): they then only see shadows cast by other crowns and trunks, never self-shadow acne.
   // Foliage takes no map shadow: the crowns are the canopy top and stay in the light (saves the shadow lookups on the most overdrawn surface).
 #ifdef HILL
-  float hill = inHill(vHill);
+  float hill = inHill(vHill) * step(uDim, 0.001);   // (a pillar stands in a cave: the rock's own shadow says it there)
+#ifdef WILD
+  hill *= 1.0 - smoothstep(0.01, 0.10, wildDark);
+#endif
 #else
-  const float hill = 0.0, HILL_LEAF = 1.0;
+  const float hill = 0.0, HILL_LEAF = 1.0, HILL_LEFT = 1.0;
 #endif
   if (uMode == 5) sh = 1.0 - (1.0 - HILL_LEAF) * hill;
-  else sh = hill < 0.99 ? mix(shadowAt(vW, n), HILL_LEAF, hill) : HILL_LEAF;
+  else { float left = uMode == 3 ? 2.0 * HILL_LEFT : HILL_LEAF;   // (twice what the Racer leaves: here one is on foot, between trunks)
+    sh = hill < 0.99 ? mix(shadowAt(vW, n), left, hill) : left; }
   shSolid = sh;
 #endif
 #ifdef WILD

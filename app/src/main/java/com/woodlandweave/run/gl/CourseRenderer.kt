@@ -9,6 +9,8 @@ import com.woodlandweave.run.world.CourseCatalog
 import com.woodlandweave.run.diag.LoadLog
 import android.content.Context
 import android.opengl.GLES30 as GL
+import com.woodlandweave.run.sim.Footing
+import com.woodlandweave.run.sim.WildPatch
 import com.woodlandweave.run.world.CourseWorld
 import com.woodlandweave.run.world.HillShade
 import com.woodlandweave.run.world.LakeSpec
@@ -22,6 +24,7 @@ import java.util.concurrent.Callable
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -315,14 +318,20 @@ class CourseRenderer(private val context: Context) {
         val l = w?.lake; if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
     }
     // ---- the hills' shadow (world/HillShade.kt) ----
-    private val hills = HillShade(); private val hillT = Staged(Light.HILL_UNIT, GL.GL_R16F, GL.GL_RED, GL.GL_FLOAT, smooth = true); private var hillVersion = -1; private var hillGoes = -1; private var hillRow = 0; private var hillNext = 0f; private var hillOf: CourseWorld? = null; private var hillB: FloatBuffer? = null; private val hillAt = FloatArray(4); private var hillMid = 0f; private var hillK = 0f
+    private val hills = HillShade(); private val hillT = Staged(Light.HILL_UNIT, GL.GL_R16F, GL.GL_RED, GL.GL_FLOAT, smooth = true); private var hillVersion = -1; private var hillGoes = -1; private var hillRow = 0; private var hillNext = 0f; private var hillOf: Any? = null; private var hillB: FloatBuffer? = null; private val hillAt = FloatArray(4); private var hillMid = 0f; private var hillK = 0f
     /** Once a frame, before anything of the course [w] is drawn: the shade of the light that comes from [sun], [k] of it. */
-    fun shadeOfHills(w: CourseWorld, sun: FloatArray, k: Float, dt: Double) {
+    fun shadeOfHills(w: CourseWorld, sun: FloatArray, k: Float, dt: Double) { if (k <= 0f) { hillK = 0f; return }; hills.follow(w, sun, dt); shade(w, w.terrain, k, false) }
+    /** The same for the piece [w] of the wilds (6.7.0). The next piece takes over from the one before; [thrown]: he was put somewhere else, the old one says nothing about the ground there. */
+    fun shadeOfHills(w: WildPatch, sun: FloatArray, k: Float, dt: Double) {
         if (k <= 0f) { hillK = 0f; return }
-        hills.follow(w, sun, dt); val h = hills.heights
-        if (h == null || hills.world !== w) { hillK = 0f; return }
+        val had = hills.world as? WildPatch; val on = had != null && max(abs(had.x - w.x), abs(had.z - w.z)) < 150
+        hills.follow(w, sun, dt, on) { HillShade.over(w.terrain, Footing.land(w), it) }; shade(w, w.terrain, k, on)
+    }
+    private fun shade(w: Any, t: Terrain, k: Float, on: Boolean) {
+        val h = hills.heights
+        if (h == null || hills.world !== w) { hillK = if (on && hillOf === hills.world) k * hills.strength else 0f; return }
         if (hillVersion != hills.version || hillT.tex == 0) LoadLog.load(LoadLog.Load.HILLS) {
-            val t = w.terrain; val first = hillT.tex == 0 || hillOf !== w
+            val first = hillT.tex == 0 || hillOf !== w && !on
             if (hillGoes != hills.version) { hillGoes = hills.version; hillRow = 0; hillNext = ((t.low + t.high) / 2).toFloat(); hillT.begin(t.nx, t.nz) }
             // (the sun has gone on a little: the new shade goes up in parts, the old one stays until then)
             do {
@@ -545,10 +554,13 @@ class CourseRenderer(private val context: Context) {
     }
 
     /** The solids near the orb into the shadow map (their vertices are in the world: the instance matrix is the identity). */
-    fun castShadows(x: Double, z: Double, reach: Float) {
-        for (a in 0..3) GL.glVertexAttrib4fv(3 + a, UNIT[a], 0)
-        for (q in parts) if (q.stuff != Stuff.GLASS && q.box[0] < x + reach && q.box[3] > x - reach && q.box[2] < z + reach && q.box[5] > z - reach) q.draw()
+    fun castShadows(x: Double, z: Double, reach: Float) = cast(parts, x, z, reach, 0f, 0f)
+    /** [parts] into the shadow map, moved by ([sx], [sz]) (a cave of the wilds, WildsRenderer.castShadows). */
+    internal fun cast(parts: List<Part>, x: Double, z: Double, reach: Float, sx: Float, sz: Float) {
+        for (a in 0..2) GL.glVertexAttrib4fv(3 + a, UNIT[a], 0); moved[0] = sx; moved[2] = sz; GL.glVertexAttrib4fv(6, moved, 0)
+        for (q in parts) if (q.stuff != Stuff.GLASS && q.box[0] + sx < x + reach && q.box[3] + sx > x - reach && q.box[2] + sz < z + reach && q.box[5] + sz > z - reach) q.draw()
         GL.glBindVertexArray(0)
     }
+    private val moved = floatArrayOf(0f, 0f, 0f, 1f)
     private val UNIT = Array(4) { r -> FloatArray(4) { if (it == r) 1f else 0f } }
 }

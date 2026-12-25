@@ -24,10 +24,12 @@ paling downwards as fog lies in valleys. The same function paints the background
 `world/Horizon.kt` works out how high the land stands all round (384 directions, a few milliseconds on its own thread, again every 12 m) and goes over softly to each new one; a jump (a portal, a new run) shows its
 own at once. On the GPU it is one small texture. No land beyond the fog is ever drawn.
 
-## The hills' shadow (the Racer, 5.4.0)
+## The hills' shadow (the Racer 5.4.0, the running modes 6.7.0)
 `world/HillShade.kt` walks the course's grid once from the sun's side: at every node the height the shadow of the land stands at. `Light.HILL_VS` reads it at a vertex (metres under the shade's top), `Light.HILL_FS`
 turns it into 0..1; `HILL_LEFT` (.13) of the key light is left on the ground in it, `HILL_LEAF` (.50) on trees, so nothing turns black. In it the shadow map is not asked: no shadow lies on a shadow.
 Under a roof (the ground's darkness) the rock's own shadow says it, as ever.
+In the running modes it is worked out for the piece of the wilds he is on (193 x 193 nodes, a few ms on its own thread), with the caves' hills as land (`Footing.land`). The next piece takes over from the one before without a step. On the
+ground twice as much light is left in it as in the Racer. The caves' vaults and hills (some 5000 triangles each, only those near) are drawn into the shadow map, so no light and no trunk's shadow comes through the rock.
 
 ## Caves (the Racer, 5.4.1)
 Nothing of the day is changed when the eye goes into a cave. How dark a place is comes with its vertices (or, for marks, crystals and falls, from the ground under them), and `air(col, w, dark)` lays the cave's own

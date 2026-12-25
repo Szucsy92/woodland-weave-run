@@ -52,10 +52,24 @@ class GalleryTest {
 
     @Test fun thePlacesAreWhatTheyAreCalled() {
         fun at(id: String) = Gallery.locate(id)!!
-        for ((id, land) in listOf("dunes" to Wilds.DUNES, "gorge" to Wilds.GORGE, "canyon" to Wilds.CANYON, "mountain" to Wilds.MOUNTAIN, "highland" to Wilds.HIGHLAND, "dusk" to Wilds.DUSK, "volcano" to Wilds.VOLCANIC)) assertEquals(id, land, Wilds.kind(at(id).x, at(id).z))
+        for ((id, land) in listOf("dunes" to Wilds.DUNES, "gorge" to Wilds.GORGE, "canyon" to Wilds.CANYON, "volcano" to Wilds.VOLCANIC)) assertEquals(id, land, Wilds.kind(at(id).x, at(id).z))
         assertTrue("no deep water", Wilds.deep(at("deep").x, at("deep").z) > 8); assertTrue("no lava", Volcano.gap(at("lava").x, at("lava").z) < 6)
-        assertTrue("no snow", at("mountain").let { Wilds.land(it.x, it.z) } > 125)
         val c = Gallery.caveOf("firecave"); assertEquals(Wilds.VOLCANIC, Wilds.kind(c.x, c.z)); assertTrue(Gallery.caveOf("fall").built.placed.falls.isNotEmpty())
+    }
+
+    /** The walks through the lands: long, without a sharp bend or a steep step, clear of trunks and water, and in the land they are called after. */
+    @Test fun theWalksGoThroughTheirLands() {
+        val walks = Gallery.items.filter { it.view == GalleryView.WALK }; assertEquals(setOf("forest", "xmas", "dunes", "gorge", "canyon"), walks.map { it.id }.toSet())
+        for (item in walks) {
+            val from = Gallery.locate(item.id)!!; val w = Gallery.walk(from, .57); val kind = Wilds.kind(from.x, from.z); val n = w.x.size; assertTrue("${item.id}: only ${w.length} m", w.length > 200)
+            val trees = treesAround(floor(from.x / CELL).toInt(), floor(from.z / CELL).toInt(), .57, 42).filter { !it.isSunk && it.offLava && !it.isBare }; var other = 0; var close = 0
+            for (k in 1 until n - 1) {
+                val a = kotlin.math.atan2(w.x[k] - w.x[k - 1], w.z[k] - w.z[k - 1]); val b = kotlin.math.atan2(w.x[k + 1] - w.x[k], w.z[k + 1] - w.z[k]); assertTrue("${item.id}: a bend of ${wrap(b - a)} at $k", abs(wrap(b - a)) < .36)
+                assertTrue("${item.id}: a step at $k", abs(Wilds.floor(w.x[k + 1], w.z[k + 1]) - Wilds.floor(w.x[k], w.z[k])) < 1.8)
+                if (Wilds.kind(w.x[k], w.z[k]) != kind) other++; assertTrue("${item.id}: at $k", Wilds.free(w.x[k], w.z[k]))
+                if (trees.any { hypot(it.x - w.x[k], it.z - w.z[k]) < kotlin.math.max(it.collisionRadii.first, if (it.stone()) it.outline.first else 0.0) + .6 }) close++ }
+            assertTrue("${item.id}: $other of $n points in another land", other < n / 8); assertTrue("${item.id}: $close of $n points by a trunk", close < n / 12)
+        }
     }
 
     @Test fun theOrbsGetThroughEveryPieceOfTheCourses() {

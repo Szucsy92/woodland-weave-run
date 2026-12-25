@@ -13,7 +13,7 @@ way was cut into them: no roads, no lights, no pipes, loops or bridges. The runn
   Three caves go through its spurs, a stream of lava down one side of each, out of reach.
 * 29 caves, 96-160 m long, each through its own hill: pillars and stalactites, crystals that light their surroundings, veins in the rock, most with an opening in the middle; at every other one water
   falls over a mouth. One runs in at one end and out at the other, or over the hill.
-* What would be a tree is a standing stone here and there, by the land (3 % in the wood, half of them in the gorge): it is as thick as the trunk would be and is run into just the same.
+* What would be a tree is a standing stone here and there, by the land (3 % in the wood, half of them in the gorge): it is as thick as the trunk would be and is run into just the same. By a cave none stands where the land breaks off under its foot (`Footing.edge`, 6.7.0): over a mouth, round an opening of the roof, along the cutting.
 * Snow on the mountain and the highland from about 100-130 m up.
 
 ## The parts

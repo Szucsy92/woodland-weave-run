@@ -14,6 +14,7 @@ import com.woodlandweave.run.sim.gatesAround
 import com.woodlandweave.run.sim.groundHeight
 import com.woodlandweave.run.sim.holesAround
 import com.woodlandweave.run.sim.secretsAround
+import com.woodlandweave.run.sim.stone
 import com.woodlandweave.run.sim.treeGround
 import com.woodlandweave.run.sim.treesAround
 import com.woodlandweave.run.world.WildCave
@@ -110,6 +111,18 @@ class WildsTest {
         assertTrue(st.over.isNotEmpty()); for (t in st.over) assertTrue(treeGround(t.x, t.z, false) > l.y[i] + 6)
         for (t: Tree in st.round) { val k = c.place(t.x, t.z, 0.0); if (k >= 0 && c.roofed(k)) assertEquals('p', t.id[0]) }
         for (t in st.round) assertFalse(c.beforeMouth(t.x, t.z) && c.place(t.x, t.z, 10.0) < 0)
+    }
+
+    /** No trunk and no stone sticks out over the edge of a cave's hill, at its mouths, at the openings of its roof, or over the cutting beside it (6.7.0). */
+    @Test fun nothingHangsOverTheEdgeOfAHill() {
+        val out = DoubleArray(1); var over = 0; var n = 0
+        for (c in Wilds.caves.filter { it.number % 3 == 0 }) {
+            Footing.none(); Footing.forest(c.x, c.z); val p = Footing.patch!!; val st = Footing.stand(treesAround((c.x / 6).toInt(), (c.z / 6).toInt(), .57, 26)); over += st.over.size
+            for (t in st.over + st.round) { if (t.id[0] == 'p' || hypot(t.x - c.x, t.z - c.z) > c.len / 2 + 60) continue; n++; val r = max(t.collisionRadii.first, if (t.stone()) t.outline.first else 0.0) + .4; val y = treeGround(t.x, t.z, false)
+                for (k in 0 until 16) { val x = t.x + cos(k * .3927) * r; val z = t.z + sin(k * .3927) * r; val i = c.place(x, z, WildCave.COVER, out); val under = if (i >= 0 && c.roofed(i)) max(c.top(i, out[0], x, z), p.terrain.height(x, z)) else p.terrain.height(x, z)
+                    assertTrue("cave ${c.number}, ${t.id}: ${y - under} m of air under its foot", y - under < 1.3 + r) } }
+        }
+        assertTrue("$over trees on the hills, $n looked at", over > 300)
     }
 
     @Test fun nothingOfTheGameIsPutIntoWaterOrACave() {

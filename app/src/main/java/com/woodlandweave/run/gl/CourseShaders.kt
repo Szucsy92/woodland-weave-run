@@ -31,17 +31,6 @@ void main() {
   gl_Position = uVP * vec4(vW, 1.0);
 }
 """
-    /** The same ground for the element viewer's lit shader (Shaders.LIT_FS, mode 3). */
-    val VIEWER_VS = CHUNK_HEAD + """
-out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY;
-void main() {
-  ivec2 p = ivec2(iChunk.xy + aNode.xy * iChunk.z + 0.5); int d = int(iChunk.z);
-  vN = normalize(vec3(hAt(p - ivec2(d, 0)) - hAt(p + ivec2(d, 0)), 2.0 * uGrid.z * iChunk.z, hAt(p - ivec2(0, d)) - hAt(p + ivec2(0, d))));
-  vW = vec3(uGrid.x + float(p.x) * uGrid.z, hAt(p) - aNode.z * 4.0 * iChunk.z, uGrid.y + float(p.y) * uGrid.z);
-  vUv = vW.xz / 4.5; vLY = 0.0;
-  gl_Position = uVP * vec4(vW, 1.0);
-}
-"""
     /**
      * How much of the air between the eye and a place is a cave's dark one. Walked from the place towards the eye: as soon as the way comes out into the open (a mouth, an opening of the
      * roof) all that is nearer counts as day, so a piece of cave behind an opening lies in the day's fog like everything round it and is no dark frame that floats in it.
@@ -65,11 +54,12 @@ float caveAir(vec3 w, float dark) {
     /** The wilds' ground for the same lit shader with its WILD part: what lies there comes along (WildPatch: the shares of two lands, snow, darkness). */
     val WILD_VS = CHUNK_HEAD + CAVE_AIR + """
 out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; out vec4 vWild; out float vCaveAir;
+${Light.HILL_VS}out float vHill;
 void main() {
   ivec2 p = ivec2(iChunk.xy + aNode.xy * iChunk.z + 0.5); int d = int(iChunk.z);
   vN = normalize(vec3(hAt(p - ivec2(d, 0)) - hAt(p + ivec2(d, 0)), 2.0 * uGrid.z * iChunk.z, hAt(p - ivec2(0, d)) - hAt(p + ivec2(0, d))));
   vW = vec3(uGrid.x + float(p.x) * uGrid.z, hAt(p) - aNode.z * 4.0 * iChunk.z, uGrid.y + float(p.y) * uGrid.z);
-  vUv = vW.xz / 4.5; vLY = 0.0; vWild = texelFetch(uLook, clamp(p, ivec2(0), ivec2(uNodes) - 1), 0); vCaveAir = caveAir(vW, vWild.a);
+  vUv = vW.xz / 4.5; vLY = 0.0; vWild = texelFetch(uLook, clamp(p, ivec2(0), ivec2(uNodes) - 1), 0); vCaveAir = caveAir(vW, vWild.a); vHill = hillAt(vec3(vW.x, hAt(p), vW.z));
   gl_Position = uVP * vec4(vW, 1.0);
 }
 """
@@ -82,8 +72,9 @@ layout(location=2) in vec3 aData;
 uniform mat4 uVP; uniform vec3 uShift; uniform sampler2D uLook, uHeight; uniform highp float uHot; uniform vec4 uGrid; uniform vec2 uNodes;
 $CAVE_AIR
 out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; out vec4 vWild; out float vCaveAir;
+${Light.HILL_VS}out float vHill;
 void main() {
-  vW = aPos + uShift; vN = aNor; vUv = vW.xz / 4.5; vLY = 0.0;
+  vW = aPos + uShift; vN = aNor; vHill = hillAt(vW); vUv = vW.xz / 4.5; vLY = 0.0;
   vWild = texelFetch(uLook, clamp(ivec2((vW.xz - uGrid.xy) / uGrid.z + 0.5), ivec2(0), ivec2(uNodes) - 1), 0); vWild.a = min(aData.z, vWild.a + 0.15);   // (what hangs near a mouth is no darker than the mouth)
   if (uHot > 0.5) vWild.b *= exp(-max(vW.y - texelFetch(uHeight, clamp(ivec2((vW.xz - uGrid.xy) / uGrid.z + 0.5), ivec2(0), ivec2(uNodes) - 1), 0).r - 1.0, 0.0) / 9.0);   // (the lava warms the wall at its foot, not the roof)
   vCaveAir = caveAir(vW, vWild.a);

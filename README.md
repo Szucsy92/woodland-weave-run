@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 6.6.1); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 6.7.0); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -170,7 +170,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `FollowBehaviorTest` | The Follow orb in play on all levels with a steering bot: never lost, never run past, never in a trunk, keeps its distance, winds, escapes, dashes between trunks, the run off after a catch. |
 | `SightsTest` | The sights of the world: every kind is found, a portal leads to two of them far apart, and whole Follow runs in which the orb leads the runner to them without being lost. |
 | `AirTest` | The panorama (a hill stands where it is, it goes over softly, the mountain is seen from the start), the lands' colours, and that every world shader has the one air, shadow and falloff. |
-| `WildsTest` | The world of the running modes: no seam, no walls, the start as it was, shallow waters, every cave run through and every hill run over. |
+| `WildsTest` | The world of the running modes: no seam, no walls, the start as it was, shallow waters, every cave run through and every hill run over, no tree or stone over a hill's edge. |
 | `CourseWorldTest`, `RaceTest`, `CourseTourTest`, `OrbMotionTest`, `RivalsTest`, `AiLifeTest`, `PodBumpTest`, `CameraRigTest`, `CameraViewTest`, `OrbVoicesTest`, `OrbChoiceTest`, `ProtocolTest` | The Racer: every course ridden from start to finish, the orb's motion, the rivals, the camera, the hum, the multiplayer's messages. |
 | `RoomsTest`, `RemoteTest` | The rooms (links, the greeting, pieces, whose turn it is, times to beat); the friend's orb drawn where it is, over quick, slow and lossy links. |
 | `ReplayTest`, `TrialsTest` | The race again: every course, no eye in a wall; the log of the time trials; the unseen run in the menu changes nothing. |
@@ -192,8 +192,8 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `LoadLogTest` | The log of loading and late frames: its lines, its table, no flood on a slow phone. |
 | `SmoothTest` | The even time step (`gl/FramePace.kt`), the lights of the caves changing places without a jump, the matrices, two quick taps. |
 | `BoostFxTest`, `FxSliderTest` | The Boost screen effect; the developer effect sliders. |
-| `MeshesTest`, `GalleryTest` | The trees' geometry; the element viewer. |
-| `HillShadeTest` | The hills' shadow in the Racer: its length, its side, none on open ground. |
+| `MeshesTest`, `GalleryTest` | The trees' geometry; the element viewer, its walks through the lands. |
+| `HillShadeTest` | The hills' shadow: its length, its side, none on open ground; in the running modes the caves' hills, and the same from every piece of ground. |
 | `TreeFacesTest` | The trees without the faces that shape nothing: `trees.bin` belongs to today's shapes (run `TreeBaker`'s `main` after changing `Geo.treeBody` or `treeCanopy`), and the surface stays where it was. |
 | `ObstaclesTest` | What the orbs cannot go through (5.7.0): whole Follow runs with the drawn orb never in a stone, a crystal or the lava and hardly touching a hill's wall; a gap between two stones always lets it by; the computer's orbs of the Racer and the boulders by the way. |
 | `StartsTest` | Where a run begins: in the land asked for, on free ground with a free way ahead, another land each time when random; every mode gets off from there. |

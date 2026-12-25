@@ -55,6 +55,7 @@ import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -1051,7 +1052,15 @@ class GameEngine(
     // camera turns round it. Touching it plays its sound; the Follow orb weaves through a grove, with its drone, and comes back.
 
     private var gYaw = 0.6; private var gPitch = 0.2; private var gDist = 10.0; private var gSide = 0.0; private var gLift = 0.0   // (how far the view is pushed aside and up: two fingers)
-    private var gFx = 0.0; private var gFz = 0.0
+    // What is shown goes softly after what the fingers ask for (6.7.0): the same way round, without the jerks of a touch screen.
+    private var vYaw = 0.6; private var vPitch = 0.2; private var vDist = 10.0; private var vSide = 0.0; private var vLift = 0.0; private var gFresh = true; private var gFree = 1.0
+    /** What the gallery's camera turns round. */
+    var gFx = 0.0; private set
+    var gFz = 0.0; private set
+    /** The gallery's camera turns round a place / goes along by itself. */
+    val galleryHeld: Boolean get() = Gallery.item?.goes == false
+    val galleryGoes: Boolean get() = Gallery.item?.goes == true
+    private var gWalk: Gallery.Walk? = null; private var gAll: List<Tree> = emptyList(); private var gAllOver: List<Tree> = emptyList(); private var gNearest = 0.0; private var gFarthest = 0.0; private var gFloor = Double.NaN
     private var gFollow = false; private var gFlee: Gallery.Flee? = null; private var gFleeT = 0.0; private var gFleeKicked = false
     private var gBurstT = -1.0
     private var gSingle: Tree? = null
@@ -1067,7 +1076,7 @@ class GameEngine(
         gWanted = id
         if (id == null) {
             Gallery.item = null; Gallery.fogPush = 0f
-            orbs.clear(); gFollow = false; gFlee = null; gSingle = null; ghostK = 0.0; holeK = 0.0; gCave = null
+            orbs.clear(); gFollow = false; gFlee = null; gSingle = null; ghostK = 0.0; holeK = 0.0; gCave = null; gWalk = null; gAll = emptyList(); gAllOver = emptyList()
             audio.setOrb(0f, 0f); orbVoices(false); s.throttle = false; s.raceField = emptyList()
             activePower = null; leavingPower = null; lastRing = -1
             if (settings.mode.pod) { val k = if (CoursePick.index in 0 until CourseCatalog.count) CoursePick.index else lastRaceTrack; if (CourseWorlds.ready(k)) s.trackId = k }
@@ -1079,18 +1088,20 @@ class GameEngine(
         val item = Gallery.byId(id) ?: return@post
         if (!item.scenic && item.course < 0) { galleryEnter(item, Gallery.locate(id) ?: Gallery.Spot(0.0, 0.0)); return@post }
         // a far place's ground, a cave, a course: made off this thread, what is on show stays until it is there
-        publish(force = true)
+        publish(force = true); val thick = levelOf(s.difficulty).treeGap
         scope.launch(Dispatchers.Default) {
             val spot = runCatching {
                 if (item.course >= 0) { CourseWorlds.get(item.course); Gallery.Spot(0.0, 0.0) } else (Gallery.locate(id) ?: Gallery.Spot(0.0, 0.0)).also { Footing.ahead(it.x, it.z) }
             }.getOrNull()
-            post { if (gWanted == id && spot != null) galleryEnter(item, spot) }
+            val walk = if (item.view == GalleryView.WALK && spot != null) runCatching { Gallery.walk(spot, thick) }.getOrNull() else null
+            post { if (gWanted == id && spot != null && (walk != null || item.view != GalleryView.WALK)) galleryEnter(item, spot, walk) }
         }
     }
 
-    private fun galleryEnter(item: GalleryItem, spot: Gallery.Spot) {
+    private fun galleryEnter(item: GalleryItem, spot: Gallery.Spot, walk: Gallery.Walk? = null) {
         val s = sim; val id = item.id
-        Gallery.item = item
+        Gallery.item = item; cutAsked++   // (it goes softly over into the picture of another element, and only there)
+        gWalk = walk; gFresh = true; gFloor = Double.NaN; gFeet = -999.0; gNearest = item.dist; gFarthest = item.dist
         orbs.clear(); gFollow = false; gFlee = null; gSingle = null; gBurstT = -1.0; ghostK = 0.0; holeK = 0.0; gCave = null; gLevel = Double.NaN
         activePower = null; leavingPower = null; lastRing = -1   // a power-up tapped on the element before goes with it
         audio.setOrb(0f, 0f); orbVoices(false); s.throttle = false; s.raceField = emptyList()
@@ -1118,7 +1129,7 @@ class GameEngine(
             // (a waterfall is looked at from outside, the crystals from the way)
             if (id == "fall") gYaw = atan2(gFx - c.x, gFz - c.z) + .35 else if (i >= 0) gYaw = atan2(c.built.line.x[i] - gFx, c.built.line.z[i] - gFz)
             if (item.view == GalleryView.CAVE) { gYaw = 0.0; gPitch = 0.0 }
-        } else if (item.scenic && spot.angle != 0.0) gYaw = spot.angle
+        } else if (item.view == GalleryView.WALK) { gYaw = 0.0; gPitch = 0.0 } else if (item.scenic && spot.angle != 0.0) gYaw = spot.angle
         if (id == "deep") Wilds.pondAt(gFx, gFz)?.let { gLevel = it.level }
         rebuildWorldIfNeeded()
         if (id == "follow") {
@@ -1140,23 +1151,23 @@ class GameEngine(
         val s = sim; val l = RaceTrack.line; val at = l.s[l.atKnot(item.from)]; val v = raceTop(Difficulty.NORMAL) * .82
         fun put(b: PodBody, on: Double, side: Double) { val n = b.race.resets; b.race.reset(); b.race.resets = n + 1; b.race.countdown = 0.0; b.race.driveT = 9.0; val i = l.at(at + on); putOnLine(b, 0, i, side * l.half[i], v) }
         put(s, 0.0, 0.0); for ((k, rv) in s.rivals.withIndex()) put(rv, doubleArrayOf(13.0, 24.0, -9.0, 34.0)[k % 4], doubleArrayOf(.32, -.30, -.36, .12)[k % 4])
-        gRide = 0.0
+        gRide = 0.0; gFree = 1.0; if (!gFresh) cutAsked++   // (they begin again)
     }
 
     /**
      * One finger turns the camera round the element (pixels), to every side, over it and down to the ground, from where it is looked up at; two fingers zoom ([zoom] > 1 = closer). It is the same
-     * at every element and every area (6.5.0), and the camera stays where it was put. In a cave the finger looks round, and two fingers go on along it. Nowhere is it the other way about (6.6.1): the look
+     * at every element and every area (6.5.0), and the camera stays where it was put. In a cave and on a walk the finger looks round, and two fingers go on along it. Nowhere is it the other way about (6.6.1): the look
      * swings to the side the finger goes, down when it goes down, and what is looked at goes with the finger.
      */
     fun galleryOrbit(dx: Float, dy: Float, zoom: Float) = post {
         val item = Gallery.item ?: return@post
-        gYaw -= dx * (if (item.view == GalleryView.CAVE) 0.006 else 0.0085)
-        gPitch = if (item.view == GalleryView.CAVE) (gPitch - dy * 0.0045).coerceIn(-1.35, 1.35) else (gPitch + dy * 0.006).coerceIn(if (item.view == GalleryView.RACE) -1.0 else GALLERY_LOWEST, if (item.view == GalleryView.RACE) 1.2 else GALLERY_HIGHEST)
-        if (zoom > 0f && zoom != 1f) { if (item.view == GalleryView.CAVE) gRide += ln(zoom.toDouble()) * 9 * (if (gBack) -1 else 1) else gDist = (gDist / zoom).coerceIn(item.dist * 0.30, item.dist * 2.5) }
+        gYaw -= dx * (if (item.goes) 0.006 else 0.0085)
+        gPitch = if (item.goes) (gPitch - dy * 0.0045).coerceIn(-1.35, 1.35) else (gPitch + dy * 0.006).coerceIn(if (item.view == GalleryView.RACE) -1.0 else GALLERY_LOWEST, if (item.view == GalleryView.RACE) 1.2 else GALLERY_HIGHEST)
+        if (zoom > 0f && zoom != 1f) { if (item.goes) gRide += ln(zoom.toDouble()) * 9 * (if (gBack) -1 else 1) else gDist = (gDist / zoom).coerceIn(item.dist * 0.30, item.dist * 2.5) }; galleryClear(item)
     }
     /** Two fingers together push the view: aside, up and down (pixels). */
     fun galleryShift(dx: Float, dy: Float) = post {
-        val item = Gallery.item ?: return@post; val k = if (item.view == GalleryView.CAVE) .006 else gDist * .0014; val far = if (item.view == GalleryView.CAVE) 3.0 else item.dist * .8
+        val item = Gallery.item ?: return@post; val k = if (item.goes) .006 else gDist * .0014; val far = if (item.goes) 3.0 else item.dist * .8
         gSide = (gSide - dx * k).coerceIn(-far, far); gLift = (gLift + dy * k).coerceIn(-far, far)
     }
 
@@ -1185,8 +1196,8 @@ class GameEngine(
             item.id == "pursuer" -> { audio.play(Sting.THREAT); s.threat = 1.0; buzz(40, 40, 90) }
             item.id == "volcano" || item.id == "lava" -> { audio.cue(Cue.BURN); buzz(65) }
             item.id == "lake" || item.id == "deep" || item.id == "fall" -> { audio.cue(Cue.SPLASH); buzz(40) }
-            // (the ride through a cave stops and goes on; an orb on a course gets a boost)
-            item.view == GalleryView.CAVE -> gStop = !gStop
+            // (the ride through a cave, the walk through a land stops and goes on; an orb on a course gets a boost)
+            item.goes -> gStop = !gStop
             item.view == GalleryView.RACE -> { s.race.turbo = RACE_TURBO_TIME; s.race.energy = 1.0; audio.cue(Cue.GHOST); buzz(30) }
         }
     }
@@ -1194,30 +1205,49 @@ class GameEngine(
     /** What is in the world while the viewer shows one element: only that element and, round it, no trunk within [GALLERY_CLEAR] m (the camera turns there). */
     private fun galleryScene(trees: List<Tree>): List<Tree> {
         val item = Gallery.item ?: return trees
-        if (item.id != "forest" && item.id != "xmas" && item.id != "follow") {
+        if (item.id != "follow") {
             secrets = secrets.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
             gates = gates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
             dayGates = dayGates.filter { hypot(it.x - gFx, it.z - gFz) < 1.0 }
         }
-        // the forest stays round every element; only a small clearing round it (see galleryClearing) and, as the camera turns, what would stand in
-        // the picture (galleryView) are taken away, as the GameStudio game view does
-        val r = galleryClearing(item)
-        val kept = when {
-            item.view == GalleryView.CAVE -> trees.filter { val c = gCave; c == null || c.place(it.x, it.z, 3.0) < 0 || abs(c.side) > 2.6 }   // (the way through is free)
-            r > 0.0 -> trees.filter { hypot(it.x - gFx, it.z - gFz).let { d -> d > r || item.id == "stone" && d < .3 } }
-            else -> trees
+        gAll = trees; gAllOver = roofTrees; val out = galleryKept(item, gAll); roofTrees = galleryKept(item, gAllOver, true)
+        return gSingle?.let { out + it } ?: out
+    }
+
+    /**
+     * What stays of [trees]: the forest is there round every element, and only what the camera would run into on its way round, or what would hide a small element from it, is not (6.7.0). It is
+     * decided for the whole round at once: nothing comes or goes while a finger turns the view. (Until 6.6.1 it was asked anew for every side one looked from.)
+     */
+    private fun galleryKept(item: GalleryItem, trees: List<Tree>, over: Boolean = false): List<Tree> {
+        val c = gCave; val w = gWalk
+        if (item.view == GalleryView.CAVE) return if (over) trees else trees.filter { c == null || c.place(it.x, it.z, 3.0) < 0 || abs(c.side) > 2.6 }   // (the way through is free)
+        if (item.view == GalleryView.WALK) return if (w == null) trees else trees.filter { w.off(it.x, it.z) > 2.6 + max(it.collisionRadii.first, if (it.stone()) it.outline.first else 0.0) }
+        val clear = galleryClearing(item); val round = item.view != GalleryView.GRID && item.id != "crystal" && item.id != "deep"; val whole = item.view != GalleryView.PLACE || item.id == "stone"
+        return trees.filter { t ->
+            val d = hypot(t.x - gFx, t.z - gFz)
+            if (item.id == "stone" && d < .3 || t.id[0] == 'p') true else if (d < clear) false else if (!round) true
+            else {
+                // (a camera down by the ground sees under the broad crowns, so there it is the trunk, and a pine's low branches; one up among the crowns has them in its way)
+                val species = min(2, floor(hash(floor(t.x).toInt(), floor(t.z).toInt(), 200) * 3).toInt()); val high = 24.0 * t.scale
+                val reach = if (t.stone()) t.outline.first + 1 else if (gFarthest > 6 || species == 1) 1.0 + t.scale * when (species) { 1 -> 5.5; 2 -> 11.5; else -> 10.0 } else 1.2 + 0.45 * t.scale
+                // (going higher the eye comes nearer: from where it is over the trees none is in its way)
+                val inner = if (whole) 0.0 else gNearest * sqrt(max(0.0, 1 - (high / gNearest) * (high / gNearest))) - reach
+                d > gFarthest + reach || d < inner
+            }
         }
-        val one = gSingle
-        gBase = if (one != null) kept + one else kept
-        gViewIds = null
-        return gBase
+    }
+    /** Two fingers have taken the camera nearer or farther than it was: the round is another one. What is out stays out. */
+    private fun galleryClear(item: GalleryItem) {
+        if (item.goes || item.course >= 0 || gFlee != null || gDist in gNearest * .94..gFarthest * 1.06) return
+        gNearest = min(gNearest, gDist); gFarthest = max(gFarthest, gDist)
+        val was = sim.trees.size + roofTrees.size; val now = galleryKept(item, gAll); val over = galleryKept(item, gAllOver, true); if (now.size + over.size + (if (gSingle != null) 1 else 0) == was) return
+        roofTrees = over; sim.trees = gSingle?.let { now + it } ?: now; worldVersion++
     }
 
     /** How near (m, over the ground) the eye may come to what it turns round. */
     private fun galleryRoom(item: GalleryItem): Double = when { gSingle != null -> 3.2; item.id == "stone" -> 2.4; item.id == "crystal" -> 2.2; item.power != null || item.id == "follow" -> 1.1; item.id == "hole" -> 6.5; item.scenic -> 1.0; else -> 1.6 }
     /** The clearing round the element (m): the trees nearer stand in its way (as in the GameStudio game view: a small one round an orb). */
     private fun galleryClearing(item: GalleryItem): Double = when {
-        item.id == "forest" || item.id == "xmas" -> 0.0
         item.id == "pursuer" -> 5.0
         item.id == "stone" -> 6.0
         item.id == "crystal" -> 5.0
@@ -1230,47 +1260,21 @@ class GameEngine(
         else -> 7.0   // the relics
     }
 
-    private var gBase: List<Tree> = emptyList()
-    private var gViewIds: Set<String>? = null
-    private var gViewTick = 0
-
-    /**
-     * Nothing hangs into the picture: every few frames the trees whose trunk or crown would stand by the camera or between it and the element are
-     * left out (the crown's real reach, by the species), the rest of the forest stays. The renderer picks the new list up by worldVersion.
-     */
-    private fun galleryView(item: GalleryItem) {
-        if (++gViewTick % 6 != 0 && gViewIds != null) return
-        val c = camera
-        val vx = gFx - c.ex; val vz = gFz - c.ez; val len2 = vx * vx + vz * vz
-        val highEye = c.ey - groundHeight(c.ex, c.ez) > 6.0
-        val keep = ArrayList<Tree>(gBase.size)
-        for (t in gBase) {
-            if (t === gSingle || t === gFlee?.round || item.id == "stone" && hypot(t.x - gFx, t.z - gFz) < .3) { keep += t; continue }   // (the trunk the Follow orb is running round stays on show)
-            val species = min(2, floor(hash(floor(t.x).toInt(), floor(t.z).toInt(), 200) * 3).toInt())
-            // what of it can be in the way: a camera down by the ground (an orb, a gate) sees under the broad crowns, so there it is the trunk (and a
-            // pine's low branches); a camera up among the crowns (a whole tree, the forest from above) has every crown in its way
-            val reach = if (highEye || item.scenic || species == 1) 1.0 + t.scale * when (species) { 1 -> 5.5; 2 -> 11.5; else -> 10.0 } else 1.2 + 0.45 * t.scale
-            if (hypot(t.x - c.ex, t.z - c.ez) < reach + 2.0) continue                  // by the camera (a crown over it would hang into the picture)
-            if (len2 > 1e-6) {
-                val u = ((t.x - c.ex) * vx + (t.z - c.ez) * vz) / len2
-                if (u in 0.0..1.15) {
-                    val uc = min(u, 1.0)
-                    val d = hypot(c.ex + vx * uc - t.x, c.ez + vz * uc - t.z)
-                    if (d < reach + uc * sqrt(len2) * 0.38) continue                     // between the camera and the element, to the edges of the picture
-                }
-            }
-            keep += t
-        }
-        val ids = keep.mapTo(HashSet()) { it.id }
-        if (ids != gViewIds) { gViewIds = ids; sim.trees = keep; worldVersion++ }
+    /** The height the eye must keep over the land at (x, z), [far] m from (cx, cz) that it turns round: it begins to rise before a steep place, so there is no step in its way (a cave's hill beside its mouth). */
+    private fun galleryFloor(x: Double, z: Double, cx: Double, cz: Double): Double {
+        fun lie(px: Double, pz: Double): Double { val h = Footing.hill(px, pz); return if (h.isNaN()) groundHeight(px, pz) else h }
+        var y = lie(x, z); val dx = x - cx; val dz = z - cz; val r = max(1.0, hypot(dx, dz))
+        for (k in 1..12) for (q in -1..1 step 2) { val a = q * k / r; if (abs(a) > PI) continue; y = max(y, lie(cx + dx * cos(a) + dz * sin(a), cz - dx * sin(a) + dz * cos(a)) - k * 2.5) }
+        return y
     }
 
     private fun galleryFrame(raw: Double) {
         val s = sim
         val item = Gallery.item ?: return
         s.elapsed += raw; s.phaseTime += raw
+        (if (gFresh) 1.0 else 1 - exp(-raw * 16)).let { k -> vYaw += (gYaw - vYaw) * k; vPitch += (gPitch - vPitch) * k; vDist += (gDist - vDist) * k; vSide += (gSide - vSide) * k; vLift += (gLift - vLift) * k }; gFresh = false
         if (item.view == GalleryView.RACE) { galleryRace(item, raw); return }
-        if (item.view == GalleryView.CAVE) { galleryRide(raw); return }
+        if (item.goes) { galleryRide(raw); return }
         rebuildWorldIfNeeded()
         s.threat = max(0.0, s.threat - raw)
         // the Follow orb: it hovers in place; after a tap the catch glitch, the lens kick, the run-off round the trunks and the way back
@@ -1301,30 +1305,34 @@ class GameEngine(
         // the camera: round the element, never under the ground; the lamp is the camera's own
         val c = camera
         val gy = groundHeight(gFx, gFz)
-        // (under the element's height the eye goes in towards it along the ground, and looks up at it)
-        val hd = max(gDist * cos(gPitch), min(gDist, galleryRoom(item))); val fx = gFx + cos(gYaw) * gSide; val fz = gFz - sin(gYaw) * gSide
-        val ty = max(gy + item.lookY + gLift, groundHeight(fx, fz) + .2)
+        // (under a small element's height the eye goes in towards it along the ground, and looks up at it; round a place it stays where it is, and only the look goes on up)
+        val wide = item.view == GalleryView.PLACE && item.id != "stone" && item.id != "crystal"
+        val hd = if (wide) vDist * cos(max(vPitch, 0.0)) else max(vDist * cos(vPitch), min(vDist, galleryRoom(item))); val fx = gFx + cos(vYaw) * vSide; val fz = gFz - sin(vYaw) * vSide
+        val ty = max(gy + item.lookY + vLift, groundHeight(fx, fz) + .2)
         c.tx = fx; c.tz = fz; c.ty = ty
-        c.ex = fx + sin(gYaw) * hd; c.ez = fz + cos(gYaw) * hd
+        c.ex = fx + sin(vYaw) * hd; c.ez = fz + cos(vYaw) * hd
         val cave = gCave
-        if (item.id == "crystal" && cave != null) {   // (between the walls, under the vault)
-            for (k in 10 downTo 2) { val u = k / 10.0; c.ex = fx + sin(gYaw) * hd * u; c.ez = fz + cos(gYaw) * hd * u; val i = cave.place(c.ex, c.ez, 3.0); if (i >= 0 && abs(cave.side) < cave.built.line.half[i] - .4) break }
-            c.ey = max(groundHeight(c.ex, c.ez) + 0.6, min(ty + gDist * sin(gPitch), gy + 4.5))
+        if (item.id == "crystal" && cave != null) {   // (between the walls, under the vault: as far off as they let it)
+            var u = 1.0; while (u > .2) { val i = cave.place(fx + sin(vYaw) * hd * u, fz + cos(vYaw) * hd * u, 3.0); if (i >= 0 && abs(cave.side) < cave.built.line.half[i] - .4) break; u -= .02 }
+            gFree += (min(u, 1.0) - gFree) * min(1.0, raw * 9); c.ex = fx + sin(vYaw) * hd * gFree; c.ez = fz + cos(vYaw) * hd * gFree
+            c.ey = max(groundHeight(c.ex, c.ez) + 0.6, min(ty + vDist * sin(vPitch), gy + 4.5))
         } else {
-            val hill = Footing.hill(c.ex, c.ez); c.ey = max((if (hill.isNaN()) groundHeight(c.ex, c.ez) else hill) + 0.45, ty + gDist * sin(gPitch))
+            val low = galleryFloor(c.ex, c.ez, fx, fz) + .45; gFloor = if (gFloor.isNaN()) low else gFloor + (low - gFloor) * min(1.0, raw * 12)
+            c.ey = max(max(gFloor, low - .2), ty + vDist * sin(vPitch))
             if (!gLevel.isNaN()) c.ey = min(c.ey, gLevel - .5)   // (under water it stays under)
-            // (where the ground or the water's face keeps the eye from its place, it still looks as far down or up as the finger has turned it: else, going out over a slope, the look rose as the finger went down)
-            if (item.view == GalleryView.PLACE && item.id != "stone") c.ty = c.ey - gDist * sin(gPitch)
+            // (where the ground or the water's face keeps the eye from its place, it looks on at the place, and yet ever farther up or down as the finger goes on: never the other way about)
+            if (wide) { val at = atan2(c.ey - ty, hd); val d = at - vPitch; val on = abs(d); c.ty = c.ey - hd * tan((at - (if (d < 0) -1 else 1) * (.35 * on + .65 * on * on / (on + .6))).coerceIn(-1.5, 1.5)) }
         }
         c.fov = 60.0; c.upX = 0.0; c.upY = 1.0; c.upZ = 0.0
         c.rotX = 0.0; c.rotY = 0.0; c.rotZ = 0.0
         s.heading = atan2(-(c.tx - c.ex), -(c.tz - c.ez))
-        if (item.view != GalleryView.GRID && item.id != "crystal" && item.id != "deep") galleryView(item)
         // the lamp where a runner would stand looking at it (6 m from the element, towards the camera, at head height), not on the camera: as the
         // GameStudio game view lights it (a lamp on the camera washed the ground in front of it out to white)
         val lx = c.ex - gFx; val lz = c.ez - gFz; val ll = hypot(lx, lz).takeIf { it > 1e-6 } ?: 1.0
         lampX = gFx + lx / ll * 6.0; lampZ = gFz + lz / ll * 6.0; lampY = groundHeight(lampX, lampZ) + 1.7; lampIntensity = 65.0
-        Gallery.fogPush = max(0.0, gDist - 8.0).toFloat()
+        // (round a place: on the land a little before the eye, so what lies in the shade there is not black)
+        if (wide) { val far = max(0.0, hd - 7.0); lampX = fx + sin(vYaw) * far; lampZ = fz + cos(vYaw) * far; val h = Footing.hill(lampX, lampZ); lampY = (if (h.isNaN()) groundHeight(lampX, lampZ) else h) + 2.4 }
+        Gallery.fogPush = max(0.0, vDist - 8.0).toFloat()
         lean = 0.0; menuLook = 0.0; redMix = if (item.red) .8 + s.threat * .2 else 0.0; dieRef = if (item.red) 1.0 else 0.0
         audio.setMode(settings.sound, settings.music, true); audio.setUnder(item.id == "deep")
         // the Follow orb has its drone from the start (as in a run): by the distance and the side it is on, with the surge at a tap
@@ -1350,14 +1358,15 @@ class GameEngine(
         stepRace(s, steeringNow, min(raw, .05)); s.impact = 0.0
         rebuildWorldIfNeeded(); raceCamera(raw)
         // round my orb, from where the race is seen: turned aside and up or down, nearer or farther, as far as nothing is in the way
-        val c = camera; val o = r.orb; val px = s.x; val py = o.y + ORB_R; val pz = s.z; val near = gDist / item.dist
+        val c = camera; val o = r.orb; val px = s.x; val py = o.y + ORB_R; val pz = s.z; val near = vDist / item.dist
         val e = V3(c.ex - px, c.ey - py, c.ez - pz); val q = V3(c.tx - px, c.ty - py, c.tz - pz); val up = V3(c.upX, c.upY, c.upZ)
-        if (gYaw != 0.0) { e.turn(up, gYaw); q.turn(up, gYaw) }
+        if (vYaw != 0.0) { e.turn(up, vYaw); q.turn(up, vYaw) }
         val across = V3(-(e.y * up.z - e.z * up.y), -(e.z * up.x - e.x * up.z), -(e.x * up.y - e.y * up.x)).unit()
-        if (gPitch != 0.0) { e.turn(across, -gPitch); q.turn(across, -gPitch); up.turn(across, -gPitch) }
-        e.scale(near); if (gSide != 0.0 || gLift != 0.0) { val a = V3(-across.x, -across.y, -across.z); e.add(a, -gSide).add(up, gLift); q.add(a, -gSide).add(up, gLift) }
-        if (gYaw != 0.0 || gPitch != 0.0 || near != 1.0 || gSide != 0.0 || gLift != 0.0) {
-            val free = RaceTrack.world.collision.sweep(px, py, pz, px + e.x, py + e.y, pz + e.z, .4, gTouch, gWork); e.scale(max(free, .15))
+        if (vPitch != 0.0) { e.turn(across, -vPitch); q.turn(across, -vPitch); up.turn(across, -vPitch) }
+        e.scale(near); if (vSide != 0.0 || vLift != 0.0) { val a = V3(-across.x, -across.y, -across.z); e.add(a, -vSide).add(up, vLift); q.add(a, -vSide).add(up, vLift) }
+        if (vYaw != 0.0 || vPitch != 0.0 || near != 1.0 || vSide != 0.0 || vLift != 0.0) {
+            val free = RaceTrack.world.collision.sweep(px, py, pz, px + e.x, py + e.y, pz + e.z, .4, gTouch, gWork); gFree = if (free < gFree) free else min(free, gFree + raw * 1.5); e.scale(max(gFree, .15))   // (what is in the way is gone round at once, and let go of softly)
+           
             val low = groundHeight(px + e.x, pz + e.z) + .4; if (RaceTrack.line.way[o.spot.i] == Way.GROUND && py + e.y < low) e.y = low - py
             c.ex = px + e.x; c.ey = py + e.y; c.ez = pz + e.z; c.tx = px + q.x; c.ty = py + q.y; c.tz = pz + q.z; c.upX = up.x; c.upY = up.y; c.upZ = up.z
         }
@@ -1366,25 +1375,26 @@ class GameEngine(
         publish(force = false)
     }
 
-    /** Through a cave from mouth to mouth and back, at a walk; a finger looks round, a tap stops. */
+    /** Through a cave from mouth to mouth, or along the way through a land ([gWalk]), and back, at a walk; a finger looks round, a tap stops. */
     private fun galleryRide(raw: Double) {
-        val s = sim; val cv = gCave ?: return; val l = cv.built.line; val b = cv.built; val c = camera
-        val from = l.s[b.first] - 16.0; val to = l.s[b.last] + 16.0; val len = to - from
+        val s = sim; val w = gWalk; val cv = gCave; if (w == null && cv == null) return; val l = cv?.built?.line; val c = camera
+        val ls = w?.s ?: l!!.s; val lx = w?.x ?: l!!.x; val lz = w?.z ?: l!!.z; val n = if (w != null) w.x.size else l!!.n
+        val from = if (w != null) 10.0 else ls[cv!!.built.first] - 16.0; val to = if (w != null) w.length - 10.0 else ls[cv!!.built.last] + 16.0; val len = to - from
         // at either end it turns round
         if (gTurn > 0) { gTurn = max(0.0, gTurn - raw / 2.6); if (gTurn == 0.0) gBack = !gBack }
         else if (!gStop) {
             val left = if (gBack) gRide else len - gRide; val v = 5.0 * min(1.0, .12 + min(left, len - left) / 5.0)
             gRide = (gRide + (if (gBack) -v else v) * raw).coerceIn(0.0, len); if (left < .1) { gRide = if (gBack) 0.0 else len; gTurn = 1.0 }
         }
-        fun at(a: Double, out: DoubleArray) { val q = a.coerceIn(l.s[0], l.s[l.n - 1] - .01); var i = l.at(q); if (l.s[i] > q && i > 0) i--; val j = min(i + 1, l.n - 1); val u = if (j > i) ((q - l.s[i]) / (l.s[j] - l.s[i])).coerceIn(0.0, 1.0) else 0.0; out[0] = l.x[i] + (l.x[j] - l.x[i]) * u; out[1] = l.z[i] + (l.z[j] - l.z[i]) * u }
+        fun at(a: Double, out: DoubleArray) { val q = a.coerceIn(ls[0], ls[n - 1] - .01); var i = 0; var hi = n - 1; while (hi - i > 1) { val m = (i + hi) / 2; if (ls[m] <= q) i = m else hi = m }; val u = ((q - ls[i]) / max(1e-6, ls[hi] - ls[i])).coerceIn(0.0, 1.0); out[0] = lx[i] + (lx[hi] - lx[i]) * u; out[1] = lz[i] + (lz[hi] - lz[i]) * u }
         gRide = gRide.coerceIn(0.0, len); at(from + gRide, gTmp); val mx = gTmp[0]; val mz = gTmp[1]; at(from + gRide + 9.0, gTmp); val fx = gTmp[0]; val fz = gTmp[1]; at(from + gRide - 9.0, gTmp)
-        val h = atan2(-(fx - gTmp[0]), -(fz - gTmp[1])) + (if (gBack) PI else 0.0) + PI * smootherstep(1 - gTurn, 0.0, 1.0) * (if (gTurn > 0) 1 else 0) + gYaw
+        val h = atan2(-(fx - gTmp[0]), -(fz - gTmp[1])) + (if (gBack) PI else 0.0) + PI * smootherstep(1 - gTurn, 0.0, 1.0) * (if (gTurn > 0) 1 else 0) + vYaw
         // (aside of the way's middle as far as the walls let it, and up under the vault)
-        val wide = max(0.0, l.half[l.at(from + gRide)] - 2.6); val a = gSide.coerceIn(-wide, wide); val ex = mx + cos(h) * a; val ez = mz - sin(h) * a
+        val wide = if (l == null) 2.0 else max(0.0, l.half[l.at(from + gRide)] - 2.6); val a = vSide.coerceIn(-wide, wide); val ex = mx + cos(h) * a; val ez = mz - sin(h) * a
         s.x = ex; s.z = ez; s.heading = h; rebuildWorldIfNeeded()
-        val y = groundHeight(ex, ez) + (1.75 + gLift).coerceIn(.6, max(1.75, Footing.room(ex, ez) - .9)) + sin(s.elapsed * 1.6) * .03
+        val y = groundHeight(ex, ez) + (1.75 + vLift).coerceIn(.6, if (w != null) 6.0 else max(1.75, Footing.room(ex, ez) - .9)) + sin(s.elapsed * 1.6) * .03
         gFeet += (y - gFeet) * (if (abs(y - gFeet) > 3) 1.0 else min(1.0, raw * 5))
-        c.ex = ex; c.ez = ez; c.ey = gFeet; c.tx = ex - sin(h) * 12; c.tz = ez - cos(h) * 12; c.ty = gFeet + 12 * tan(gPitch) + .3; c.rotX = 0.0; c.rotY = 0.0; c.rotZ = 0.0; c.upX = 0.0; c.upY = 1.0; c.upZ = 0.0
+        c.ex = ex; c.ez = ez; c.ey = gFeet; c.tx = ex - sin(h) * 12; c.tz = ez - cos(h) * 12; c.ty = gFeet + 12 * tan(vPitch) + .3; c.rotX = 0.0; c.rotY = 0.0; c.rotZ = 0.0; c.upX = 0.0; c.upY = 1.0; c.upZ = 0.0
         lampX = ex; lampZ = ez; lampY = gFeet + .35; lampIntensity = LAMP_INTENSITY
         Gallery.fogPush = 0f; lean = 0.0; menuLook = 0.0; redMix = 0.0; dieRef = 0.0
         audio.setMode(settings.sound, settings.music, true); audio.setUnder(false)

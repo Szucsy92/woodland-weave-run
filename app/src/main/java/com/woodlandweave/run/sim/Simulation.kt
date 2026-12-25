@@ -77,6 +77,8 @@ class Tree(val x: Double, val z: Double, val scale: Double, val id: String, val 
     val offLava: Boolean get() = once(16) { com.woodlandweave.run.world.Volcano.open(x, z) }
     /** Clear of every cave, its mouth and its banks (Footing.stand): 0 not asked, 1 it stands, 2 it does not. */
     @JvmField var clear = 0
+    /** On a cave's hill or by it: 0 not asked, 1 its whole foot has ground under it, 2 it would hang over an edge (Footing.edge). */
+    @JvmField var rim = 0
     // Calculated once, on first use by a collision check (the shadow ring's trees are never collided with).
     val collisionRadii: Pair<Double, Double> get() = radii ?: treeCollisionRadii(this).also { radii = it }
 }

@@ -112,6 +112,9 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
         GL.glBindVertexArray(0)
     }
 
+    /** The caves' vaults and the hills over them, into the shadow map (6.7.0): the sun comes in at the mouths and the openings only, and no tree of the hill throws its shadow through the rock. */
+    fun castShadows(w: WildPatch, x: Double, z: Double, reach: Float) { for (c in w.caves) { val q = caves[c.cave.number] ?: continue; if (hypot(x - c.sx - c.cave.x, z - c.sz - c.cave.z) < c.cave.len / 2 + 60 + reach) course.cast(q.solids, x, z, reach, c.sx.toFloat(), c.sz.toFloat()) } }
+
     /** The volcano's lava: its lake, its rivers, the streams in its caves. */
     fun drawLava(f: CourseFrame, w: WildPatch) {
         if (!w.hot) return
@@ -144,7 +147,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     }
 
     companion object {
-        const val DEFINE = "#define WILD\n"
+        const val DEFINE = "#define HILL\n#define WILD\n"
         /** A land's rock: lit, dark, and its crystals' light. */
         private fun stoneOf(l: LookSpec): FloatArray { val a = Palette.linear(l.rock); val b = Palette.linear(l.rockDark); val c = Palette.linear(l.crystal); return floatArrayOf(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]) }
         private val ROCKS by lazy { Array(Wilds.LANDS) { stoneOf(CourseCatalog.specs[it].look) } }

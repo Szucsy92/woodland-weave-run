@@ -61,6 +61,11 @@ Kiindulás: az 5.7.0-978 futásnapló (átlag 16,7 ms, de a képkockák 5 %-a 20
 
 Mindez szoftveres mérés és képkocka-összehasonlítás; telefonon nem mértem.
 
+## 6.7.0: a dombok árnyéka a futó módokban
+
+A futó módok talajdarabjára (193 x 193 csomópont) a `HillShade` néhány ezredmásodperc külön szálon, csak új darabnál vagy ha a nap elmozdult; a feltöltés 24 részletben megy. A képponti árnyaló egy szorzással több, mély árnyékban
+viszont elmarad a négy árnyéktérkép-minta. A közeli barlangok sziklája (egyenként kb. 5000 háromszög, darabonként kiválogatva) bekerül az árnyéktérképbe. Telefonon nem mértem.
+
 ## 5.4.0: a dombok árnyéka a Racerben
 
 A domb nem kerül az árnyéktérképbe: a `HillShade` egyetlen végigmenéssel kiszámolja a pálya minden csomópontjára, milyen magasan áll fölötte a domb árnyéka (577 x 513 csomópont: kb. 10 ms, külön szálon,

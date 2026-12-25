@@ -47,7 +47,9 @@ class GalleryItem(
     val xmas: Boolean = false, val red: Boolean = false,
 ) {
     /** A piece of the world as it lies there, sky, water, lava and all. */
-    val scenic get() = view == GalleryView.PLACE || view == GalleryView.CAVE
+    val scenic get() = view == GalleryView.PLACE || goes
+    /** The camera goes along by itself, a finger looks round. */
+    val goes get() = view == GalleryView.CAVE || view == GalleryView.WALK
 }
 
 /** The groups the elements lie in; the first button of the viewer's row changes it. */
@@ -55,9 +57,9 @@ enum class GalleryGroup(val label: String) { WOOD("Forest"), ORBS("Orbs"), SECRE
 
 /**
  * How an element is shown. ELEMENT: on its own in the wood, the camera turns round it. PLACE: a place of the wilds as it is, the camera turns round it. CAVE: the camera goes through a cave and
- * back by itself, a finger looks round. RACE: orbs race through a piece of a course, over and over, the camera behind one of them. GRID: they stand on the start line.
+ * back by itself, a finger looks round. WALK: the same through a piece of a land (6.7.0). RACE: orbs race through a piece of a course, over and over, the camera behind one of them. GRID: they stand on the start line.
  */
-enum class GalleryView { ELEMENT, PLACE, CAVE, RACE, GRID }
+enum class GalleryView { ELEMENT, PLACE, CAVE, WALK, RACE, GRID }
 
 object Gallery {
     private val EVERYTHING = setOf("trees", "shadows", "orbs", "gates", "relics", "daygates", "holes", "lights", "atmos")
@@ -71,11 +73,11 @@ object Gallery {
 
     val items: List<GalleryItem> = listOf(
         // (where the camera stands: as the GameStudio game view frames each element)
-        GalleryItem("forest", "Forest", "forest", EVERYTHING, GameMode.FREEROAM, 24.0, 0.32, 4.0),
+        GalleryItem("forest", "Forest", "forest", PLACE, GameMode.FREEROAM, 1.0, 0.0, 1.8, view = GalleryView.WALK),
         GalleryItem("oak", "Oak", "tree0", setOf("trees", "shadows"), GameMode.FREEROAM, 17.0, 0.04, 5.6),
         GalleryItem("pine", "Pine", "tree1", setOf("trees", "shadows"), GameMode.FREEROAM, 17.0, 0.04, 5.6),
         GalleryItem("ancient", "Ancient", "tree2", setOf("trees", "shadows"), GameMode.FREEROAM, 18.0, 0.04, 6.0),
-        GalleryItem("xmas", "Christmas", "xmas", EVERYTHING, GameMode.FREEROAM, 20.0, 0.20, 3.5, xmas = true),
+        GalleryItem("xmas", "Christmas", "xmas", PLACE, GameMode.FREEROAM, 1.0, 0.0, 1.8, view = GalleryView.WALK, xmas = true),
 
         element("orb-boost", "Boost", GalleryGroup.ORBS, 3.6, 0.12, 1.2, "orbs", PowerUpType.BOOST),
         element("orb-freezer", "Freezer", GalleryGroup.ORBS, 3.6, 0.12, 1.2, "orbs", PowerUpType.FREEZER),
@@ -99,12 +101,9 @@ object Gallery {
         place("volcano", "Volcano", 118.0, 0.40, 0.0),
         place("lava", "Lava river", 19.0, 0.55, 0.8),
         place("firecave", "Lava cave", 1.0, 0.0, 1.8, GalleryView.CAVE),
-        place("dunes", "Dunes", 20.0, 0.20, 2.5),
-        place("gorge", "Red gorge", 20.0, 0.20, 2.5),
-        place("canyon", "Canyon", 20.0, 0.20, 2.5),
-        place("mountain", "Mountain", 20.0, 0.20, 2.5),
-        place("highland", "Highland", 20.0, 0.20, 2.5),
-        place("dusk", "Dusk land", 20.0, 0.20, 2.5),
+        place("dunes", "Dunes", 1.0, 0.0, 1.8, GalleryView.WALK),
+        place("gorge", "Red gorge", 1.0, 0.0, 1.8, GalleryView.WALK),
+        place("canyon", "Canyon", 1.0, 0.0, 1.8, GalleryView.WALK),
 
         GalleryItem("racers", "The five orbs", "racers", EVERYTHING, GameMode.RACE, 11.0, 0.24, 0.9, group = GalleryGroup.RACER, view = GalleryView.GRID, course = 0),
         race("loop", "Loop", 6, 8.95, 7.0),
@@ -197,12 +196,39 @@ object Gallery {
             "volcano" -> Spot(Volcano.X, Volcano.Z)
             "lava" -> Volcano.course.let { it[it.size / 6] }.let { Spot(it.first, it.second) }
             "dunes" -> land(StartPlace.DUNES); "gorge" -> land(StartPlace.GORGE); "canyon" -> land(StartPlace.CANYON)
-            // (over the tree line's snow)
-            "mountain" -> (0 until 60).map { Starts.pick(StartPlace.MOUNTAIN, -1, kotlin.random.Random(40 + it)) }.maxBy { Wilds.land(it.x, it.z) }.let { Spot(it.x, it.z, it.heading) }
-            "highland" -> land(StartPlace.HIGHLAND); "dusk" -> land(StartPlace.DUSK)
             else -> null
         }
     }
+    /** A way through a land, a point every 2 m ([x], [z]; [s]: how far along). */
+    class Walk(val x: DoubleArray, val z: DoubleArray) {
+        val s = DoubleArray(x.size).also { c -> for (k in 1 until x.size) c[k] = c[k - 1] + hypot(x[k] - x[k - 1], z[k] - z[k - 1]) }
+        val length get() = s[s.size - 1]
+        /** How far (m) a place is from it. */
+        fun off(px: Double, pz: Double): Double { var b = 1e18; for (k in x.indices) { val d = (x[k] - px) * (x[k] - px) + (z[k] - pz) * (z[k] - pz); if (d < b) b = d }; return kotlin.math.sqrt(b) }
+    }
+    /** The way through the land round [from] (6.7.0): on and on, bending round trunks, stones, water and steep places, in the same land. Not on the game's thread. [thick]: how close the trees stand. */
+    fun walk(from: Spot, thick: Double): Walk {
+        val kind = Wilds.kind(from.x, from.z); val n = WALK_LONG / WALK_STEP
+        val trees = treesAround(floor(from.x / CELL).toInt(), floor(from.z / CELL).toInt(), thick, (WALK_LONG / CELL).toInt() + 4).filter { !it.isSunk && it.offLava && !it.isBare }
+        val cells = HashMap<Long, ArrayList<Tree>>(); fun key(x: Double, z: Double) = (floor(x / 12).toLong() shl 32) xor (floor(z / 12).toLong() and 0xffffffffL)
+        for (t in trees) cells.getOrPut(key(t.x, t.z)) { ArrayList() } += t
+        fun gap(x: Double, z: Double): Double { var g = 9.0; for (i in -1..1) for (j in -1..1) cells[key(x + i * 12, z + j * 12)]?.forEach { g = min(g, hypot(it.x - x, it.z - z) - max(it.collisionRadii.first, if (it.stone()) it.outline.first else 0.0)) }; return g }
+        fun go(h0: Double): Pair<Walk, Double> {
+            val x = DoubleArray(n + 1); val z = DoubleArray(n + 1); x[0] = from.x; z[0] = from.z; var h = h0; var sum = 0.0
+            for (k in 1..n) {
+                var best = 0.0; var least = 1e9
+                for (q in -4..4) { val turn = q * .07; var c = abs(q) * .10 + abs(h + turn - h0) * .5; var y = Wilds.floor(x[k - 1], z[k - 1])
+                    for (u in 1..9) { val a = h + turn * min(u, 5); val d = u * WALK_STEP * 1.0; val px = x[k - 1] - sin(a) * d; val pz = z[k - 1] - cos(a) * d; val g = gap(px, pz); val w = 1.4 - u * .1
+                        if (g < 3.2) c += (3.2 - g) * 2.2 * w; if (Wilds.kind(px, pz) != kind || !Wilds.free(px, pz)) c += 5 * w; val y1 = Wilds.floor(px, pz); c += max(0.0, abs(y1 - y) - .5) * 1.6 * w; y = y1 }
+                    if (c < least) { least = c; best = turn } }
+                h += best; x[k] = x[k - 1] - sin(h) * WALK_STEP; z[k] = z[k - 1] - cos(h) * WALK_STEP; sum += least
+            }
+            repeat(3) { val ox = x.copyOf(); val oz = z.copyOf(); for (k in 1 until n) { x[k] = (ox[k - 1] + 2 * ox[k] + ox[k + 1]) / 4; z[k] = (oz[k - 1] + 2 * oz[k] + oz[k + 1]) / 4 } }
+            return Walk(x, z) to sum
+        }
+        return (0 until 12).map { go(from.angle + it * PI / 6) }.minBy { it.second }.first
+    }
+    private const val WALK_LONG = 220; private const val WALK_STEP = 2
     private fun land3(k: Int): Spot? { val x = (hash(k, 3, 901) - .5) * Wilds.SIZE; val z = (hash(k, 5, 902) - .5) * Wilds.SIZE; return if (Wilds.kind(x, z).let { it == Wilds.GORGE || it == Wilds.CANYON } && Wilds.free(x, z)) Spot(x, z) else null }
     /** The cave an element is shown in: the longest, the one with the volcano's stream, one with water over its mouth. */
     fun caveOf(id: String): WildCave = when (id) {

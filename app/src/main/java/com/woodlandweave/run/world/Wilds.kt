@@ -255,14 +255,18 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
     private fun round(i: Int, side: Double, r: Double): DoubleArray { val l = built.line; val h = hypot(l.tx[i], l.tz[i]); return doubleArrayOf(l.x[i] - l.tz[i] / h * side, l.z[i] + l.tx[i] / h * side, r) }
 
     /** Where (x, z) (on the world's own square) is in the cave: the sample of its way, or -1 when it is before or behind it or further than [reach] m from its edge. [side] (m right of the way) is set. */
-    fun place(px: Double, pz: Double, reach: Double): Int {
+    fun place(px: Double, pz: Double, reach: Double): Int { val i = place(px, pz, reach, aside); if (!aside[0].isNaN()) side = aside[0]; return i }
+    private val aside = DoubleArray(1)
+    /** The same for any thread: how far aside of the way it is comes in [out] (NaN: not abreast of any of it). */
+    fun place(px: Double, pz: Double, reach: Double, out: DoubleArray): Int {
+        out[0] = Double.NaN
         val s = (px - x) * dx + (pz - z) * dz; if (abs(s) > len / 2 + 14 || abs(-(px - x) * dz + (pz - z) * dx) > 80) return -1
         val l = built.line; var i = l.at(l.length / 2 + s); var best = 1e18
         for (k in max(built.first, i - 12)..min(built.last, i + 12)) { val ox = px - l.x[k]; val oz = pz - l.z[k]; val d = ox * ox + oz * oz; if (d < best) { best = d; i = k } }
         if (best > 1e17) return -1
         val h = hypot(l.tx[i], l.tz[i]); val ox = px - l.x[i]; val oz = pz - l.z[i]
         if (abs(ox * l.tx[i] + oz * l.tz[i]) / h > 2.5) return -1      // (past a mouth)
-        side = (-ox * l.tz[i] + oz * l.tx[i]) / h
+        val side = (-ox * l.tz[i] + oz * l.tx[i]) / h; out[0] = side
         return if (abs(side) <= l.half[i] + reach) i else -1
     }
     var side = 0.0; private set
