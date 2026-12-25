@@ -2,7 +2,7 @@
 
 ## The runner's own orb (6.1.0)
 * Seen from outside he is an orb wandering in the wood: a pale, dim white (`Palette.runner`, not a setting). The lamp's light comes from it, from where it always came.
-* `Settings.runView`: NEAR (Close, the default), CHASE (Far), WOODLAND (Eyes: from within, the picture of the versions before). The eye is `sim/RunnerView.kt`, laid over the old one by a weight (`out`): the place on his way 3.6 or 6 m back; thrown round by a wall it comes round behind him; drawn in where a trunk would stand between; under a cave's roof it rides lower. Within: a fall, the middle of a day gate, a black hole from 15 m on.
+* `Settings.runView`: NEAR (Close, the default), CHASE (Far), WOODLAND (Eyes: from within, the picture of the versions before). The eye is `sim/RunnerView.kt`, laid over the old one by a weight (`out`): the place on his way 3.6 or 4.8 m back (6 until 7.0.0); thrown round by a wall it comes round behind him; drawn in where a trunk would stand between; under a cave's roof it rides lower. Within: a fall, the middle of a day gate, a black hole from 15 m on.
 * A power-up melts into him (`MELT` .45 s), then `GameRenderer.updateRunner` brings his colour, and `LAMP_TINT` of it to his light, till .7 s before its end. Each wave of the shockwave is one ring (6.4.1): it opens out of the orb, grows to its full size in `WAVE_BURST` .42 s and goes on ahead with that (`Shaders.postFs`, `waveAt`).
 * His orb is drawn after the gates' and holes' insides, so it stands before them.
 

@@ -7,6 +7,7 @@ package com.woodlandweave.run
 
 import com.woodlandweave.run.diag.LoadLog
 import android.os.SystemClock
+import com.woodlandweave.run.audio.Around
 import com.woodlandweave.run.audio.Cue
 import com.woodlandweave.run.audio.ForestAudio
 import com.woodlandweave.run.audio.Haptics
@@ -36,6 +37,7 @@ import com.woodlandweave.run.net.Session
 import com.woodlandweave.run.sim.*
 import com.woodlandweave.run.world.CourseCatalog
 import com.woodlandweave.run.world.Collision
+import com.woodlandweave.run.world.Stuff
 import com.woodlandweave.run.world.Touch
 import com.woodlandweave.run.world.V3
 import com.woodlandweave.run.world.Way
@@ -208,7 +210,7 @@ class GameEngine(
     private var lampSway = 0.0
     private var lampK = 1.0   // the lamp's brightness factor as it is drawn: the target (flicker, waking) followed softly, so it never jumps
     private var previousPhase = Phase.MENU
-    private var lastImpact = 0.0; private var lastShoved = -99.0
+    private var lastImpact = 0.0; private var lastShoved = -99.0; private var lastRam = -99.0
     private var stage = SurviveStage.LIT
     private var lastOrbSpawn = 0.0
     private var pollenGeneration = 0
@@ -427,6 +429,30 @@ class GameEngine(
     private var calm = 0.0; private var hurtFor = 0.0
     /** How fast the game goes (1: as ever; the lessons slow it down). */
     private var slow = 1.0
+    /** The Action camera's scenes (sim/ActionScene.kt). [swing]: a finger has moved by so much (px). */
+    val scene = ActionScene()
+    @Volatile private var swungX = 0f; @Volatile private var swungY = 0f; private var hadX = 0f; private var hadY = 0f; private var letGo = 0.0; private var heldBrake = false
+    fun swing(dx: Float, dy: Float) { swungX += dx; swungY += dy }
+    /** The fingers look round now, they do not steer (read by the touch layer). */
+    val looking: Boolean get() = scene.led
+    /** The Action camera, before the step of a frame ([real] s): how slowly the world goes, and who steers meanwhile. */
+    private fun act(real: Double) {
+        val s = sim; val r = s.race; val dx = (swungX - hadX).toDouble(); val dy = (swungY - hadY).toDouble(); hadX = swungX; hadY = swungY
+        if (s.pause != PauseState.NONE) return
+        val live = netRace || net?.playing == true
+        val on = s.mode.pod && s.phase == Phase.RUNNING && settings.cameraView == CameraView.ACTION && r.countdown <= 0 && !r.finished && lesson == null && !flying && replay == null
+        val was = scene.led; val n = scene.count
+        scene.step(s, real, on, live, throttle, dx, dy)
+        if (scene.count > n) { val ram = scene.kind == ActionScene.Kind.RAM; buzz(if (ram) 60 else 24); if (!live && !ram) audio.cue(Cue.SLOW) }
+        if (scene.led) {
+            steeringNow = scene.steer(s); s.throttle = scene.gas; s.brake = false; letGo = if (scene.gas) SCENE_GRACE else 0.0; heldBrake = brake; touchSteer.reset(); return
+        }
+        // (the scene is over: the finger has a moment to come back to the accelerator, and one that was looking round on the left is no brake)
+        if (was) touchSteer.reset()
+        if (scene.on && abs(scene.yaw) > .5) steeringNow = scene.steer(s)
+        if (!brake) heldBrake = false else if (heldBrake) s.brake = false
+        if (letGo > 0) { letGo -= real; if (!s.throttle && !s.brake) s.throttle = true else if (throttle) letGo = 0.0 }
+    }
     private fun endLesson(known: Boolean) {
         val l = lesson ?: return; lesson = null; calm = 0.0
         if (known) { val b = l.card.bit; taughtNow = taughtNow or b; scope.launch { repo.addTaught(b) } }   // (one that was cut short comes again)
@@ -439,7 +465,7 @@ class GameEngine(
         if (l == null) {
             if (s.phase != Phase.RUNNING || s.mode.pod && (flying || r.countdown > 0)) calm = 0.0 else if (on) calm += t
             if (s.hits == 0 || s.phase != Phase.RUNNING) hurtFor = 0.0 else if (on) hurtFor += t
-            if (on) offer(real)
+            if (on && !scene.on) offer(real)
         }
         // (he has left it, or steers the other way now)
         else if (s.phase != Phase.RUNNING || s.mode.pod && r.finished || l.card.race?.let { it != s.mode.pod } == true || l.card.steers && (l.card != Card.TILT) != touchMode) endLesson(false)
@@ -543,7 +569,7 @@ class GameEngine(
     /** Does [then] on the game's thread as soon as course [k] stands (it is built off it). */
     private fun onCourse(k: Int, then: () -> Unit) {
         val t = CourseCatalog.norm(k); val n = ++courseTurn
-        if (CourseWorlds.ready(t) && tours[t]?.world === CourseWorlds.get(t)) { post { comeTo(CourseWorlds.get(t), n, then) }; return }
+        val there = CourseWorlds.standing(t); if (there != null && tours[t]?.world === there) { post { comeTo(there, n, then) }; return }
         scope.launch(Dispatchers.Default) { val w = CourseWorlds.get(t); tourOf(w); filmOn(w); post { comeTo(w, n, then) } }
     }
     /** What is to happen once [aheadWorld] is on the GPU: until then the old picture stays, and nothing waits. */
@@ -806,7 +832,7 @@ class GameEngine(
             else -> getSteering(false, touch, tilt)
         }
         s.throttle = throttle; s.brake = brake
-        teach(real); val raw = if (s.pause == PauseState.NONE) real * slow else real
+        teach(real); act(real); val raw = if (s.pause == PauseState.NONE) real * slow * scene.pace else real
         if (lesson?.start == true && !shoot) s.race.countdown = max(s.race.countdown, raw + .001)   // (it is not over before he starts)
         netBeforeStep()
         val thrown = s.portalN; val wasX = s.x; val wasZ = s.z
@@ -925,10 +951,11 @@ class GameEngine(
         }
         audio.setMode(settings.sound, settings.music, inRun())
         if (s.mode.pod && s.race.shovedAt != lastShoved) { lastShoved = s.race.shovedAt; if (lastShoved >= 0) buzz((14 + 34 * abs(s.race.shovedK)).toLong()) }   // (an orb shoved it)
+        if (s.mode.pod) { val hit = max(s.race.ramAt, s.race.rammedAt); if (hit != lastRam) { lastRam = hit; if (hit > 0) { audio.cue(Cue.RAM); if (hit == s.race.rammedAt) buzz(80, 30, 40) } } }   // (a blow under a boost: mine, or one that hit me)
         if (s.impact > 0 && lastImpact <= 0) { buzz(65); audio.impactDip(if (s.mode.pod) 0.5 else 1.0) }   // (a race dulls the music half as deep)
         lastImpact = s.impact
-        if (s.harm.count > lastHarm) audio.cue(if (s.harm.peril == Peril.LAVA) Cue.BURN else Cue.SPLASH)
-        lastHarm = s.harm.count; audio.setUnder(s.harm.peril == Peril.WATER && !s.mode.pod)
+        if (s.harm.count > lastHarm && !(s.harm.peril == Peril.WATER && s.harm.time < .3)) audio.cue(if (s.harm.peril == Peril.LAVA) Cue.BURN else Cue.SPLASH)
+        lastHarm = s.harm.count
 
         // Survive sequence: lights die, a dark moment, then the pursuer arrives.
         val st = surviveStage(s)
@@ -945,7 +972,7 @@ class GameEngine(
         dieRef = if (dieTarget >= dieRef) dieTarget else dieRef + (dieTarget - dieRef) * min(1.0, raw * 1.2)
 
         updateOrbs(raw)
-        raceEvents()
+        raceEvents(); hear(raw)
 
         if (s.mode == GameMode.FREEROAM) {
             for (g in gates) if (if (s.behind) passGate(s, g, runner.eye[0], runner.eye[2]) else passGate(s, g)) { buzz(30, 40, 30); audio.cue(if (s.surviveTime >= 0) Cue.GHOST else Cue.END) }   // in / out of Survive
@@ -1348,7 +1375,7 @@ class GameEngine(
         if (wide) { val far = max(0.0, hd - 7.0); lampX = fx + sin(vYaw) * far; lampZ = fz + cos(vYaw) * far; val h = Footing.hill(lampX, lampZ); lampY = (if (h.isNaN()) groundHeight(lampX, lampZ) else h) + 2.4 }
         Gallery.fogPush = max(0.0, vDist - 8.0).toFloat()
         lean = 0.0; menuLook = 0.0; redMix = if (item.red) .8 + s.threat * .2 else 0.0; dieRef = if (item.red) 1.0 else 0.0
-        audio.setMode(settings.sound, settings.music, true); audio.setUnder(item.id == "deep")
+        audio.setMode(settings.sound, settings.music, true); hear(raw)
         // the Follow orb has its drone from the start (as in a run): by the distance and the side it is on, with the surge at a tap
         var lv = 0f; var pan = 0f
         if (gFollow) {
@@ -1385,7 +1412,7 @@ class GameEngine(
             c.ex = px + e.x; c.ey = py + e.y; c.ez = pz + e.z; c.tx = px + q.x; c.ty = py + q.y; c.tz = pz + q.z; c.upX = up.x; c.upY = up.y; c.upZ = up.z
         }
         Gallery.fogPush = 0f; redMix = 0.0; dieRef = 0.0
-        audio.setMode(settings.sound, settings.music, true); audio.setUnder(false); orbVoices(true)
+        audio.setMode(settings.sound, settings.music, true); hear(raw); orbVoices(true)
         publish(force = false)
     }
 
@@ -1411,7 +1438,7 @@ class GameEngine(
         c.ex = ex; c.ez = ez; c.ey = gFeet; c.tx = ex - sin(h) * 12; c.tz = ez - cos(h) * 12; c.ty = gFeet + 12 * tan(vPitch) + .3; c.rotX = 0.0; c.rotY = 0.0; c.rotZ = 0.0; c.upX = 0.0; c.upY = 1.0; c.upZ = 0.0
         lampX = ex; lampZ = ez; lampY = gFeet + .35; lampIntensity = LAMP_INTENSITY
         Gallery.fogPush = 0f; lean = 0.0; menuLook = 0.0; redMix = 0.0; dieRef = 0.0
-        audio.setMode(settings.sound, settings.music, true); audio.setUnder(false)
+        audio.setMode(settings.sound, settings.music, true); hear(raw)
         publish(force = false)
     }
     private var gFeet = -999.0
@@ -1560,6 +1587,7 @@ class GameEngine(
         camTrees.clear(); for (tree in s.trees) if (abs(tree.x - s.x) < 14 && abs(tree.z - s.z) < 14) camTrees += tree
         // (the game's clock stands still in a pause: so does the rig, only the look goes on)
         rig.update(s, RaceTrack.world, if (Gallery.active) CameraView.entries.maxBy { it.back } else settings.cameraView, if (s.pause == PauseState.PAUSED) 0.0 else raw, lean, if (abs(menuLook) < 1e-3) 0.0 else menuLook, raceTop(s.difficulty), t, camTrees, s.throttle && running)
+        rig.scene(scene, s, RaceTrack.world, camTrees, raw)
         c.ex = rig.eye.x; c.ey = rig.eye.y; c.ez = rig.eye.z; c.tx = rig.target.x; c.ty = rig.target.y; c.tz = rig.target.z
         c.upX = rig.up.x; c.upY = rig.up.y; c.upZ = rig.up.z; c.fov = rig.fov
         val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
@@ -1586,12 +1614,34 @@ class GameEngine(
             val rx = o.nose.y * o.up.z - o.nose.z * o.up.y; val ry = o.nose.z * o.up.x - o.nose.x * o.up.z; val rz = o.nose.x * o.up.y - o.nose.y * o.up.x
             for ((i, rv) in s.rivals.withIndex()) {
                 if (i + 1 >= cues.size || rv.out) continue
-                val q = rv.race; val dx = rv.x - s.x; val dy = q.y - me.y; val dz = rv.z - s.z; val d = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01)
-                val closing = ((me.vx - q.vx) * dx + (me.vy - q.vy) * dy + (me.vz - q.vz) * dz) / d
-                cues[i + 1] = OrbEar.other(rv.spec.colour, dx * rx + dy * ry + dz * rz, dx * o.nose.x + dy * o.nose.y + dz * o.nose.z, dx * o.up.x + dy * o.up.y + dz * o.up.z, closing, q.speed / top, q.turbo > 0)
+                val q = rv.race; val dx = rv.x - s.x; val dy = q.y - me.y; val dz = rv.z - s.z
+                cues[i + 1] = OrbEar.other(rv.spec.colour, dx * rx + dy * ry + dz * rz, dx * o.nose.x + dy * o.nose.y + dz * o.nose.z, dx * o.up.x + dy * o.up.y + dz * o.up.z, q.speed / top, q.turbo > 0)
             }
         }
         audio.setVoices(cues)
+    }
+
+    private val surroundings = Surroundings(); private var heardAt = 0; private var wasUnder = false; private var underFor = 0.0
+    /** What the place itself sounds like (audio/Surround.kt): the falls and the lava from where they are, the ring of the pipe, the water over the ear. The ear is in the orb; round the element viewer's elements it is the camera's. */
+    private fun hear(raw: Double) {
+        val s = sim; val gallery = Gallery.active; val race = s.mode.pod && Footing.patch == null
+        val on = gallery || replay == null && look == null && !flying && (s.phase == Phase.RUNNING || s.phase == Phase.AWAKENING || s.phase == Phase.FALLING) && s.pause != PauseState.PAUSED
+        if (!on) { audio.setAround(Around.NONE); wasUnder = false; underFor = 0.0; return }
+        val c = camera; val own = race && !(gallery && Gallery.item?.view != GalleryView.RACE); val out = !gallery && !race && runner.out > .5
+        // (where it will be in a moment: the sound is on its way through the mixer for a sixth of a second)
+        val ahead = if (own) EAR_AHEAD * scene.pace else 0.0; val o = s.race.orb
+        val x = if (own) s.x + o.v.x * ahead else c.ex; val y = if (own) s.race.y + ORB_R + o.v.y * ahead else if (out) runner.orb[1] else c.ey; val z = if (own) s.z + o.v.z * ahead else c.ez
+        if (heardAt++ % 2 == 0) {
+            val fx = c.tx - c.ex; val fz = c.tz - c.ez; val l = hypot(fx, fz).coerceAtLeast(1e-6)
+            if (race) surroundings.course(RaceTrack.world, x, y, z, -fz / l, fx / l) else surroundings.wilds(x, y, z, -fz / l, fx / l)
+        }
+        val pipe = race && own && (o.on == Stuff.GLASS || o.spot.let { val w = RaceTrack.world.route.lines[it.line]; w.way[it.i] == Way.PIPE && abs(it.over) < 9 })
+        val wet = !pipe && (surroundings.under || !gallery && !race && s.harm.peril == Peril.WATER)
+        // (a wave over the eye for a frame or two is no dive)
+        underFor = if (wet != wasUnder) underFor + raw else 0.0
+        if (underFor > .06) { wasUnder = wet; underFor = 0.0; audio.cue(if (wet) Cue.DIVE else Cue.RISE) }
+        audio.setAround(Around(surroundings.fall.toFloat(), surroundings.fallSide.toFloat(), surroundings.lava.toFloat(), surroundings.lavaSide.toFloat(), if (pipe) 1f else 0f, if (wasUnder) 1f else 0f, if (scene.on) scene.slowness.toFloat() else 0f,
+            if (own) RaceTrack.world.darkAt(o.spot).toFloat() else surroundings.cave.toFloat()))
     }
 
     /** The Race mode's moments: the countdown's beeps, the go, a lap, a boost, the finish (and its record), the pod's sound. */
@@ -1616,7 +1666,8 @@ class GameEngine(
             wasFull = full
             if (r.wrongWay && s.elapsed > wrongNext) { audio.cue(Cue.RING); buzz(60, 60, 60); wrongNext = s.elapsed + 3.0 } else if (!r.wrongWay) wrongNext = 0.0   // ...the wrong way: told again every 3 s
             // the open world: through a waterfall (a splash), and a landing (the harder, the longer the buzz)
-            if (r.splash > .85 && lastSplash <= 0.0) { audio.cue(Cue.GHOST); buzz(25, 20, 25) }
+            // (its sound is its own, from where it stands, and louder as it comes: [hear]; 7.0.0)
+            if (r.splash > .85 && lastSplash <= 0.0) buzz(25, 20, 25)
             lastSplash = r.splash
             if (r.landAt != lastLand) { lastLand = r.landAt; if (r.landV > 6) buzz((15 + r.landV * 3).toLong().coerceAtMost(90)) }
             if (r.finished && !raceDone) {
@@ -1763,6 +1814,8 @@ class GameEngine(
 
 private val LOOK_AT = doubleArrayOf(2.0, 4.5, 8.0, 13.0, 18.0); private val LOOK_W = doubleArrayOf(.18, .28, .26, .18, .10)   // where (m ahead) the ground is looked at for the view's slope, and how much each place counts
 private const val GALLERY_FOLLOW_CLEAR = 6.5   // no trunk this near the hovering Follow orb (the camera turns round it at ~5 m)
+private const val EAR_AHEAD = .16      // (s) so far ahead of the orb the falls are heard: as long as a sound takes through the mixer
+private const val SCENE_GRACE = 1.1   // (s) after a scene of the Action camera the accelerator stays down while the finger comes back to it
 private const val GALLERY_LOWEST = -1.45; private const val GALLERY_HIGHEST = 1.48   // how far down and up (rad) the viewer's camera goes round an element
 private const val GALLERY_EAR = 0.6         // the viewer's camera is farther from the orb than a runner is: the drone hears it this much nearer
 private const val GALLERY_CLEAR = 18.0      // no trunk this near the element on show (m)

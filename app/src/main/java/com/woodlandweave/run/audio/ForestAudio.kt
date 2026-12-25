@@ -29,7 +29,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 enum class Sting { START, END, THREAT }
-enum class Cue { GHOST, RING, END, SECRET, ORB, SPLASH, BURN }
+enum class Cue { GHOST, RING, END, SECRET, ORB, SPLASH, BURN, DIVE, RISE, SLOW, RAM }
 
 /**
  * Native audio engine (AudioTrack only, no web audio). The forest loop streams through a
@@ -61,7 +61,7 @@ class ForestAudio(private val context: Context) {
     @Volatile private var christmas = false
     @Volatile private var foreground = true
     @Volatile private var muffled = false
-    @Volatile private var under = false
+    @Volatile private var around = Around.NONE   // the place itself: falls, lava, the pipe, under water (Surround)
     @Volatile private var hitNs = Long.MIN_VALUE / 2       // the last hit on a trunk (Daze), and the one before it, so a second hit
     @Volatile private var hitBeforeNs = Long.MIN_VALUE / 2 // never cuts the first one's curve short
     @Volatile private var released = false
@@ -78,6 +78,8 @@ class ForestAudio(private val context: Context) {
         .build()
     private val stings = java.util.concurrent.ConcurrentHashMap<Sting, ShortArray>()
     private val cues = java.util.concurrent.ConcurrentHashMap<Cue, ShortArray>()
+    /** The same as they are heard under water. */
+    private val dulled = java.util.concurrent.ConcurrentHashMap<Cue, ShortArray>()
     private var loop: LoopThread? = null
 
     /** The sound effects exist when their switch is on and the activity is in front. The loudness (even zero) is the system's business. */
@@ -92,7 +94,7 @@ class ForestAudio(private val context: Context) {
             loadSting(Sting.START, R.raw.run_start, 1200f)
             loadSting(Sting.END, R.raw.run_end, 900f)
             loadSting(Sting.THREAT, R.raw.threat, 0f)
-            for (c in Cue.values()) cues[c] = synthesize(c)
+            for (c in Cue.values()) { val d = synthesize(c); cues[c] = d; if (c != Cue.DIVE && c != Cue.RISE) dulled[c] = Surround.dulled(d, 1, RATE) }
         }, "forest-audio-load").start()
         loop = LoopThread().also { it.start() }
     }
@@ -117,8 +119,8 @@ class ForestAudio(private val context: Context) {
         }
     }
     fun setMuffled(value: Boolean) { muffled = value }
-    /** His head is under water: everything is dull. */
-    fun setUnder(value: Boolean) { under = value }
+    /** What is round the ear (Surround): the falls, the lava, the pipe, the water over it, the slow motion. */
+    fun setAround(a: Around) { around = a }
     /** The Follow orb's drone: [level] 0..1 by how near it is, [pan] -1..1 by which side it is on. 0 level = silent. */
     fun setOrb(level: Float, pan: Float) { orbLevel = level; orbPan = pan }
     /** Race: the orbs that are heard now, each always in the same slot (null: silent). A new array each time. */
@@ -145,7 +147,7 @@ class ForestAudio(private val context: Context) {
     private val cueThread = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "cues").apply { isDaemon = true } }
 
     fun cue(cue: Cue) {
-        val data = cues[cue] ?: return
+        val data = (if (around.under > .5f) dulled[cue] else null) ?: cues[cue] ?: return
         aside { if (canPlay()) playPcm(data, 1) }
     }
     private fun aside(what: () -> Unit) { if (!released) runCatching { cueThread.execute(what) } }
@@ -224,6 +226,8 @@ class ForestAudio(private val context: Context) {
             // the orbs' voices (Race), rendered a chunk at a time and added to the mix
             val pod = OrbVoices(RATE)
             val podL = FloatArray(chunkFrames); val podR = FloatArray(chunkFrames)
+            // the place itself (7.0.0): over the whole mix
+            val place = Surround(RATE); val sumL = FloatArray(chunkFrames); val sumR = FloatArray(chunkFrames)
             try {
                 while (!released && !isInterrupted) {
                     // The setting can change while the app is running; reload the source at the next audio chunk.
@@ -247,7 +251,7 @@ class ForestAudio(private val context: Context) {
                     if (!canStream()) {
                         // Both off or in the background: no AudioTrack exists at all.
                         track?.let { close(it) }; track = null
-                        gain = 0f; lpL = 0f; lpR = 0f; droneLv = 0f; verbOn = false
+                        gain = 0f; lpL = 0f; lpR = 0f; droneLv = 0f; verbOn = false; place.clear()
                         sleep(200)
                         continue
                     }
@@ -259,8 +263,8 @@ class ForestAudio(private val context: Context) {
                     }
                     val now = System.nanoTime()
                     // (the music off: the loop fades out, the drone in the same stream goes on)
-                    val targetGain = if (!music) 0f else if (running) (if (muffled || under) 0.26f else 0.45f) else 0.3f
-                    val stateHz = if (running) (if (muffled || under) MUFFLED_HZ else RUN_HZ) else MENU_HZ
+                    val targetGain = if (!music) 0f else if (running) (if (muffled) 0.26f else 0.45f) else 0.3f
+                    val stateHz = if (running) (if (muffled) MUFFLED_HZ else RUN_HZ) else MENU_HZ
                     gain += (targetGain - gain) * (1 - exp(-dt / 0.8f))
                     cutoff += (stateHz - cutoff) * (1 - exp(-dt / 0.65f))
                     // The daze: its depth at the end of this chunk; the cutoff, the reverb's share and the level glide to it sample by sample
@@ -317,10 +321,11 @@ class ForestAudio(private val context: Context) {
                             if (++dronePos >= drone.size) dronePos = 0
                         }
                         val sL = soft(dvL); val sR = if (dvR == dvL) sL else soft(dvR)
-                        out[i * 2] = (mL + sL + soft(podL[i])).toInt().coerceIn(-32768, 32767).toShort()
-                        out[i * 2 + 1] = (mR + sR + soft(podR[i])).toInt().coerceIn(-32768, 32767).toShort()
+                        sumL[i] = mL + sL + soft(podL[i]); sumR[i] = mR + sR + soft(podR[i])
                         if (++pos >= frames) pos = 0
                     }
+                    place.set(if (running) around else Around.NONE); place.process(sumL, sumR, chunkFrames, enabled)
+                    for (i in 0 until chunkFrames) { out[i * 2] = sumL[i].toInt().coerceIn(-32768, 32767).toShort(); out[i * 2 + 1] = sumR[i].toInt().coerceIn(-32768, 32767).toShort() }
                     if (fadeSrc != null && fadeDone >= fadeTotal) oldPcm = null
                     // A negative result means the route died (headset pulled, audio server restarted): start over cleanly.
                     if (tr.write(out, 0, out.size) < 0) { close(tr); track = null; gain = 0f; sleep(300) }
@@ -459,6 +464,11 @@ class ForestAudio(private val context: Context) {
 
     private fun synthesize(cue: Cue): ShortArray {
         val b = when (cue) {
+            Cue.DIVE -> return Surround.dive(RATE)
+            Cue.RISE -> return Surround.rise(RATE)
+            // (the Action camera: the world sinks into slow motion; and a blow under the boost, deep, with a ring to it)
+            Cue.SLOW -> listOf(Blip(82f, 34f, 1.1f, .26f), Blip(164f, 60f, .8f, .05f, 1))
+            Cue.RAM -> listOf(Blip(150f, 38f, .55f, .34f), Blip(470f, 180f, .35f, .07f, 1), Blip(61f, 40f, 1.0f, .18f, 0, .05f))
             Cue.GHOST -> listOf(Blip(220f, 440f, .75f, .08f), Blip(330f, 660f, .75f, .045f, 0, .08f))
             Cue.RING -> listOf(Blip(140f, 50f, .6f, .24f), Blip(210f, 110f, .4f, .05f, 1, .02f))   // each wave of the shockwave
             // The secret: the orb pickup (GHOST) one octave deeper, a little louder to carry on a phone speaker.

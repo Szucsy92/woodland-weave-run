@@ -36,6 +36,8 @@ class TouchFinger(val side: Int, x0: Float, val since: Long) {
         x = nx
         if (x - anchor > slackPx) anchor = x - slackPx else if (anchor - x > slackPx) anchor = x + slackPx
     }
+    /** From here on: where the finger is now is no drag (it has been looking round, see sim/ActionScene.kt). */
+    fun rest() { anchor = x }
     fun dragDp(density: Float) = (x - anchor) / density
 }
 

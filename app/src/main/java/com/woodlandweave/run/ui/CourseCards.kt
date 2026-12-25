@@ -57,6 +57,7 @@ import com.woodlandweave.run.world.CourseCatalog
 import com.woodlandweave.run.world.CourseSpec
 import com.woodlandweave.run.world.CourseWorlds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,7 +67,8 @@ private val CardText = Color(0xFFF2F0F6)
 private val CardMuted = Color(0xFFC9C5D4)
 private val CardShape = RoundedCornerShape(16.dp)
 /** A card stays this long on show before its course is built (ms): paging through quickly builds nothing. */
-private const val BUILD_AFTER_MS = 350L
+private const val BUILD_AFTER_MS = 250L
+private val building by lazy { CourseWorlds.builder.asCoroutineDispatcher() }
 
 /** The swipeable course cards. The shown one is the course of the next race ([CoursePick]); [onCourse] is told once it stands. */
 @Composable
@@ -89,7 +91,7 @@ fun CourseCarousel(modifier: Modifier = Modifier, onCourse: (Int) -> Unit = {}) 
     LaunchedEffect(page) {
         CoursePick.index = page; length = 0
         if (!CourseWorlds.ready(page)) delay(BUILD_AFTER_MS)
-        val w = withContext(Dispatchers.Default) { CourseWorlds.get(page) }
+        val k = page; val w = CourseWorlds.standing(k) ?: withContext(building) { CourseWorlds.build(k) { CoursePick.index == k } } ?: return@LaunchedEffect   // (he has gone on to another one)
         length = (if (w.spec.closed) w.route.main.length else w.goal).toInt()
         onCourse(page)
     }

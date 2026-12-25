@@ -15,7 +15,7 @@ import kotlin.math.max
 
 class CameraRigTest {
     @Test fun itNeverLeavesTheOpenAir() {
-        for (c in CourseCatalog.specs.indices) for (view in listOf(CameraView.CHASE, CameraView.NEAR)) {
+        for (c in CourseCatalog.specs.indices) for (view in listOf(CameraView.ACTION, CameraView.CHASE, CameraView.NEAR)) {
             val s = Simulation(); s.trackId = c; s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.RUNNING); s.race.countdown = 0.0; s.throttle = true
             val w = RaceTrack.world; val rig = CameraRig(); val t = Touch(); val k = Collision.Work(); val was = V3(); var f = 0; var hit = 0; var short = 0; var jump = 0.0; var hidden = 0
             while (!s.race.finished && s.race.lap < 1 && f < 60 * 200) {

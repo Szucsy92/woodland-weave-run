@@ -59,8 +59,15 @@ const val POD_BUMP_BOUNCE = 0.3     // the share of the closing speed that bounc
 const val POD_BUMP_HARD = 4.0       // (m/s) from this closing speed on a touch is a hit: the catch slide, the lens kick, the loss of speed
 const val POD_BUMP_COOL = 0.6       // (s) a pair can hit each other again only after this
 const val POD_BUMP_VERT = 1.6       // (m) pods that far apart in height fly over each other
-const val POD_LOSS_RAM = 0.06       // the share of its speed the pod that rams loses in a full hit...
-const val POD_LOSS_HIT = 0.24       // ...and the pod that is rammed (a pod in between loses a share in between)
+const val POD_LOSS_RAM = 0.01       // the share of its speed the pod that rams loses in a full hit without a boost...
+const val POD_LOSS_HIT = 0.03       // ...and the pod that is rammed (7.0.0: hardly anything; until then .06 and .24)
+/** Rammed under a boost (7.0.0): it loses 5 to 10 % of its speed, by how hard the hit is, and is held down by as much for [RAM_HURT] s; the one who rams loses nothing. And it is thrown aside a little farther. */
+const val RAM_LOSS_LEAST = 0.045
+const val RAM_LOSS_MOST = 0.09
+const val RAM_HURT = 2.2
+const val RAM_SHOVE = 1.3
+/** So long (s) after it the one who rammed shoots off once more, if he still has some boost. */
+const val RAM_GO = 0.34
 // The shove (5.5.0): two orbs that touch throw each other aside. Who came at the other in the bigger arc (faster, from further out) holds its line, the other is thrown off its own
 const val SHOVE_MIN = 0.7           // (m/s) from this closing speed on a touch is a shove
 const val SHOVE_BASE = 2.6          // (m/s) the least of it...
@@ -71,7 +78,7 @@ const val SHOVE_WINNER = 0.22       // the share of it the one who shoved feels 
 const val SWEEP_FADE = 1.3          // (1/s) how long the run-up across the way counts
 const val SWEEP_WEIGHT = 1.6        // (1/s) what a metre of run-up counts beside a m/s of closing
 const val POD_HURT_TIME = 1.2       // (s) the pod that was rammed hurts for this long (at the hardest hit): its top speed is down by...
-const val POD_HURT_TOP = 0.90       // ...this share
+const val POD_HURT_TOP = 0.98       // ...this share
 /** Off the course: this far over the way's edge (m), or this deep under it, for this long (s), and the orb is set back onto it. */
 const val LOST_SIDE = 34.0
 const val LOST_DEEP = 13.0
@@ -83,9 +90,10 @@ const val RUN_START = 46.0
 
 /**
  * The race camera (a setting, 1.9.2): how far behind the orb it rides at rest [back] and how high over it [up] (m); at speed it falls back and the view opens
- * (see CameraRig). WOODLAND: the eye in the orb (it is not drawn then). NEAR: the orb just ahead. CHASE: the wide view.
+ * (see CameraRig). WOODLAND: the eye in the orb (it is not drawn then). NEAR: the orb just ahead. CHASE ("Far"): since 7.0.0 half way between the
+ * close one and what it was before. ACTION: from where the far one used to be, and it makes a scene of every big leap and of every ram under a boost (sim/ActionScene.kt); the Racer's only.
  */
-enum class CameraView(val back: Double, val up: Double) { WOODLAND(0.0, 0.75), NEAR(3.6, 1.9), CHASE(6.0, 3.1) }
+enum class CameraView(val back: Double, val up: Double) { WOODLAND(0.0, 0.75), NEAR(3.6, 1.9), CHASE(4.8, 2.5), ACTION(6.0, 3.1) }
 
 /** The pod's top speed by difficulty (m/s): ~168, ~188 and ~208 km/h. Down a mountain it goes over it. */
 fun raceTop(d: Difficulty) = RACE_SPEED * when (d) { Difficulty.EASY -> 37.4; Difficulty.NORMAL -> 41.8; Difficulty.HARD -> 46.2 }
@@ -167,6 +175,12 @@ class RaceState {
     var steerNow = 0.0                     // the steering of the last step (-1..1, + = right)
     var driveT = 0.0                       // (s) the accelerator has been held down without a break (the thrust grows with it; a computer pod has it at full)
     var hurt = 0.0                         // (s) left of the hurt of a hit from another pod: the top speed is down meanwhile (see podBumps)
+    /** The share of its top speed that is left to it while it hurts. */
+    var hurtTop = 1.0
+    /** The last orb it rammed under its boost (its id), and when (the game's clock, s); and when it was itself rammed so. */
+    var ramWho = ""; var ramAt = -99.0; var ramK = 0.0; var rammedAt = -99.0
+    /** (s) until it shoots off past him: the boost it still has goes off once more. */
+    var ramGo = 0.0
     /** The shove it is still carried by (m/s over the ground), when it was shoved last and how hard (-1..1, + to its right). */
     var shoveX = 0.0; var shoveZ = 0.0; var shovedAt = -99.0; var shovedK = 0.0
     /** Its run-up: how far (m) it has just moved across the way, as a vector over the ground. */
@@ -187,7 +201,7 @@ class RaceState {
         orb.v.set(0.0, 0.0, 0.0); orb.up.set(0.0, 1.0, 0.0); orb.air = 0.0; orb.level = 0.0; orb.on = null; orb.placed = false; orb.hit = 0.0; orb.landed = 0.0
         countdown = RACE_COUNTDOWN; time = 0.0; lap = 0; lapStart = 0.0; lastLap = -1.0; bestLap = -1.0
         finished = false; finishTime = -1.0; coast = 0.0; arc = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; energy = RACE_ENERGY_START; fullT = 0.0; ignite = 0.0; shotT = -1.0; goT = -1.0; wrongT = 0.0; wrongWay = false
-        crashes = 0; crashCool = 0.0; lastCrash = -99.0; hurt = 0.0; driveT = 0.0; steerNow = 0.0
+        crashes = 0; crashCool = 0.0; lastCrash = -99.0; hurt = 0.0; hurtTop = 1.0; ramWho = ""; ramAt = -99.0; ramK = 0.0; rammedAt = -99.0; ramGo = 0.0; driveT = 0.0; steerNow = 0.0
         landAt = -99.0; landV = 0.0; bounceAt = -99.0; bounceK = 0.0; splash = 0.0; burnT = 0.0; burntAt = -99.0; shoveX = 0.0; shoveZ = 0.0; shovedAt = -99.0; shovedK = 0.0; sweepX = 0.0; sweepZ = 0.0; lostT = 0.0; stuckT = 0.0; goodLine = 0; goodAt = 0; resets++
     }
 
@@ -491,6 +505,7 @@ private fun tick(r: RaceState, dt: Double) {
     if (r.shotT >= 0) { r.shotT += dt; if (r.shotT > 2.0) r.shotT = -1.0 }
     if (r.ignite > 0) { r.ignite -= dt; if (r.ignite <= 0) { r.ignite = 0.0; if (!r.finished) { r.turbo = RACE_TURBO_TIME; r.shotT = 0.0 } } }
     if (r.turbo > 0) { r.energy = r.turbo / RACE_TURBO_TIME; r.fullT = 0.0 } else if (r.drained) r.energy = 0.0
+    if (r.ramGo > 0) { r.ramGo -= dt; if (r.ramGo <= 0) { r.ramGo = 0.0; if (r.turbo > 0 && !r.finished) r.shotT = 0.0 } }
     r.drained = r.turbo > 0
     r.crashCool = max(0.0, r.crashCool - dt)
     r.splash = max(0.0, r.splash - dt)
@@ -510,7 +525,7 @@ private fun engines(r: RaceState, steer: Double, top: Double, pedal: Double, cru
     val d = drive
     d.steer = steer; d.turn = RACE_TURN
     val turbo = if (r.turbo > 0) RACE_TURBO else 1.0
-    d.top = top * turbo * (if (r.hurt > 0) POD_HURT_TOP else 1.0)
+    d.top = top * turbo * (if (r.hurt > 0) r.hurtTop else 1.0)
     d.push = 0.0; d.brake = 0.0; d.brakeTo = 0.0; d.cruise = cruise; d.cruisePush = RACE_CRUISE_ACCEL
     if (r.finished) { d.brake = 7.0; d.brakeTo = 7.0; d.cruise = 0.0; return }
     if (pedal < 0 && r.turbo <= 0) { d.brake = RACE_BRAKE_SOFT; d.brakeTo = cruise * RACE_BRAKE_FLOOR; d.cruise = cruise * RACE_BRAKE_FLOOR; return }
@@ -602,14 +617,22 @@ private fun carried(b: PodBody, dt: Double) {
     if (hypot(r.shoveX, r.shoveZ) < 0.15) { r.shoveX = 0.0; r.shoveZ = 0.0 }
 }
 
-/** How much an orb came at the other, [nx], [nz] pointing from it to the other: its speed that way and the arc it took to it. */
-private fun power(b: PodBody, nx: Double, nz: Double): Double { val r = b.race; return max(0.0, r.vx * nx + r.vz * nz) + SWEEP_WEIGHT * max(0.0, r.sweepX * nx + r.sweepZ * nz) }
+/**
+ * Whose doing a touch is: the share (0..1) of [a] in it, [nx], [nz] pointing from [b] to [a]. By how fast each came at the other, measured from the pace both share down the way (7.0.0: until then it was
+ * the whole speed along the line between them, and of two side by side whoever was a hand's breadth behind was taken for the one who rammed), and by the arc each took to it.
+ */
+private fun cameBy(a: PodBody, b: PodBody, nx: Double, nz: Double): Double {
+    val sp = a.race.orb.spot; val l = RaceTrack.world.route.lines[sp.line]; val dl = hypot(l.tx[sp.i], l.tz[sp.i]).coerceAtLeast(0.2); val wx = l.tx[sp.i] / dl; val wz = l.tz[sp.i] / dl
+    val on = (a.race.vx * wx + a.race.vz * wz + b.race.vx * wx + b.race.vz * wz) / 2
+    fun power(q: PodBody, x: Double, z: Double): Double { val r = q.race; return max(0.0, (r.vx - on * wx) * x + (r.vz - on * wz) * z) + SWEEP_WEIGHT * max(0.0, r.sweepX * x + r.sweepZ * z) }
+    val pa = power(a, -nx, -nz); val pb = power(b, nx, nz); return if (pa + pb > 1e-6) pa / (pa + pb) else 0.5
+}
 
 /** [b] is thrown along ([nx], [nz]), away from the one it touched at [hit] m/s; [share] 0..1: how much of the coming was the other's. */
-private fun shove(b: PodBody, nx: Double, nz: Double, hit: Double, share: Double, now: Double) {
+private fun shove(b: PodBody, nx: Double, nz: Double, hit: Double, share: Double, now: Double, more: Double = 1.0) {
     val r = b.race; val l = RaceTrack.world.route.lines[r.orb.spot.line]; val i = r.orb.spot.i
     val dl = hypot(l.tx[i], l.tz[i]).coerceAtLeast(0.2); val rx = -l.tz[i] / dl; val rz = l.tx[i] / dl
-    val v = (SHOVE_BASE + SHOVE_GAIN * hit).coerceAtMost(SHOVE_TOP) * (SHOVE_WINNER + (1 - SHOVE_WINNER) * ease01((share - 0.25) / 0.5))
+    val v = more * (SHOVE_BASE + SHOVE_GAIN * hit).coerceAtMost(SHOVE_TOP) * (SHOVE_WINNER + (1 - SHOVE_WINNER) * ease01((share - 0.25) / 0.5))
     // mostly aside: rammed from behind it is squeezed out to the side it is on, too
     var lat = nx * rx + nz * rz; val along = nx * -rz + nz * rx
     if (abs(lat) < 0.5) lat = if (lat < 0) -0.5 else 0.5
@@ -619,6 +642,23 @@ private fun shove(b: PodBody, nx: Double, nz: Double, hit: Double, share: Double
     // the nose gives way a little with it
     tmpA.set(x / n, 0.0, z / n).flatten(r.orb.up); if (tmpA.len() > 0.1) r.orb.nose.add(tmpA.unit(), 0.012 * v).flatten(r.orb.up).unit()
 }
+
+/**
+ * What a hit does to the speed of [b] (7.0.0). [won]: how much of the coming was its own (1: it rammed, 0: it was rammed); [boosted]: the one that rammed it had its boost on. A plain hit costs next to
+ * nothing. Under a boost it is a blow: the one that is hit is slower by 5 to 10 % at once, and cannot make it good for a while. So who keeps his boost for the one before him gains by it, every time.
+ */
+fun struck(b: PodBody, hit: Double, won: Double, boosted: Boolean, now: Double) {
+    val r = b.race
+    if (boosted) {
+        val loss = RAM_LOSS_LEAST + (RAM_LOSS_MOST - RAM_LOSS_LEAST) * ((hit - TREE_FX_MIN) / 9.0).coerceIn(0.0, 1.0)
+        r.orb.v.scale(1 - loss); r.hurt = RAM_HURT; r.hurtTop = 1 - loss; r.rammedAt = now
+    } else if (hit >= POD_BUMP_HARD) {
+        val k = (hit / 14.0).coerceIn(0.35, 1.0); val loss = k * (POD_LOSS_RAM + (POD_LOSS_HIT - POD_LOSS_RAM) * (1 - won)); r.orb.v.scale(1 - loss)
+        if (won < 0.5 && r.hurt <= 0.0) { r.hurt = POD_HURT_TIME * k; r.hurtTop = POD_HURT_TOP }
+    }
+}
+/** Is it a blow under a boost by [by] (whose share of the coming is [won])? Pressing on another is enough: it need not be the faster of the two, but it is he who came. */
+private fun blow(by: PodBody, won: Double, hit: Double) = by.race.turbo > 0 && won >= 0.5 && hit >= TREE_FX_MIN && !by.race.finished
 
 /**
  * The player's pod against every rival's, one substep: the pods are solid, they cannot pass through each other. They are pushed apart (half each; a
@@ -645,16 +685,20 @@ private fun podBumps(s: Simulation) {
         if (ai) { rv.x -= nx * push; rv.z -= nz * push }
         val rel = (me.vx - rr.vx) * nx + (me.vz - rr.vz) * nz   // < 0: closing on each other
         if (rel >= 0) continue
-        // how fast each closes on the other (the speed along the line towards the other), before the bounce
-        val aMe = max(0.0, -(me.vx * nx + me.vz * nz)); val aRv = max(0.0, rr.vx * nx + rr.vz * nz)
-        val ramMe = if (aMe + aRv > 1e-6) aMe / (aMe + aRv) else 0.5   // my share of the ramming: 1 = I ram, 0 = I am rammed
+        val won = cameBy(s, rv, nx, nz)   // (before the bounce)
         val j = -(1 + POD_BUMP_BOUNCE) * rel * 0.5
         me.vx += j * nx; me.vz += j * nz
         if (ai) { rr.vx -= j * nx; rr.vz -= j * nz }
         val hit = -rel
         if (hit >= SHOVE_MIN && s.elapsed - rv.bumpAt >= POD_BUMP_COOL) {
-            val pMe = power(s, -nx, -nz); val pRv = power(rv, nx, nz); val won = if (pMe + pRv > 1e-6) pMe / (pMe + pRv) else 0.5
-            shove(s, nx, nz, hit, 1 - won, s.elapsed); if (ai) shove(rv, -nx, -nz, hit, won, s.elapsed)
+            val mine = blow(s, won, hit); val his = !mine && blow(rv, 1 - won, hit)
+            shove(s, nx, nz, hit, 1 - won, s.elapsed, if (his) RAM_SHOVE else 1.0); if (ai) shove(rv, -nx, -nz, hit, won, s.elapsed, if (mine) RAM_SHOVE else 1.0)
+            // (a friend's orb does its own half on its own phone: there it is the one that is hit)
+            if (!me.finished && !rr.finished) {
+                if (!mine) struck(s, hit, won, his, s.elapsed)
+                if (ai && !his) struck(rv, hit, 1 - won, mine, s.elapsed) else if (!ai && mine) rr.rammedAt = s.elapsed
+                if (mine) { me.ramWho = rv.id; me.ramAt = s.elapsed; me.ramK = ((hit - TREE_FX_MIN) / 9.0).coerceIn(0.0, 1.0); me.ramGo = RAM_GO } else if (his && ai) { rr.ramAt = s.elapsed; rr.ramGo = RAM_GO }
+            }
             if (hit < TREE_FX_MIN) rv.bumpAt = s.elapsed
         }
         if (hit < TREE_FX_MIN || s.elapsed - rv.bumpAt < POD_BUMP_COOL) continue
@@ -662,16 +706,6 @@ private fun podBumps(s: Simulation) {
         // the catch: both orbs slide apart in glitch and the lens kicks with it, as for a trunk (a touch of weight is enough; nothing more once a pod has finished and coasts: it is only in the way)
         podTouchFx(s)
         rv.caughtT = 0.0
-        if (hit < POD_BUMP_HARD || me.finished || rr.finished) continue   // (only a hard hit hurts)
-        val k = (hit / 14.0).coerceIn(0.35, 1.0)
-        val lossMe = k * (POD_LOSS_RAM + (POD_LOSS_HIT - POD_LOSS_RAM) * (1 - ramMe))
-        me.vx *= 1 - lossMe; me.vz *= 1 - lossMe
-        if (ramMe < 0.5) me.hurt = POD_HURT_TIME * k
-        if (ai) {
-            val lossRv = k * (POD_LOSS_RAM + (POD_LOSS_HIT - POD_LOSS_RAM) * ramMe)
-            rr.vx *= 1 - lossRv; rr.vz *= 1 - lossRv
-            if (ramMe >= 0.5) rr.hurt = POD_HURT_TIME * k
-        }
     }
 }
 
@@ -694,8 +728,10 @@ private fun rivalBumps(s: Simulation) {
         val rel = (a.race.vx - b.race.vx) * nx + (a.race.vz - b.race.vz) * nz
         if (rel >= 0) continue
         if (-rel >= SHOVE_MIN && s.elapsed - max(a.race.shovedAt, b.race.shovedAt) >= POD_BUMP_COOL) {
-            val pa = power(a, -nx, -nz); val pb = power(b, nx, nz); val won = if (pa + pb > 1e-6) pa / (pa + pb) else 0.5
-            if (aAi) shove(a, nx, nz, -rel, 1 - won, s.elapsed); if (bAi) shove(b, -nx, -nz, -rel, won, s.elapsed)
+            val won = cameBy(a, b, nx, nz)
+            val byA = blow(a, won, -rel); val byB = !byA && blow(b, 1 - won, -rel)
+            if (aAi) shove(a, nx, nz, -rel, 1 - won, s.elapsed, if (byB) RAM_SHOVE else 1.0); if (bAi) shove(b, -nx, -nz, -rel, won, s.elapsed, if (byA) RAM_SHOVE else 1.0)
+            if (!a.race.finished && !b.race.finished) { if (aAi && byB) struck(a, -rel, won, true, s.elapsed); if (bAi && byA) struck(b, -rel, 1 - won, true, s.elapsed) }
         }
         val j = -(1 + POD_BUMP_BOUNCE) * rel
         a.race.vx += j * nx * wa; a.race.vz += j * nz * wa

@@ -96,8 +96,8 @@ data class Settings(
     val raceLastMs: Int = 0,
     /** The colour of my orb: 0 until 6 (ui.OrbChoice; 0 = the Follow orb's red). Sent to the others in a race with friends. */
     val orbColour: Int = 0,
-    /** The race camera: the wide one behind the orb (the default), the orb just ahead of the eye, or Woodland's own eye in the orb. */
-    val cameraView: CameraView = CameraView.CHASE,
+    /** The race camera: the Action camera (the default since 7.0.0, sim/ActionScene.kt), behind the orb far or close, or Woodland's own eye in the orb. */
+    val cameraView: CameraView = CameraView.ACTION,
     /** The running modes' camera (6.1.0): behind his own orb, close or far, or his own eyes, as it always was. */
     val runView: CameraView = CameraView.NEAR,
     /** Where the running modes' runs begin (sim/Starts.kt). */
@@ -131,7 +131,8 @@ class SettingsRepo(private val context: Context) {
         fun raceLap(course: String) = intPreferencesKey("race3_lap_$course")
         val raceLast = intPreferencesKey("race_last_ms")
         val orbColour = intPreferencesKey("orb_colour")
-        val cameraView = stringPreferencesKey("camera_view")
+        val cameraView = stringPreferencesKey("race_camera")
+        val cameraBefore = stringPreferencesKey("camera_view")   // (until 7.0.0: what was "Far" then stands where the Action camera does now)
         val runView = stringPreferencesKey("run_view")
         val startPlace = stringPreferencesKey("start_place")
     }
@@ -178,7 +179,7 @@ class SettingsRepo(private val context: Context) {
             taught = p[K.taught] ?: 0,
             raceBest = CourseCatalog.specs.mapNotNull { c -> p[K.raceBest(c.id)]?.let { c.id to it } }.toMap(), raceBestLap = CourseCatalog.specs.mapNotNull { c -> p[K.raceLap(c.id)]?.let { c.id to it } }.toMap(), raceLastMs = p[K.raceLast] ?: 0,
             orbColour = (p[K.orbColour] ?: 0).coerceIn(0, com.woodlandweave.run.ui.OrbChoice.COUNT - 1),
-            cameraView = p.enumOf(K.cameraView, CameraView.CHASE),
+            cameraView = p.enumOf(K.cameraView, p.enumOf(K.cameraBefore, CameraView.CHASE).let { if (it == CameraView.CHASE) CameraView.ACTION else it }),
             runView = p.enumOf(K.runView, CameraView.NEAR),
             startPlace = p.enumOf(K.startPlace, StartPlace.RANDOM),
         )

@@ -60,7 +60,7 @@ class RunnerViewTest {
         put(CameraView.WOODLAND, 0.0); assertArrayEquals(doubleArrayOf(40.1, 7.0, 60.2), v.eye, 0.0); assertArrayEquals(doubleArrayOf(41.0, 7.5, 42.0), v.target, 0.0); assertEquals(0.0, v.out, 0.0)
         repeat(90) { put(CameraView.NEAR, 0.0) }; assertEquals(1.0, v.out, 1e-9); assertTrue("gap ${v.gap}", v.gap in 3.4..4.6)
         put(CameraView.NEAR, 1.0); assertArrayEquals(doubleArrayOf(40.1, 7.0, 60.2), v.eye, 1e-9)   // (a fall, a gate, a black hole)
-        repeat(90) { put(CameraView.CHASE, 0.0) }; assertTrue("gap ${v.gap}", v.gap in 5.8..7.2)
+        repeat(90) { put(CameraView.CHASE, 0.0) }; assertTrue("gap ${v.gap}", v.gap in 4.6..5.9)
     }
 
     @Test fun aPowerUpMeltsIn() { assertEquals(0.0, meltIn(0.0), 0.0); assertEquals(1.0, meltIn(1.0), 0.0); var last = 0.0; for (i in 1..20) { val m = meltIn(i / 20.0); assertTrue(m > last); last = m }; assertEquals(CameraView.NEAR, com.woodlandweave.run.data.Settings().runView) }

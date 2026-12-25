@@ -205,13 +205,15 @@ object TerrainBuilder {
     }
 
     private fun mound(t: Terrain, l: Line, r: IntRange, out: FloatArray, seed: Int) {
-        val near = HashMap<Int, DoubleArray>()   // node -> (distance squared, sample)
+        // for every node near it the nearest sample, and how far that is (squared); a map of it was made of a hundred thousand little objects until 7.0.0
+        val far = DoubleArray(t.nx * t.nz) { Double.MAX_VALUE }; val who = IntArray(t.nx * t.nz)
         for (i in r step 2) each(t, l.x[i], l.z[i], 84.0) { k, x, z ->
             val d = (x - l.x[i]) * (x - l.x[i]) + (z - l.z[i]) * (z - l.z[i])
-            val o = near[k]; if (o == null) near[k] = doubleArrayOf(d, i.toDouble()) else if (d < o[0]) { o[0] = d; o[1] = i.toDouble() }
+            if (d < far[k]) { far[k] = d; who[k] = i }
         }
-        for ((k, v) in near) {
-            val i = v[1].toInt(); val d = sqrt(v[0])
+        for (k in far.indices) {
+            if (far[k] == Double.MAX_VALUE) continue
+            val i = who[k]; val d = sqrt(far[k])
             val x = t.x0 + (k % t.nx) * Terrain.STEP; val z = t.z0 + (k / t.nx) * Terrain.STEP
             // past its ends the mountain falls off in front of the mouth, along its sides it runs out gently
             val dl = hypot(l.tx[i], l.tz[i]).coerceAtLeast(0.2); val ox = x - l.x[i]; val oz = z - l.z[i]
@@ -234,7 +236,7 @@ object TerrainBuilder {
         for ((li, l) in route.lines.withIndex()) for (i in 0 until l.n) {
             if (l.ring[i]) continue
             each(t, l.x[i], l.z[i], REACH) { k, x, z ->
-                val d = hypot(x - l.x[i], z - l.z[i]).toFloat()
+                val ex = x - l.x[i]; val ez = z - l.z[i]; val d = sqrt(ex * ex + ez * ez).toFloat()   // (no hypot: it is many times slower, and this runs some twenty million times)
                 var slot = -1
                 for (s in 0 until slots) { val w = who[k * slots + s]; if (w >= 0 && w / Route.STRIDE == li) { var g = abs(l.s[i] - l.s[w % Route.STRIDE]); if (l.closed) g = min(g, l.length - g); if (g < 90) { slot = s; break } } }
                 if (slot < 0) { var worst = 0; for (s in 1 until slots) if (dist[k * slots + s] > dist[k * slots + worst]) worst = s; slot = worst }

@@ -222,7 +222,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                         fun touchDown(c: PointerInputChange) {
                             val right = c.position.x >= size.width / 2f
                             fingers[c.id] = TouchFinger(if (right) 1 else -1, c.position.x, c.uptimeMillis)
-                            if (right) { if (engine.sim.mode.pod && doubleTap(gasDown, gasUp, c.uptimeMillis)) { engine.boost(); gasDown = 0L } else gasDown = c.uptimeMillis }
+                            if (right) { if (engine.sim.mode.pod && !engine.looking && doubleTap(gasDown, gasUp, c.uptimeMillis)) { engine.boost(); gasDown = 0L } else gasDown = c.uptimeMillis }
                         }
                         fun apply(x: Float) {
                             if (look) {
@@ -249,7 +249,11 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                             for (e in ev.changes) {
                                 val f = fingers[e.id]
                                 if (!e.pressed) { if (f != null && f.side > 0) gasUp = e.uptimeMillis; fingers.remove(e.id) }
-                                else if (f != null) f.move(e.position.x, TOUCH_FULL_DRAG_DP * TOUCH_ANCHOR_SLACK * dp)
+                                else if (f != null) {
+                                    f.move(e.position.x, TOUCH_FULL_DRAG_DP * TOUCH_ANCHOR_SLACK * dp)
+                                    // (in a scene of the Action camera the fingers look round and steer nothing)
+                                    if (engine.looking) { engine.swing(e.position.x - e.previousPosition.x, e.position.y - e.previousPosition.y); f.rest() }
+                                }
                                 else if (!e.previousPressed && !e.isConsumed) touchDown(e)
                             }
                             if (ev.changes.none { it.pressed }) break
@@ -268,7 +272,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             if (power != null) PowerFrame(power, active = ui.power != null)
 
             // (the settings panel reaches up to where the HUD is: with it open the HUD is not shown, so the two never overlap)
-            Soft(ui.takeIf { !inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING) }) { u -> val r = u.race; if (r != null) RaceHudView(r) else Hud(u) }
+            Soft(ui.takeIf { !inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING) }) { u -> val r = u.race; if (r != null) RaceHudView(r, paused = u.pause != PauseState.NONE) else Hud(u) }
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW && ui.race == null) OrbCompass(engine)
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true && room == null && ui.lesson?.ring != true) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
             // (a race with friends: no pause; the back button leaves it)
@@ -1089,7 +1093,7 @@ private fun TimeScore(label: String, seconds: Double, modifier: Modifier) {
  * (in the light of the energy ring while boosting), the countdown in the middle (3, 2, 1, GO) and the finish time once over the line.
  */
 @Composable
-private fun RaceHudView(r: RaceHud) {
+private fun RaceHudView(r: RaceHud, paused: Boolean = false) {
     val density = LocalDensity.current.density
     val shadow = Shadow(Color(0x99030306), Offset(0f, density), 14f * density)
     val big = TextStyle(shadow = shadow, fontFeatureSettings = "tnum")
@@ -1126,7 +1130,7 @@ private fun RaceHudView(r: RaceHud) {
             Text("km/h", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp), style = small)
         }
         val centre = when {
-            r.quiet -> null
+            r.quiet || paused -> null   // (the middle is the pause panel's then: 3, 2, 1 and all the rest wait until it is gone, 7.0.0)
             r.finished -> "FINISH  ${raceClock(r.finishTime)}"
             r.countdown > 0 -> "${r.countdown}"
             r.grid -> "READY"
@@ -1138,9 +1142,12 @@ private fun RaceHudView(r: RaceHud) {
         if (centre != null && isCount(centre)) CountText(centre, if (r.countdown > 0) 96.dp else 84.dp, Modifier.align(Alignment.Center))
         else if (centre != null) Text(centre, color = if (r.finished) Color(0xFFEAFF40) else TextC, fontSize = 30.sp, fontWeight = FontWeight.Light,
             modifier = Modifier.align(Alignment.Center), style = big)
-        if (r.wrongWay && centre == null) WrongWay(Modifier.align(Alignment.Center).padding(bottom = 96.dp), shadow)
+        if (r.wrongWay && centre == null && !paused) WrongWay(Modifier.align(Alignment.Center).padding(bottom = 96.dp), shadow)
     }
 }
+
+/** What this version is called: the one of the thousandth build. */
+private const val EDITION = "Millennium Gold"
 
 /** Against the course: said in the middle of the picture, over the orb, for as long as it lasts. */
 @Composable
@@ -1207,7 +1214,7 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
                 GraphicsBlock(s, a, onFxDrag)
                 SettingRow("Orb colour", "The app's icon, and your orb in the Racer") { OrbPicker(s.orbColour, a.setOrbColour) }
                 // the Racer's own, only on its tab
-                if (s.mode.pod) SettingRow("Camera", "Race: where the eye is") { Seg(listOf(CameraView.WOODLAND to "Woodland", CameraView.NEAR to "Close", CameraView.CHASE to "Far"), s.cameraView, a.setCameraView) }
+                if (s.mode.pod) SettingRow("Camera", "Action: big leaps and boost rams in slow motion") { Seg(listOf(CameraView.WOODLAND to "Woodland", CameraView.NEAR to "Close", CameraView.CHASE to "Far", CameraView.ACTION to "Action"), s.cameraView, a.setCameraView) }
                 // the running modes' own (6.1.0): from behind his orb, or from within it, as it always was
                 else SettingRow("Camera", "See your orb, or run in it") { Seg(listOf(CameraView.WOODLAND to "Eyes", CameraView.NEAR to "Close", CameraView.CHASE to "Far"), s.runView, a.setRunView) }
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
@@ -1233,7 +1240,7 @@ private fun VersionLine(onFiveTaps: () -> Unit) {
     val text = remember {
         try {
             val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-            "Version ${info.versionName} (build ${PackageInfoCompat.getLongVersionCode(info)})"
+            "Version ${info.versionName} · $EDITION (build ${PackageInfoCompat.getLongVersionCode(info)})"
         } catch (_: Exception) { "Version" }
     }
     var taps by remember { mutableStateOf(0) }

@@ -1,9 +1,8 @@
 /*
  * Woodland Weave Run - audio/OrbVoices.kt
- * The Audio System of the race: every orb hums. The hum is the Follow orb's of Woodland Weave Run (OrbDrone: a low, slowly pulsing sum of a few sines through a soft
- * clip), and each orb has its own make of it: other partials, another beat, another pitch. The pitch climbs with the speed and sinks with it. The
- * player's own hum steps back as it speeds up (the rush is in the picture, the ear is free for the others); the others are heard where they are: from their side,
- * louder as they come near, duller behind, higher closing in and lower going away. Pure Kotlin, tested on the JVM (OrbVoicesTest).
+ * The Audio System of the race: every orb hums the Follow orb's hum (OrbDrone: a low drone of a few sines through a soft clip, with its slow beat and its slow swell), each in a timbre and at a pitch of
+ * its own. It is a hum, not an engine (6.9.0): it stays at its pitch however fast the orb goes, and does not wail as one passes by. The player's own hum steps back as he speeds up (the rush is in
+ * the picture, the ear is free for the others); the others are heard where they are: from their side, louder as they come near, duller behind. Pure Kotlin, tested on the JVM (OrbVoicesTest).
  */
 package com.woodlandweave.run.audio
 
@@ -13,29 +12,26 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
+import kotlin.math.round
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
-/** What one orb should sound like now: whose make ([kind]), its pitch (1 = at rest), how loud on each side, and how dull (the low-pass, Hz). */
-class VoiceCue(val kind: Int, val pitch: Double, val left: Double, val right: Double, val cut: Double)
+/** What one orb should sound like now: whose make ([kind]), how loud on each side, and how dull (the low-pass, Hz). */
+class VoiceCue(val kind: Int, val left: Double, val right: Double, val cut: Double)
 
-/** How the ear hears an orb: pure arithmetic from where it is and how it moves. */
+/** How the ear hears an orb: pure arithmetic from where it is. */
 object OrbEar {
     /** The farthest an orb is heard (m). */
     const val REACH = 95.0
-    private const val SOUND = 343.0
-    /** The pitch at a share of the top speed (0 standing .. 1 .. a boost): nearly an octave and a half up. */
-    fun pitch(k: Double) = 0.92 + 1.18 * k.coerceIn(0.0, 1.5).pow(0.85)
     /** The own hum: full at rest and in the first pull away, down to a third at speed; a boost lets it through for a moment. */
     fun ownLevel(k: Double, boost: Boolean): Double { val c = k.coerceIn(0.0, 1.0); val s = c * c * (3 - 2 * c); return (0.62 - 0.40 * s) * (if (boost) 1.35 else 1.0) }
-    fun own(kind: Int, k: Double, boost: Boolean): VoiceCue { val l = ownLevel(k, boost); return VoiceCue(kind, pitch(k), l, l, 2600.0) }
+    fun own(kind: Int, k: Double, boost: Boolean): VoiceCue { val l = ownLevel(k, boost); return VoiceCue(kind, l, l, 2600.0) }
 
     /**
-     * Another orb: [right], [ahead], [up] where it is from the listener's nose (m), [closing] how fast the two draw together (m/s), [k] its share of the top speed.
+     * Another orb: [right], [ahead], [up] where it is from the listener's nose (m), [k] its share of the top speed.
      */
-    fun other(kind: Int, right: Double, ahead: Double, up: Double, closing: Double, k: Double, boost: Boolean): VoiceCue? {
+    fun other(kind: Int, right: Double, ahead: Double, up: Double, k: Double, boost: Boolean): VoiceCue? {
         val d = sqrt(right * right + ahead * ahead + up * up)
         if (d >= REACH) return null
         val far = (1 - d / REACH).let { it * it }
@@ -45,9 +41,8 @@ object OrbEar {
         val pan = (right / max(d, 0.5)).coerceIn(-1.0, 1.0) * min(1.0, d / 2.5)
         val a = (pan * 0.92 + 1) * PI / 4
         val behind = max(0.0, -ahead / max(d, 0.5))
-        val shift = (SOUND / (SOUND - closing.coerceIn(-90.0, 90.0) * 1.6)).coerceIn(0.70, 1.55)
         val cut = (3400.0 * (1 - 0.55 * behind) / (1 + d / 60.0)).coerceIn(300.0, 3400.0)
-        return VoiceCue(kind, pitch(k) * shift, level * sqrt(2.0) * cos(a), level * sqrt(2.0) * sin(a), cut)
+        return VoiceCue(kind, level * sqrt(2.0) * cos(a), level * sqrt(2.0) * sin(a), cut)
     }
 }
 
@@ -58,42 +53,43 @@ class OrbVoices(private val rate: Int) {
         const val VOICES = 8
         private const val SECONDS = 2
         private const val GAIN = 5200.0
-        /** The makes, all grown from the Follow orb's partials (Hz to amplitude; whole numbers of half hertz, so the loops close). */
+        /** Its slow beat (Hz) and how much it swells, once a loop: the Follow orb's, the same for every make. */
+        private const val BEAT = 2.0; private const val SWELL = .15; private const val DRIVE = 3.0
+        /** The Follow orb's partials (Hz); the second is the first one's beat. */
+        private val HUM = doubleArrayOf(34.0, 34.0 + BEAT, 52.0, 70.0, 104.0, 140.0, 208.0, 280.0)
+        /** One make: how much higher than the Follow orb it hums, how strong each of the partials is (its timbre), and what brings it to the others' loudness. */
+        private class Make(val up: Double, val gain: Double, vararg val amp: Double)
         private val MAKES = arrayOf(
-            // the Follow orb's own
-            arrayOf(34.0 to .55, 36.0 to .52, 52.0 to .45, 70.0 to .75, 104.0 to .70, 140.0 to .36, 208.0 to .18, 280.0 to .07),
-            // deep and slow
-            arrayOf(29.0 to .60, 30.0 to .55, 44.0 to .50, 60.0 to .85, 90.0 to .62, 120.0 to .40, 180.0 to .12),
-            // bright, a fifth on top
-            arrayOf(38.0 to .45, 41.0 to .42, 78.0 to .70, 117.0 to .62, 156.0 to .42, 234.0 to .26, 312.0 to .12),
-            // hollow: only the odd ones
-            arrayOf(32.0 to .50, 34.5 to .46, 66.0 to .85, 198.0 to .40, 330.0 to .16, 462.0 to .06),
-            // a purr: three close together
-            arrayOf(35.0 to .45, 38.0 to .45, 72.0 to .60, 76.0 to .55, 80.0 to .50, 148.0 to .34, 222.0 to .16),
-            // the pale one: a clear, thin tone, hardly any growl
-            arrayOf(36.0 to .30, 54.0 to .34, 108.0 to .80, 162.0 to .46, 216.0 to .34, 324.0 to .14))
+            Make(1.0, 1.2, .72, .68, .50, .72, .80, .55, .42, .22),      // the Follow orb's pitch, a little softer
+            Make(.84, 1.4, .62, .58, .50, .80, .80, .55, .40, .26),      // deep and round
+            Make(1.26, .85, .50, .47, .32, .65, .85, .55, .38, .16),     // bright
+            Make(1.12, 1.0, .60, .56, .10, .90, .12, .62, .08, .28),     // hollow: every other one is hardly there
+            Make(.94, 1.1, .50, .46, .70, .35, .90, .25, .62, .16),      // warm, nasal
+            Make(1.5, .9, .38, .36, .20, .85, .40, .35, .14, .06))      // the pale one: clear and thin
         private val tables = arrayOfNulls<FloatArray>(KINDS)
         private var tablesRate = 0
-        /** One make's loop, [SECONDS] long, -1..1, with no seam. */
+        /** One make's loop, [SECONDS] long, with no seam. */
         @Synchronized fun table(kind: Int, rate: Int): FloatArray {
             if (tablesRate != rate) { tables.fill(null); tablesRate = rate }
             return tables[kind] ?: make(kind, rate).also { tables[kind] = it }
         }
         private fun make(kind: Int, rate: Int): FloatArray {
-            val ps = MAKES[kind]; val n = rate * SECONDS; val sum = ps.sumOf { it.second }; val out = FloatArray(n + 1); val m = ps.size
-            val c = DoubleArray(m) { 1.0 }; val s = DoubleArray(m); val dc = DoubleArray(m) { cos(2 * PI * ps[it].first / rate) }; val ds = DoubleArray(m) { sin(2 * PI * ps[it].first / rate) }
+            val q = MAKES[kind]; val n = rate * SECONDS; val out = FloatArray(n + 1); val m = HUM.size; val sum = q.amp.sum()
+            // (whole numbers of half hertz, so the loop closes; the beat stays as slow however high it hums)
+            val hz = DoubleArray(m) { round(HUM[it] * q.up * SECONDS) / SECONDS }; hz[1] = hz[0] + BEAT
+            val c = DoubleArray(m + 1) { 1.0 }; val s = DoubleArray(m + 1); val f = { j: Int -> 2 * PI * (if (j < m) hz[j] else 1.0 / SECONDS) / rate }; val dc = DoubleArray(m + 1) { cos(f(it)) }; val ds = DoubleArray(m + 1) { sin(f(it)) }
             for (i in 0 until n) {
-                var v = 0.0
-                for (j in 0 until m) { v += ps[j].second * s[j]; val q = c[j] * dc[j] - s[j] * ds[j]; s[j] = s[j] * dc[j] + c[j] * ds[j]; c[j] = q }
-                out[i] = (tanh(2.2 * v / sum) / tanh(2.2)).toFloat()
+                var v = 0.0; for (j in 0 until m) v += q.amp[j] * s[j]
+                out[i] = (tanh(DRIVE * v / sum * (1 - SWELL + SWELL * s[m])) / tanh(DRIVE) * q.gain).toFloat()
+                for (j in 0..m) { val e = c[j] * dc[j] - s[j] * ds[j]; s[j] = s[j] * dc[j] + c[j] * ds[j]; c[j] = e }
             }
             out[n] = out[0]
             return out
         }
     }
-    private class Voice { var kind = 0; var at = 0.0; var pitch = 1.0; var l = 0.0; var r = 0.0; var cut = 2000.0; var lp = 0f; var cue: VoiceCue? = null }
-    private val voices = Array(VOICES) { Voice() }
-    private val glide = 1 - exp(-1.0 / (0.07 * rate)); private val fade = 1 - exp(-1.0 / (0.12 * rate))
+    private class Voice(var at: Int) { var kind = 0; var l = 0.0; var r = 0.0; var cut = 2000.0; var lp = 0f; var cue: VoiceCue? = null }
+    private val voices = Array(VOICES) { Voice(rate * SECONDS / VOICES * it) }   // (each at another place of its swell and beat)
+    private val fade = 1 - exp(-1.0 / (0.12 * rate))
 
     /** The orbs heard now, each always in its own slot (null: not heard). The voices glide there. */
     fun set(cues: Array<VoiceCue?>) { for (i in voices.indices) voices[i].cue = cues.getOrNull(i) }
@@ -105,16 +101,15 @@ class OrbVoices(private val rate: Int) {
             val c = v.cue
             if (c == null && v.l < 1e-4 && v.r < 1e-4) { v.l = 0.0; v.r = 0.0; continue }
             if (c != null && c.kind != v.kind && v.l + v.r < 1e-3) v.kind = c.kind.mod(KINDS)   // (a new make only while it is silent)
-            if (c != null && v.l + v.r < 1e-4) { v.pitch = c.pitch; v.cut = c.cut }
+            if (c != null && v.l + v.r < 1e-4) v.cut = c.cut
             val t = table(v.kind, rate); val size = t.size - 1
             val toL = if (c == null || c.kind.mod(KINDS) != v.kind) 0.0 else c.left; val toR = if (c == null || c.kind.mod(KINDS) != v.kind) 0.0 else c.right
-            val toP = c?.pitch ?: v.pitch; val toC = c?.cut ?: v.cut
+            val toC = c?.cut ?: v.cut
             v.cut += (toC - v.cut) * min(1.0, n * 6.0 / rate); val a = (1 - exp(-2 * PI * v.cut / rate)).toFloat()
             for (i in 0 until n) {
-                v.pitch += (toP - v.pitch) * glide; v.l += (toL - v.l) * fade; v.r += (toR - v.r) * fade
-                v.at += v.pitch; if (v.at >= size) v.at -= size
-                val k = v.at.toInt(); val f = (v.at - k).toFloat(); val x = t[k] + (t[k + 1] - t[k]) * f
-                v.lp += a * (x - v.lp)
+                v.l += (toL - v.l) * fade; v.r += (toR - v.r) * fade
+                if (++v.at >= size) v.at = 0
+                v.lp += a * (t[v.at] - v.lp)
                 l[i] += (v.lp * v.l * GAIN).toFloat(); r[i] += (v.lp * v.r * GAIN).toFloat()
             }
         }

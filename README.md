@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 6.8.1); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 7.0.0, *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -181,6 +181,9 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `RunLogTest` | The run diary (lines, events, cap, build and date-time). |
 | `AutoTuneTest` | The game sets itself to the phone: made-up phones, strong to very weak, hot, busy and uneven, are smooth within a minute and stay so; a strong one is left alone. |
 | `FlightTest` | Where an orb flies on a course nothing is in its way: no roof (the Volcano's fire cave of the run log), no stalactite; a glass pipe's mouth is clear of the land. |
+| `ActionSceneTest` | The Action camera: every big leap of every course is a scene, once round the orb, at a pace that does not make dizzy; the finger looks round and nothing is lost by it; with friends nothing is slowed; a ram under the boost costs the other 5 to 10 %. |
+| `CourseWorldsTest` | Paging through the course cards: what stands is there at once, what was passed by is not built; the noise gives the same numbers in any order. |
+| `SurroundTest` | The sound of the place: the falls and the lava nearer and farther and from their side, the pipe's ring, the water over the ear, along every course and in the wilds; nothing clicks. |
 | `HoleDiveTest` | His own orb before the eye into a black hole, at its throws and out of it, through a survive gate and in a fall, at 30 and 60 fps, Close and Far; from within all is as it was. |
 | `LessonTest` | What a new player is shown: one thing at a time, when he needs it, each once; tilt and touch apart; the hits' ring fills and goes back. |
 | `FilmTest` | The menu's film: in every land and on every course there is always a next look, none goes through the ground, a trunk or rock, none jerks; a jump of the eye is seen as a cut and no pace of the game is; at the go everybody is shot off the grid. |

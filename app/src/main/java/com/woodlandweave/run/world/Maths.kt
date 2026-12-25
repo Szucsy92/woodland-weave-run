@@ -49,20 +49,32 @@ object Noise {
         h = h xor (h ushr 16)
         return (h and 0x7fffffff) / 1073741823.5 - 1.0
     }
-    fun value(x: Double, z: Double, seed: Int): Double {
+    /**
+     * The slopes at the four corners of the cells of the lattice that were asked for last, one set of them for every thread (7.0.0). A ground is made row by row, and hundreds of its nodes lie in one
+     * cell: their eight cosines and sines were worked out anew for every node, and that was half of the time a course took to be built. The numbers are the very same.
+     */
+    private class Cells { val key = IntArray(SETS * 3) { Int.MIN_VALUE }; val g = DoubleArray(SETS * 8) }
+    private const val SETS = 1024
+    private val cells = object : ThreadLocal<Cells>() { override fun initialValue() = Cells() }
+    fun value(x: Double, z: Double, seed: Int): Double = value(x, z, seed, cells.get()!!)
+    private fun value(x: Double, z: Double, seed: Int, m: Cells): Double {
         val fx = floor(x); val fz = floor(z)
         val ix = fx.toInt(); val iz = fz.toInt()
         val tx = x - fx; val tz = z - fz
         val u = tx * tx * tx * (tx * (tx * 6 - 15) + 10); val v = tz * tz * tz * (tz * (tz * 6 - 15) + 10)
-        fun g(ax: Int, az: Int, dx: Double, dz: Double): Double { val h = lattice(ax, az, seed) * Math.PI; return kotlin.math.cos(h) * dx + kotlin.math.sin(h) * dz }
-        val a = g(ix, iz, tx, tz); val b = g(ix + 1, iz, tx - 1, tz); val c = g(ix, iz + 1, tx, tz - 1); val d = g(ix + 1, iz + 1, tx - 1, tz - 1)
+        var n = ix * 73856093 xor iz * 19349663 xor seed * 83492791; n = (n xor (n ushr 15)) and (SETS - 1); val k = n * 3; val o = n * 8; val g = m.g
+        if (m.key[k] != ix || m.key[k + 1] != iz || m.key[k + 2] != seed) {
+            m.key[k] = ix; m.key[k + 1] = iz; m.key[k + 2] = seed
+            for (q in 0 until 4) { val h = lattice(ix + (q and 1), iz + (q shr 1), seed) * Math.PI; g[o + q * 2] = kotlin.math.cos(h); g[o + q * 2 + 1] = kotlin.math.sin(h) }
+        }
+        val a = g[o] * tx + g[o + 1] * tz; val b = g[o + 2] * (tx - 1) + g[o + 3] * tz; val c = g[o + 4] * tx + g[o + 5] * (tz - 1); val d = g[o + 6] * (tx - 1) + g[o + 7] * (tz - 1)
         return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 1.45
     }
     /** [octaves] layers, each half as strong and twice as fine, turned against each other so the lattice does not show; about -1..1. */
     fun fbm(x: Double, z: Double, seed: Int, octaves: Int): Double {
-        var px = x; var pz = z; var amp = 0.5; var s = 0.0; var sum = 0.0
+        var px = x; var pz = z; var amp = 0.5; var s = 0.0; var sum = 0.0; val m = cells.get()!!
         for (i in 0 until octaves) {
-            s += amp * value(px, pz, seed + i * 101); sum += amp
+            s += amp * value(px, pz, seed + i * 101, m); sum += amp
             val nx = px * 1.62 - pz * 1.18 + 13.7; pz = px * 1.18 + pz * 1.62 + 7.3; px = nx
             amp *= 0.5
         }
@@ -70,9 +82,9 @@ object Noise {
     }
     /** Sharp crests and round valleys (mountain ridges), 0..1. */
     fun ridged(x: Double, z: Double, seed: Int, octaves: Int): Double {
-        var px = x; var pz = z; var amp = 0.5; var s = 0.0; var sum = 0.0; var w = 1.0
+        var px = x; var pz = z; var amp = 0.5; var s = 0.0; var sum = 0.0; var w = 1.0; val m = cells.get()!!
         for (i in 0 until octaves) {
-            val r = 1 - kotlin.math.abs(value(px, pz, seed + i * 101)); val v = r * r * w
+            val r = 1 - kotlin.math.abs(value(px, pz, seed + i * 101, m)); val v = r * r * w
             s += amp * v; sum += amp; w = v.coerceIn(0.0, 1.0)
             val nx = px * 1.62 - pz * 1.18 + 13.7; pz = px * 1.18 + pz * 1.62 + 7.3; px = nx
             amp *= 0.5

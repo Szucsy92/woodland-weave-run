@@ -11,11 +11,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CameraViewTest {
-    @Test fun theWideViewIsTheDefault() = assertEquals(CameraView.CHASE, Settings().cameraView)
+    @Test fun theActionViewIsTheDefault() = assertEquals(CameraView.ACTION, Settings().cameraView)
 
     @Test fun theViewsGoFromTheEyeInTheOrbToTheWideOne() {
         assertEquals(0.0, CameraView.WOODLAND.back, 0.0)
-        assertTrue(CameraView.WOODLAND.back < CameraView.NEAR.back && CameraView.NEAR.back < CameraView.CHASE.back)
-        assertTrue(CameraView.WOODLAND.up < CameraView.NEAR.up && CameraView.NEAR.up < CameraView.CHASE.up)
+        assertTrue(CameraView.WOODLAND.back < CameraView.NEAR.back && CameraView.NEAR.back < CameraView.CHASE.back && CameraView.CHASE.back < CameraView.ACTION.back)
+        assertTrue(CameraView.WOODLAND.up < CameraView.NEAR.up && CameraView.NEAR.up < CameraView.CHASE.up && CameraView.CHASE.up < CameraView.ACTION.up)
     }
 }

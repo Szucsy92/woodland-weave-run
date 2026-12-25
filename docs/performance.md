@@ -177,3 +177,22 @@ A főmenüben a kiválasztott módról egy sor leírás látszik. A Graphics blo
 - Törölve a megtekintő (Gallery) régi, hurok-útvonalas orb-útja (`Route`, `buildRoute`, `routeClearance`) és a tesztje: a megtekintő a menekülő-útvonalat (`fleePath`/`Flee`) használja, a régi kódot már semmi nem hívta.
 - Törölve két fölösleges import (`animateColorAsState`, `RunTrace` `abs`).
 - `PostFx`: 1 mintánál (MSAA ki) sima renderbuffer, nem 1 mintás multisample (egyes drivereken elutasítja).
+
+## 7.0.0: pályaválasztás a menüben
+A telefon naplója szerint egy pálya megépítése 0,3–0,85 s volt; a kártyákon végiglapozva ezek sorban álltak egymás mögött, és amíg épült valami, a játék szála is várt, ha egy már kész pályát kért.
+
+Mérés (asztali JVM, a talaj készítése, bemelegedve; a képek és a talaj bitre azonosak):
+
+| Pálya | Előtte | Utána |
+|---|---|---|
+| Forest Loop | 521 ms | 223 ms |
+| Wave Hopper | 404 ms | 198 ms |
+| Gorge Run | 648 ms | 291 ms |
+| Canyon Run | 849 ms | 332 ms |
+| Mountains | 1148 ms | 504 ms |
+| Underground Ascent | 993 ms | 450 ms |
+| Rollercoaster | 813 ms | 405 ms |
+| Volcano | 978 ms | 381 ms |
+
+Ami segített: `Noise` megjegyzi a rács celláinak sarkait (szálanként), `TerrainBuilder.cut` gyököt von a lassú `hypot` helyett, `mound` tömbbe ír, nem százezer kis objektumba. `CourseWorlds`: egyszerre egy épül, háttérszálon; a továbblapozott kártyáé el sem kezdődik; a kész pálya azonnal megvan; három marad meg. A GPU-ra menüben képkockánként 5 ms-nyi megy (2,5 volt). 120 fps-es beállításnál a menü filmje 60-nal megy. Telefonon ezt még nem mértük.
+

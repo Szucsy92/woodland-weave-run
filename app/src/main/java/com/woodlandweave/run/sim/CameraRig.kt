@@ -55,6 +55,7 @@ class CameraRig {
      * One frame. [look] turns the view round the orb (rad; the menu's drag), [steer] -1..1, [top] the orb's top speed, [now] the game's clock; [trees] the trunks near.
      */
     fun update(body: PodBody, world: CourseWorld, view: CameraView, dt: Double, steer: Double, look: Double, top: Double, now: Double, trees: List<Tree>, pedal: Boolean = false) {
+        fov -= seen; seen = 0.0   // (what a scene has narrowed it by: see [scene])
         val r = body.race; val o = r.orb; val sp = o.speed
         val fresh = cut != r.resets
         val k = (sp / top).coerceIn(0.0, 1.5)
@@ -100,12 +101,7 @@ class CameraRig {
         if (fresh || free < arm) arm = if (fresh) free else max(free, arm - dt * 9.0).let { if (it > free + 0.02) free else it } else arm += (free - arm) * min(1.0, dt * 2.2)
         boom = back * arm
         eye.set(ox - a.x * boom, oy - a.y * boom, oz - a.z * boom)
-        for (t in trees) {   // beside a trunk, not in it
-            val dx = eye.x - t.x; val dz = eye.z - t.z; if (abs(dx) > 3 || abs(dz) > 3) continue
-            val (rx, rz) = t.collisionRadii; val need = (rx + rz) * 0.5 + CLEAR; val d2 = dx * dx + dz * dz
-            if (d2 < need * need && d2 > 1e-6) { val d = kotlin.math.sqrt(d2); eye.x = t.x + dx / d * need; eye.z = t.z + dz / d * need }
-        }
-        val floor = world.terrain.height(eye.x, eye.z) + 0.5; if (eye.y < floor) eye.y = floor
+        free(world, trees)
         // ---- the hum of the speed, the dip of a landing
         // (the waves run on by the pace of the moment: until 5.8.0 the pace was multiplied by the clock, and late in a race every little change of speed made the hum jump)
         hum1 += dt * (19 + 14 * k); hum2 += dt * (31 + 20 * k); if (hum1 > 6283.0) hum1 -= 2 * PI * 1000; if (hum2 > 6283.0) hum2 -= 2 * PI * 1000
@@ -128,4 +124,39 @@ class CameraRig {
         val lit = world.darkAt(o.spot); dark += (lit - dark) * (if (fresh) 1.0 else min(1.0, dt * 3.5))
         cut = r.resets
     }
+
+    /** Beside a trunk, not in it; and over the ground. */
+    private fun free(world: CourseWorld, trees: List<Tree>) {
+        for (t in trees) {
+            val dx = eye.x - t.x; val dz = eye.z - t.z; if (abs(dx) > 3 || abs(dz) > 3) continue
+            val (rx, rz) = t.collisionRadii; val need = (rx + rz) * 0.5 + CLEAR; val d2 = dx * dx + dz * dz
+            if (d2 < need * need && d2 > 1e-6) { val d = kotlin.math.sqrt(d2); eye.x = t.x + dx / d * need; eye.z = t.z + dz / d * need }
+        }
+        val floor = world.terrain.height(eye.x, eye.z) + 0.5; if (eye.y < floor) eye.y = floor
+    }
+
+    private var reach = 1.0
+    /**
+     * After [update], while the Action camera makes a scene ([a], sim/ActionScene.kt): the same view, turned round the orb, raised or lowered, nearer or farther, and looking at the orb (or at the one
+     * it has rammed). With nothing turned it is the very same view, so it leaves it and comes back to it without a step. Nothing stands between the eye and the orb here either.
+     */
+    fun scene(a: ActionScene, body: PodBody, world: CourseWorld, trees: List<Tree>, dt: Double) {
+        if (!a.on) { reach = 1.0; return }
+        val px = body.x; val py = body.race.y + ORB_R; val pz = body.z
+        // where the eye is from the orb: how far along the ground, how high
+        this.a.set(eye.x - px, eye.y - py, eye.z - pz); val high = this.a.dot(up); this.a.flatten(up); var flat = this.a.len(); if (flat < 1e-3) { this.a.set(dir).scale(-1.0).flatten(up); flat = this.a.len().coerceAtLeast(1e-3) }
+        val el0 = kotlin.math.atan2(high, flat); val el = (el0 + a.pitch).coerceIn(min(el0, -0.95), max(el0, 1.35)); val long = kotlin.math.hypot(high, flat) * a.far
+        this.a.scale(1 / flat).turn(up, a.yaw).scale(long * kotlin.math.cos(el)).add(up, long * sin(el))
+        // what it looks at: down the way, turned with it; the more the scene wants it, the orb itself (or what is between it and the other)
+        b.set(target.x - px, target.y - py, target.z - pz).turn(up, a.yaw)
+        val q = a.other; val mx = if (q == null) 0.0 else (q.x - px) * a.there; val my = if (q == null) 0.0 else (q.race.y + ORB_R - py) * a.there; val mz = if (q == null) 0.0 else (q.z - pz) * a.there
+        val w0 = 1 - a.look; target.set(px + b.x * w0 + mx * a.look, py + b.y * w0 + (my + 0.35) * a.look, pz + b.z * w0 + mz * a.look)
+        val clear = world.collision.sweep(px, py, pz, px + this.a.x + mx * .5, py + this.a.y + my * .5, pz + this.a.z + mz * .5, CLEAR, touch, w)
+        if (clear < reach) reach = clear else reach += (clear - reach) * min(1.0, dt * 3.0)
+        // (the ordinary view goes up first and then back, over what may stand in the straight way: the nearer to it, the less that counts)
+        val out = 1 - (1 - reach) * min(1.0, 2.5 * (abs(a.yaw) + abs(a.pitch) + abs(a.far - 1)) + a.look)
+        eye.set(px + (this.a.x + mx * .5) * out, py + (this.a.y + my * .5) * out, pz + (this.a.z + mz * .5) * out)
+        free(world, trees); fov += a.zoom; seen = a.zoom; roll += a.tilt; shakeY *= 1 - a.look; shakeX *= 1 - a.look
+    }
+    private var seen = 0.0
 }

@@ -40,7 +40,7 @@ class RunnerView {
         /** The eye goes through a day gate this low over the ground (m): the ring's hole fills the whole picture then. */
         const val RIM = .32
         /** How high over the orb the eye rides (m): lower than in the Racer, under the crowns. */
-        fun lift(v: CameraView) = if (v == CameraView.CHASE) 1.95 else 1.2
+        fun lift(v: CameraView) = if (v == CameraView.CHASE) 1.6 else 1.2
     }
     val eye = DoubleArray(3); val target = DoubleArray(3)
     /** The orb's middle. */
@@ -173,7 +173,7 @@ class RunnerView {
         val go = soft(t / .95); orb[0] = s.x + (lx - s.x) * go; orb[2] = s.z + (lz - s.z) * go; val g = ground(orb[0], orb[2])
         orb[1] = g + RUNNER_ORB_R * .92 + (RUNNER_ORB_HIGH - RUNNER_ORB_R * .92) * fallBounce(t) + dropped
         var dx = eye[0] - orb[0]; var dz = eye[2] - orb[2]; val l = hypot(dx, dz); if (l > .3) { dx /= l; dz /= l } else { dx = sin(s.heading); dz = cos(s.heading) }
-        val far = if (view == CameraView.CHASE) 4.6 else 3.2
+        val far = if (view == CameraView.CHASE) 3.9 else 3.2
         // (as far as it is free of the trunks; if hardly at all, from another side)
         var bestX = dx; var bestZ = dz; var room = reach(orb[0], orb[2], orb[0] + dx * far, orb[2] + dz * far, trees, s)
         if (t < lastT) { sideSet = false; side = 0.0; sideNow = 0.0 }

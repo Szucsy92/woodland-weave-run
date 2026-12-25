@@ -415,7 +415,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (120 a second only if he has switched them on, and only as long as the phone keeps up with them: else an even 60)
         auto.allow120 = engine.settings.fast
         val quick = auto.rate == 120; if (quick != fast) { fast = quick; onRateChanged?.invoke() }
-        beat.target = if (at30) IDLE_FRAME_NS else if (quick) FAST_FRAME_NS else FRAME_NS
+        beat.target = if (at30) IDLE_FRAME_NS else if (quick && (engine.playing || Gallery.active)) FAST_FRAME_NS else FRAME_NS   // (the menu's film at 60: twice the work for a picture that hardly moves was only heat, 7.0.0)
         if (heard == 0L && at30 && lastNs != 0L) {   // (no beats heard: it paces itself, as before)
             val wait = lastNs + IDLE_FRAME_NS - System.nanoTime()
             if (wait > 2_000_000L) java.util.concurrent.locks.LockSupport.parkNanos(wait - 1_000_000L)
@@ -648,7 +648,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (jumped && !ownWay && !Gallery.active || e.cutAsked != cutSeen) { post.keep(e.dissolve); if (e.showing) tuner.auto.pardon(.6) }
         cutSeen = e.cutAsked
         // a course that comes: a little of it a frame, so nobody notices (gl/CourseRenderer.Kit)
-        e.aheadWorld?.let { w -> if (e.courseUp !== w && course.ahead(w, if (e.playing) 900_000L else 2_500_000L)) e.courseUp = w }
+        e.aheadWorld?.let { w -> if (e.courseUp !== w && course.ahead(w, if (e.playing) 900_000L else 5_000_000L)) e.courseUp = w }
         course.soilsAhead(if (e.playing) 32 else 512)
         if (onCourse) course.show(RaceTrack.world) else Footing.patch?.let { p -> wilds.show(p, cam.ex, cam.ez); feelLand(cam, dt); Footing.arriving?.let { if (!Footing.onGpu && LoadLog.load(LoadLog.Load.GROUND) { course.ahead(it.terrain) }) Footing.onGpu = true } }
         gatherProps()
