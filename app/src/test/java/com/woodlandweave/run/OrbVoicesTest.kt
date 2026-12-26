@@ -1,6 +1,6 @@
 /*
  * Woodland Weave Run - OrbVoicesTest.kt
- * The hum of the orbs (audio/OrbVoices.kt): the Follow orb's, which does not climb with the speed as an engine does but follows it in a low, late arc (7.1.0); the own one softer with the speed, the others heard from their side and louder near;
+ * The voices of the orbs (audio/OrbVoices.kt): under them the Follow orb's hum, which stays down, over it a blade that sings upwards with the speed and is swung with every sudden turn (7.7.0); the own one softer with the speed, the others heard from their side and louder near;
  * six makes that differ, each a loop without a seam, with the same slow beat and equally loud.
  */
 package com.woodlandweave.run
@@ -35,12 +35,12 @@ class OrbVoicesTest {
         }
     }
 
-    /** From a standstill to the top, along, and hard on the brake: up in one round arc and down in another, a few semitones, never a step. */
+    /** From a standstill to the top, along, and hard on the brake: up in one round arc, over its end a little while it still pulls, and down in another; about an octave, never a step. */
     @Test fun itFollowsTheSpeedInALowArc() {
         val p = Pull(); val dt = 1.0 / 60; var v = 0.0; var last = -1.0; var worst = 0.0; val heard = ArrayList<Double>(); val body = ArrayList<Double>()
         for (i in 0 until 720) { val t = i * dt; v = if (t < 4) 42 * (1 - Math.exp(-t / 1.1)) else if (t < 7) v else max(8.0, v - 22 * dt); p.step(v, 42.0, dt); val st = 12 * Math.log(p.pitch) / Math.log(2.0); if (last > -1) worst = max(worst, abs(st - heard.last())); last = st; heard += st; body += p.body }
         val rest = heard[0]; val top = heard.max(); val along = heard[410]; val end = heard.min()
-        assertTrue("$rest $top $along $end", rest < -2 && top > along && along in 0.0..3.0 && top < 5.5 && end > -6.5 && heard[520] < along - 2.0); assertTrue("a step of $worst semitones", worst < .16)
+        assertTrue("$rest $top $along $end", rest < -3.5 && top > along + .8 && along in 4.5..8.5 && top < 11.5 && end > -9.0 && heard[520] < along - 3.0); assertTrue("a step of $worst semitones", worst < .75)
         assertTrue("fuller while it pulls, softer as it slows", body[40] > 1.15 && abs(body[410] - 1) < .20 && body[480] < .85)
         // put somewhere else: no yelp
         val q = Pull(); repeat(100) { q.step(40.0, 42.0, dt) }; val a = q.pull; q.step(5.0, 42.0, dt); assertEquals(a, q.pull, .02)
@@ -102,5 +102,31 @@ class OrbVoicesTest {
         assertTrue("it is heard: $peak", peak > 300f); assertTrue("and does not clip: $peak", peak < 24000f)
         v.set(arrayOf(null)); repeat(120) { l.fill(0f); r.fill(0f); v.render(n, l, r) }
         assertTrue(v.silent); assertEquals(0.0, v.level(0), 1e-3)
+    }
+
+    /** Riding straight, or round one long bend, nothing swings; thrown to the other side it does, at once, to that side, and it is over in half a second or so. */
+    @Test fun aSuddenTurnIsASwing() {
+        val dt = 1.0 / 60; val p = Pull(); var a = 0.0
+        fun go(secs: Double, push: Double): Double { var most = 0.0; repeat((secs / dt).toInt()) { a += push / 45 * dt; p.step(45.0, 50.0, dt, 45 * Math.sin(a), 0.0, -45 * Math.cos(a)); most = max(most, p.swing) }; return most }
+        assertEquals(0.0, go(3.0, 0.0), 1e-9); go(1.0, 13.0); assertTrue("a long bend", go(3.0, 13.0) < .02)
+        assertTrue("a small correction", go(.4, 21.0) < .20); go(2.0, 13.0)
+        val still = p.pitch; val hit = go(.20, -35.0); val side = p.sweep; val up = p.pitch; assertTrue("$hit", hit > .7); assertTrue("to the left: $side", side < -.5); assertTrue("it bends up: ${up / still}", up > still * 1.15)
+        go(1.6, -35.0); assertTrue("held, it is over: ${p.swing}", p.swing < .06)
+        go(.15, 45.0); assertTrue("to the right", p.sweep > .5)
+        // put somewhere else, or standing: no swing
+        val q = Pull(); repeat(60) { q.step(45.0, 50.0, dt, 45.0, 0.0, 0.0) }; q.step(45.0, 50.0, dt, 0.0, 0.0, 45.0); assertEquals(0.0, q.swing, 1e-9)
+    }
+    /** A swing is heard: the upper voice swells many times over, the whole somewhat, on the side it goes to more; the deep under it stays what it was. And while it only hums, most of it is deep. */
+    @Test fun aSwingIsHeardAndTheDeepStays() {
+        val rate = 44100; val n = 1024
+        for (kind in 0 until OrbVoices.KINDS) {
+            fun play(swing: Double, sweep: Double): Pair<FloatArray, FloatArray> { val v = OrbVoices(rate); v.set(arrayOf(VoiceCue(kind, .5, .5, 1900.0 * (1 + 1.6 * swing), 1.3, .5, 1.0, .55, swing, sweep))); val a = FloatArray(n * 90); val b = FloatArray(n * 90); val l = FloatArray(n); val r = FloatArray(n)
+                for (k in 0 until 130) { l.fill(0f); r.fill(0f); v.render(n, l, r); if (k >= 40) { l.copyInto(a, (k - 40) * n); r.copyInto(b, (k - 40) * n) } }; return a to b }
+            fun parts(x: FloatArray): Pair<Double, Double> { var lo = 0f; var lo2 = 0f; val a = (1 - Math.exp(-2 * Math.PI * 130 / rate)).toFloat(); val c = (1 - Math.exp(-2 * Math.PI * 700 / rate)).toFloat(); var m = 0f; var m2 = 0f; var d = 0.0; var h = 0.0
+                for (y in x) { lo += a * (y - lo); lo2 += a * (lo - lo2); m += c * (y - m); m2 += c * (y - m - m2); d += lo2 * lo2; val u = y - m - m2; h += u * u }; return sqrt(d / x.size) to sqrt(h / x.size) }
+            val (hl, _) = play(0.0, 0.0); val (sl, sr) = play(1.0, .9); val hum = parts(hl); val right = parts(sr); val left = parts(sl)
+            assertTrue("$kind: ${hum.second} ${right.second}", right.second > hum.second * 3); assertTrue("$kind: the right is louder", right.second > left.second * 1.6); assertTrue("$kind: the deep ${hum.first} ${(left.first + right.first) / 2}", (left.first + right.first) / 2 in hum.first * .7..hum.first * 1.5)
+            assertTrue("$kind: deep first", hum.first > hum.second * 2); assertTrue("$kind clips", sr.maxOf { abs(it) } < 27000f)
+        }
     }
 }
