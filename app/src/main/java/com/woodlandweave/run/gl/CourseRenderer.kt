@@ -41,7 +41,7 @@ class CourseFrame {
     var horizonTex = 0; val air = FloatArray(4); val ridge = FloatArray(9); var disc = 1f
     val lamp = FloatArray(3); var lampCol = Palette.lamp; var lampI = 0f; var lampSoft = 0f
     var localPos = FloatArray(16); var localColor = FloatArray(16)
-    var shadowTex = 0; var crownTex = 0; var shadowVp: FloatArray? = null; var shadowTexel = 0f; var shadowMid = FloatArray(3); var crownShift = FloatArray(3); var shadowK = 0f
+    var shadowTex = 0; var crownTex = 0; var shadowVp: FloatArray? = null; var shadowTexel = 0f; var shadowMid = FloatArray(3); var crownMid = FloatArray(3); var crownScale = FloatArray(3); var crownShift = FloatArray(3); var shadowK = 0f
     /** Between these distances the far trees stand (the near ones thin out where they begin). */
     var treeNear = 78f; var treeFar = 420f
     /** How near the ground's coarser levels of detail begin (1: as designed; less on a device that is eased). */
@@ -111,13 +111,15 @@ class CourseRenderer(private val context: Context) {
             GL.glDrawElementsInstanced(GL.GL_TRIANGLES, count, GL.GL_UNSIGNED_SHORT, 0, n)
         }
     }
-    private class Grove(val x0: Float, val y0: Float, val z0: Float, val x1: Float, val y1: Float, val z1: Float, val first: IntArray, val count: IntArray)
+    private class Grove(val x0: Float, val y0: Float, val z0: Float, val x1: Float, val y1: Float, val z1: Float, val first: IntArray, val count: IntArray, val handfuls: List<Handful>)
+    /** Some trees of one species close together: what the wide shadow map asks for ([throwers]). */
+    private class Handful(val x0: Float, val y0: Float, val z0: Float, val x1: Float, val y1: Float, val z1: Float, val first: Int, val count: Int, val species: Int)
 
     private companion object {
         const val MAX_CHUNKS = 700
         /** From these distances on (m) a chunk is drawn with every 2nd, 4th, 8th node. */
         val DETAIL = floatArrayOf(150f, 320f, 640f)
-        const val GROVE = 128.0
+        const val GROVE = 128.0; const val HANDFUL = 32.0
         const val TREE_FLOATS = 14
         /** This far (m) behind the last whole tree the far ones go over to their coarser shape. */
         const val TREE_LEVEL = 95f
@@ -148,7 +150,7 @@ class CourseRenderer(private val context: Context) {
     /** A new GL context: everything of the old one is gone. */
     fun create() {
         ground = null; bored = null; solid = null; viewers.clear(); soils.clear(); soilsComing.clear(); rockTex = 0; shown = null; next = null; heightT.lost(); lookT.lost(); hillT.lost(); hillGoes = -1; world = null; hillVersion = -1
-        parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); lava = emptyList(); water = null; groves = emptyList(); treeVao.fill(0); maskTex = 0; kit = null; coming = null
+        parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); lava = emptyList(); water = null; groves = emptyList(); treeVao.fill(0); shadeVao.fill(0); shadeP = null; maskTex = 0; kit = null; coming = null
         skyP = Prog(GlUtil.program(CourseShaders.SKY_VS, CourseShaders.SKY_FS))
         waterP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.WATER_FS)); fallP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.FALL_FS))
         rimP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.RIM_FS)); glassP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.GLASS_FS)); markP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.MARK_FS))
@@ -287,20 +289,23 @@ class CourseRenderer(private val context: Context) {
         if (ps.isEmpty()) return emptyList<Grove>() to null
         val out = ArrayList<Grove>(); val fb = GlUtil.floatBuffer(ps.size * TREE_FLOATS); var at = 0; val m = FloatArray(48); val ground = { x: Double, z: Double -> w.terrain.height(x, z) }
         for (c in cells.values) {
-            var x0 = 1e9; var x1 = -1e9; var y0 = 1e9; var y1 = -1e9; var z0 = 1e9; var z1 = -1e9; val first = IntArray(3); val count = IntArray(3)
+            var x0 = 1e9; var x1 = -1e9; var y0 = 1e9; var y1 = -1e9; var z0 = 1e9; var z1 = -1e9; val first = IntArray(3); val count = IntArray(3); val handfuls = ArrayList<Handful>()
             for (sp in 0..2) {
                 first[sp] = at
-                for (i in c) {
-                    val p = ps[i]; if (TreeStand.species(p.x, p.z) != sp) continue
+                // (one corner of the grove after the other)
+                for ((_, part) in c.filter { TreeStand.species(ps[it].x, ps[it].z) == sp }.groupBy { (Math.floor(ps[it].x / HANDFUL).toInt() and 3) * 4 + (Math.floor(ps[it].z / HANDFUL).toInt() and 3) }.toSortedMap()) { val q = part.map { ps[it] }; val from = at
+                for (i in part) {
+                    val p = ps[i]
                     x0 = min(x0, p.x); x1 = max(x1, p.x); y0 = min(y0, p.y); y1 = max(y1, p.y); z0 = min(z0, p.z); z1 = max(z1, p.z)
                     TreeStand.compose(m, 0, p.x, p.z, p.scale, ground)
                     for (r in 0..2) fb.put(m[32 + r]).put(m[36 + r]).put(m[40 + r]).put(m[44 + r])
                     val girth = sqrt((m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) / (m[32] * m[32] + m[33] * m[33] + m[34] * m[34]))
                     fb.put(girth).put(Noise.dice(i, 3, 9).toFloat()); at++
                 }
+                handfuls += Handful(q.minOf { it.x }.toFloat() - 9, q.minOf { it.y }.toFloat() - 3, q.minOf { it.z }.toFloat() - 9, q.maxOf { it.x }.toFloat() + 9, q.maxOf { it.y }.toFloat() + 28, q.maxOf { it.z }.toFloat() + 9, from, at - from, sp) }
                 count[sp] = at - first[sp]
             }
-            out += Grove(x0.toFloat() - 9, y0.toFloat() - 3, z0.toFloat() - 9, x1.toFloat() + 9, y1.toFloat() + 28, z1.toFloat() + 9, first, count)
+            out += Grove(x0.toFloat() - 9, y0.toFloat() - 3, z0.toFloat() - 9, x1.toFloat() + 9, y1.toFloat() + 28, z1.toFloat() + 9, first, count, handfuls)
         }
         fb.position(0); return out to fb
     }
@@ -431,7 +436,7 @@ class CourseRenderer(private val context: Context) {
             p.v3("uVein", crystal); p.v3("uCaveGlow", FloatArray(3) { .15f + .17f * crystal[it] + .10f * cRock[it] })
             GL.glUniform4fv(p.loc("uLocalPos[0]"), 4, f.localPos, 0); GL.glUniform4fv(p.loc("uLocalColor[0]"), 4, f.localColor, 0)
             val sv = f.shadowVp
-            if (sv != null) { p.m("uLightVP0", sv); p.f("uShadowTexel", f.shadowTexel); p.v3("uShadowMid", f.shadowMid); p.v3("uCrownShift", f.crownShift); p.f("uShadowOn", 1f); p.f("uShadowK", f.shadowK) } else { p.f("uShadowOn", 0f); p.f("uShadowK", 0f) }
+            if (sv != null) { p.m("uLightVP0", sv); p.f("uShadowTexel", f.shadowTexel); p.v3("uShadowMid", f.shadowMid); p.v3("uCrownMid", f.crownMid); p.v3("uCrownScale", f.crownScale); p.v3("uCrownShift", f.crownShift); p.f("uShadowOn", 1f); p.f("uShadowK", f.shadowK) } else { p.f("uShadowOn", 0f); p.f("uShadowK", 0f) }
             fun kind(x: Float) = p.v4("uKind", x, (1.0 / k.soilScale).toFloat(), k.snow.toFloat(), 0.8f)
             if (pass == 0) {
                 if (fire > 0f) { grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0) }
@@ -491,6 +496,38 @@ class CourseRenderer(private val context: Context) {
             }
         }
         GL.glBindVertexArray(0)
+    }
+
+    // ---- the trees' shade ----
+    private val shadeVao = IntArray(3); private val shadeIdx = IntArray(3); private var shadeP: Prog? = null
+    /** Which trees throw their shade into a map round ([x], [z]) seen by [vp]: handfuls of a species standing together (an index into the places on the GPU, a count, the species), three numbers each. */
+    fun throwers(vp: FloatArray, x: Double, z: Double, reach: Float): IntArray {
+        val out = ArrayList<Int>()
+        for (sp in 0..2) for (g in groves) { if (g.count[sp] == 0 || g.x0 > x + reach || g.x1 < x - reach || g.z0 > z + reach || g.z1 < z - reach) continue
+            for (h in g.handfuls) if (h.species == sp) { val dx = max(max(h.x0 - x, x - h.x1), 0.0); val dz = max(max(h.z0 - z, z - h.z1), 0.0); if (dx * dx + dz * dz < reach * reach && throwsInto(vp, h)) { out += h.first; out += h.count; out += h.species } } }
+        return out.toIntArray()
+    }
+    /** Draws [all] of [throwers] from [from] on, until [faces] are drawn or all are; where it stopped. A thousand trees at once would be a hitch. */
+    fun castTrees(vp: FloatArray, all: IntArray, from: Int, faces: Int): Int {
+        if (treeVao[0] == 0 || from >= all.size) return all.size
+        val p = shadeP ?: Prog(GlUtil.program(CourseShaders.TREE_SHADE_VS, Shaders.SHADOW_FS)).also { shadeP = it }
+        if (shadeVao[0] == 0) { GL.glGenVertexArrays(3, shadeVao, 0); val b = IntArray(6); GL.glGenBuffers(6, b, 0)
+            for (sp in 0..2) { val (v, ix) = Geo.farTree(sp, 3); shadeIdx[sp] = ix.size; val vb = GlUtil.floatBuffer(v.size); vb.put(v).position(0); val ib = ByteBuffer.allocateDirect(ix.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer(); ib.put(ix).position(0)
+                GL.glBindVertexArray(shadeVao[sp]); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, b[sp * 2]); GL.glBufferData(GL.GL_ARRAY_BUFFER, v.size * 4, vb, GL.GL_STATIC_DRAW); GL.glEnableVertexAttribArray(0); GL.glVertexAttribPointer(0, 4, GL.GL_FLOAT, false, 28, 0)
+                for (a in 2..5) { GL.glEnableVertexAttribArray(a); GL.glVertexAttribDivisor(a, 1) }
+                GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, b[sp * 2 + 1]); GL.glBufferData(GL.GL_ELEMENT_ARRAY_BUFFER, ix.size * 2, ib, GL.GL_STATIC_DRAW) } }
+        GL.glUseProgram(p.id); p.m("uLightVP", vp); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, treeBuf[12])
+        var k = from; var done = 0; var on = -1
+        while (k < all.size && done < faces) { val sp = all[k + 2]; val o = all[k] * TREE_FLOATS * 4; if (sp != on) { on = sp; GL.glBindVertexArray(shadeVao[sp]) }
+            for (a in 0..2) GL.glVertexAttribPointer(2 + a, 4, GL.GL_FLOAT, false, TREE_FLOATS * 4, o + a * 16); GL.glVertexAttribPointer(5, 2, GL.GL_FLOAT, false, TREE_FLOATS * 4, o + 48)
+            GL.glDrawElementsInstanced(GL.GL_TRIANGLES, shadeIdx[sp], GL.GL_UNSIGNED_SHORT, 0, all[k + 1]); done += shadeIdx[sp] / 3 * all[k + 1]; k += 3 }
+        GL.glBindVertexArray(0); return k
+    }
+    /** Does the box, seen from the light, lie in the map at all? */
+    private fun throwsInto(vp: FloatArray, g: Handful): Boolean {
+        val x = (g.x0 + g.x1) / 2; val y = (g.y0 + g.y1) / 2; val z = (g.z0 + g.z1) / 2; val a = (g.x1 - g.x0) / 2; val b = (g.y1 - g.y0) / 2; val c = (g.z1 - g.z0) / 2
+        for (k in 0..1) if (kotlin.math.abs(vp[k] * x + vp[4 + k] * y + vp[8 + k] * z + vp[12 + k]) > 1 + kotlin.math.abs(vp[k]) * a + kotlin.math.abs(vp[4 + k]) * b + kotlin.math.abs(vp[8 + k]) * c) return false
+        return true
     }
 
     private val mouth = FloatArray(8); private val mouthN = FloatArray(6); private var mouthsOf: CourseWorld? = null

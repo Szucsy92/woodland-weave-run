@@ -117,6 +117,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
          * so a map is good for as long as it reaches (until 7.5.0 it was drawn every other frame all the same); it is by that much wider than what is asked of it.
          */
         const val SHADOW_STAY = 2.5; const val SHADOW_STAY_COURSE = 7.0
+        /** The wide map of a course (7.6.1): how far it reaches to every side, how far ahead of the orb its middle lies, how far that may be off; how far off its light stands and how far it sees (m). */
+        const val WIDE = 120f; const val WIDE_AHEAD = 95.0; const val WIDE_STAY = 18.0; const val WIDE_DIST = 220f; const val WIDE_DEEP = 460f
+        /** From how far off its middle (m) trees are drawn into it, and how many faces of them in one picture: it is made aside, in some goes, and then takes the other's place. */
+        const val WIDE_TREES = 170f; const val WIDE_FACES = 16000
         private val TREE_GIRTH_R = TreeStand.GIRTH
     }
 
@@ -231,11 +235,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val bRace = Sprites(2800, { forestLightTex }, true, true)
     private val spriteBatches = arrayOf(bSnowGlow, bRaceFlat, bSmoke, bPollenCore, bForestLights, bPollenGlow, bRace, bOrbHalo, bHoleGlow, bWarpSpores)
     /** When a shadow map was last drawn: where its middle was and from where the light came. */
-    private class Drawn { var valid = false; var x = 0.0; var z = 0.0; val sun = FloatArray(3)
-        fun stale(x: Double, z: Double, sun: FloatArray, stay: Double) = !valid || hypot(x - this.x, z - this.z) > stay || this.sun[0] * sun[0] + this.sun[1] * sun[1] + this.sun[2] * sun[2] < .999998f
-        fun now(x: Double, z: Double, sun: FloatArray) { valid = true; this.x = x; this.z = z; sun.copyInto(this.sun, 0, 0, 3) } }
+    private class Drawn { var valid = false; var x = 0.0; var y = 0.0; var z = 0.0; val sun = FloatArray(3)
+        fun stale(x: Double, z: Double, sun: FloatArray, stay: Double, y: Double = this.y) = !valid || hypot(hypot(x - this.x, z - this.z), y - this.y) > stay || this.sun[0] * sun[0] + this.sun[1] * sun[1] + this.sun[2] * sun[2] < .999998f
+        fun now(x: Double, y: Double, z: Double, sun: FloatArray) { valid = true; this.x = x; this.y = y; this.z = z; sun.copyInto(this.sun, 0, 0, 3) } }
     private val solidDrawn = Drawn(); private val crownDrawn = Drawn(); private var shadowTick = 0; private var waveOver = -1.0; private var solidLast = false; private var shadowWorld: Any? = null
-    private val shadowMid = FloatArray(3); private val crownShift = FloatArray(3)
+    private val shadowMid = FloatArray(3); private val crownShift = FloatArray(3); private val crownMid = FloatArray(3); private val crownScale = FloatArray(3); private var wideY = 0.0
+    /** The wide map that is being made: where, for which light, of which trees, how far it has come. [crownFront]: which of the two is in use. */
+    private var wideMade: IntArray? = null; private var wideAt = 0; private val wideNext = Drawn(); private var crownFront = 0
 
     private val bufs = Array(KINDS) {
         GlUtil.floatBuffer(MAX_PROPS * 2 * 16)
@@ -782,25 +788,32 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Forest.
         if (!shadowActive) { solidDrawn.valid = false; crownDrawn.valid = false }
         val midX = cam.ex + aheadX; val midZ = cam.ez + aheadZ; val stay = if (onCourse) SHADOW_STAY_COURSE else SHADOW_STAY
+        // On a course the crowns' map is a wide one, far ahead: the stems are in it too, and it goes on where the other one ends.
+        val wide = onCourse; val farX = cam.ex + aheadX * WIDE_AHEAD / SHADOW_AHEAD; val farZ = cam.ez + aheadZ * WIDE_AHEAD / SHADOW_AHEAD; val farStay = if (wide) WIDE_STAY else stay
+        if (wide) { val h = groundHeight(farX, farZ); wideY = if (!crownDrawn.valid || abs(h - wideY) > 60) h else wideY + (h - wideY) * min(1.0, dt * 1.5) } else wideY = pp.base + 1.0
         // The two maps are drawn when they are due, and never both in one frame, but for the first time. While the shockwave throws trees over, their shadows go along.
         // (And now and then in any case, and at once in another world: whatever else may have come or gone.)
         val here: Any? = if (onCourse) RaceTrack.world else Footing.patch; if (here !== shadowWorld) { shadowWorld = here; solidDrawn.valid = false; if (onCourse) crownDrawn.valid = false }
-        shadowTick++; if (shadowTick % 40 == 0) solidDrawn.valid = false else if (shadowTick % 40 == 20) crownDrawn.valid = false
+        shadowTick++; if (shadowTick % 40 == 0) solidDrawn.valid = false else if (shadowTick % 40 == 20 && !wide) crownDrawn.valid = false
         val wave = s.elapsed < waveOver; val first = !solidDrawn.valid && !crownDrawn.valid
-        val solidOld = solidDrawn.stale(midX, midZ, moonDirV, stay) || wave && shadowTick % 4 == 0; val crownOld = crownDrawn.stale(midX, midZ, moonDirV, stay) || wave && shadowTick % 4 == 2
+        val solidOld = solidDrawn.stale(midX, midZ, moonDirV, stay) || wave && shadowTick % 4 == 0; val crownOld = (if (wide && crownDrawn.valid) wideMade != null || crownDrawn.stale(farX, farZ, moonDirV, farStay, wideY) else crownDrawn.stale(farX, farZ, moonDirV, farStay, wideY)) || wave && shadowTick % 4 == 2
         val solidDue = shadowActive && solidOld && (first || !crownOld || !solidLast)   // (both due, as while the light turns: they take turns)
         val crownDue = shadowActive && crownOld && (first || !solidDue); if (solidDue || crownDue) solidLast = solidDue && !first
-        fillInstances(s, cam, solidDue || crownDue)
+        fillInstances(s, cam, solidDue || crownDue && !wide)
         val smap = shadow; val cmap = crownMap
         if (smap != null && cmap != null && shadowActive) {
             if (solidDue || crownDue) {
-                shadowPass(if (solidDue) smap else null, if (crownDue) cmap else null, cam, midX, midZ)
+                shadowPass(if (solidDue) smap else null, if (crownDue) cmap else null, cam, midX, midZ, farX, farZ)
                 post.bind()
                 GL.glEnable(GL.GL_DEPTH_TEST)
             }
             val my = if (onCourse) cam.ey.toFloat() else pp.base + 1f
-            cmap.place(0, midX.toFloat(), my, midZ.toFloat(), crownShift); smap.place(0, midX.toFloat(), my, midZ.toFloat(), shadowMid)
-            for (k in 0..2) crownShift[k] -= shadowMid[k]; shadowMid[2] = (.5 - 1.3 * stay / (2 * feat.shadowExtent)).toFloat()   // (1.3: the one map may wait for the other)
+            smap.place(0, midX.toFloat(), my, midZ.toFloat(), shadowMid); cmap.place(crownFront, midX.toFloat(), my, midZ.toFloat(), crownShift); cmap.place(crownFront, farX.toFloat(), wideY.toFloat(), farZ.toFloat(), crownMid)
+            val ext = feat.shadowExtent; val part = if (wide) 1f else .5f; val zoom = if (wide) ext / WIDE else 1f; val deep = if (wide) 259f / (WIDE_DEEP - 1) else 1f
+            crownScale[0] = zoom * part; crownScale[1] = zoom * part; crownScale[2] = deep; crownShift[0] *= part; crownShift[1] *= part; for (k in 0..2) crownShift[k] -= shadowMid[k] * crownScale[k]
+            crownShift[2] -= if (wide) 2.4f / WIDE_DEEP else .002f   // (what stands in the way at least so near a place throws no shade on it: a stem none on itself)
+            crownMid[0] *= part; crownMid[1] *= part; crownMid[2] = part * (.5 - (if (wide) 1.6 else 1.3) * farStay / (2 * (if (wide) WIDE else ext))).toFloat()   // (1.3: the one map may wait for the other; 1.6: the wide one takes a while to be made)
+            shadowMid[2] = (.5 - 1.3 * stay / (2 * ext)).toFloat()
             System.arraycopy(smap.vp[0], 0, pp.lightVp0, 0, 16)
             pp.shadowTex0 = smap.tex[0]
         } else pp.shadowTex0 = 0
@@ -829,10 +842,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // INVALID_OPERATION and drops every draw. Always point it at its own unit, shadows on or off.
             GL.glUniform1i(loc(p, "uShadow0"), 5); GL.glUniform1i(loc(p, "uCrownMap"), Light.CROWN_UNIT)
             // (bound even while the shadows are off, as in the day gate's other world: the effect pass leaves a colour texture on this unit, and a shadow sampler over one is an invalid draw)
-            if (sm != null) { GL.glActiveTexture(GL.GL_TEXTURE5); GL.glBindTexture(GL.GL_TEXTURE_2D, sm.tex[0]); GL.glActiveTexture(GL.GL_TEXTURE0 + Light.CROWN_UNIT); GL.glBindTexture(GL.GL_TEXTURE_2D, crownMap!!.tex[0]); GL.glActiveTexture(GL.GL_TEXTURE0) }
+            if (sm != null) { GL.glActiveTexture(GL.GL_TEXTURE5); GL.glBindTexture(GL.GL_TEXTURE_2D, sm.tex[0]); GL.glActiveTexture(GL.GL_TEXTURE0 + Light.CROWN_UNIT); GL.glBindTexture(GL.GL_TEXTURE_2D, crownMap!!.tex[crownFront]); GL.glActiveTexture(GL.GL_TEXTURE0) }
             if (sm != null && shadowActive) {
                 GL.glUniformMatrix4fv(loc(p, "uLightVP0"), 1, false, sm.vp[0], 0)
-                GL.glUniform1f(loc(p, "uShadowTexel"), 1f / sm.res); GL.glUniform3fv(loc(p, "uShadowMid"), 1, shadowMid, 0); GL.glUniform3fv(loc(p, "uCrownShift"), 1, crownShift, 0)
+                GL.glUniform1f(loc(p, "uShadowTexel"), 1f / sm.res); GL.glUniform3fv(loc(p, "uShadowMid"), 1, shadowMid, 0); GL.glUniform3fv(loc(p, "uCrownMid"), 1, crownMid, 0); GL.glUniform3fv(loc(p, "uCrownScale"), 1, crownScale, 0); GL.glUniform3fv(loc(p, "uCrownShift"), 1, crownShift, 0)
                 u1(p, "uShadowOn", 1f); u1(p, "uShadowK", min(1f, pp.tune.shadows))
             } else {
                 // A tier without a shadow map still gets the world-fixed canopy light (pools, dim under the foliage): the
@@ -1456,7 +1469,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             var sm: ShadowMap? = null; var cm: ShadowMap? = null; var sp = 0
             var ok = lp != 0 && gp != 0
             if (ok && f.shadows) {
-                sm = ShadowMap(f.shadowRes, 1).also { it.create() }; cm = ShadowMap(Light.CROWN_RES, 1).also { it.create() }
+                sm = ShadowMap(f.shadowRes, 1).also { it.create() }; cm = ShadowMap(Light.CROWN_RES, 2).also { it.create() }
                 sp = GlUtil.programOrNull(Shaders.SHADOW_VS, Shaders.SHADOW_FS)
                 if (!sm.ok || !cm.ok || sp == 0) { sm.release(); sm = null; cm.release(); cm = null; if (sp != 0) GL.glDeleteProgram(sp); ok = false }
             }
@@ -1527,7 +1540,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
     private val SHADOW_AHEAD = 24.0; private var aheadX = 0.0; private var aheadZ = 0.0; private var cam0X = 0.0; private var cam0Z = 0.0
     /** Key-light shadow: the solid parts into one map, the crowns into the other; what is null stays as it is. */
-    private fun shadowPass(sm: ShadowMap?, cm: ShadowMap?, cam: CameraPose, atX: Double, atZ: Double) {
+    private fun shadowPass(sm: ShadowMap?, cm: ShadowMap?, cam: CameraPose, atX: Double, atZ: Double, farX: Double, farZ: Double) {
         GL.glUseProgram(shadowProg)
         GL.glUniform1f(loc(shadowProg, "uTime"), animT.toFloat())
         GL.glUniform2f(loc(shadowProg, "uCamXZ"), atX.toFloat(), atZ.toFloat())
@@ -1536,7 +1549,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val ext = feat.shadowExtent; val midY = if (onCourse) cam.ey.toFloat() else pp.base + 1f
         fun trees() = GL.glUniform2f(loc(shadowProg, "uFade"), SHADOW_FADE_START, SHADOW_FADE_END)
         // Centred on the runner, never ahead along the heading: the map's coverage does not change when he turns.
-        fun begin(m: ShadowMap, d: Drawn) { m.update(0, atX.toFloat(), midY, atZ.toFloat(), moonDirV, ext); m.begin(0); GL.glUniformMatrix4fv(loc(shadowProg, "uLightVP"), 1, false, m.vp[0], 0); d.now(atX, atZ, moonDirV) }
+        fun begin(m: ShadowMap, d: Drawn) { m.update(0, atX.toFloat(), midY, atZ.toFloat(), moonDirV, ext); m.begin(0); GL.glUniformMatrix4fv(loc(shadowProg, "uLightVP"), 1, false, m.vp[0], 0); d.now(atX, 0.0, atZ, moonDirV) }
         // This map holds the solid parts: stems, roots, limbs, stones, rock. The crowns go into a map of their own (Light.shadeAt, 7.5.0): the beams ask only this one, so they stay as they are,
         // shaped by the world-fixed openings of the foliage (SUN_GAP_FN in Shaders.kt); the ground takes the crowns' shade, and in the woods the pools fall through those openings into it.
         if (sm != null) {
@@ -1550,8 +1563,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             sm.end()
         }
         if (cm != null) {
-            begin(cm, crownDrawn); trees()
-            for (i in 0..2) shadowCrowns[i]?.draw(bufs[CROWN_FAR_KINDS[i]], shadowCounts[CROWN_FAR_KINDS[i]])
+            // On a course: every tree, stem and crown, and the rock, as far as the map reaches. In the woods the crowns alone: their fog hides what is farther than the first map.
+            if (!onCourse) {
+                wideMade = null; cm.update(crownFront, atX.toFloat(), midY, atZ.toFloat(), moonDirV, ext, cm.res / 2); cm.begin(crownFront, cm.res / 2)
+                GL.glUniformMatrix4fv(loc(shadowProg, "uLightVP"), 1, false, cm.vp[crownFront], 0); crownDrawn.now(farX, wideY, farZ, moonDirV)
+                trees(); for (i in 0..2) shadowCrowns[i]?.draw(bufs[CROWN_FAR_KINDS[i]], shadowCounts[CROWN_FAR_KINDS[i]])
+            } else {
+                val back = 1 - crownFront; val whole = !crownDrawn.valid; val fresh = whole || wideMade == null
+                if (fresh) { cm.update(back, farX.toFloat(), wideY.toFloat(), farZ.toFloat(), moonDirV, WIDE, dist = WIDE_DIST, deep = WIDE_DEEP); wideNext.now(farX, wideY, farZ, moonDirV); wideMade = course.throwers(cm.vp[back], farX, farZ, WIDE_TREES); wideAt = 0 }
+                cm.begin(back, fresh = fresh)
+                if (fresh) { GL.glUniformMatrix4fv(loc(shadowProg, "uLightVP"), 1, false, cm.vp[back], 0); GL.glUniform2f(loc(shadowProg, "uFade"), 1e8f, 2e8f); course.castShadows(farX, farZ, WIDE + 20f) }
+                val all = wideMade!!; wideAt = course.castTrees(cm.vp[back], all, wideAt, if (whole) Int.MAX_VALUE else WIDE_FACES)
+                if (wideAt >= all.size) { wideMade = null; crownFront = back; crownDrawn.now(wideNext.x, wideNext.y, wideNext.z, wideNext.sun) }
+            }
             cm.end()
         }
     }
@@ -2260,7 +2284,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         f.lamp[0] = e.lampX.toFloat(); f.lamp[1] = e.lampY.toFloat(); f.lamp[2] = e.lampZ.toFloat(); f.lampI = e.lampIntensity.toFloat() * lampDay; f.lampCol = lampTint; f.lampSoft = feat.lampSoft
         f.localPos = localLightPositions; f.localColor = localLightColors
         val sm = shadow
-        if (sm != null && shadowActive) { f.shadowTex = sm.tex[0]; f.crownTex = crownMap!!.tex[0]; f.shadowVp = sm.vp[0]; f.shadowTexel = 1f / sm.res; f.shadowMid = shadowMid; f.crownShift = crownShift; f.shadowK = min(1f, pp.tune.shadows) } else { f.shadowTex = 0; f.shadowVp = null }
+        if (sm != null && shadowActive) { f.shadowTex = sm.tex[0]; f.crownTex = crownMap!!.tex[crownFront]; f.shadowVp = sm.vp[0]; f.shadowTexel = 1f / sm.res; f.shadowMid = shadowMid; f.crownMid = crownMid; f.crownScale = crownScale; f.crownShift = crownShift; f.shadowK = min(1f, pp.tune.shadows) } else { f.shadowTex = 0; f.shadowVp = null }
         if (onCourse) course.shadeOfHills(RaceTrack.world, moonDirV, if (shadowActive) f.shadowK else 0f, frameDt) else Footing.patch?.let { course.shadeOfHills(it, moonDirV, if (shadowActive) f.shadowK else 0f, frameDt) }
         f.detail = if (pp.lite >= 3) .45f else if (pp.lite >= 2) .65f else 1f
         f.treeNear = TREES_WHOLE.toFloat() - 9f; f.treeFar = min(fogFar * .92f, if (pp.lite >= 3) 280f else if (pp.lite >= 2) 400f else 720f)

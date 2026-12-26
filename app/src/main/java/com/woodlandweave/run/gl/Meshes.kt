@@ -901,11 +901,11 @@ object Geo {
     }
 
     /**
-     * A whole tree of few faces for the distance: the same boughs at the same places as near by ([Foliage]; level 1 and 2), and a plain stem of a few sides.
+     * A whole tree of few faces for the distance: the same boughs at the same places as near by ([Foliage]; level 1 and 2; 3: as it throws its shade), and a plain stem of a few sides.
      * Seven floats a corner: where, stem 0 / crown 1, the normal (as long as the light that gets there: 1 all of it).
      */
     fun farTree(variant: Int, level: Int): Pair<FloatArray, ShortArray> {
-        val crown = Foliage.mesh(variant, if (level <= 1) Foliage.DISTANT else Foliage.SPECK)
+        val crown = Foliage.mesh(variant, if (level <= 1) Foliage.DISTANT else if (level == 2) Foliage.SPECK else Foliage.SHADE)
         val sides = if (level <= 1) 4 else 3; val n = crown.vertexCount; val v = FloatArray((n + sides * 2) * 7); val ix = ShortArray(crown.idx.size + sides * 6)
         for (i in 0 until n) { for (a in 0..2) { v[i * 7 + a] = crown.pos[i * 3 + a]; v[i * 7 + 4 + a] = crown.nor[i * 3 + a] }; v[i * 7 + 3] = 1f }
         val high = TREE_TOP[variant].toFloat()   // (as high as near by)

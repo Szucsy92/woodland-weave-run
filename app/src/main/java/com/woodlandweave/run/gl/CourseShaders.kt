@@ -221,7 +221,7 @@ void main() {
   vec3 L = uMoonDir; float nl = max(dot(n, L), 0.0);
   float sh = 1.0 - smoothstep(0.02, 0.55, dark); float hill = inHill(vHill) * (1.0 - smoothstep(0.01, 0.10, dark));   // (under a roof the rock's own shadow says it)
 #ifdef Q_SHADOW
-  if (nl > 0.0 && sh > 0.0 && dist < 70.0 && hill < 0.99) { vec2 q = shadeAt(vW, g); sh *= mix(q.x * mix(CROWN_LEFT, 1.0, q.y), HILL_LEFT, hill); } else sh *= mix(1.0, HILL_LEFT, hill);
+  if (nl > 0.0 && sh > 0.0 && dist < 260.0 && hill < 0.99) { vec2 q = shadeAt(vW, g); sh *= mix(q.x * mix(CROWN_LEFT, 1.0, q.y), HILL_LEFT, hill); } else sh *= mix(1.0, HILL_LEFT, hill);
 #endif
   vec3 amb = mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * mix(open * 0.86, 0.05, dark) + (uCaveGlow * (0.80 + 0.20 * n.y) + uSky * 0.02) * dark;
   amb += uFire * (uSky + uFog + vec3(0.10, 0.05, 0.02)) * uHemi * 0.55 * open * (1.0 - dark);   // smoke in the air throws the day back into the shade
@@ -502,6 +502,16 @@ void main() {
   float d = distance(uCam, vec3(iA.w, iB.w, iC.w));
   gl_Position = d < uRange.x - 24.0 || d > uRange.w + 24.0 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(vW, 1.0);
 }
+"""
+    /** The same trees as they throw their shade, into the wide shadow map (7.6.1): no colour, only where they are. */
+    val TREE_SHADE_VS = """#version 300 es
+layout(location=0) in vec4 aPos;
+layout(location=2) in vec4 iA;
+layout(location=3) in vec4 iB;
+layout(location=4) in vec4 iC;
+layout(location=5) in vec2 iT;
+uniform mat4 uLightVP;
+void main() { vec3 p = aPos.xyz; if (aPos.w < 0.5) p.xz *= iT.x; gl_Position = uLightVP * vec4(dot(iA, vec4(p, 1.0)), dot(iB, vec4(p, 1.0)), dot(iC, vec4(p, 1.0)), 1.0); }
 """
     /** [whole]: for groves of which no tree is coming in or going out: no screen of dots. */
     fun farTreeFs(whole: Boolean) = """#version 300 es

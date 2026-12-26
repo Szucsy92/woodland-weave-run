@@ -32,7 +32,7 @@ In the running modes it is worked out for the piece of the wilds he is on (193 x
 ground twice as much light is left in it as in the Racer. The caves' vaults and hills (some 5000 triangles each, only those near) are drawn into the shadow map, so no light and no trunk's shadow comes through the rock.
 
 ## The crowns' shade, and when the shadow maps are drawn (7.5.0)
-There are two depth maps, seen from the same side: the solid parts (stems, roots and limbs, stones, rock: 1024 x 1024) and the crowns (512 x 512, the upper side of every bough, 60 to 85 faces a crown (gl/Foliage.kt)). `Light.shadeAt` asks
+(Since 7.6.1 the second map is a wide one on a course: the next part.) There are two depth maps, seen from the same side: the solid parts (stems, roots and limbs, stones, rock: 1024 x 1024) and the crowns (512 x 512, the upper side of every bough, 60 to 85 faces a crown (gl/Foliage.kt)). `Light.shadeAt` asks
 both at once: three places of the one, one of the other (`uCrownShift` leads from the one to the other), four in all as before. The crowns are apart because the beams ask the map of the solid parts only: with the crowns
 in it they would be cut off. `CROWN_LEFT` is what a crown leaves of the key light on the ground (.14 on a course, .16 in the woods); stems and stones under a crown keep .55 of it, so nothing turns black. In the woods the
 light pools fall through the foliage's openings into that shade; where no crown stands between, the sun is there whole (`OPEN_SUN`).
@@ -41,6 +41,16 @@ All that throws a shadow stands still, so a map is good for as long as it reache
 shockwave throws trees over, and every 40 pictures in any case; never both in one picture. What is asked of it (`uShadowMid`) is by that much less than what it holds, and its border goes along smoothly. On a course the
 middle lies up to 24 m ahead of the orb (`leadShadow`). Counted in the engine (faces a picture, on average): a run 12 655 before and 4 970 now, a race 7 386 and 4 073; the whole picture 107 308 and 98 513,
 259 639 and 255 341. A picture in which a map is drawn has more to do than before (some 40 000 instead of 25 000 on foot), three pictures in four have nothing. Not timed on a phone.
+
+## The wide shadow map of a course (7.6.1)
+Until then both maps ended some 60 m ahead of the orb, and the ground asked for no shadow beyond 70 m: along that line shadows kept coming up. In the Racer's clear air one looks much farther than in the woods, whose fog closes
+before. Now the crowns' map reaches 120 m to every side there (`WIDE`; 1024 x 1024, 23 cm a point, the first one has 9), its middle lies 95 m ahead, and stems and rock are in it too: near by the first map shows stems, limbs and
+rock as sharply as ever, and where it ends the wide one goes on. Its border runs out over some 20 m.
+
+* Where every tree stands lies on the GPU for the distant trees anyway (`CourseRenderer.castTrees`): nothing is sent, a tree is 72 to 92 faces. The groves are sorted into handfuls of 32 x 32 m, those within 170 m that show in the map are drawn.
+* It is made aside, in goes of some 16 000 faces, and then takes the other's place (two maps, `crownFront`); a new one is begun when the middle is 18 m off, about every 25 pictures at full speed. Only at the start and after a set-back all of it is drawn at once.
+* In the woods it is as before: the crowns alone, 46 m, half of the map in either direction.
+* Counted: a race on the first course 3 877 faces a picture for the shadows (7.6.0: 2 444), 180 000 for the whole picture (178 600). Beyond the first map a point of the ground asks once, not four times. Not timed on a phone.
 
 ## Caves (the Racer, 5.4.1)
 Nothing of the day is changed when the eye goes into a cave. How dark a place is comes with its vertices (or, for marks, crystals and falls, from the ground under them), and `air(col, w, dark)` lays the cave's own
