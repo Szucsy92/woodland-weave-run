@@ -53,6 +53,22 @@ class SurroundTest {
         assertTrue("$early $late", early > 300 && late < 3.0); assertTrue(s.idle)
     }
 
+    /** The music goes through a pipe and a cave as if there were none, clear and dry; under water it is dull with all the rest. */
+    @Test fun noPipeAndNoCaveTouchesTheMusic() {
+        fun heard(a: Around, f: Double): FloatArray { val s = Surround(rate); val out = FloatArray(n * 60); val m = hz(f); val l = FloatArray(n); val r = FloatArray(n); val x = FloatArray(n)
+            for (k in 0 until 60) { l.fill(0f); r.fill(0f); for (i in 0 until n) x[i] = m(k * n + i); s.set(a); s.process(l, r, n, false, x, x); l.copyInto(out, k * n) }; return out }
+        for (f in listOf(200.0, 3000.0, 9000.0)) { val m = hz(f); for (a in listOf(Around.NONE, Around(pipe = 1f), Around(cave = 1f), Around(pipe = 1f, cave = 1f))) { val h = heard(a, f); for (i in h.indices step 7) assertEquals(m(i), h[i], .01f) } }
+        assertTrue(loud(tail(heard(Around(under = 1f), 3000.0))) < .05 * 8000)
+        // and what is not music still rings
+        val s = Surround(rate); val none = FloatArray(n); val l = FloatArray(n); val r = FloatArray(n); val t = hz(300.0); for (k in 0 until 60) { for (i in 0 until n) { l[i] = t(k * n + i); r[i] = l[i] }; s.set(Around(pipe = 1f)); s.process(l, r, n, true, none, none) }
+        l.fill(0f); r.fill(0f); s.set(Around.NONE); s.process(l, r, n, true, none, none); assertTrue(loud(l) > 200)
+    }
+
+    /** A fall is a weight of water: most of what one hears of it lies low, also right in it. */
+    @Test fun aFallIsDeep() {
+        for (v in listOf(.2f, .6f, 1f)) { val x = tail(run(Surround(rate), Around(fall = v), 120).first); var a = 0f; var b = 0f; val p = 1 - exp(-2 * PI.toFloat() * 700 / rate); val low = FloatArray(x.size) { a += p * (x[it] - a); b += p * (a - b); b }; assertTrue("$v: ${loud(low) / loud(x)}", loud(low) > .75 * loud(x)) }
+    }
+
     @Test fun nothingClicks() {
         // a steady tone while everything comes and goes: from one sample to the next it never steps farther than the tone's own slope and the noise of the place
         val s = Surround(rate); val t = hz(200.0, 12000f); var worst = 0f; var last = 0f; val cl = FloatArray(n); val cr = FloatArray(n)

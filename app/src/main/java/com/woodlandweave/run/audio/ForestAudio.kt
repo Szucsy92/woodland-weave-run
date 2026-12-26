@@ -227,7 +227,7 @@ class ForestAudio(private val context: Context) {
             val pod = OrbVoices(RATE)
             val podL = FloatArray(chunkFrames); val podR = FloatArray(chunkFrames)
             // the place itself (7.0.0): over the whole mix
-            val place = Surround(RATE); val sumL = FloatArray(chunkFrames); val sumR = FloatArray(chunkFrames)
+            val place = Surround(RATE); val sumL = FloatArray(chunkFrames); val sumR = FloatArray(chunkFrames); val loopL = FloatArray(chunkFrames); val loopR = FloatArray(chunkFrames)
             try {
                 while (!released && !isInterrupted) {
                     // The setting can change while the app is running; reload the source at the next audio chunk.
@@ -321,10 +321,10 @@ class ForestAudio(private val context: Context) {
                             if (++dronePos >= drone.size) dronePos = 0
                         }
                         val sL = soft(dvL); val sR = if (dvR == dvL) sL else soft(dvR)
-                        sumL[i] = mL + sL + soft(podL[i]); sumR[i] = mR + sR + soft(podR[i])
+                        loopL[i] = mL; loopR[i] = mR; sumL[i] = sL + soft(podL[i]); sumR[i] = sR + soft(podR[i])
                         if (++pos >= frames) pos = 0
                     }
-                    place.set(if (running) around else Around.NONE); place.process(sumL, sumR, chunkFrames, enabled)
+                    place.set(if (running) around else Around.NONE); place.process(sumL, sumR, chunkFrames, enabled, loopL, loopR)   // (what the pipe and the caves do is done to the orbs, not to the music)
                     for (i in 0 until chunkFrames) { out[i * 2] = sumL[i].toInt().coerceIn(-32768, 32767).toShort(); out[i * 2 + 1] = sumR[i].toInt().coerceIn(-32768, 32767).toShort() }
                     if (fadeSrc != null && fadeDone >= fadeTotal) oldPcm = null
                     // A negative result means the route died (headset pulled, audio server restarted): start over cleanly.

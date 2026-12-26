@@ -5,6 +5,7 @@
  *  - lava: a deep, slow gurgle with bubbles that rise and burst, and a hiss over it;
  *  - in the glass pipe everything rings, dully; under water everything is dull, as when one dives; in the slow motion of the Action camera everything sinks a little.
  * A cave does a very little of both: the highs a touch softer, a breath of an echo.
+ * The music is none of the place's: in the pipe and in a cave it goes on as clear and as dry as anywhere (7.7.2); only the water and the slow motion dull it.
  * All of it comes and goes along glides, nothing is switched. Pure Kotlin (SurroundTest); sim/Surroundings.kt says what is near, ForestAudio runs it a chunk at a time.
  */
 package com.woodlandweave.run.audio
@@ -59,19 +60,30 @@ class Surround(private val rate: Int) {
     private fun noise(): Float { seed = seed xor (seed shl 13); seed = seed xor (seed ushr 17); seed = seed xor (seed shl 5); return seed * 4.656613e-10f }
 
     // the fall: a body for each ear, a roar for both, a spray
-    private val fb = FloatArray(4); private var roar = 0f; private var roar2 = 0f; private val sp = FloatArray(4); private var wob = 0f; private var wob2 = 0f
+    private val fb = FloatArray(6); private var roar = 0f; private var roar2 = 0f; private val sp = FloatArray(4); private var wob = 0f; private var wob2 = 0f
     // the lava
     private var deep = 0f; private var deep2 = 0f; private var hissL = 0f; private var hissEnv = 0f; private var swell = 0.0
     private val bPh = FloatArray(BUBBLES); private val bHz = FloatArray(BUBBLES); private val bT = FloatArray(BUBBLES) { 9f }; private val bLen = FloatArray(BUBBLES) { 1f }; private val bAmp = FloatArray(BUBBLES); private val bPan = FloatArray(BUBBLES)
+    // the music's own way under water
+    private val cutM = FloatArray(4); private var cuttingM = false
     // the pipe's ring, the water over the ear
     private val verb = DazeReverb(); private var ringing = 0; private val ring = FloatArray(4); private val cut = FloatArray(4); private var cutting = false; private var gurgle = 0f; private var gurgle2 = 0f
 
     fun set(a: Around) { want = a }
     /** Nothing sounds and nothing is changed: the chunk can go as it is. */
     val idle get() = want.fall <= 0f && fall < 1e-4f && want.lava <= 0f && lava < 1e-4f && want.pipe <= 0f && pipe < 1e-3f && ringing <= 0 && want.under <= 0f && under < 1e-3f && want.slow <= 0f && slow < 1e-3f && want.cave <= 0f && cave < 1e-3f
-    fun clear() { want = Around.NONE; fall = 0f; lava = 0f; pipe = 0f; under = 0f; slow = 0f; cave = 0f; send = 0f; ringing = 0; verb.clear(); ring.fill(0f); cut.fill(0f); cutting = false }
+    fun clear() { want = Around.NONE; fall = 0f; lava = 0f; pipe = 0f; under = 0f; slow = 0f; cave = 0f; send = 0f; ringing = 0; verb.clear(); ring.fill(0f); cut.fill(0f); cutting = false; cuttingM = false }
 
-    /** [n] samples of the mix ([l], [r], as 16 bit numbers), in place. [effects]: whether the place's own sounds are wanted (the switch), or only what it does to the music. */
+    /** [n] samples of the mix ([l], [r], as 16 bit numbers), in place. [effects]: whether the place's own sounds are wanted (the switch), or only what it does to the rest.
+     * The music comes by itself ([ml], [mr]) and is added to it: no pipe and no cave touches it. */
+    fun process(l: FloatArray, r: FloatArray, n: Int, effects: Boolean, ml: FloatArray, mr: FloatArray) {
+        val c0 = hz(0f, under, slow, 0f); process(l, r, n, effects); val c1 = hz(0f, under, slow, 0f)
+        if (c0 >= OPEN_HZ * .97f && c1 >= OPEN_HZ * .97f) { cuttingM = false; for (i in 0 until n) { l[i] += ml[i]; r[i] += mr[i] }; return }
+        if (!cuttingM) { cutM[0] = ml[0]; cutM[1] = mr[0]; cutM[2] = ml[0]; cutM[3] = mr[0]; cuttingM = true }
+        var a = pole(c0, rate); val da = (pole(c1, rate) - a) / n
+        for (i in 0 until n) { cutM[0] += a * (ml[i] - cutM[0]); cutM[1] += a * (mr[i] - cutM[1]); cutM[2] += a * (cutM[0] - cutM[2]); cutM[3] += a * (cutM[1] - cutM[3]); l[i] += cutM[2]; r[i] += cutM[3]; a += da }
+    }
+    /** The same without any music: [l], [r] is all there is. */
     fun process(l: FloatArray, r: FloatArray, n: Int, effects: Boolean) {
         if (idle) { if (cutting) { cut.fill(0f); cutting = false }; return }
         val w = want; val dt = n.toFloat() / rate
@@ -108,15 +120,16 @@ class Surround(private val rate: Int) {
     private fun water(l: FloatArray, r: FloatArray, n: Int, v0: Float, v1: Float, pan: Float) {
         // near by it is all round one; from afar it is from its side
         val near = v1.coerceIn(0f, 1f); val gl = OrbDrone.leftGain(pan * (1 - .6f * near)); val gr = OrbDrone.rightGain(pan * (1 - .6f * near))
-        val body = pole(500f + 1900f * near, rate); val low = pole(60f, rate); val ro = pole(170f, rate); val s1 = pole(2600f, rate); val s2 = pole(7000f, rate); val wo = pole(5f, rate)
+        // (deep: a weight of water, not a hiss, 7.7.2; until then its middle lay two octaves higher)
+        val body = pole(330f + 420f * near, rate); val low = pole(38f, rate); val ro = pole(105f, rate); val s1 = pole(900f, rate); val s2 = pole(1900f, rate); val wo = pole(5f, rate)
         var v = v0; val d = (v1 - v0) / n; val full = 32767f * FALL_PEAK
         for (i in 0 until n) {
             val a = noise(); val b = noise(); val c = noise(); wob += wo * (c - wob); wob2 += wo * (wob - wob2); val m = 1f + (wob2 * 26f).coerceIn(-.3f, .3f)
-            fb[0] += body * (a - fb[0]); fb[1] += body * (b - fb[1]); fb[2] += low * (fb[0] - fb[2]); fb[3] += low * (fb[1] - fb[3])
+            fb[0] += body * (a - fb[0]); fb[1] += body * (b - fb[1]); fb[4] += body * (fb[0] - fb[4]); fb[5] += body * (fb[1] - fb[5]); fb[2] += low * (fb[4] - fb[2]); fb[3] += low * (fb[5] - fb[3])
             roar += ro * (c - roar); roar2 += ro * (roar - roar2)
             sp[0] += s1 * (a - sp[0]); sp[1] += s1 * (b - sp[1]); sp[2] += s2 * (a - sp[0] - sp[2]); sp[3] += s2 * (b - sp[1] - sp[3])
-            val bed = roar2 * 5.5f * (.35f + .65f * near); val fine = .42f * near * near; val g = v * full * m
-            l[i] += ((fb[0] - fb[2]) * 1.25f + bed + sp[2] * fine) * g * gl; r[i] += ((fb[1] - fb[3]) * 1.25f + bed + sp[3] * fine) * g * gr; v += d
+            val bed = roar2 * 10.5f * (.35f + .65f * near); val fine = .13f * near * near; val g = v * full * m
+            l[i] += ((fb[4] - fb[2]) * 3.3f + bed + sp[2] * fine) * g * gl; r[i] += ((fb[5] - fb[3]) * 3.3f + bed + sp[3] * fine) * g * gr; v += d
         }
     }
 

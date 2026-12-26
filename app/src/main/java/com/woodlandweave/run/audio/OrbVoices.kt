@@ -42,17 +42,18 @@ class Pull {
      */
     var swing = 0.0; private set
     var sweep = 0.0; private set
-    /** How it growls (0..1): with every leap, as it leaves the ground and once more as it comes down, the harder the deeper into the chest; not over a mere bump. */
+    /** How it growls (0..1): with every leap, as it leaves the ground ([OFF] s) and once more, half as long, as it comes down ([DOWN] s): a quick swell and a
+     * round end, then nothing. Not over a mere bump. */
     var growl = 0.0; private set
-    private var roar = 0.0; private var fade = .5; private var flown = 0.0; private var left = 0.0; private var fell = 0.0; private var told = true
+    private var roar = 0.0; private var since = 9.0; private var long = OFF; private var flown = 0.0; private var left = 0.0; private var fell = 0.0; private var told = true
     /** [air]: for how long it has been off the ground (s), [vy]: how fast it climbs. */
     private fun leap(air: Double, vy: Double, dt: Double) {
         if (air > 0) {
             if (flown <= 0) { left = vy; told = false }
-            if (!told && (air >= .08 && left > 3.5 || air > .32)) { told = true; roar = .72 + .28 * (left / 14).coerceIn(0.0, 1.0); fade = .40 }
+            if (!told && (air >= .08 && left > 3.5 || air > .32)) { told = true; roar = .72 + .28 * (left / 14).coerceIn(0.0, 1.0); long = OFF; since = 0.0 }
             flown = air; fell = min(0.0, vy)
-        } else { if (flown > .28) { roar = .75 + .25 * (-fell / 20).coerceIn(0.0, 1.0); fade = .55 }; flown = 0.0 }
-        roar *= exp(-dt / fade); growl += (roar - growl) * (1 - exp(-dt / (if (roar > growl) .045 else .10)))
+        } else { if (flown > .28) { roar = .75 + .25 * (-fell / 20).coerceIn(0.0, 1.0); long = DOWN; since = 0.0 }; flown = 0.0 }
+        since += dt; val q = since / long; val up = .22; growl = if (q >= 1) 0.0 else roar * (if (q < up) sin(PI / 2 * q / up) else .5 + .5 * cos(PI * (q - up) / (1 - up)))
     }
     private var sting = 0.0;  private var lean = 0.0; private var held = 0.0; private var late = 0.0
     private var last = -1.0; private var jolt = 0.0; private var lx = 0.0; private var ly = 0.0; private var lz = 0.0; private var time = 0.0
@@ -86,8 +87,8 @@ class Pull {
     /** Fuller while it pulls, softer as it slows; and a little more open, or duller. */
     val body get() = 1 + (if (pull > 0) .45 else .35) * pull + .20 * jolt + .22 * bend + .06 * sin(2 * PI * .23 * time)
     val open get() = 1 + .55 * pull + .20 * climb + .35 * swing
-    fun reset() { last = -1.0; k = 0.0; pull = 0.0; climb = 0.0; load = 0.0; jolt = 0.0; bend = 0.0; swing = 0.0; sweep = 0.0; sting = 0.0; growl = 0.0; roar = 0.0; flown = 0.0; told = true; lean = 0.0; held = 0.0; late = 0.0; lx = 0.0; ly = 0.0; lz = 0.0 }
-    companion object { /** (s) */ const val LATE = .40; const val ROUND = .24; /** This much (m/s2) is all of it. */ const val HARD = 13.0; /** So sudden a push to the side (m/s2) is a full swing. */ const val FLICK = 34.0 }
+    fun reset() { last = -1.0; k = 0.0; pull = 0.0; climb = 0.0; load = 0.0; jolt = 0.0; bend = 0.0; swing = 0.0; sweep = 0.0; sting = 0.0; growl = 0.0; roar = 0.0; since = 9.0; flown = 0.0; told = true; lean = 0.0; held = 0.0; late = 0.0; lx = 0.0; ly = 0.0; lz = 0.0 }
+    companion object { /** (s) */ const val LATE = .40; const val ROUND = .24; /** This much (m/s2) is all of it. */ const val HARD = 13.0; /** So sudden a push to the side (m/s2) is a full swing. */ const val FLICK = 34.0; /** How long (s) it growls off the ground, and coming down. */ const val OFF = .46; const val DOWN = .24 }
 }
 
 /** How the ear hears an orb: pure arithmetic from where it is. */
@@ -132,7 +133,7 @@ class OrbVoices(private val rate: Int) {
         /** How much a swing swells the blade and the whole. */
         private const val SWELLS = .30f; /** and how much rushing air is in it */ private const val AIR = 2.9f
         /** The growl: how many times a second it catches (Hz; it sinks as it dies away), how loud it is, and where its throat lies (Hz). */
-        private const val RASP = 27.0; private const val GROWL = 5.0f; private const val THROAT = 150.0; private const val HOLLOW = 400
+        private const val RASP = 34.0; private const val GROWL = 4.1f; private const val THROAT = 205.0; /** What lies under this (Hz) is left to the hum. */ private const val TRIM = 95.0; private const val HOLLOW = 400
         /** The roll under the hum: up to about where (Hz: high enough for a phone's little speaker to let it through), and how strong. */
         private const val ROLL_HZ = 150.0; private const val ROLL = 5f
         /** cos(2 pi [p]) for p in 0..1, near enough for a swell. */
@@ -188,7 +189,7 @@ class OrbVoices(private val rate: Int) {
         }
     }
     private class Voice(var at: Double) { var hum = 1.0; var rum = 0.0; var beat = 0.0; var ph = 0.0; var n1 = 0f; var n2 = 0f; var seed = 7919; var kind = 0; var l = 0.0; var r = 0.0; var cut = 2000.0; var lp = 0f; var cue: VoiceCue? = null
-        var b1 = at; var b2 = at * .61; var deep = 1.0; var edge = 0.0; var sw = 0.0; var side = 0.0; var hz = 400.0; var low = 0f; var band = 0f; var air = 0f; var gr = 0.0; var gp = 0.0; var g1 = 0f; var g2 = 0f; var gn = 0f; var catchAt = 1f; var u1 = 0f; var u2 = 0f; val line = FloatArray(512); var w = 0; var d = 40.0 }
+        var b1 = at; var b2 = at * .61; var deep = 1.0; var edge = 0.0; var sw = 0.0; var side = 0.0; var hz = 400.0; var low = 0f; var band = 0f; var air = 0f; var gr = 0.0; var gp = 0.0; var g1 = 0f; var g2 = 0f; var gn = 0f; var gt = 0f; var catchAt = 1f; var u1 = 0f; var u2 = 0f; val line = FloatArray(512); var w = 0; var d = 40.0 }
     private val voices = Array(VOICES) { Voice((rate * SECONDS / VOICES * it).toDouble()) }   // (each at another place of its swell and beat)
     private val fade = 1 - exp(-1.0 / (0.12 * rate))
 
@@ -210,12 +211,12 @@ class OrbVoices(private val rate: Int) {
             // (everything glides along the whole chunk: no steps in it)
             val per = 1.0 / n; fun glide(from: Double, to: Double, quick: Double) = (to - from) * min(1.0, n * quick / rate) * per
             val dh = glide(v.hum, c?.pitch ?: v.hum, 22.0); val dDeep = glide(v.deep, (c?.pitch ?: v.hum).pow(FOLLOWS), 9.0); val dEdge = glide(v.edge, c?.edge ?: v.edge, 12.0)
-            val dSwing = glide(v.sw, c?.swing ?: 0.0, 26.0); val dSide = glide(v.side, c?.sweep ?: 0.0, 16.0); val dGrowl = glide(v.gr, c?.growl ?: 0.0, 26.0)
+            val dSwing = glide(v.sw, c?.swing ?: 0.0, 26.0); val dSide = glide(v.side, c?.sweep ?: 0.0, 16.0); val dGrowl = glide(v.gr, c?.growl ?: 0.0, 40.0)
             // the vowel that runs through the blade as it is swung, and the hollow of a second voice a hair behind the first, which closes and opens again
             val q = MAKES[v.kind]; val dHz = glide(v.hz, min(rate * .12, q.vowel * (.72 + .34 * (c?.swing ?: 0.0)) * (.75 + .5 * (c?.edge ?: 0.0))), 20.0); val dD = glide(v.d, HOLLOW * rate / 44100.0 * (.62 - .52 * (c?.swing ?: 0.0)), 14.0)
             // the deep breathes, slowly and only a little, and a soft roll of noise goes with it. Every make at a rate of its own, so two orbs never march in step
             val on = c?.rumble ?: v.rum; val dr = glide(v.rum, on, 8.0); val every = (c?.throb ?: 0.0) * (0.9 + 0.05 * v.kind); if (c != null) v.beat += (every - v.beat) * min(1.0, n * 6.0 / rate)
-            val low = (1 - exp(-2 * PI * ROLL_HZ / rate)).toFloat(); val mask = v.line.size - 1; val th = (2 * PI * THROAT * sqrt(q.up) / rate).toFloat(); val soft = (1 - exp(-2 * PI * 200.0 / rate)).toFloat(); val under = (1 - exp(-2 * PI * UNDER / rate)).toFloat()
+            val low = (1 - exp(-2 * PI * ROLL_HZ / rate)).toFloat(); val mask = v.line.size - 1; val th = (2 * PI * THROAT * sqrt(q.up) / rate).toFloat(); val trim = (1 - exp(-2 * PI * TRIM / rate)).toFloat(); val soft = (1 - exp(-2 * PI * 200.0 / rate)).toFloat(); val under = (1 - exp(-2 * PI * UNDER / rate)).toFloat()
             for (i in 0 until n) {
                 v.l += (toL - v.l) * fade; v.r += (toR - v.r) * fade
                 v.hum += dh; v.deep += dDeep; v.edge += dEdge; v.sw += dSwing; v.side += dSide; v.hz += dHz; v.d += dD; v.rum += dr; v.gr += dGrowl
@@ -241,9 +242,9 @@ class OrbVoices(private val rate: Int) {
                     // a throat: the hum's own tone and rough air, let through in catches that are never quite alike, each one falling off
                     val s = v.gr.toFloat(); v.gp += RASP * q.up * (.75 + .45 * v.gr) * v.catchAt / rate
                     v.seed = v.seed * 1664525 + 1013904223; val w = v.seed * 4.656613e-10f; if (v.gp >= 1) { v.gp -= 1.0; v.catchAt = 1 + .22f * w }
-                    v.gn += soft * (w - v.gn); val p = v.gp.toFloat(); val open = if (p < .12f) p / .12f else (1 - p) / .88f; val gate = .14f + 1.05f * open * (.45f + .55f * open)
-                    val e = (1.1f * v.u2 + .9f * x + 6.5f * v.gn) * gate
-                    v.g1 += th * v.g2; v.g2 += th * (e - v.g1 - .80f * v.g2); y = y * (1 - .25f * s) + GROWL * s * (.45f * v.g1 + .75f * v.g2)
+                    v.gn += soft * (w - v.gn); val p = v.gp.toFloat(); val open = if (p < .12f) p / .12f else (1 - p) / .88f; val gate = .36f + .76f * open * (.55f + .45f * open)
+                    val e = (1.1f * v.u2 + .9f * x + 5.0f * v.gn) * gate
+                    v.g1 += th * v.g2; v.g2 += th * (e - v.g1 - .80f * v.g2); val u = .30f * v.g1 + .85f * v.g2; v.gt += trim * (u - v.gt); y += GROWL * s * (u - v.gt)
                 }
                 v.lp += a * (y - v.lp)
                 val o = OrbDrone.fastTanh(v.lp * .62f) * 1.45f; val p = (v.side * .30).toFloat()

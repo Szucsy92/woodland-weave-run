@@ -139,6 +139,9 @@ class OrbVoicesTest {
         assertTrue("a small leap", go(.40, 5.0, true) > .4); assertTrue("and down", go(.5, 0.0, false) > .5); go(4.0, 0.0, false)
         val off = go(.40, 12.0, true); assertTrue("$off", off > .5); go(1.0, 3.0, true); val quiet = p.growl; assertTrue("in the air it dies away: $quiet", quiet < .15)
         val down = go(.4, 0.0, false); assertTrue("$down", down > .6); go(3.5, 0.0, false); assertTrue(p.growl < .01)
+        // how long: off the ground half a second at the most, coming down half of that, and then nothing at all (7.7.2)
+        fun long(first: Boolean): Double { var n = 0; if (first) { var vy = 12.0; repeat(66) { air += dt; vy -= 22 * dt; p.step(45.0, 50.0, dt, 45.0, vy, 0.0, air); if (p.growl > .1) n++ } } else repeat(60) { air = 0.0; p.step(45.0, 50.0, dt, 45.0, 0.0, 0.0, 0.0); if (p.growl > .1) n++ }; return n * dt }
+        val up = long(true); val back = long(false); assertTrue("$up $back", up in 0.30..0.48 && back in up * .4..up * .65); assertEquals(0.0, p.growl, 1e-9)
     }
     /** The growl is deep and rough, as loud in every make as a good part of the hum over again, and it clips nowhere. */
     @Test fun theGrowlIsDeep() {
