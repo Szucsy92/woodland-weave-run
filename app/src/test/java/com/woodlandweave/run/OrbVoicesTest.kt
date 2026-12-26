@@ -110,23 +110,43 @@ class OrbVoicesTest {
         fun go(secs: Double, push: Double): Double { var most = 0.0; repeat((secs / dt).toInt()) { a += push / 45 * dt; p.step(45.0, 50.0, dt, 45 * Math.sin(a), 0.0, -45 * Math.cos(a)); most = max(most, p.swing) }; return most }
         assertEquals(0.0, go(3.0, 0.0), 1e-9); go(1.0, 13.0); assertTrue("a long bend", go(3.0, 13.0) < .02)
         assertTrue("a small correction", go(.4, 21.0) < .20); go(2.0, 13.0)
-        val still = p.pitch; val hit = go(.20, -35.0); val side = p.sweep; val up = p.pitch; assertTrue("$hit", hit > .7); assertTrue("to the left: $side", side < -.5); assertTrue("it bends up: ${up / still}", up > still * 1.15)
-        go(1.6, -35.0); assertTrue("held, it is over: ${p.swing}", p.swing < .06)
+        val still = p.pitch; val hit = go(.20, -35.0); val side = p.sweep; val up = p.pitch; assertTrue("$hit", hit > .7); assertTrue("to the left: $side", side < -.5); assertTrue("it hardly bends: ${up / still}", up / still in .90..1.12); go(.12, -35.0); assertTrue("and sinks: ${p.pitch / still}", p.pitch < still * .97)
+        go(1.8, -35.0); assertTrue("held, it is over: ${p.swing}", p.swing < .06)
         go(.15, 45.0); assertTrue("to the right", p.sweep > .5)
         // put somewhere else, or standing: no swing
         val q = Pull(); repeat(60) { q.step(45.0, 50.0, dt, 45.0, 0.0, 0.0) }; q.step(45.0, 50.0, dt, 0.0, 0.0, 45.0); assertEquals(0.0, q.swing, 1e-9)
     }
-    /** A swing is heard: the upper voice swells many times over, the whole somewhat, on the side it goes to more; the deep under it stays what it was. And while it only hums, most of it is deep. */
+    /** A swing is heard: what lies over the deep swells, on the side it goes to more, and it is a dark one: next to nothing over 1500 Hz (7.7.1); the deep under it stays what it was. And while it only hums, most of it is deep. */
     @Test fun aSwingIsHeardAndTheDeepStays() {
         val rate = 44100; val n = 1024
         for (kind in 0 until OrbVoices.KINDS) {
-            fun play(swing: Double, sweep: Double): Pair<FloatArray, FloatArray> { val v = OrbVoices(rate); v.set(arrayOf(VoiceCue(kind, .5, .5, 1900.0 * (1 + 1.6 * swing), 1.3, .5, 1.0, .55, swing, sweep))); val a = FloatArray(n * 90); val b = FloatArray(n * 90); val l = FloatArray(n); val r = FloatArray(n)
+            fun play(swing: Double, sweep: Double): Pair<FloatArray, FloatArray> { val v = OrbVoices(rate); v.set(arrayOf(VoiceCue(kind, .5, .5, 900.0 * (1 + .35 * swing), 1.3, .5, 1.0, .55, swing, sweep))); val a = FloatArray(n * 90); val b = FloatArray(n * 90); val l = FloatArray(n); val r = FloatArray(n)
                 for (k in 0 until 130) { l.fill(0f); r.fill(0f); v.render(n, l, r); if (k >= 40) { l.copyInto(a, (k - 40) * n); r.copyInto(b, (k - 40) * n) } }; return a to b }
-            fun parts(x: FloatArray): Pair<Double, Double> { var lo = 0f; var lo2 = 0f; val a = (1 - Math.exp(-2 * Math.PI * 130 / rate)).toFloat(); val c = (1 - Math.exp(-2 * Math.PI * 700 / rate)).toFloat(); var m = 0f; var m2 = 0f; var d = 0.0; var h = 0.0
+            fun parts(x: FloatArray): Pair<Double, Double> { var lo = 0f; var lo2 = 0f; val a = (1 - Math.exp(-2 * Math.PI * 130 / rate)).toFloat(); val c = (1 - Math.exp(-2 * Math.PI * 250 / rate)).toFloat(); var m = 0f; var m2 = 0f; var d = 0.0; var h = 0.0
                 for (y in x) { lo += a * (y - lo); lo2 += a * (lo - lo2); m += c * (y - m); m2 += c * (y - m - m2); d += lo2 * lo2; val u = y - m - m2; h += u * u }; return sqrt(d / x.size) to sqrt(h / x.size) }
             val (hl, _) = play(0.0, 0.0); val (sl, sr) = play(1.0, .9); val hum = parts(hl); val right = parts(sr); val left = parts(sl)
-            assertTrue("$kind: ${hum.second} ${right.second}", right.second > hum.second * 3); assertTrue("$kind: the right is louder", right.second > left.second * 1.6); assertTrue("$kind: the deep ${hum.first} ${(left.first + right.first) / 2}", (left.first + right.first) / 2 in hum.first * .7..hum.first * 1.5)
-            assertTrue("$kind: deep first", hum.first > hum.second * 2); assertTrue("$kind clips", sr.maxOf { abs(it) } < 27000f)
+            assertTrue("$kind: ${hum.second} ${right.second}", right.second > hum.second * 1.5); assertTrue("$kind: the right is louder", right.second > left.second * 1.4); assertTrue("$kind: the deep ${hum.first} ${(left.first + right.first) / 2}", (left.first + right.first) / 2 in hum.first * .7..hum.first * 1.5)
+            assertTrue("$kind: deep first", hum.first > hum.second * 2); val hiss = (1500..4000 step 50).sumOf { tone(sr, it.toDouble(), rate) } / 51; val dark = (120..320 step 5).sumOf { tone(sr, it.toDouble(), rate) } / 41; assertTrue("$kind: $hiss $dark", hiss < dark * .08); assertTrue("$kind clips", sr.maxOf { abs(it) } < 27000f)
+        }
+    }
+
+    /** Every leap growls twice, as the orb leaves the ground and as it comes down; a mere bump does not; and by the time it is over nothing is left of it. */
+    @Test fun everyLeapGrowlsAsItLeavesAndAsItComesDown() {
+        val dt = 1.0 / 60; val p = Pull(); var air = 0.0
+        fun go(secs: Double, up: Double, flies: Boolean): Double { var most = 0.0; var vy = up; val n = (secs / dt).toInt(); repeat(n) { if (flies) { air += dt; vy -= 22 * dt } else { air = 0.0; vy = 0.0 }; p.step(45.0, 50.0, dt, 45.0, vy, 0.0, air); most = max(most, p.growl) }; return most }
+        assertEquals(0.0, go(2.0, 0.0, false), 1e-9)
+        assertEquals("a bump", 0.0, go(.15, 2.0, true) + go(1.0, 0.0, false), 1e-9)
+        assertTrue("a small leap", go(.40, 5.0, true) > .4); assertTrue("and down", go(.5, 0.0, false) > .5); go(4.0, 0.0, false)
+        val off = go(.40, 12.0, true); assertTrue("$off", off > .5); go(1.0, 3.0, true); val quiet = p.growl; assertTrue("in the air it dies away: $quiet", quiet < .15)
+        val down = go(.4, 0.0, false); assertTrue("$down", down > .6); go(3.5, 0.0, false); assertTrue(p.growl < .01)
+    }
+    /** The growl is deep and rough, as loud in every make as a good part of the hum over again, and it clips nowhere. */
+    @Test fun theGrowlIsDeep() {
+        val rate = 44100; val n = 1024
+        for (kind in 0 until OrbVoices.KINDS) {
+            fun play(growl: Double): FloatArray { val v = OrbVoices(rate); v.set(arrayOf(VoiceCue(kind, .5, .5, 900.0, 1.3, .5, 1.0, .55, 0.0, 0.0, growl))); val a = FloatArray(n * 90); val l = FloatArray(n); val r = FloatArray(n); for (k in 0 until 130) { l.fill(0f); r.fill(0f); v.render(n, l, r); if (k >= 40) l.copyInto(a, (k - 40) * n) }; return a }
+            fun over(x: FloatArray, from: Int, to: Int): Double = (from until to step 3).sumOf { tone(x, it.toDouble(), rate).let { a -> a * a } }.let { sqrt(it) }
+            val hum = play(0.0); val roar = play(.8); assertTrue("$kind", over(roar, 130, 260) > over(hum, 130, 260) * 1.4); assertTrue("$kind", over(roar, 900, 3000) < over(roar, 60, 260) * .06); assertTrue("$kind clips", roar.maxOf { abs(it) } < 27000f)
         }
     }
 }

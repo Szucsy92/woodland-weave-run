@@ -1612,12 +1612,12 @@ class GameEngine(
         val s = sim; val cues = arrayOfNulls<VoiceCue>(OrbVoices.VOICES); if (!on) for (p in pulls) p.reset()
         if (on) {
             val top = raceTop(s.difficulty); val me = s.race; val o = me.orb
-            pulls[0].step(me.speed, top, went, o.v.x, o.v.y, o.v.z); cues[0] = OrbEar.own(myOrbColour, me.speed / top, me.turbo > 0, pulls[0])
+            pulls[0].step(me.speed, top, went, o.v.x, o.v.y, o.v.z, o.air); cues[0] = OrbEar.own(myOrbColour, me.speed / top, me.turbo > 0, pulls[0])
             // the listener's own axes: the nose, up, and to the right of both
             val rx = o.nose.y * o.up.z - o.nose.z * o.up.y; val ry = o.nose.z * o.up.x - o.nose.x * o.up.z; val rz = o.nose.x * o.up.y - o.nose.y * o.up.x
             for ((i, rv) in s.rivals.withIndex()) {
                 if (i + 1 >= cues.size || rv.out) continue
-                val q = rv.race; val dx = rv.x - s.x; val dy = q.y - me.y; val dz = rv.z - s.z; pulls[i + 1].step(q.speed, top, went, q.orb.v.x, q.orb.v.y, q.orb.v.z)
+                val q = rv.race; val dx = rv.x - s.x; val dy = q.y - me.y; val dz = rv.z - s.z; pulls[i + 1].step(q.speed, top, went, q.orb.v.x, q.orb.v.y, q.orb.v.z, q.orb.air)
                 cues[i + 1] = OrbEar.other(rv.spec.colour, dx * rx + dy * ry + dz * rz, dx * o.nose.x + dy * o.nose.y + dz * o.nose.z, dx * o.up.x + dy * o.up.y + dz * o.up.z, q.speed / top, q.turbo > 0, pulls[i + 1])
             }
         }
