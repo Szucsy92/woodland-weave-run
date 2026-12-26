@@ -135,6 +135,7 @@ class Actions(
     val setStartPlace: (StartPlace) -> Unit,
     val setTreeSway: (Boolean) -> Unit,
     val setFast: (Boolean) -> Unit,
+    val setScenes: (Boolean) -> Unit,
     val setTouch: (Boolean) -> Unit,
     val setAnyOrientation: (Boolean) -> Unit,
     val setDifficulty: (Difficulty) -> Unit,
@@ -1146,7 +1147,7 @@ private fun RaceHudView(r: RaceHud, paused: Boolean = false) {
     }
 }
 
-/** What this version is called: the one of the thousandth build. */
+/** What the 7s are called: the version of the thousandth build. */
 private const val EDITION = "Millennium Gold"
 
 /** Against the course: said in the middle of the picture, over the orb, for as long as it lasts. */
@@ -1214,9 +1215,10 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
                 GraphicsBlock(s, a, onFxDrag)
                 SettingRow("Orb colour", "The app's icon, and your orb in the Racer") { OrbPicker(s.orbColour, a.setOrbColour) }
                 // the Racer's own, only on its tab
-                if (s.mode.pod) SettingRow("Camera", "Action: big leaps and boost rams in slow motion") { Seg(listOf(CameraView.WOODLAND to "Woodland", CameraView.NEAR to "Close", CameraView.CHASE to "Far", CameraView.ACTION to "Action"), s.cameraView, a.setCameraView) }
+                if (s.mode.pod) SettingRow("Camera", "Where the eye rides; Action can make scenes") { Seg(listOf(CameraView.WOODLAND to "Woodland", CameraView.NEAR to "Close", CameraView.CHASE to "Far", CameraView.ACTION to "Action"), s.cameraView, a.setCameraView) }
                 // the running modes' own (6.1.0): from behind his orb, or from within it, as it always was
                 else SettingRow("Camera", "See your orb, or run in it") { Seg(listOf(CameraView.WOODLAND to "Eyes", CameraView.NEAR to "Close", CameraView.CHASE to "Far"), s.runView, a.setRunView) }
+                if (s.mode.pod && s.cameraView == CameraView.ACTION) SettingRow("Slow motion + 360°", "The Action camera's scenes at big leaps and boost rams") { OnOff(s.scenes, a.setScenes) }
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
                 // Two switches (4.0.8): the sound effects and the forest music apart, so the game's sounds can stay while other music plays.
                 SettingRow("Audio") {

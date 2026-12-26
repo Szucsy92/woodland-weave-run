@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
             setMusic = { v -> lifecycleScope.launch { repo.setMusic(v) } },
             setHaptics = { v -> lifecycleScope.launch { repo.setHaptics(v) } },
             setTreeSway = { v -> lifecycleScope.launch { repo.setTreeSway(v) } },
+            setScenes = { v -> lifecycleScope.launch { repo.setScenes(v) } },
             setFast = { v -> lifecycleScope.launch { repo.setFast(v) } },
             setRunLog = { v -> lifecycleScope.launch { repo.setRunLog(v) } },
             setTouch = { v -> lifecycleScope.launch { repo.setTouch(v) } },

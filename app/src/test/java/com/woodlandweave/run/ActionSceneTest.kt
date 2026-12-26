@@ -14,10 +14,10 @@ import kotlin.math.*
 class ActionSceneTest {
     private fun race(c: Int, d: Difficulty = Difficulty.NORMAL): Simulation { val s = Simulation(); s.mode = GameMode.RACE; s.difficulty = d; s.trackId = c; s.raceField = emptyList(); s.raceSlot = 0; placeOnGrid(s); s.phase = Phase.RUNNING; s.race.countdown = 0.01; return s }
 
-    private class Seen { var scenes = 0; var longest = 0.0; var shortest = 99.0; var leaps = 0; var turned = 0.0; var rate = 0.0; var jump = 0.0; var stuck = 0.0; var worst = ""; var missed = 0; var resets = 0; var slowest = 1.0 }
+    private class Seen { var scenes = 0; var longest = 0.0; var shortest = 99.0; var leaps = 0; var turned = 0.0; var rate = 0.0; var jump = 0.0; var stuck = 0.0; var worst = ""; var missed = 0; var resets = 0; var slowest = 1.0; val rounds = ArrayList<Double>(); val middles = ArrayList<Double>(); val airs = ArrayList<Double>() }
     /** A lap as the engine drives it: at 60 frames a second, the world as slow as the scene has it. */
     private fun drive(s: Simulation, live: Boolean = false, scenes: Boolean = true, finger: (ActionScene, Double) -> Pair<Double, Double> = { _, _ -> 0.0 to 0.0 }, gas: (ActionScene) -> Boolean = { true }, secs: Double = 170.0): Seen {
-        val a = ActionScene(); val rig = CameraRig(); val w = RaceTrack.world; val q = Seen(); val dt = 1.0 / 60; var t = 0.0; var air = 0.0; var began = 0.0; var count = 0; var had = false; val eye = V3(); var first = true; val e0 = V3(); val base = V3(); var was = 0.0; val r0 = s.race.resets
+        val a = ActionScene(); val rig = CameraRig(); val w = RaceTrack.world; val q = Seen(); val dt = 1.0 / 60; var t = 0.0; var air = 0.0; var began = 0.0; var count = 0; var had = false; val eye = V3(); var first = true; val e0 = V3(); val base = V3(); var was = 0.0; var sum = 0.0; var yaw = 0.0; var low = 9.0; var lowAt = 0.0; val r0 = s.race.resets
         while (t < secs && !s.race.finished && s.race.lap < 1) {
             val f = finger(a, t); val on = scenes && s.race.countdown <= 0
             a.step(s, dt, on, live, s.throttle, f.first, f.second)
@@ -31,10 +31,12 @@ class ActionSceneTest {
             if (!first && a.on && s.race.resets == r0) { val m = V3(x.x - eye.x, x.y - eye.y, x.z - eye.z).len() - V3(e0.x - s.x - base.x, e0.y - s.race.y - base.y, e0.z - s.z - base.z).len(); if (m > q.jump) { q.jump = m; q.worst = "${w.spec.name} at ${s.race.arc.toInt()} ${a.kind} yaw ${a.yaw} t $t" } }
             eye.set(x); base.set(e0.x - s.x, e0.y - s.race.y, e0.z - s.z); first = false
             val g = w.terrain.height(rig.eye.x, rig.eye.z); assertTrue("under the ground ${rig.eye} $g", rig.eye.y > g + .3)
-            if (a.count > count) { count = a.count; began = t; q.scenes++; had = true; was = 0.0 }
+            if (a.count > count) { count = a.count; began = t; q.scenes++; had = true; was = 0.0; sum = 0.0; yaw = a.yaw; low = 9.0 }
+            // how far it has turned in all (the round is over when the view is straight again), and where in the flight the world is slowest
+            if (had) { var d = a.yaw - yaw; while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI; sum += d; yaw = a.yaw; if (a.kind == ActionScene.Kind.LEAP && a.pace < low) { low = a.pace; lowAt = s.race.air } }
             if (a.kind == ActionScene.Kind.LEAP) { val y = a.yaw; if (t > began + .6) q.rate = max(q.rate, abs(y - was) / dt); was = y; q.turned = max(q.turned, abs(y)) }
-            if (had && !a.on) { had = false; q.longest = max(q.longest, t - began); q.shortest = min(q.shortest, t - began) }
-            val now = s.race.air; if (now == 0.0 && air > EPIC_AIR + .12) q.leaps++; air = now
+            if (had && !a.on) { had = false; q.rounds += abs(sum); q.longest = max(q.longest, t - began); q.shortest = min(q.shortest, t - began) }
+            val now = s.race.air; if (now == 0.0 && air > EPIC_AIR + .12) q.leaps++; if (now == 0.0 && air > EPIC_AIR && had && a.count == count) q.middles += lowAt / air; air = now
         }
         q.resets = s.race.resets - r0; return q
     }
@@ -42,10 +44,11 @@ class ActionSceneTest {
     @Test fun everyBigLeapIsAScene() {
         for (c in CourseCatalog.specs.indices) {
             val s = race(c); val q = drive(s); val n = RaceTrack.world.spec.name
-            println("$n: ${q.leaps} leaps, ${q.scenes} scenes, ${"%.1f..%.1f s".format(q.shortest, q.longest)}, turned ${"%.2f".format(q.turned)}, ${"%.1f rad/s".format(q.rate)}, step ${"%.2f m".format(q.jump)} ${q.worst}, set back ${q.resets}, slowest ${q.slowest}")
+            println("$n: ${q.leaps} leaps, ${q.scenes} scenes, ${"%.1f..%.1f s".format(q.shortest, q.longest)}, turned ${"%.2f".format(q.turned)}, ${"%.1f rad/s".format(q.rate)}, step ${"%.2f m".format(q.jump)} ${q.worst}, set back ${q.resets}, slowest ${q.slowest} rounds ${q.rounds.map { "%.2f".format(it) }} middles ${q.middles.map { "%.2f".format(it) }}")
             assertTrue("$n: ${q.scenes} scenes of ${q.leaps}", q.scenes >= q.leaps - (if (c == 7) 1 else 0) && q.leaps > 0 && q.scenes <= q.leaps + 3)
             assertTrue("$n: all the way round, ${q.turned}", q.turned > 2 * PI - .35)
             assertTrue("$n: not dizzy, ${q.rate}", q.rate < 4.2); assertTrue("$n: ${q.shortest}..${q.longest}", q.longest < 6.5)
+            for (x in q.rounds) assertTrue("$n: every one all the way round, ${q.rounds}", abs(x - 2 * PI) < .1); for (x in q.middles) assertTrue("$n: slowest in the middle, ${q.middles}", x in 0.35..0.65)
             assertTrue("$n: slow, ${q.slowest}", q.slowest < .55); assertTrue("$n: a step of ${q.jump} (${q.worst})", q.jump < 2.0); assertEquals("$n set back", 0, q.resets)
         }
     }

@@ -1,12 +1,13 @@
 /*
  * Woodland Weave Run - OrbVoicesTest.kt
- * The hum of the orbs (audio/OrbVoices.kt): the Follow orb's, which never climbs with the speed as an engine does; the own one softer with the speed, the others heard from their side and louder near;
+ * The hum of the orbs (audio/OrbVoices.kt): the Follow orb's, which does not climb with the speed as an engine does but follows it in a low, late arc (7.1.0); the own one softer with the speed, the others heard from their side and louder near;
  * six makes that differ, each a loop without a seam, with the same slow beat and equally loud.
  */
 package com.woodlandweave.run
 
 import com.woodlandweave.run.audio.OrbEar
 import com.woodlandweave.run.audio.OrbVoices
+import com.woodlandweave.run.audio.Pull
 import com.woodlandweave.run.audio.VoiceCue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -23,7 +24,7 @@ class OrbVoicesTest {
     }
     /** How strong [hz] is in [x]. */
     private fun tone(x: FloatArray, hz: Double, rate: Int): Double { var a = 0.0; var b = 0.0; for (i in x.indices) { val w = 2 * Math.PI * hz * i / rate; a += x[i] * Math.cos(w); b += x[i] * Math.sin(w) }; return sqrt(a * a + b * b) / x.size }
-    /** Standing, racing or boosting it hums the same tones: no engine that revs up. */
+    /** By itself it hums the same tones, standing, racing or boosting: only [Pull] bends them. */
     @Test fun itHumsAtOnePitchHoweverFast() {
         val rate = 24000; val n = 480
         for (kind in 0 until OrbVoices.KINDS) {
@@ -32,6 +33,23 @@ class OrbVoicesTest {
             val rest = heard(0.0, false); val fast = heard(1.0, false); val boost = heard(1.4, true); val top = (20..300).sortedByDescending { tone(rest, it.toDouble(), rate) }.take(3)
             for (x in listOf(fast, boost)) assertEquals("make $kind", top.toSet(), (20..300).sortedByDescending { tone(x, it.toDouble(), rate) }.take(3).toSet())
         }
+    }
+
+    /** From a standstill to the top, along, and hard on the brake: up in one round arc and down in another, a few semitones, never a step. */
+    @Test fun itFollowsTheSpeedInALowArc() {
+        val p = Pull(); val dt = 1.0 / 60; var v = 0.0; var last = -1.0; var worst = 0.0; val heard = ArrayList<Double>(); val body = ArrayList<Double>()
+        for (i in 0 until 720) { val t = i * dt; v = if (t < 4) 42 * (1 - Math.exp(-t / 1.1)) else if (t < 7) v else max(8.0, v - 22 * dt); p.step(v, 42.0, dt); val st = 12 * Math.log(p.pitch) / Math.log(2.0); if (last > -1) worst = max(worst, abs(st - heard.last())); last = st; heard += st; body += p.body }
+        val rest = heard[0]; val top = heard.max(); val along = heard[410]; val end = heard.min()
+        assertTrue("$rest $top $along $end", rest < -1 && top > along && along in 1.0..2.2 && top < 3.6 && end > -3.6 && heard[520] < along - 1.5); assertTrue("a step of $worst semitones", worst < .12)
+        assertTrue("fuller while it pulls, softer as it slows", body[40] > 1.2 && abs(body[410] - 1) < .02 && body[480] < .85)
+        // put somewhere else: no yelp
+        val q = Pull(); repeat(100) { q.step(40.0, 42.0, dt) }; val a = q.pull; q.step(5.0, 42.0, dt); assertEquals(a, q.pull, .02)
+    }
+    /** The voice glides to its pitch: a bend makes no click. */
+    @Test fun aBendDoesNotClick() {
+        val rate = 44100; val n = 1024; val v = OrbVoices(rate); val l = FloatArray(n); val r = FloatArray(n); var last = 0f; var still = 0f; var bent = 0f
+        for (k in 0 until 200) { l.fill(0f); r.fill(0f); v.set(arrayOf(VoiceCue(0, .6, .6, 1500.0, if (k < 100) 1.0 else if (k % 20 < 10) 1.25 else .85))); v.render(n, l, r); for (x in l) { if (k in 50..99) still = max(still, abs(x - last)) else if (k >= 100) bent = max(bent, abs(x - last)); last = x } }
+        assertTrue("$still $bent", bent < still * 1.5f)
     }
 
     @Test fun theOthersAreHeardWhereTheyAre() {

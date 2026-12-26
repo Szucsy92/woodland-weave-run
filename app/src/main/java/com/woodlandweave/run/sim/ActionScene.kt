@@ -1,7 +1,8 @@
 /*
  * Woodland Weave Run - sim/ActionScene.kt
- * The Action camera's scenes (7.0.0), the Racer's third view from behind the orb. It rides where the far one always did; but
- *  - every big leap is a scene: the world slows down as the orb leaves the lip, the eye goes once round it while it flies, and time runs on as it comes down;
+ * The Action camera's scenes (7.0.0; one switch turns them off, 7.1.0), the Racer's third view from behind the orb. It rides where the far one always did; but
+ *  - every big leap is a scene: it leaves the lip at full speed, the world slows down more and more up to the middle of the flight and runs on again
+ *    from there, so that it comes down at full speed; meanwhile the eye goes once all the way round it;
  *  - so is a ram under the boost: slow motion, a look at the one that is hit, and off past him.
  * Meanwhile a finger may look anywhere it likes. Wherever the view is as the scene ends, it swings back straight by the shorter way, and the race goes on. The scene keeps the orb on its way and the
  * accelerator down, so letting go of the screen to look round costs nothing.
@@ -15,14 +16,18 @@ import com.woodlandweave.run.world.Way
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** A flight at least this long (s of the game) is a big leap. */
 const val EPIC_AIR = 0.90
+/** So long (s, of the player's time) it is to be seen. */
+const val EPIC_LONG = 3.0
 
 class ActionScene {
     enum class Kind { NONE, LEAP, RAM, BACK }
@@ -77,24 +82,27 @@ class ActionScene {
         when (kind) {
             Kind.NONE -> {}
             Kind.LEAP -> {
-                val left = flightLeft(s); p = max(p, min(o.air / (o.air + left).coerceAtLeast(1e-3), p + dt * pace * 1.35 / span))   // (it never leaps on, whatever comes up below)
-                want = if (live) 1.0 else 1 - (1 - least) * ease(p / .10) * (1 - ease((p - .84) / .16))
+                // (what is left of the scene over what is left of the flight, so both end together; it neither leaps on nor stands, whatever comes up below)
+                val left = flightLeft(s); p = min(1.0, p + dt * pace * ((1 - p) / max(left, .02)).coerceIn(.8 / span, 1.25 / span))
+                // (7.1.0) slowest in the very middle, and faster again to both ends; until then it was equally slow all along
+                val b = sin(PI * p.coerceIn(0.0, 1.0)); want = if (live) 1.0 else 1 - (1 - least) * b * b
                 turned(dx, dy)
-                val k = ease(p / .22); look = k * .92
+                // how much of the scene has gone by as it is seen (0..1): most of that time is in the middle. The eye goes by this, so it turns evenly while the world almost stands
+                val u = if (live) p else seen(p, least); val k = ease(u / .16); look = k * .92; val arch = sin(PI * u)
                 if (!hand) {
-                    val go = sweep(((p - .02) / .90).coerceIn(0.0, 1.0)); val arch = sin(PI * p.coerceIn(0.0, 1.0))
+                    val go = sweep(((u - .01) / .95).coerceIn(0.0, 1.0))
                     yaw = side * (if (live) SWING * arch * arch else 2 * PI * go)
-                    pitch = when (kindOf) { 0 -> -.50 * arch; 1 -> .38 * sin(2 * PI * p); else -> -.36 * arch * arch + .12 * sin(2 * PI * p) }
+                    pitch = when (kindOf) { 0 -> -.50 * arch; 1 -> .38 * sin(2 * PI * u); else -> -.36 * arch * arch + .12 * sin(2 * PI * u) }
                     tilt = side * .10 * arch
                 }
-                far = 1 + (when (kindOf) { 0 -> .10; 1 -> .55; else -> -.18 }) * sin(PI * p.coerceIn(0.0, 1.0)); zoom = -5.0 * sin(PI * p.coerceIn(0.0, 1.0))
-                if (p >= .94 || o.air <= 0.0 && t > .1 || t > LONGEST) back()
+                far = 1 + (when (kindOf) { 0 -> .10; 1 -> .55; else -> -.18 }) * arch; zoom = -7.0 * arch
+                if (p >= .96 || o.air <= 0.0 && t > .1 || t > LONGEST) back()
             }
             Kind.RAM -> {
                 val q = other!!; val long = if (live) GLANCE else RAM_TIME; val bx = q.x - s.x; val bz = q.z - s.z
                 // how far to the left of the nose he is
                 val h = atan2(-o.nose.x, -o.nose.z); var a = atan2(-bx, -bz) - h; while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI
-                want = if (live) 1.0 else 1 - .86 * ease(t / .16) * (1 - ease((t - long + .30) / .30))
+                val m = 2 * (t / long).coerceIn(0.0, 1.0) - 1; want = if (live) 1.0 else 1 - .90 * (1 - m * m * m * m)   // (slowest half way, here too)
                 turned(dx, dy); val k = ease(t / .45)
                 if (!hand) {
                     // (the eye goes round to his side: he is before it, hurt, and mine beyond him; with friends it only looks his way)
@@ -105,7 +113,7 @@ class ActionScene {
                 if (t >= long || q.out) back()
             }
             Kind.BACK -> {
-                // straight again by the shorter way; and the farther it has to go, the longer the world waits
+                // straight again (by the shorter way, or on to the end of its round, [back]); and the farther it has to go, the longer the world waits
                 val e = (t / t0).coerceIn(0.0, 1.0); val f = 1 - e * e * e * (e * (e * 6 - 15) + 10)
                 yaw = y0 * f; pitch = p0 * f; far = 1 + (f0 - 1) * f; look = l0 * f; zoom = z0 * f; tilt = i0 * f; there = o0 * f
                 want = if (live || pushOn) 1.0 else 1 - .62 * ease((abs(yaw) - .35) / .9)
@@ -113,7 +121,7 @@ class ActionScene {
             }
         }
         if (led || kind == Kind.RAM) { val f = 1 - ease(t / .5); if (f > 0) { if (!hand) { yaw += y0 * f; pitch += p0 * f }; far += (f0 - 1) * f; look = max(look, l0 * f); zoom += z0 * f } }
-        pace = if (live) 1.0 else pace + (want - pace) * (1 - exp(-dt * 16)); if (want == 1.0 && pace > .99) pace = 1.0
+        pace = if (live) 1.0 else pace + (want - pace) * (1 - exp(-dt * 30)); if (want == 1.0 && pace > .99) pace = 1.0
     }
 
     /** What it steers meanwhile: along the way, in the lane it was in. */
@@ -122,13 +130,15 @@ class ActionScene {
     private fun begin(k: Kind, s: Simulation, gas: Boolean, left: Double) {
         val sp = s.race.orb.spot; val l = RaceTrack.world.route.lines[sp.line]
         lane = (sp.side / l.half[sp.i].coerceAtLeast(1.0) * .8).coerceIn(-.6, .6); this.gas = gas; count++; kindOf = count % 3; side = if (count % 2 == 0) 1.0 else -1.0
-        kind = k; t = 0.0; p = 0.0; hand = false; gone = 0.0; h0 = 0.0; there = 0.0; other = null; y0 = yaw; p0 = pitch; f0 = far; l0 = look; z0 = zoom   // (it may begin while the view is still on its way back: it goes on from there)
-        // (a short leap is drawn out more than a long one: both are some three seconds)
-        span = max(left, .5); least = (left / 3.3).coerceIn(.30, .62)
+        kind = k; t = 0.0; p = if (k == Kind.LEAP) s.race.orb.air / (s.race.orb.air + left) else 0.0; hand = false; gone = 0.0; h0 = 0.0; there = 0.0; other = null; y0 = yaw; p0 = pitch; f0 = far; l0 = look; z0 = zoom   // (it may begin while the view is still on its way back: it goes on from there)
+        // (a flight of D s that slows to L in its middle is seen for D / sqrt(L) s: so a short leap sinks deeper than a long one, and both are some three seconds)
+        span = max(s.race.orb.air + left, .5); least = (left / EPIC_LONG).let { it * it }.coerceIn(.09, .36)
     }
     private fun back() {
         pushOn = kind == Kind.RAM   // (off past him, at once)
-        kind = Kind.BACK; t = 0.0; while (yaw > PI) yaw -= 2 * PI; while (yaw < -PI) yaw += 2 * PI
+        // (it came down before its round was over: the eye goes on round to the end of it. Only a mere beginning, or where a finger has turned it, goes back by the shorter way)
+        val whole = kind == Kind.LEAP && !hand && !live && abs(yaw) > .6
+        kind = Kind.BACK; t = 0.0; if (whole) yaw -= side * 2 * PI else { while (yaw > PI) yaw -= 2 * PI; while (yaw < -PI) yaw += 2 * PI }
         y0 = yaw; p0 = pitch; f0 = far; l0 = look; z0 = zoom; i0 = tilt; o0 = there; t0 = .40 + .32 * abs(yaw) / PI
     }
     /** The finger looks round: from its first real move on the view is his. */
@@ -144,6 +154,8 @@ class ActionScene {
         const val RAM_TIME = 1.55; const val GLANCE = .75
         private const val LONGEST = 9.0; private const val SLOP = 24.0
         private fun ease(x: Double): Double { val c = x.coerceIn(0.0, 1.0); return c * c * (3 - 2 * c) }
+        /** The share of a scene's own time that has gone by when the share [p] of the flight has, the world going at 1 - (1 - [l]) sin2(pi p) meanwhile. */
+        private fun seen(p: Double, l: Double): Double { val c = p.coerceIn(0.0, 1.0); return atan2(sqrt(l) * sin(PI * c), cos(PI * c)) / PI }
         /** 0..1, evenly in the middle, softly at both ends. */
         private fun sweep(x: Double): Double { val a = .24; val v = 1 / (1 - a); return if (x < a) v * x * x / (2 * a) else if (x > 1 - a) 1 - v * (1 - x) * (1 - x) / (2 * a) else v * (x - a / 2) }
 
@@ -153,8 +165,8 @@ class ActionScene {
         /** How long (s of the game) the orb still flies as it is going now: until it comes down on the way. (Just off the lip it is still over the lip.) */
         fun flightLeft(s: Simulation): Double {
             val r = s.race; val o = r.orb; val l = RaceTrack.world.route.lines[o.spot.line]; val i = o.spot.i
-            val on = o.v.x * l.tx[i] + o.v.z * l.tz[i]; val v = hypot(o.v.x, o.v.z) * (if (on < 0) -1 else 1); var q = 0.0
-            while (q < 4.0) { q += .03; val j = l.at(l.s[i] + v * q); if (l.way[j] == Way.AIR || q < .16 && o.air < .3) continue; if (o.y + o.v.y * q - ORB_GRAVITY / 2 * q * q <= l.y[j] + l.kick(l.s[j], o.spot.side)) return q }
+            val on = o.v.x * l.tx[i] + o.v.z * l.tz[i]; val v = hypot(o.v.x, o.v.z) * (if (on < 0) -1 else 1); var q = 0.0; var was = 0.0
+            while (q < 4.0) { q += .03; val j = l.at(l.s[i] + v * q); if (l.way[j] == Way.AIR || q < .16 && o.air < .3) continue; val h = o.y + o.v.y * q - ORB_GRAVITY / 2 * q * q - l.y[j] - l.kick(l.s[j], o.spot.side); if (h <= 0) return if (was > 0) q - .03 * (-h / (was - h)) else q; was = h }
             return q
         }
     }

@@ -14,6 +14,7 @@ import com.woodlandweave.run.audio.Haptics
 import com.woodlandweave.run.audio.OrbDrone
 import com.woodlandweave.run.audio.OrbEar
 import com.woodlandweave.run.audio.OrbVoices
+import com.woodlandweave.run.audio.Pull
 import com.woodlandweave.run.audio.VoiceCue
 import com.woodlandweave.run.gallery.Gallery
 import com.woodlandweave.run.gallery.GalleryItem
@@ -440,7 +441,7 @@ class GameEngine(
         val s = sim; val r = s.race; val dx = (swungX - hadX).toDouble(); val dy = (swungY - hadY).toDouble(); hadX = swungX; hadY = swungY
         if (s.pause != PauseState.NONE) return
         val live = netRace || net?.playing == true
-        val on = s.mode.pod && s.phase == Phase.RUNNING && settings.cameraView == CameraView.ACTION && r.countdown <= 0 && !r.finished && lesson == null && !flying && replay == null
+        val on = s.mode.pod && s.phase == Phase.RUNNING && settings.cameraView == CameraView.ACTION && settings.scenes && r.countdown <= 0 && !r.finished && lesson == null && !flying && replay == null
         val was = scene.led; val n = scene.count
         scene.step(s, real, on, live, throttle, dx, dy)
         if (scene.count > n) { val ram = scene.kind == ActionScene.Kind.RAM; buzz(if (ram) 60 else 24); if (!live && !ram) audio.cue(Cue.SLOW) }
@@ -832,7 +833,7 @@ class GameEngine(
             else -> getSteering(false, touch, tilt)
         }
         s.throttle = throttle; s.brake = brake
-        teach(real); act(real); val raw = if (s.pause == PauseState.NONE) real * slow * scene.pace else real
+        teach(real); act(real); val raw = if (s.pause == PauseState.NONE) real * slow * scene.pace else real; went = raw
         if (lesson?.start == true && !shoot) s.race.countdown = max(s.race.countdown, raw + .001)   // (it is not over before he starts)
         netBeforeStep()
         val thrown = s.portalN; val wasX = s.x; val wasZ = s.z
@@ -1605,17 +1606,18 @@ class GameEngine(
     }
 
     /** What is heard of the orbs: my own hum, and every rival's from where he is ([OrbEar]). */
+    private var went = 0.0; private val pulls = Array(OrbVoices.VOICES) { Pull() }
     private fun orbVoices(on: Boolean) {
-        val s = sim; val cues = arrayOfNulls<VoiceCue>(OrbVoices.VOICES)
+        val s = sim; val cues = arrayOfNulls<VoiceCue>(OrbVoices.VOICES); if (!on) for (p in pulls) p.reset()
         if (on) {
             val top = raceTop(s.difficulty); val me = s.race; val o = me.orb
-            cues[0] = OrbEar.own(myOrbColour, me.speed / top, me.turbo > 0)
+            pulls[0].step(me.speed, top, went); cues[0] = OrbEar.own(myOrbColour, me.speed / top, me.turbo > 0, pulls[0])
             // the listener's own axes: the nose, up, and to the right of both
             val rx = o.nose.y * o.up.z - o.nose.z * o.up.y; val ry = o.nose.z * o.up.x - o.nose.x * o.up.z; val rz = o.nose.x * o.up.y - o.nose.y * o.up.x
             for ((i, rv) in s.rivals.withIndex()) {
                 if (i + 1 >= cues.size || rv.out) continue
-                val q = rv.race; val dx = rv.x - s.x; val dy = q.y - me.y; val dz = rv.z - s.z
-                cues[i + 1] = OrbEar.other(rv.spec.colour, dx * rx + dy * ry + dz * rz, dx * o.nose.x + dy * o.nose.y + dz * o.nose.z, dx * o.up.x + dy * o.up.y + dz * o.up.z, q.speed / top, q.turbo > 0)
+                val q = rv.race; val dx = rv.x - s.x; val dy = q.y - me.y; val dz = rv.z - s.z; pulls[i + 1].step(q.speed, top, went)
+                cues[i + 1] = OrbEar.other(rv.spec.colour, dx * rx + dy * ry + dz * rz, dx * o.nose.x + dy * o.nose.y + dz * o.nose.z, dx * o.up.x + dy * o.up.y + dz * o.up.z, q.speed / top, q.turbo > 0, pulls[i + 1])
             }
         }
         audio.setVoices(cues)
