@@ -46,21 +46,28 @@ class Pull {
      * round end, then nothing. Not over a mere bump. */
     var growl = 0.0; private set
     private var roar = 0.0; private var since = 9.0; private var long = OFF; private var flown = 0.0; private var left = 0.0; private var fell = 0.0; private var told = true
-    /** [air]: for how long it has been off the ground (s), [vy]: how fast it climbs. */
-    private fun leap(air: Double, vy: Double, dt: Double) {
+    private var early = 0.0; private var down = false
+    /**
+     * [air]: for how long it has been off the ground (s), [vy]: how fast it climbs; [lip], [land]: it is about to leave the ground, to come down (sim/Leaps.kt: so the growl is heard as it happens and
+     * not after it, 7.7.3). What was not foreseen growls when it is there.
+     */
+    private fun leap(air: Double, vy: Double, dt: Double, lip: Boolean, land: Boolean) {
+        fun off(v: Double) { told = true; roar = .72 + .28 * (v / 14).coerceIn(0.0, 1.0); long = OFF; since = 0.0 }
+        fun down(v: Double) { down = true; roar = .75 + .25 * (-v / 20).coerceIn(0.0, 1.0); long = DOWN; since = 0.0 }
+        early = max(0.0, early - dt)
         if (air > 0) {
-            if (flown <= 0) { left = vy; told = false }
-            if (!told && (air >= .08 && left > 3.5 || air > .32)) { told = true; roar = .72 + .28 * (left / 14).coerceIn(0.0, 1.0); long = OFF; since = 0.0 }
-            flown = air; fell = min(0.0, vy)
-        } else { if (flown > .28) { roar = .75 + .25 * (-fell / 20).coerceIn(0.0, 1.0); long = DOWN; since = 0.0 }; flown = 0.0 }
+            if (flown <= 0) { left = vy; told = early > 0; down = false }
+            if (!told && (air >= .08 && left > 3.5 || air > .32)) off(left)
+            flown = air; fell = min(0.0, vy); if (land && !down) down(vy - 3)
+        } else { if (flown > .30 && !down) down(fell); flown = 0.0; if (lip && early <= 0) { early = .5; off(max(vy, 6.0)) } }
         since += dt; val q = since / long; val up = .22; growl = if (q >= 1) 0.0 else roar * (if (q < up) sin(PI / 2 * q / up) else .5 + .5 * cos(PI * (q - up) / (1 - up)))
     }
     private var sting = 0.0;  private var lean = 0.0; private var held = 0.0; private var late = 0.0
     private var last = -1.0; private var jolt = 0.0; private var lx = 0.0; private var ly = 0.0; private var lz = 0.0; private var time = 0.0
-    /** [speed] (m/s) after [dt] s; [top]: its top speed; ([vx], [vy], [vz]): which way it goes; [air]: for how long it has been off the ground (s). */
-    fun step(speed: Double, top: Double, dt: Double, vx: Double = 0.0, vy: Double = 0.0, vz: Double = 0.0, air: Double = 0.0) {
+    /** [speed] (m/s) after [dt] s; [top]: its top speed; ([vx], [vy], [vz]): which way it goes; [air]: for how long it has been off the ground (s); [lip], [land]: whether it is just about to leave it, to come down. */
+    fun step(speed: Double, top: Double, dt: Double, vx: Double = 0.0, vy: Double = 0.0, vz: Double = 0.0, air: Double = 0.0, lip: Boolean = false, land: Boolean = false) {
         if (dt <= 0) return
-        leap(air, vy, dt)
+        leap(air, vy, dt, lip, land)
         val a = if (last < 0 || abs(speed - last) > 25) 0.0 else (speed - last) / dt; if (last < 0) k = speed / top; last = speed
         k += (speed / top - k) * (1 - exp(-dt / LATE)); pull += ((a / HARD).coerceIn(-1.0, 1.0) - pull) * (1 - exp(-dt / ROUND))
         // a leap and a hill are an arc of their own; a hard landing and a tight bend are work
@@ -87,7 +94,7 @@ class Pull {
     /** Fuller while it pulls, softer as it slows; and a little more open, or duller. */
     val body get() = 1 + (if (pull > 0) .45 else .35) * pull + .20 * jolt + .22 * bend + .06 * sin(2 * PI * .23 * time)
     val open get() = 1 + .55 * pull + .20 * climb + .35 * swing
-    fun reset() { last = -1.0; k = 0.0; pull = 0.0; climb = 0.0; load = 0.0; jolt = 0.0; bend = 0.0; swing = 0.0; sweep = 0.0; sting = 0.0; growl = 0.0; roar = 0.0; since = 9.0; flown = 0.0; told = true; lean = 0.0; held = 0.0; late = 0.0; lx = 0.0; ly = 0.0; lz = 0.0 }
+    fun reset() { last = -1.0; k = 0.0; pull = 0.0; climb = 0.0; load = 0.0; jolt = 0.0; bend = 0.0; swing = 0.0; sweep = 0.0; sting = 0.0; growl = 0.0; roar = 0.0; since = 9.0; early = 0.0; down = false; flown = 0.0; told = true; lean = 0.0; held = 0.0; late = 0.0; lx = 0.0; ly = 0.0; lz = 0.0 }
     companion object { /** (s) */ const val LATE = .40; const val ROUND = .24; /** This much (m/s2) is all of it. */ const val HARD = 13.0; /** So sudden a push to the side (m/s2) is a full swing. */ const val FLICK = 34.0; /** How long (s) it growls off the ground, and coming down. */ const val OFF = .46; const val DOWN = .24 }
 }
 

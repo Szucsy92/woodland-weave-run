@@ -1608,16 +1608,19 @@ class GameEngine(
 
     /** What is heard of the orbs: my own hum, and every rival's from where he is ([OrbEar]). */
     private var went = 0.0; private val pulls = Array(OrbVoices.VOICES) { Pull() }
+    /** Is it at the lip, or down again, by the time a sound that is made now is heard? */
+    private fun leaves(b: PodBody) = Leaps.off(b, LIP_AHEAD * scene.pace) < Leaps.NEVER
+    private fun lands(b: PodBody) = Leaps.down(b, LAND_AHEAD * scene.pace) < Leaps.NEVER
     private fun orbVoices(on: Boolean) {
         val s = sim; val cues = arrayOfNulls<VoiceCue>(OrbVoices.VOICES); if (!on) for (p in pulls) p.reset()
         if (on) {
             val top = raceTop(s.difficulty); val me = s.race; val o = me.orb
-            pulls[0].step(me.speed, top, went, o.v.x, o.v.y, o.v.z, o.air); cues[0] = OrbEar.own(myOrbColour, me.speed / top, me.turbo > 0, pulls[0])
+            pulls[0].step(me.speed, top, went, o.v.x, o.v.y, o.v.z, o.air, leaves(s), lands(s)); cues[0] = OrbEar.own(myOrbColour, me.speed / top, me.turbo > 0, pulls[0])
             // the listener's own axes: the nose, up, and to the right of both
             val rx = o.nose.y * o.up.z - o.nose.z * o.up.y; val ry = o.nose.z * o.up.x - o.nose.x * o.up.z; val rz = o.nose.x * o.up.y - o.nose.y * o.up.x
             for ((i, rv) in s.rivals.withIndex()) {
                 if (i + 1 >= cues.size || rv.out) continue
-                val q = rv.race; val dx = rv.x - s.x; val dy = q.y - me.y; val dz = rv.z - s.z; pulls[i + 1].step(q.speed, top, went, q.orb.v.x, q.orb.v.y, q.orb.v.z, q.orb.air)
+                val q = rv.race; val dx = rv.x - s.x; val dy = q.y - me.y; val dz = rv.z - s.z; pulls[i + 1].step(q.speed, top, went, q.orb.v.x, q.orb.v.y, q.orb.v.z, q.orb.air, leaves(rv), lands(rv))
                 cues[i + 1] = OrbEar.other(rv.spec.colour, dx * rx + dy * ry + dz * rz, dx * o.nose.x + dy * o.nose.y + dz * o.nose.z, dx * o.up.x + dy * o.up.y + dz * o.up.z, q.speed / top, q.turbo > 0, pulls[i + 1])
             }
         }
@@ -1817,6 +1820,7 @@ class GameEngine(
 
 private val LOOK_AT = doubleArrayOf(2.0, 4.5, 8.0, 13.0, 18.0); private val LOOK_W = doubleArrayOf(.18, .28, .26, .18, .10)   // where (m ahead) the ground is looked at for the view's slope, and how much each place counts
 private const val GALLERY_FOLLOW_CLEAR = 6.5   // no trunk this near the hovering Follow orb (the camera turns round it at ~5 m)
+private const val LIP_AHEAD = .14; private const val LAND_AHEAD = .18   // (s) so long before an orb leaves the ground and comes down its growl is begun
 private const val EAR_AHEAD = .16      // (s) so far ahead of the orb the falls are heard: as long as a sound takes through the mixer
 private const val SCENE_GRACE = 1.1   // (s) after a scene of the Action camera the accelerator stays down while the finger comes back to it
 private const val GALLERY_LOWEST = -1.45; private const val GALLERY_HIGHEST = 1.48   // how far down and up (rad) the viewer's camera goes round an element
