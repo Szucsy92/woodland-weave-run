@@ -758,7 +758,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Motion blur grows smoothly with the runner's speed (nothing when walking, a light radial smear at a sprint).
         val sp01 = ((camSpeed - 3.0) / 15.0).coerceIn(0.0, 1.0)
         // On a course the way ahead stays sharp: no depth of field; the smear runs outwards from the middle, so it is the edges that fly.
-        val rush = if (onCourse) ((camSpeed - 22.0) / 26.0).coerceIn(0.0, 1.0) * 1.5 else sp01 * sp01
+        // While the Action camera makes a scene, the eye's own way round the orb is no rush: what flies is the orb, and that is what the smear and the streaks go by (7.2.0).
+        val act = onCourse && e.scene.on; ofOrb += ((if (act) 1.0 else 0.0) - ofOrb) * min(1.0, dt * (if (act) 14.0 else 4.0)); if (!act && ofOrb < .01) ofOrb = 0.0
+        val seenSpeed = camSpeed + (s.race.speed * e.scene.pace - camSpeed) * ofOrb
+        val rush = if (onCourse) ((seenSpeed - 22.0) / 26.0).coerceIn(0.0, 1.0) * 1.5 else sp01 * sp01
         pp.motion = (rush * feat.motionBlurMax * pp.tune.motion).toFloat(); pp.dofScale = if (onCourse) 0f else 1f; pp.corners = if (onCourse) .66f else .46f
 
         updateRunner(s, e, dt)
@@ -1067,8 +1070,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             course.drawGlows(cf, glows, glowN, floatArrayOf(view[0], view[4], view[8]), floatArrayOf(view[1], view[5], view[9]))
             course.drawFalls(cf, RaceTrack.world)
             // the rush: none in the menu, more and longer the faster the eye goes; it goes the way the eye goes
-            val sp = eyeSpeed; val k = (((sp - 14.0) / 34.0).coerceIn(0.0, 1.0)).toFloat() * (if (s.phase == Phase.RUNNING) 1f else 0f)
-            course.drawRush(cf, eyeGo[0], eyeGo[1], eyeGo[2], floatArrayOf(camFwdX, camFwdY, camFwdZ), (.35 + sp * .034).toFloat(), k * (.42f + .30f * (if (s.race.turbo > 0) 1f else 0f)), if (pp.lite >= 3) 90 else if (pp.lite >= 1) 150 else 240)
+            // In a scene of the Action camera it stays as it is, round the orb and along its flight, however the eye goes round it.
+            val w = ofOrb.toFloat(); val v = s.race.orb.v; val vl = v.len(); val go = floatArrayOf(eyeGo[0], eyeGo[1], eyeGo[2]); val mid = floatArrayOf(cf.camX + camFwdX * 13f, cf.camY + camFwdY * 13f, cf.camZ + camFwdZ * 13f)
+            if (w > 0f && vl > 1.0) {
+                go[0] += ((v.x / vl).toFloat() - go[0]) * w; go[1] += ((v.y / vl).toFloat() - go[1]) * w; go[2] += ((v.z / vl).toFloat() - go[2]) * w; val g = max(sqrt(go[0] * go[0] + go[1] * go[1] + go[2] * go[2]), 1e-3f); for (i in 0..2) go[i] /= g
+                mid[0] += (s.x.toFloat() - mid[0]) * w; mid[1] += (s.race.y.toFloat() - mid[1]) * w; mid[2] += (s.z.toFloat() - mid[2]) * w
+            }
+            val sp = eyeSpeed + (vl - eyeSpeed) * ofOrb; val k = (((sp - 14.0) / 34.0).coerceIn(0.0, 1.0)).toFloat() * (if (s.phase == Phase.RUNNING) 1f else 0f)
+            course.drawRush(cf, go[0], go[1], go[2], mid, (.35 + sp * .034).toFloat(), k * (.42f + .30f * (if (s.race.turbo > 0) 1f else 0f)), if (pp.lite >= 3) 90 else if (pp.lite >= 1) 150 else 240)
             GL.glUseProgram(litProg)
         }
         orbHaloXray(e)
@@ -2768,6 +2777,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Power-up halos: a steady soft glow around each sphere (picked-up ones are gone). */
     // The orbs' glows on a course (CourseRenderer.drawGlows): where, the ground's up, the height over it, the radius, the colour, the strength.
     private val glows = FloatArray(GLOW * 40); private var glowN = 0
+    private var ofOrb = 0.0   // how much the streaks and the smear go by the orb instead of the eye (a scene of the Action camera)
     private var eyeSpeed = 0.0; private val eyeGo = floatArrayOf(0f, 0f, -1f); private var lastCamY = 0.0
     private fun glow(b: PodBody, x: Double, y: Double, z: Double, size: Double, c: FloatArray, a: Double) {
         if (glowN >= 40) return

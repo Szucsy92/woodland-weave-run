@@ -29,7 +29,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 enum class Sting { START, END, THREAT }
-enum class Cue { GHOST, RING, END, SECRET, ORB, SPLASH, BURN, DIVE, RISE, SLOW, RAM }
+enum class Cue { GHOST, RING, END, SECRET, ORB, SPLASH, BURN, DIVE, RISE, RAM }
 
 /**
  * Native audio engine (AudioTrack only, no web audio). The forest loop streams through a
@@ -466,8 +466,7 @@ class ForestAudio(private val context: Context) {
         val b = when (cue) {
             Cue.DIVE -> return Surround.dive(RATE)
             Cue.RISE -> return Surround.rise(RATE)
-            // (the Action camera: the world sinks into slow motion; and a blow under the boost, deep, with a ring to it)
-            Cue.SLOW -> listOf(Blip(82f, 34f, 1.1f, .26f), Blip(164f, 60f, .8f, .05f, 1))
+            // (a blow under the boost: deep, with a ring to it)
             Cue.RAM -> listOf(Blip(150f, 38f, .55f, .34f), Blip(470f, 180f, .35f, .07f, 1), Blip(61f, 40f, 1.0f, .18f, 0, .05f))
             Cue.GHOST -> listOf(Blip(220f, 440f, .75f, .08f), Blip(330f, 660f, .75f, .045f, 0, .08f))
             Cue.RING -> listOf(Blip(140f, 50f, .6f, .24f), Blip(210f, 110f, .4f, .05f, 1, .02f))   // each wave of the shockwave

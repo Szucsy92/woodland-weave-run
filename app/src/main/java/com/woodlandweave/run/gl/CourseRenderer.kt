@@ -543,10 +543,10 @@ class CourseRenderer(private val context: Context) {
         GL.glBindVertexArray(0); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
     }
 
-    /** The rush of the air: [k] 0..1 how much of it, going past with ([gx], [gy], [gz]) (the way of the eye, a unit), each mote [long] m long. */
-    fun drawRush(f: CourseFrame, gx: Float, gy: Float, gz: Float, ahead: FloatArray, long: Float, k: Float, count: Int) {
+    /** The rush of the air: [k] 0..1 how much of it, going past with ([gx], [gy], [gz]) (the way of the eye, a unit), each mote [long] m long, in the air round [mid]. */
+    fun drawRush(f: CourseFrame, gx: Float, gy: Float, gz: Float, mid: FloatArray, long: Float, k: Float, count: Int) {
         if (k <= 0.01f) return
-        GL.glUseProgram(rushP.id); rushP.m("uVP", f.vp); GL.glUniform3f(rushP.loc("uCam"), f.camX, f.camY, f.camZ); GL.glUniform3f(rushP.loc("uGo"), gx, gy, gz); rushP.v3("uAhead", ahead); rushP.f("uLong", long); rushP.f("uK", k)
+        GL.glUseProgram(rushP.id); rushP.m("uVP", f.vp); GL.glUniform3f(rushP.loc("uCam"), f.camX, f.camY, f.camZ); GL.glUniform3f(rushP.loc("uGo"), gx, gy, gz); rushP.v3("uMid", mid); rushP.f("uLong", long); rushP.f("uK", k)
         rushP.v3("uCol", FloatArray(3) { .16f + (.55f * f.sky[it] * f.hemi + .10f * f.fog[it]) * (1f - .6f * f.cave) }); rushP.f("uEncode", f.encode)
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE); GL.glBindVertexArray(emptyVao)
         GL.glDrawArraysInstanced(GL.GL_TRIANGLE_STRIP, 0, 4, count)

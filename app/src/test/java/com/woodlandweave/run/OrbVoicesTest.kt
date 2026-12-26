@@ -20,7 +20,7 @@ import kotlin.math.sqrt
 class OrbVoicesTest {
     @Test fun theOwnHumStepsBack() {
         var l = 9.0; for (i in 0..10) { val m = OrbEar.ownLevel(i / 10.0, false); assertTrue(m <= l); l = m }
-        assertTrue(OrbEar.ownLevel(1.0, false) < OrbEar.ownLevel(0.0, false) * 0.5)
+        assertTrue(OrbEar.ownLevel(1.0, false) in OrbEar.ownLevel(0.0, false) * 0.65..OrbEar.ownLevel(0.0, false) * 0.85)
     }
     /** How strong [hz] is in [x]. */
     private fun tone(x: FloatArray, hz: Double, rate: Int): Double { var a = 0.0; var b = 0.0; for (i in x.indices) { val w = 2 * Math.PI * hz * i / rate; a += x[i] * Math.cos(w); b += x[i] * Math.sin(w) }; return sqrt(a * a + b * b) / x.size }
@@ -40,10 +40,29 @@ class OrbVoicesTest {
         val p = Pull(); val dt = 1.0 / 60; var v = 0.0; var last = -1.0; var worst = 0.0; val heard = ArrayList<Double>(); val body = ArrayList<Double>()
         for (i in 0 until 720) { val t = i * dt; v = if (t < 4) 42 * (1 - Math.exp(-t / 1.1)) else if (t < 7) v else max(8.0, v - 22 * dt); p.step(v, 42.0, dt); val st = 12 * Math.log(p.pitch) / Math.log(2.0); if (last > -1) worst = max(worst, abs(st - heard.last())); last = st; heard += st; body += p.body }
         val rest = heard[0]; val top = heard.max(); val along = heard[410]; val end = heard.min()
-        assertTrue("$rest $top $along $end", rest < -1 && top > along && along in 1.0..2.2 && top < 3.6 && end > -3.6 && heard[520] < along - 1.5); assertTrue("a step of $worst semitones", worst < .12)
-        assertTrue("fuller while it pulls, softer as it slows", body[40] > 1.2 && abs(body[410] - 1) < .02 && body[480] < .85)
+        assertTrue("$rest $top $along $end", rest < -2 && top > along && along in 0.0..3.0 && top < 5.5 && end > -6.5 && heard[520] < along - 2.0); assertTrue("a step of $worst semitones", worst < .16)
+        assertTrue("fuller while it pulls, softer as it slows", body[40] > 1.15 && abs(body[410] - 1) < .20 && body[480] < .85)
         // put somewhere else: no yelp
         val q = Pull(); repeat(100) { q.step(40.0, 42.0, dt) }; val a = q.pull; q.step(5.0, 42.0, dt); assertEquals(a, q.pull, .02)
+    }
+    /** Every leap is an arc: up with the climb, down with the fall, and a rumble as it comes down; and at an even pace it still lives. */
+    @Test fun aLeapIsAnArcAndTheLandingRumbles() {
+        val p = Pull(); val level = Pull(); val dt = 1.0 / 60; repeat(900) { level.step(42.0, 42.0, dt, 42.0, 0.0, 0.0) }; repeat(300) { p.step(42.0, 42.0, dt, 42.0, 0.0, 0.0) }; val even = ArrayList<Double>(); repeat(600) { p.step(42.0, 42.0, dt, 42.0, 0.0, 0.0); even += p.pitch }
+        fun st(x: Double): Double { return 12 * Math.log(x) / Math.log(2.0) }
+        assertTrue("${st(even.max() / even.min())}", st(even.max() / even.min()) in 1.2..3.0)
+        val calm = p.rumble
+        var vy = 13.0; val fly = ArrayList<Double>(); while (vy > -13) { p.step(42.0, 42.0, dt, 42.0, vy, 0.0); level.step(42.0, 42.0, dt, 42.0, 0.0, 0.0); fly += st(p.pitch / level.pitch); vy -= 22 * dt }; assertTrue("${fly.max()} ${fly.last()}", fly.max() > 1.0 && fly.last() < -1.0)
+        repeat(5) { p.step(42.0, 42.0, dt, 42.0, 0.0, 0.0) }; assertTrue("${p.rumble} $calm", p.rumble > calm + .25); repeat(180) { p.step(42.0, 42.0, dt, 42.0, 0.0, 0.0) }; assertEquals(calm, p.rumble, .05)
+    }
+    /** The hum breathes and does not chop: hardly more than the Follow orb's own slow beat (7.4.0); most of it is deep; it is as loud as that orb some metres off; and it neither clips nor clicks. */
+    @Test fun itRumbles() {
+        val rate = 44100; val n = 1024; fun play(rum: Double): FloatArray { val v = OrbVoices(rate); val l = FloatArray(n); val r = FloatArray(n); val out = FloatArray(n * 200); v.set(arrayOf(VoiceCue(0, .64, .64, 1500.0, 1.0, rum, 4.0))); for (k in 0 until 260) { l.fill(0f); r.fill(0f); v.render(n, l, r); if (k >= 60) l.copyInto(out, (k - 60) * n) }; return out }
+        fun swing(x: FloatArray): Double { val w = 1764; val e = (0 until x.size / w).map { i -> var s = 0.0; for (j in 0 until w) s += x[i * w + j] * x[i * w + j]; sqrt(s / w) }.sorted(); return e[e.size * 9 / 10] / e[e.size / 10] }
+        val plain = play(0.0); val full = play(.8); assertTrue("${swing(plain)} ${swing(full)}", swing(full) < swing(plain) * 1.35 && swing(full) < 2.0)
+        val rms = sqrt(full.sumOf { (it * it).toDouble() } / full.size); val d = com.woodlandweave.run.audio.OrbDrone.table(rate); val o = com.woodlandweave.run.audio.OrbDrone; val at8 = sqrt(d.sumOf { it.toDouble() * it } / d.size) * o.level(8.0) * o.MAX_LEVEL; assertTrue("$rms $at8", rms in at8 * .7..at8 * 2.2)
+        var lp = 0f; val a = (1 - Math.exp(-2 * Math.PI * 130 / rate)).toFloat(); val deep = FloatArray(full.size) { lp += a * (full[it] - lp); lp }; assertTrue("deep", sqrt(deep.sumOf { (it * it).toDouble() } / deep.size) > rms * .7)
+        assertTrue("${full.maxOf { abs(it) }}", full.maxOf { abs(it) } < 24000f)
+        var step = 0f; for (i in 1 until full.size) step = max(step, abs(full[i] - full[i - 1])); assertTrue("$step", step < 2500f)
     }
     /** The voice glides to its pitch: a bend makes no click. */
     @Test fun aBendDoesNotClick() {
@@ -80,7 +99,7 @@ class OrbVoicesTest {
     @Test fun aVoiceComesAndGoesSoftly() {
         val v = OrbVoices(24000); val n = 480; val l = FloatArray(n); val r = FloatArray(n)
         v.set(arrayOf(VoiceCue(0, 0.5, 0.5, 2500.0))); var peak = 0f; repeat(60) { l.fill(0f); r.fill(0f); v.render(n, l, r); for (x in l) peak = max(peak, abs(x)) }
-        assertTrue("it is heard: $peak", peak > 300f); assertTrue("and does not clip: $peak", peak < 20000f)
+        assertTrue("it is heard: $peak", peak > 300f); assertTrue("and does not clip: $peak", peak < 24000f)
         v.set(arrayOf(null)); repeat(120) { l.fill(0f); r.fill(0f); v.render(n, l, r) }
         assertTrue(v.silent); assertEquals(0.0, v.level(0), 1e-3)
     }

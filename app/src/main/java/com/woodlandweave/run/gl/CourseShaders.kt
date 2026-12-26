@@ -563,11 +563,11 @@ void main() {
 
     /** The rush: motes that hang in the air of the world and are drawn as long as the eye takes to pass them. They stand still; only the speed makes streaks of them. */
     val RUSH_VS = """#version 300 es
-uniform mat4 uVP; uniform vec3 uCam, uGo, uAhead; uniform float uLong, uK;
+uniform mat4 uVP; uniform vec3 uCam, uGo, uMid; uniform float uLong, uK;
 out float vA; out float vX;
 float h1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 void main() {
-  float i = float(gl_InstanceID); vec3 box = vec3(46.0, 20.0, 46.0); vec3 mid = uCam + uAhead * 13.0;
+  float i = float(gl_InstanceID); vec3 box = vec3(46.0, 20.0, 46.0); vec3 mid = uMid;
   vec3 p = mod(vec3(h1(i), h1(i + 311.7), h1(i + 74.7)) * box - mid, box) - box * 0.5 + mid;
   float end = float(gl_VertexID >> 1); vec3 q = p + uGo * uLong * (end - 0.5);
   vec4 a = uVP * vec4(p - uGo * uLong * 0.5, 1.0), b = uVP * vec4(p + uGo * uLong * 0.5, 1.0); vec4 c = uVP * vec4(q, 1.0);
