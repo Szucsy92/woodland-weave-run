@@ -41,7 +41,7 @@ class CourseFrame {
     var horizonTex = 0; val air = FloatArray(4); val ridge = FloatArray(9); var disc = 1f
     val lamp = FloatArray(3); var lampCol = Palette.lamp; var lampI = 0f; var lampSoft = 0f
     var localPos = FloatArray(16); var localColor = FloatArray(16)
-    var shadowTex = 0; var shadowVp: FloatArray? = null; var shadowTexel = 0f; var shadowK = 0f
+    var shadowTex = 0; var crownTex = 0; var shadowVp: FloatArray? = null; var shadowTexel = 0f; var shadowMid = FloatArray(3); var crownShift = FloatArray(3); var shadowK = 0f
     /** Between these distances the far trees stand (the near ones thin out where they begin). */
     var treeNear = 78f; var treeFar = 420f
     /** How near the ground's coarser levels of detail begin (1: as designed; less on a device that is eased). */
@@ -419,24 +419,24 @@ class CourseRenderer(private val context: Context) {
         choose(f, t)
         GL.glEnable(GL.GL_DEPTH_TEST); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND); GL.glDisable(GL.GL_CULL_FACE)
         tex(0, soils[k.soil] ?: 0); tex(1, rockTex)
-        if (f.shadowTex != 0) tex(5, f.shadowTex)
+        if (f.shadowTex != 0) { tex(5, f.shadowTex); tex(Light.CROWN_UNIT, f.crownTex) }
         val fire = if (w.lava != null) 1f else 0f
         if (ground == null) farTrees(f, w)
         for (pass in 0..1) {
             val p = (if (pass == 0) solid else if (byMouth(f, w)) bored else ground) ?: continue
             use(p, f, w); if (p === bored) { GL.glUniform4fv(p.loc("uMouth[0]"), 2, mouth, 0); GL.glUniform3fv(p.loc("uMouthN[0]"), 2, mouthN, 0) }
-            p.i("uSoil", 0); p.i("uRock", 1); p.i("uShadow0", 5); hill(p.loc("uHillAt"), p.loc("uHill"), p.loc("uHillK"))
+            p.i("uSoil", 0); p.i("uRock", 1); p.i("uShadow0", 5); p.i("uCrownMap", Light.CROWN_UNIT); hill(p.loc("uHillAt"), p.loc("uHill"), p.loc("uHillK"))
             p.v3("uCSoil", cSoil); p.v3("uCGrow", cGrow); p.v3("uCPath", cPath); p.v3("uCRock", cRock); p.v3("uCDark", cDark); p.v3("uEdge", Palette.raceEdge)
             p.f("uPulse", f.pulse); p.f("uFire", fire)
             p.v3("uVein", crystal); p.v3("uCaveGlow", FloatArray(3) { .15f + .17f * crystal[it] + .10f * cRock[it] })
             GL.glUniform4fv(p.loc("uLocalPos[0]"), 4, f.localPos, 0); GL.glUniform4fv(p.loc("uLocalColor[0]"), 4, f.localColor, 0)
             val sv = f.shadowVp
-            if (sv != null) { p.m("uLightVP0", sv); p.f("uShadowTexel", f.shadowTexel); p.f("uShadowOn", 1f); p.f("uShadowK", f.shadowK) } else { p.f("uShadowOn", 0f); p.f("uShadowK", 0f) }
+            if (sv != null) { p.m("uLightVP0", sv); p.f("uShadowTexel", f.shadowTexel); p.v3("uShadowMid", f.shadowMid); p.v3("uCrownShift", f.crownShift); p.f("uShadowOn", 1f); p.f("uShadowK", f.shadowK) } else { p.f("uShadowOn", 0f); p.f("uShadowK", 0f) }
             fun kind(x: Float) = p.v4("uKind", x, (1.0 / k.soilScale).toFloat(), k.snow.toFloat(), 0.8f)
             if (pass == 0) {
                 if (fire > 0f) { grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0) }
                 for (s in arrayOf(Stuff.ROCK, Stuff.LAND, Stuff.RIBBON)) { kind(if (s == Stuff.ROCK) 1f else if (s == Stuff.LAND) 0f else 2f); for (q in parts) if (q.stuff == s && near(f, q)) q.draw() }
-            } else { farTrees(f, w); use(p, f, w); tex(0, soils[k.soil] ?: 0); tex(1, rockTex); if (f.shadowTex != 0) tex(5, f.shadowTex); kind(0f); grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0); for (l in lattices) l.draw() }
+            } else { farTrees(f, w); use(p, f, w); tex(0, soils[k.soil] ?: 0); tex(1, rockTex); if (f.shadowTex != 0) { tex(5, f.shadowTex); tex(Light.CROWN_UNIT, f.crownTex) }; kind(0f); grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0); for (l in lattices) l.draw() }
         }
         if (lava.isNotEmpty()) { use(lavaP, f, w); lavaP.i("uRock", 1); lavaP.f("uShine", .35f); tex(1, rockTex); roofs(lavaP, w); for (q in lava) if (near(f, q, 0f, 0f, LAVA_SHINES)) q.draw() }
         if (parts.any { it.stuff == Stuff.RIM && near(f, it) }) { use(rimP, f, w); rimP.v3("uEdge", Palette.raceEdge); for (q in parts) if (q.stuff == Stuff.RIM && near(f, q)) q.draw() }

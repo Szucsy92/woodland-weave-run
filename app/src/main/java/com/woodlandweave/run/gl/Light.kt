@@ -14,6 +14,8 @@ package com.woodlandweave.run.gl
 object Light {
     /** The unit the silhouettes' texture lives on: nothing else uses it. */
     const val HORIZON_UNIT = 12
+    /** The one of the crowns' shade. */
+    const val CROWN_UNIT = 3; const val CROWN_RES = 512
     /** And the one of the hills' shadow. */
     const val HILL_UNIT = 13
 
@@ -57,15 +59,19 @@ vec3 behind(vec3 d) {
     const val SHADOW = """
 uniform float uShadowOn, uShadowK;   // (without a shadow map they only gate the canopy's light)
 #ifdef Q_SHADOW
-uniform mat4 uLightVP0; uniform sampler2DShadow uShadow0; uniform float uShadowTexel;
-// Four taps, each a bilinear compare in hardware: about as soft as nine, and tight enough for the shadow of a thin branch.
-float shadowAt(vec3 wp, vec3 n) {
-  if (uShadowOn < 0.5) return 1.0;
+uniform mat4 uLightVP0; uniform sampler2DShadow uShadow0, uCrownMap; uniform float uShadowTexel;
+uniform vec3 uShadowMid;     // where in the map its light is asked for: xy: the middle, z: how far from it. The maps are wider than that and stay for a few metres (7.5.0); the border goes along smoothly
+uniform vec3 uCrownShift;    // from a place in the one map to the same place in the other: both are seen from the same side
+// What the key light has on its way, x: solid things (stems, roots, limbs, stones, rock), y: crowns; 1: nothing. The crowns have a map of their own, half as fine: so the beams, which ask the
+// map of the solid parts, stay as they are, a crown's shade has a softer edge than a trunk's, and what stands under it can take less of it than the ground.
+// Four taps in all, each a bilinear compare in hardware: three for the edge of a thin branch, one for the crowns.
+vec2 shadeAt(vec3 wp, vec3 n) {
+  if (uShadowOn < 0.5) return vec2(1.0);
   vec3 s = (uLightVP0 * vec4(wp + n * 0.07, 1.0)).xyz * 0.5 + 0.5;
-  vec2 e = min(s.xy, 1.0 - s.xy); float in_ = min(e.x, e.y); if (in_ < 0.004 || s.z > 1.0) return 1.0;
-  float o = 0.5 * uShadowTexel, z = s.z - 0.0009;
-  float v = 0.25 * (texture(uShadow0, vec3(s.xy + vec2(-o, -o), z)) + texture(uShadow0, vec3(s.xy + vec2(o, -o), z)) + texture(uShadow0, vec3(s.xy + vec2(-o, o), z)) + texture(uShadow0, vec3(s.xy + vec2(o, o), z)));
-  return mix(1.0, v, uShadowK * smoothstep(0.004, 0.06, in_));
+  vec2 e = abs(s.xy - uShadowMid.xy); float in_ = uShadowMid.z - max(e.x, e.y); if (in_ < 0.0 || s.z > 1.0) return vec2(1.0);
+  float o = 0.6 * uShadowTexel, z = s.z - 0.0009; vec3 c = s + uCrownShift;
+  float v = (texture(uShadow0, vec3(s.xy + vec2(-o, -0.6 * o), z)) + texture(uShadow0, vec3(s.xy + vec2(o, -0.6 * o), z)) + texture(uShadow0, vec3(s.xy + vec2(0.0, o), z))) / 3.0;
+  return mix(vec2(1.0), vec2(v, texture(uCrownMap, vec3(c.xy, c.z - 0.002))), uShadowK * smoothstep(0.0, 0.07, in_));
 }
 #endif
 """

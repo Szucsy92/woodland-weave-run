@@ -67,6 +67,9 @@ class ShadowMap(val res: Int, val cascades: Int) {
         Matrix.multiplyMM(vp[c], 0, proj, 0, view, 0)
     }
 
+    /** Where the world's (x, y, z) lies in the map of cascade [c]: 0..1 across it, and its depth. */
+    fun place(c: Int, x: Float, y: Float, z: Float, out: FloatArray) { val m = vp[c]; for (k in 0..2) out[k] = (m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k]) * .5f + .5f }
+
     fun begin(c: Int) {
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, fbo[c])
         GL.glViewport(0, 0, res, res)

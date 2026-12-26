@@ -144,6 +144,7 @@ uniform vec3 uHoleLens;   // the membrane's lens: the middle of the hole on scre
 uniform vec2 uClip;
 $SUN_GAP_FN
 ${Light.AIR}${Light.SHADOW}
+const float CROWN_LEFT = 0.16, OPEN_SUN = 1.0, POOL_OPEN = 0.35;
 out vec4 o;
 const float PI = 3.14159265;
 vec3 srgbToLinear(vec3 c) {
@@ -452,9 +453,10 @@ void main() {
 #else
   const float hill = 0.0, HILL_LEAF = 1.0, HILL_LEFT = 1.0;
 #endif
+  float crown = 1.0;   // (1: no crown between here and the sun)
   if (uMode == 5) sh = 1.0 - (1.0 - HILL_LEAF) * hill;
   else { float left = uMode == 3 ? 2.0 * HILL_LEFT : HILL_LEAF;   // (twice what the Racer leaves: here one is on foot, between trunks)
-    sh = hill < 0.99 ? mix(shadowAt(vW, n), left, hill) : left; }
+    if (hill < 0.99) { vec2 q = mix(shadeAt(vW, n), vec2(left, 1.0), hill); sh = q.x; crown = q.y; } else sh = left; }
   shSolid = sh;
 #endif
 #ifdef WILD
@@ -468,9 +470,19 @@ void main() {
     vec2 pl = sunPool(sunField(vW, keyL));
     float on = uShadowK * step(0.5, uShadowOn);
     poolCore = pl.x * on; poolHalo = pl.y * on;
+#ifdef Q_SHADOW
+    // (7.5.0) under a crown the floor lies in its shade, and what falls through its openings is the pools; where no crown stands between, the sun is there whole
+    poolCore *= mix(1.0, POOL_OPEN, crown); poolHalo *= mix(1.0, POOL_OPEN, crown);
+    sh *= mix(1.0, mix(mix(CROWN_LEFT, 1.0, pl.y) * (1.0 + 1.1 * pl.x), OPEN_SUN, crown), on);
+#else
     sh *= mix(1.0, mix(0.20, 1.0, pl.y) * (1.0 + 1.1 * pl.x), on);
+#endif
   }
-  else if (uMode != 5) sh *= mix(1.0, sunGap(vW, keyL, 0.30), 0.35 * uShadowK * step(0.5, uShadowOn));
+  else if (uMode != 5) { sh *= mix(1.0, sunGap(vW, keyL, 0.30), 0.35 * uShadowK * step(0.5, uShadowOn));
+#ifdef Q_SHADOW
+    sh *= mix(0.55, 1.0, crown);   // (a trunk keeps more of the light than the ground: what one runs past stays lit)
+#endif
+  }
   sh *= 1.0 - uDim; col *= 1.0 - 0.75 * uDim;
   // Dappled, drifting light: patches of sun / moonlight wander over trunks, ground, bushes and leaves.
   float dapA = sin(vW.x * 0.9 + sin(vW.z * 0.7) * 1.6);   // static dapple: the light pools stay fixed in the world

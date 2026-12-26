@@ -115,11 +115,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val TREE_SWAY = .15f
         private const val CULL_MARGIN = 1f       // m around a tree's box: the wind moves it
         /**
-         * The shadow map is redrawn every N frames (1 = every frame). 2 halves the shadow pass (the map is world-fixed and stays consistent
-         * with its own matrix between redraws) but makes the frame time alternate between a heavy and a light frame, which can read as
-         * judder on a slow device. A trial: if it does not look right, set it back to 1.
+         * How far (m) the middle of the shadow maps may be from where it belongs before they are drawn again: on foot, on a course. All that throws a shadow stands still and the light is fixed,
+         * so a map is good for as long as it reaches (until 7.5.0 it was drawn every other frame all the same); it is by that much wider than what is asked of it.
          */
-        const val SHADOW_EVERY = 2
+        const val SHADOW_STAY = 2.5; const val SHADOW_STAY_COURSE = 7.0
         private val TREE_GIRTH_R = TreeStand.GIRTH
     }
 
@@ -166,7 +165,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var appliedQuality: Quality? = null
     private var qualityCap = Quality.HIGH
     private var shadowActive = false; private var frameDt = 0.0
-    private var shadow: ShadowMap? = null
+    private var shadow: ShadowMap? = null; private var crownMap: ShadowMap? = null   // the solid parts, and the crowns by themselves
     private var shadowProg = 0
     private val pp = PostParams()
     private var animT = 0.0
@@ -233,10 +232,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val bSmoke = Sprites(96, { smokeTex }, false, false)
     private val bRace = Sprites(2800, { forestLightTex }, true, true)
     private val spriteBatches = arrayOf(bSnowGlow, bRaceFlat, bSmoke, bPollenCore, bForestLights, bPollenGlow, bRace, bOrbHalo, bHoleGlow, bWarpSpores)
-    // The key-light shadow map is re-rendered every SHADOW_EVERY-th frame (the light is fixed and the map snaps to whole texels, so a
-    // one-frame-old map is still exactly consistent with itself); the first frame after it (re)appears is always rendered.
-    private var shadowTick = 0
-    private var shadowValid = false
+    /** When a shadow map was last drawn: where its middle was and from where the light came. */
+    private class Drawn { var valid = false; var x = 0.0; var z = 0.0; val sun = FloatArray(3)
+        fun stale(x: Double, z: Double, sun: FloatArray, stay: Double) = !valid || hypot(x - this.x, z - this.z) > stay || this.sun[0] * sun[0] + this.sun[1] * sun[1] + this.sun[2] * sun[2] < .999998f
+        fun now(x: Double, z: Double, sun: FloatArray) { valid = true; this.x = x; this.z = z; sun.copyInto(this.sun, 0, 0, 3) } }
+    private val solidDrawn = Drawn(); private val crownDrawn = Drawn(); private var shadowTick = 0; private var waveOver = -1.0; private var solidLast = false; private var shadowWorld: Any? = null
+    private val shadowMid = FloatArray(3); private val crownShift = FloatArray(3)
 
     private val bufs = Array(KINDS) {
         GlUtil.floatBuffer(MAX_PROPS * 2 * 16)
@@ -251,7 +252,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // (fog, about 45 m) PLUS the longest shadow (a crown 22 m up at 23 degrees throws it about 50 m), so that every visible
     // patch of ground has all the trees that can shade it. Then a pool of light is a fact of the forest, not of the loaded part.
     private val SHADOW_FADE_START = 100f
-    private var shadowTreeBodies: Array<Mesh?> = arrayOfNulls(3 * SHAPES)
+    private var shadowLimbs: Array<Mesh?> = arrayOfNulls(3 * SHAPES)   // stem, roots and limbs, some two hundred faces (without the limbs until 7.5.0)
+    private var shadowCrowns: Array<Mesh?> = arrayOfNulls(3)   // the crowns as they throw their shade: each lobe an icosahedron, about a hundred faces
     private val SHADOW_FADE_END = 118f
     private val BLACK = floatArrayOf(0f, 0f, 0f)
     /** The gate lattice holds at most 8 gates around the runner (3x3 cells, the origin cell is empty): all rings go out in one instanced draw. */
@@ -331,7 +333,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         litProg = GlUtil.program(Shaders.LIT_VS, Shaders.litFs(startDefs))
         groundProg = GlUtil.program(CourseShaders.WILD_VS, Shaders.litFs(startDefs + WildsRenderer.DEFINE))
         course.create(); course.tier(startDefs); wilds.create(); wilds.tier(startDefs); only.fill(0)
-        shadow = null; shadowProg = 0
+        shadow = null; crownMap = null; shadowProg = 0
         spriteProg = GlUtil.program(Shaders.SPRITE_VS, Shaders.SPRITE_FS)
         orbProg = GlUtil.programOrNull(Shaders.ORB_VS, Shaders.ORB_FS)
         locs.clear()
@@ -761,6 +763,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // While the Action camera makes a scene, the eye's own way round the orb is no rush: what flies is the orb, and that is what the smear and the streaks go by (7.2.0).
         val act = onCourse && e.scene.on; ofOrb += ((if (act) 1.0 else 0.0) - ofOrb) * min(1.0, dt * (if (act) 14.0 else 4.0)); if (!act && ofOrb < .01) ofOrb = 0.0
         val seenSpeed = camSpeed + (s.race.speed * e.scene.pace - camSpeed) * ofOrb
+        leadShadow(s, dt)
         val rush = if (onCourse) ((seenSpeed - 22.0) / 26.0).coerceIn(0.0, 1.0) * 1.5 else sp01 * sp01
         pp.motion = (rush * feat.motionBlurMax * pp.tune.motion).toFloat(); pp.dofScale = if (onCourse) 0f else 1f; pp.corners = if (onCourse) .66f else .46f
 
@@ -778,17 +781,27 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             frustumPlanes(cullM, mirrorPlanes)
         }
         // Forest.
-        if (!shadowActive) shadowValid = false
-        val shadowDue = shadowActive && (!shadowValid || (++shadowTick % (if (pp.lite >= 3) SHADOW_EVERY + 1 else SHADOW_EVERY)) == 0)
-        fillInstances(s, cam, shadowDue)
-        val smap = shadow
-        if (smap != null && shadowActive) {
-            if (shadowDue) {
-                shadowPass(smap, cam)
-                shadowValid = true
+        if (!shadowActive) { solidDrawn.valid = false; crownDrawn.valid = false }
+        val midX = cam.ex + aheadX; val midZ = cam.ez + aheadZ; val stay = if (onCourse) SHADOW_STAY_COURSE else SHADOW_STAY
+        // The two maps are drawn when they are due, and never both in one frame, but for the first time. While the shockwave throws trees over, their shadows go along.
+        // (And now and then in any case, and at once in another world: whatever else may have come or gone.)
+        val here: Any? = if (onCourse) RaceTrack.world else Footing.patch; if (here !== shadowWorld) { shadowWorld = here; solidDrawn.valid = false; if (onCourse) crownDrawn.valid = false }
+        shadowTick++; if (shadowTick % 40 == 0) solidDrawn.valid = false else if (shadowTick % 40 == 20) crownDrawn.valid = false
+        val wave = s.elapsed < waveOver; val first = !solidDrawn.valid && !crownDrawn.valid
+        val solidOld = solidDrawn.stale(midX, midZ, moonDirV, stay) || wave && shadowTick % 4 == 0; val crownOld = crownDrawn.stale(midX, midZ, moonDirV, stay) || wave && shadowTick % 4 == 2
+        val solidDue = shadowActive && solidOld && (first || !crownOld || !solidLast)   // (both due, as while the light turns: they take turns)
+        val crownDue = shadowActive && crownOld && (first || !solidDue); if (solidDue || crownDue) solidLast = solidDue && !first
+        fillInstances(s, cam, solidDue || crownDue)
+        val smap = shadow; val cmap = crownMap
+        if (smap != null && cmap != null && shadowActive) {
+            if (solidDue || crownDue) {
+                shadowPass(if (solidDue) smap else null, if (crownDue) cmap else null, cam, midX, midZ)
                 post.bind()
                 GL.glEnable(GL.GL_DEPTH_TEST)
             }
+            val my = if (onCourse) cam.ey.toFloat() else pp.base + 1f
+            cmap.place(0, midX.toFloat(), my, midZ.toFloat(), crownShift); smap.place(0, midX.toFloat(), my, midZ.toFloat(), shadowMid)
+            for (k in 0..2) crownShift[k] -= shadowMid[k]; shadowMid[2] = (.5 - 1.3 * stay / (2 * feat.shadowExtent)).toFloat()   // (1.3: the one map may wait for the other)
             System.arraycopy(smap.vp[0], 0, pp.lightVp0, 0, 16)
             pp.shadowTex0 = smap.tex[0]
         } else pp.shadowTex0 = 0
@@ -815,12 +828,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val sm = shadow
             // A sampler2DShadow left on its default unit 0 shares it with the sampler2D uTex: GLES then raises
             // INVALID_OPERATION and drops every draw. Always point it at its own unit, shadows on or off.
-            GL.glUniform1i(loc(p, "uShadow0"), 5)
+            GL.glUniform1i(loc(p, "uShadow0"), 5); GL.glUniform1i(loc(p, "uCrownMap"), Light.CROWN_UNIT)
             // (bound even while the shadows are off, as in the day gate's other world: the effect pass leaves a colour texture on this unit, and a shadow sampler over one is an invalid draw)
-            if (sm != null) { GL.glActiveTexture(GL.GL_TEXTURE5); GL.glBindTexture(GL.GL_TEXTURE_2D, sm.tex[0]); GL.glActiveTexture(GL.GL_TEXTURE0) }
+            if (sm != null) { GL.glActiveTexture(GL.GL_TEXTURE5); GL.glBindTexture(GL.GL_TEXTURE_2D, sm.tex[0]); GL.glActiveTexture(GL.GL_TEXTURE0 + Light.CROWN_UNIT); GL.glBindTexture(GL.GL_TEXTURE_2D, crownMap!!.tex[0]); GL.glActiveTexture(GL.GL_TEXTURE0) }
             if (sm != null && shadowActive) {
                 GL.glUniformMatrix4fv(loc(p, "uLightVP0"), 1, false, sm.vp[0], 0)
-                GL.glUniform1f(loc(p, "uShadowTexel"), 1f / sm.res)
+                GL.glUniform1f(loc(p, "uShadowTexel"), 1f / sm.res); GL.glUniform3fv(loc(p, "uShadowMid"), 1, shadowMid, 0); GL.glUniform3fv(loc(p, "uCrownShift"), 1, crownShift, 0)
                 u1(p, "uShadowOn", 1f); u1(p, "uShadowK", min(1f, pp.tune.shadows))
             } else {
                 // A tier without a shadow map still gets the world-fixed canopy light (pools, dim under the foliage): the
@@ -1242,7 +1255,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun syncCleared(s: Simulation) {
         val n = s.clearedAt.size
         if (n == clearedSeen) return
-        clearedSeen = n
+        clearedSeen = n; if (n == 0 && waveOver > 0) { solidDrawn.valid = false; crownDrawn.valid = false }; waveOver = if (n == 0) -1.0 else s.clearedAt.values.max() + SHOCKWAVE_DISSOLVE + .3   // (they stand again: another run)
         for (p in props) p.clearedAt = s.clearedAt[p.id] ?: Double.POSITIVE_INFINITY
         for (p in shadowRing) p.clearedAt = s.clearedAt[p.id] ?: Double.POSITIVE_INFINITY
         for (i in 0 until treeN) treeGoneAt[i] = s.clearedAt[treeIds[i]] ?: Double.POSITIVE_INFINITY
@@ -1357,7 +1370,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (while the gallery's camera turns round a place, that place says it: the leaves, the stones and the snow do not change with the side one looks from)
         val held = engine.galleryHeld; val ax = if (held) engine.gFx else cam.ex; val az = if (held) engine.gFz else cam.ez; pp.base = w.land(cam.ex, cam.ez).toFloat()
         w.shares(ax, az, shareHere); val y = w.land(ax, az)
-        val cut = hypot(ax - feltX, az - feltZ) > 40; feltX = ax; feltZ = az; if (cut) { shadowValid = false; caveHere = Footing.dark(cam.ex, cam.ez) }   // (thrown somewhere else: no easing over)
+        val cut = hypot(ax - feltX, az - feltZ) > 40; feltX = ax; feltZ = az; if (cut) { solidDrawn.valid = false; crownDrawn.valid = false; caveHere = Footing.dark(cam.ex, cam.ez) }   // (thrown somewhere else: no easing over)
         val k = if (cut) 1f else min(1.0, dt * .9).toFloat(); val sn = (w.snow(y, shareHere, ax, az) * .85).toFloat(); snowHere += (sn - snowHere) * k; if (snowHere < .002f) snowHere = 0f; for (q in shareHere.indices) landShare[q] += (shareHere[q] - landShare[q]) * k
         val lf = floatArrayOf(0f, 0f, 0f); val st = floatArrayOf(0f, 0f, 0f); val cr = floatArrayOf(0f, 0f, 0f)
         for (q in shareHere.indices) { val a = shareHere[q]; if (a <= 0f) continue
@@ -1439,21 +1452,21 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val defs = f.litDefines()
             val lp = GlUtil.programOrNull(Shaders.LIT_VS, Shaders.litFs(defs))
             val gp = if (lp != 0) GlUtil.programOrNull(CourseShaders.WILD_VS, Shaders.litFs(defs + WildsRenderer.DEFINE)) else 0
-            var sm: ShadowMap? = null; var sp = 0
+            var sm: ShadowMap? = null; var cm: ShadowMap? = null; var sp = 0
             var ok = lp != 0 && gp != 0
             if (ok && f.shadows) {
-                sm = ShadowMap(f.shadowRes, 1).also { it.create() }
+                sm = ShadowMap(f.shadowRes, 1).also { it.create() }; cm = ShadowMap(Light.CROWN_RES, 1).also { it.create() }
                 sp = GlUtil.programOrNull(Shaders.SHADOW_VS, Shaders.SHADOW_FS)
-                if (!sm.ok || sp == 0) { sm.release(); sm = null; if (sp != 0) GL.glDeleteProgram(sp); ok = false }
+                if (!sm.ok || !cm.ok || sp == 0) { sm.release(); sm = null; cm.release(); cm = null; if (sp != 0) GL.glDeleteProgram(sp); ok = false }
             }
             if (ok) {
                 GL.glDeleteProgram(litProg); GL.glDeleteProgram(groundProg)
                 if (shadowProg != 0) GL.glDeleteProgram(shadowProg)
-                shadow?.release()
-                litProg = lp; groundProg = gp; shadowProg = sp; shadow = sm; feat = f
+                shadow?.release(); crownMap?.release()
+                litProg = lp; groundProg = gp; shadowProg = sp; shadow = sm; crownMap = cm; feat = f
                 course.tier(defs); wilds.tier(defs)
                 for (i in only.indices) { if (only[i] != 0) GL.glDeleteProgram(only[i]); only[i] = GlUtil.programOrNull(if (i == GROUND) CourseShaders.WILD_VS else Shaders.LIT_VS, Shaders.litFs(defs + ONLY[i])) }
-                shadowValid = false   // a fresh (empty) shadow map must be drawn before it is used
+                solidDrawn.valid = false; crownDrawn.valid = false   // a fresh (empty) shadow map must be drawn before it is used
                 break
             }
             if (lp != 0) GL.glDeleteProgram(lp)
@@ -1490,8 +1503,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
         meshes[K_ROOT] = Mesh(Geo.flatQuad(), 1)
         meshes[K_BRANCH] = Mesh(Geo.flatQuad(), 1)
-        shadowTreeBodies.forEach { it?.release() }
-        shadowTreeBodies = Array(3 * SHAPES) { i -> if (f.shadows) Mesh(TreeFaces.of(TreeFaces.shade(i / SHAPES, i % SHAPES), Geo.treeBody(true, shadow = true, variant = i / SHAPES, shape = i % SHAPES)), MAX_PROPS) else null }
+        shadowLimbs.forEach { it?.release() }
+        shadowLimbs = Array(3 * SHAPES) { i -> if (f.shadows) Mesh(TreeFaces.of(TreeFaces.limbs(i / SHAPES, i % SHAPES), Geo.treeBody(false, variant = i / SHAPES, shape = i % SHAPES)), MAX_PROPS) else null }
+        shadowCrowns.forEach { it?.release() }; shadowCrowns = Array(3) { if (f.shadows) Mesh(Geo.treeCanopy(CROWN_NEAR_SUBDIVISIONS, 0, it), MAX_PROPS) else null }
         for (m in old) m.release()
         // Rings and posts: round on Medium and up.
         val oldRound = arrayListOf(cyl, torusA, torusB, torusC)
@@ -1505,33 +1519,44 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (m in oldRound) m.release()
     }
 
-    /** Key-light shadow (solid parts only) centred on the runner. */
-    private fun shadowPass(sm: ShadowMap, cam: CameraPose) {
+    /**
+     * On a course the shadow map lies ahead of the orb (7.5.0): what is behind it is not looked at, and at its pace a crown's shade must not come up right before it. It goes by the way the orb
+     * flies, not by the eye, so nothing comes or goes as the camera turns; in a scene of the Action camera, which looks all round, it lies round the orb again.
+     */
+    private fun leadShadow(s: Simulation, dt: Double) {
+        val v = s.race.orb.v; val h = hypot(v.x, v.z); val k = if (onCourse && h > 1.0) SHADOW_AHEAD * min(1.0, h / 20) * (1 - ofOrb) / h else 0.0
+        val a = if (hypot(cam0X - lastCamX, cam0Z - lastCamZ) > 40) 1.0 else min(1.0, dt * 1.6); cam0X = lastCamX; cam0Z = lastCamZ
+        aheadX += (v.x * k - aheadX) * a; aheadZ += (v.z * k - aheadZ) * a; if (!onCourse) { aheadX = 0.0; aheadZ = 0.0 }
+    }
+    private val SHADOW_AHEAD = 24.0; private var aheadX = 0.0; private var aheadZ = 0.0; private var cam0X = 0.0; private var cam0Z = 0.0
+    /** Key-light shadow: the solid parts into one map, the crowns into the other; what is null stays as it is. */
+    private fun shadowPass(sm: ShadowMap?, cm: ShadowMap?, cam: CameraPose, atX: Double, atZ: Double) {
         GL.glUseProgram(shadowProg)
         GL.glUniform1f(loc(shadowProg, "uTime"), animT.toFloat())
-        GL.glUniform2f(loc(shadowProg, "uCamXZ"), cam.ex.toFloat(), cam.ez.toFloat())
-        GL.glUniform2f(loc(shadowProg, "uFade"), SHADOW_FADE_START, SHADOW_FADE_END)
-        val ext = feat.shadowExtent
-        // Centred on the runner, never ahead along the heading: the map's coverage does not change when he turns.
-        sm.update(0, cam.ex.toFloat(), if (onCourse) cam.ey.toFloat() else pp.base + 1f, cam.ez.toFloat(), moonDirV, ext)
-        sm.begin(0)
-        GL.glUniformMatrix4fv(loc(shadowProg, "uLightVP"), 1, false, sm.vp[0], 0)
-        // Crowns are NOT drawn into the shadow map: how much light the foliage lets through is the world-fixed sun-gap field
-        // (SUN_GAP_FN in Shaders.kt), the same for ground, trunks and the beams. The map only holds the solid parts.
+        GL.glUniform2f(loc(shadowProg, "uCamXZ"), atX.toFloat(), atZ.toFloat())
         // Shadows (and so the light beams) do not follow the wind: the light stays fixed.
         GL.glUniform3f(loc(shadowProg, "uSway"), 0f, 0f, 0f)
-        // the rock casts real shadows: a cave's roof, a bridge, a loop (their vertices are in world space: no distance shrinking for them)
-        if (onCourse) {
+        val ext = feat.shadowExtent; val midY = if (onCourse) cam.ey.toFloat() else pp.base + 1f
+        fun trees() = GL.glUniform2f(loc(shadowProg, "uFade"), SHADOW_FADE_START, SHADOW_FADE_END)
+        // Centred on the runner, never ahead along the heading: the map's coverage does not change when he turns.
+        fun begin(m: ShadowMap, d: Drawn) { m.update(0, atX.toFloat(), midY, atZ.toFloat(), moonDirV, ext); m.begin(0); GL.glUniformMatrix4fv(loc(shadowProg, "uLightVP"), 1, false, m.vp[0], 0); d.now(atX, atZ, moonDirV) }
+        // This map holds the solid parts: stems, roots, limbs, stones, rock. The crowns go into a map of their own (Light.shadeAt, 7.5.0): the beams ask only this one, so they stay as they are,
+        // shaped by the world-fixed openings of the foliage (SUN_GAP_FN in Shaders.kt); the ground takes the crowns' shade, and in the woods the pools fall through those openings into it.
+        if (sm != null) {
+            begin(sm, solidDrawn)
+            // the rock casts real shadows: a cave's roof, a bridge, a loop (their vertices are in world space: no distance shrinking for them)
             GL.glUniform2f(loc(shadowProg, "uFade"), 1e8f, 2e8f)
-            course.castShadows(cam.ex, cam.ez, ext + 30f)
-            GL.glUniform2f(loc(shadowProg, "uFade"), SHADOW_FADE_START, SHADOW_FADE_END)
-        } else Footing.patch?.let { GL.glUniform2f(loc(shadowProg, "uFade"), 1e8f, 2e8f); wilds.castShadows(it, cam.ex, cam.ez, ext + 30f); GL.glUniform2f(loc(shadowProg, "uFade"), SHADOW_FADE_START, SHADOW_FADE_END) }
-        for (kind in STONE_KINDS) if (kind != K_PILLAR) meshes[kind].draw(bufs[kind], shadowCounts[kind])
-        for (i in BODY_KINDS.indices) {
-            val kind = BODY_KINDS[i]
-            shadowTreeBodies[i]?.draw(bufs[kind], shadowCounts[kind])
+            if (onCourse) course.castShadows(atX, atZ, ext + 30f) else Footing.patch?.let { wilds.castShadows(it, cam.ex, cam.ez, ext + 30f) }
+            trees()
+            for (kind in STONE_KINDS) if (kind != K_PILLAR) meshes[kind].draw(bufs[kind], shadowCounts[kind])
+            for (i in BODY_KINDS.indices) shadowLimbs[i]?.draw(bufs[BODY_KINDS[i]], shadowCounts[BODY_KINDS[i]])
+            sm.end()
         }
-        sm.end()
+        if (cm != null) {
+            begin(cm, crownDrawn); trees()
+            for (i in 0..2) shadowCrowns[i]?.draw(bufs[CROWN_FAR_KINDS[i]], shadowCounts[CROWN_FAR_KINDS[i]])
+            cm.end()
+        }
     }
 
     // ---- single primitives ----
@@ -2081,7 +2106,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val ll = hypot(lx, lz).coerceAtLeast(1e-6)
         val extraReach = SHADOW_FADE_END + 4.0   // beyond this the casters have faded away completely
         val sideMax = feat.shadowExtent + 8.0   // beyond this sideways (crown radius included) a tree cannot touch the shadow map
-        if (!shadowDue) return   // the shadow map is not redrawn this frame: skip collecting its casters
+        if (!shadowDue) return   // no shadow map is drawn this frame: skip collecting its casters
         for (pass in 0..1) {
             // Pass 0: the playable window (minus what is already in the visible set). Pass 1: the shadow ring, never drawn otherwise.
             for (p in (if (pass == 0) props else shadowRing)) {
@@ -2094,14 +2119,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 // tree is in the visible set above, moved). One still standing, even if already marked for the wave, keeps its shadow.
                 if (s.elapsed >= p.clearedAt) continue
                 if (!offScreen) {
-                    if (dist > extraReach) continue
-                    if ((dx * lx + dz * lz) / (ll * dist.coerceAtLeast(1e-6)) < .2) continue   // only trees on the light's side matter
-                    if (abs(-dx * lz + dz * lx) / ll > sideMax) continue
+                    val ax = dx - aheadX; val az = dz - aheadZ; val far = sqrt(ax * ax + az * az)   // (from the middle of the map)
+                    if (far > extraReach) continue
+                    if (far > feat.shadowExtent && (ax * lx + az * lz) / (ll * far.coerceAtLeast(1e-6)) < .2) continue   // only trees on the light's side matter
+                    if (abs(-ax * lz + az * lx) / ll > sideMax) continue
                 }
                 for (i in p.kinds.indices) {
                     val kd = p.kinds[i]
-                    if (kd == K_SHADOW || isCrownKind(kd)) continue   // foliage: see the world-fixed sun-gap field
-                    emit(kd, p.m, i * 16)
+                    if (kd == K_SHADOW) continue
+                    emit(farCrownKind(kd), p.m, i * 16)
                 }
             }
         }
@@ -2237,7 +2263,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         f.lamp[0] = e.lampX.toFloat(); f.lamp[1] = e.lampY.toFloat(); f.lamp[2] = e.lampZ.toFloat(); f.lampI = e.lampIntensity.toFloat() * lampDay; f.lampCol = lampTint; f.lampSoft = feat.lampSoft
         f.localPos = localLightPositions; f.localColor = localLightColors
         val sm = shadow
-        if (sm != null && shadowActive) { f.shadowTex = sm.tex[0]; f.shadowVp = sm.vp[0]; f.shadowTexel = 1f / sm.res; f.shadowK = min(1f, pp.tune.shadows) } else { f.shadowTex = 0; f.shadowVp = null }
+        if (sm != null && shadowActive) { f.shadowTex = sm.tex[0]; f.crownTex = crownMap!!.tex[0]; f.shadowVp = sm.vp[0]; f.shadowTexel = 1f / sm.res; f.shadowMid = shadowMid; f.crownShift = crownShift; f.shadowK = min(1f, pp.tune.shadows) } else { f.shadowTex = 0; f.shadowVp = null }
         if (onCourse) course.shadeOfHills(RaceTrack.world, moonDirV, if (shadowActive) f.shadowK else 0f, frameDt) else Footing.patch?.let { course.shadeOfHills(it, moonDirV, if (shadowActive) f.shadowK else 0f, frameDt) }
         f.detail = if (pp.lite >= 3) .45f else if (pp.lite >= 2) .65f else 1f
         f.treeNear = TREES_WHOLE.toFloat() - 9f; f.treeFar = min(fogFar * .92f, if (pp.lite >= 3) 280f else if (pp.lite >= 2) 400f else 720f)

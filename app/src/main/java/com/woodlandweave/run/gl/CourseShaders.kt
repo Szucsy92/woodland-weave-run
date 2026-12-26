@@ -142,7 +142,8 @@ uniform vec4 uKind;               // x: 0 ground, 1 rock, 2 ribbon; y: the soil'
 uniform vec4 uLocalPos[4], uLocalColor[4];
 uniform float uFire; uniform float uLampSoft, uSnow, uPulse;   // (uFire 1: there is lava here, and vLook.w says how near)
  uniform vec3 uCaveGlow, uVein;   // the light a cave has of itself: the crystals', the stone's
-${Light.SHADOW}${Light.HILL_FS}
+${Light.SHADOW}${Light.HILL_FS}const float CROWN_LEFT = 0.14;   // of the sun, in the shade of a crown: leaves let a little through
+
 out vec4 o;
 #ifdef BORE
 uniform vec4 uMouth[2]; uniform vec3 uMouthN[2];   // a glass pipe's two mouths: the middle and the radius, the way out
@@ -220,7 +221,7 @@ void main() {
   vec3 L = uMoonDir; float nl = max(dot(n, L), 0.0);
   float sh = 1.0 - smoothstep(0.02, 0.55, dark); float hill = inHill(vHill) * (1.0 - smoothstep(0.01, 0.10, dark));   // (under a roof the rock's own shadow says it)
 #ifdef Q_SHADOW
-  if (nl > 0.0 && sh > 0.0 && dist < 70.0 && hill < 0.99) sh *= mix(shadowAt(vW, g), HILL_LEFT, hill); else sh *= mix(1.0, HILL_LEFT, hill);
+  if (nl > 0.0 && sh > 0.0 && dist < 70.0 && hill < 0.99) { vec2 q = shadeAt(vW, g); sh *= mix(q.x * mix(CROWN_LEFT, 1.0, q.y), HILL_LEFT, hill); } else sh *= mix(1.0, HILL_LEFT, hill);
 #endif
   vec3 amb = mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * mix(open * 0.86, 0.05, dark) + (uCaveGlow * (0.80 + 0.20 * n.y) + uSky * 0.02) * dark;
   amb += uFire * (uSky + uFog + vec3(0.10, 0.05, 0.02)) * uHemi * 0.55 * open * (1.0 - dark);   // smoke in the air throws the day back into the shade

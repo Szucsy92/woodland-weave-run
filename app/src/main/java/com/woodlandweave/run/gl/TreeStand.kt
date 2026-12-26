@@ -22,9 +22,12 @@ object TreeStand {
     fun species(x: Double, z: Double) = floor(h(x, z, 200) * 3).toInt().coerceIn(0, 2)
     fun shape(x: Double, z: Double) = floor(h(x, z, 300) * SHAPES).toInt().coerceIn(0, SHAPES - 1)
 
+    /** How far a stem is stretched for a crown stretched by [high]: its foot stays at the ground (1.1 m up in the mesh), its end (some 18.7 m up) goes where the crown's top goes. */
+    fun stemHeight(high: Double) = (18.7 * high - 1.1) / 17.6
+
     /**
-     * The same for the wood of the running modes, as it always stood there: the stem keeps its own height whatever the crown's size, and the tree sinks by its slope, so the
-     * downhill root tips are seated in the soil.
+     * The same for the wood of the running modes: the tree sinks by its slope, so the downhill root tips are seated in the soil. The stem is as high as its crown needs it
+     * (7.5.0; until then it kept its own height whatever the crown's size, and the top of a big tree floated over it), with its root flare still at the ground.
      */
     fun composeWood(m: FloatArray, x: Double, z: Double, scale: Double, ground: (Double, Double) -> Double) {
         val gy = ground(x, z)
@@ -35,10 +38,11 @@ object TreeStand {
         val lean = if (sp == 2) .03 else .015; val dir = h(x, z, 201) * PI * 2
         val lx = cos(dir) * lean; val lz = sin(dir) * lean; val yaw = h(x, z, 5) * 6
         // No two trees are scaled alike: the trunk and roots are oval (random width and depth, turned by the yaw), a little taller or shorter.
-        Mat.compose(m, 0, x, base, z, lx, yaw, lz, Mat.XYZ, girth * (.86 + h(x, z, 310) * .30), .94 + h(x, z, 312) * .14, girth * (.86 + h(x, z, 311) * .30))
+        val high = scale * (.86 + h(x, z, 314) * .30); val stem = stemHeight(high)
+        Mat.compose(m, 0, x, base + 1.1 * (1 - stem), z, lx, yaw, lz, Mat.XYZ, girth * (.86 + h(x, z, 310) * .30), stem, girth * (.86 + h(x, z, 311) * .30))
         Mat.compose(m, 16, x, gy + .05, z, 0.0, 0.0, 0.0, Mat.XYZ, 3.4 * scale, 1.0, 3.4 * scale)
         val wide = scale * (.88 + h(x, z, 313) * .26)
-        Mat.compose(m, 32, x, base, z, lx, yaw, lz, Mat.XYZ, wide, scale * (.86 + h(x, z, 314) * .30), wide)
+        Mat.compose(m, 32, x, base, z, lx, yaw, lz, Mat.XYZ, wide, high, wide)
     }
 
     /** A standing stone in a tree's place, as thick at the ground as the trunk would be ([high] m of it over the ground): its matrix at 0, its contact shadow at 16. */
@@ -64,8 +68,8 @@ object TreeStand {
         val lx = cos(dir) * lean; val lz = sin(dir) * lean; val yaw = h(x, z, 5) * 6
         // No two trees are scaled alike: the trunk and roots are oval (random width and depth, turned by the yaw), a little taller or shorter.
         // The stem is as high as its crown needs it (so no top floats over a stem that is too short), with its root flare still at the ground.
-        val high = scale * (.86 + h(x, z, 314) * .30)
-        Mat.compose(m, at, x, base + 1.1 * (1 - high), z, lx, yaw, lz, Mat.XYZ, girth * (.86 + h(x, z, 310) * .30), high, girth * (.86 + h(x, z, 311) * .30))
+        val high = scale * (.86 + h(x, z, 314) * .30); val stem = stemHeight(high)
+        Mat.compose(m, at, x, base + 1.1 * (1 - stem), z, lx, yaw, lz, Mat.XYZ, girth * (.86 + h(x, z, 310) * .30), stem, girth * (.86 + h(x, z, 311) * .30))
         Mat.compose(m, at + 16, x, gy + .05, z, 0.0, 0.0, 0.0, Mat.XYZ, 3.4 * scale, 1.0, 3.4 * scale)
         val wide = scale * (.88 + h(x, z, 313) * .26)
         Mat.compose(m, at + 32, x, base, z, lx, yaw, lz, Mat.XYZ, wide, high, wide)

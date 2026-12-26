@@ -12,7 +12,8 @@ object TreeFaces {
     const val SHAPES = TreeStand.SHAPES
     // names in the file: ten to a species' shape, the crowns after them
     fun body(species: Int, shape: Int, far: Boolean, round: Boolean = true) = (species * SHAPES + shape) * 10 + (if (far) 1 else 0) + (if (round) 0 else 3)
-    fun shade(species: Int, shape: Int) = (species * SHAPES + shape) * 10 + 2
+    /** The same for the shadow map, with its limbs (7.5.0): of [Geo.treeBody] without the fine surface, some hundred and fifty faces. */
+    fun limbs(species: Int, shape: Int) = (species * SHAPES + shape) * 10 + 5
     fun crown(species: Int, fine: Boolean, far: Boolean) = 1000 + species * 10 + (if (far) 1 else 0) + (if (fine) 2 else 0)   // (fine: the Low tier's; the other near by has no entry, it stays whole)
 
     private class Entry(val corners: Int, val indices: Int, val faces: IntArray)

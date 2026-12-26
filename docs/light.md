@@ -31,6 +31,17 @@ Under a roof (the ground's darkness) the rock's own shadow says it, as ever.
 In the running modes it is worked out for the piece of the wilds he is on (193 x 193 nodes, a few ms on its own thread), with the caves' hills as land (`Footing.land`). The next piece takes over from the one before without a step. On the
 ground twice as much light is left in it as in the Racer. The caves' vaults and hills (some 5000 triangles each, only those near) are drawn into the shadow map, so no light and no trunk's shadow comes through the rock.
 
+## The crowns' shade, and when the shadow maps are drawn (7.5.0)
+There are two depth maps, seen from the same side: the solid parts (stems, roots and limbs, stones, rock: 1024 x 1024) and the crowns (512 x 512, each lobe an icosahedron, 100 to 151 faces a crown). `Light.shadeAt` asks
+both at once: three places of the one, one of the other (`uCrownShift` leads from the one to the other), four in all as before. The crowns are apart because the beams ask the map of the solid parts only: with the crowns
+in it they would be cut off. `CROWN_LEFT` is what a crown leaves of the key light on the ground (.14 on a course, .16 in the woods); stems and stones under a crown keep .55 of it, so nothing turns black. In the woods the
+light pools fall through the foliage's openings into that shade; where no crown stands between, the sun is there whole (`OPEN_SUN`).
+
+All that throws a shadow stands still, so a map is good for as long as it reaches: it is drawn again when its middle is more than `SHADOW_STAY` (2.5 m; on a course 7 m) from where it belongs, when the light turns, while the
+shockwave throws trees over, and every 40 pictures in any case; never both in one picture. What is asked of it (`uShadowMid`) is by that much less than what it holds, and its border goes along smoothly. On a course the
+middle lies up to 24 m ahead of the orb (`leadShadow`). Counted in the engine (faces a picture, on average): a run 12 655 before and 4 970 now, a race 7 386 and 4 073; the whole picture 107 308 and 98 513,
+259 639 and 255 341. A picture in which a map is drawn has more to do than before (some 40 000 instead of 25 000 on foot), three pictures in four have nothing. Not timed on a phone.
+
 ## Caves (the Racer, 5.4.1)
 Nothing of the day is changed when the eye goes into a cave. How dark a place is comes with its vertices (or, for marks, crystals and falls, from the ground under them), and `air(col, w, dark)` lays the cave's own
 air (`uDeep`: dark, closing sooner) over it by that; what lies outside is seen in the outside's air. `uCave`, how deep the eye is, only says how much of the way to a dark place leads through the outside's air. Near a

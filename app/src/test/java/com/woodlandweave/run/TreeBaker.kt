@@ -19,7 +19,7 @@ import kotlin.math.*
 
 object TreeBaker {
     /** How far (m) the surface may move: near, far, in the shadow map; the crowns in the distance (near by they stay whole: their light and their snow show every corner), the Low tier's fine crowns near by. */
-    var NEAR = .016; var FAR = .055; var SHADOW = .06; var CROWN = .50; var FINE = .10
+    var NEAR = .016; var FAR = .055; var LIMBS = .15; var CROWN = .50; var FINE = .10
     /** What a wrong place in the bark (m of it) and a wrong normal weigh against a wrong place of the surface. */
     private const val BARK = .10; private const val LIGHT = .10; private const val CROWN_LIGHT = 1.0
 
@@ -154,13 +154,13 @@ object TreeBaker {
         val r = ArrayList<Triple<Int, MeshData, IntArray>>(); val girth = doubleArrayOf(3.0, 2.4, 4.2)[sp] * 3   // (u: a third of the atlas goes once round)
         val hidden = Geo.hiddenInCanopy(sp)
         for (shape in 0 until TreeFaces.SHAPES) {
-            val body = Geo.treeBody(true, variant = sp, shape = shape); val shade = Geo.treeBody(true, shadow = true, variant = sp, shape = shape)
+            val body = Geo.treeBody(true, variant = sp, shape = shape)
             r += Triple(TreeFaces.body(sp, shape, false), body, slim(body, NEAR, girth, 22.0, hidden = hidden))
             r += Triple(TreeFaces.body(sp, shape, true), body, slim(body, FAR, girth, 22.0, hidden = hidden))
             val plain = Geo.treeBody(false, variant = sp, shape = shape)   // (the Low tier's)
             r += Triple(TreeFaces.body(sp, shape, false, false), plain, slim(plain, NEAR, girth, 22.0, hidden = hidden))
             r += Triple(TreeFaces.body(sp, shape, true, false), plain, slim(plain, FAR, girth, 22.0, hidden = hidden))
-            r += Triple(TreeFaces.shade(sp, shape), shade, slim(shade, SHADOW, 0.0, 0.0, light = 0.0))
+            r += Triple(TreeFaces.limbs(sp, shape), plain, slim(plain, LIMBS, 0.0, 0.0, light = 0.0, hidden = hidden))
         }
         val crown = Geo.treeCanopy(2, 1, sp)
         r += Triple(TreeFaces.crown(sp, false, true), crown, slim(crown, CROWN, 0.0, 0.0, light = CROWN_LIGHT))

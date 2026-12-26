@@ -1,6 +1,6 @@
 /*
  * Woodland Weave Run - gl/Meshes.kt
- * The geometry of the forest and its things: trees (trunk, forks, lobed crowns, shadow bodies), ground tiles, spheres,
+ * The geometry of the forest and its things: trees (trunk, forks, lobed crowns), ground tiles, spheres,
  * gates, relics; built once on the CPU (MeshesTest).
  */
 package com.woodlandweave.run.gl
@@ -420,8 +420,8 @@ object Geo {
     // Finomhangolva a Tree Mesh Studio-ban (2026-11-23 14:25). Minden érték fajonként: 0 = oak, 1 = pine, 2 = ancient.
     // A fa-paraméterek egy az egyben megegyeznek a 3D előnézetben látott beállításokkal (TreeTuning.json).
 
-    private val TREE_HEIGHT = doubleArrayOf(6.0,  6.0,  17.0)                    // Magasság
-    private val TREE_HEIGHT_RAND = doubleArrayOf(3.0,  3.0,  0.0)                   // Magasság szórása
+    /** Where the stem ends: inside the topmost lobe of its crown ([lobeMatrices]), a metre or so over its lower side and well under its top (7.5.0; it ended up to 3.5 m under it, and the top floated). */
+    private val TREE_TOP = doubleArrayOf(18.5,  18.95,  18.6)                    // A törzs teteje
     private val TREE_TRUNK_SCALE = doubleArrayOf(1.5225,  0.8925,  1.365)                // Törzs vastagsága
     private val TREE_TRUNK_RADIUS = doubleArrayOf(0.27,  0.27,  0.28)              // Csúcs sugara
     private val TREE_TRUNK_TAPER = doubleArrayOf(0.13,  0.13,  0.12)               // Elvékonyodás felfelé
@@ -447,7 +447,7 @@ object Geo {
     private val TREE_LIMB_SPACING = doubleArrayOf(1.42,  1.4,  1.5)                // Ágak távolsága
     private val TREE_LIMB_JITTER = doubleArrayOf(0.45,  0.42,  0.5)                // Ágmagasság szórása
     private val TREE_LEVEL_JITTER = doubleArrayOf(1.4,  1.4,  1.0)                  // Szintek szórása
-    private val TREE_LIMB_LEN = doubleArrayOf(1.2,  0.8,  1.16)                   // Ágak hossza
+    private val TREE_LIMB_LEN = doubleArrayOf(1.2,  0.8,  0.92)                   // Ágak hossza
     private val TREE_LIMB_LEN_BASE = doubleArrayOf(3.0,  4.1,  3.4)                 // Alap ághossz
     private val TREE_LIMB_LEN_SLOPE = doubleArrayOf(0.0,  -0.26,  -0.08)            // Hossz változása felfelé
     private val TREE_LIMB_LEN_RAND = doubleArrayOf(1.25,  0.0,  1.0)                // Ághossz szórása
@@ -525,7 +525,6 @@ object Geo {
         private val burlY = 5 + r(309) * 10
         private val burlH = (.10 + r(310) * .15) * TREE_BURL[sp]
         private val taper = .9 + r(311) * .25
-        val topY = TREE_HEIGHT[sp] + r(312) * TREE_HEIGHT_RAND[sp]
         // Roots are thin fins: each one sits on exactly one column of the ring grid (so it is a sharp ridge, not a blob).
         private val rootPhi = DoubleArray(k)
         init {
@@ -629,17 +628,16 @@ object Geo {
      * and each limb's length, thickness, rise and curl all change with it. Each limb takes a hole in a ring pair of the
      * trunk grid and grows out of the loop around it through TREE_LIMB_RINGS rings to a tip. Forks (TREE_FORK_COUNT per
      * limb) are tapered swept tubes whose first ring sits on the limb's centre line, merged into the same mesh.
-     * The shadow variant has no limbs.
      */
-    fun treeBody(lifelike: Boolean, shadow: Boolean = false, variant: Int = 0, shape: Int = 0, pruneForks: Boolean = true): MeshData {
+    fun treeBody(lifelike: Boolean, variant: Int = 0, shape: Int = 0, pruneForks: Boolean = true): MeshData {
         val sp = variant.coerceIn(0, 2) // oak, pine, ancient
         val ridges = TREE_RIDGES[sp]
-        val n = if (shadow) 2 * ridges else if (lifelike) maxOf(TREE_MIN_SIDES[sp], TREE_RADIAL[sp] * ridges) else maxOf(TREE_MIN_SIDES[sp], 2 * ridges)
+        val n = if (lifelike) maxOf(TREE_MIN_SIDES[sp], TREE_RADIAL[sp] * ridges) else maxOf(TREE_MIN_SIDES[sp], 2 * ridges)
         val ts = TreeShape(sp, shape.coerceIn(0, 15), n)
         val loopW = if (lifelike) 4 else 3
 
         // Limbs: heights and lengths from the tuned per-species formulas, then grouped into levels that share a pair of rows.
-        val limbCount = if (shadow) 0 else TREE_LIMB_COUNT[sp]
+        val limbCount = TREE_LIMB_COUNT[sp]
         val per = TREE_LIMBS_PER_LEVEL[sp]
         val limbY = DoubleArray(limbCount); val limbLen = DoubleArray(limbCount)
         for (b in 0 until limbCount) {
@@ -662,20 +660,15 @@ object Geo {
         val bottom = TREE_GROUND
         val ys = ArrayList<Double>()
         ys += bottom
-        if (shadow) {
-            for (y in doubleArrayOf(.5, 1.1, 1.8, 2.8, 4.2, 7.5, 14.0)) if (y > bottom + .05) ys += y
-            ys += ts.topY
-        } else {
-            val flareTop = maxOf(TREE_FLARE_TOP[sp], TREE_GROUND + TREE_ROOT_H[sp] + TREE_ROOT_H_RAND[sp] + .4)
-            // TREE_FLARE_ROWS of the 12 flare rows stay, spread evenly (the lowest and the highest always).
-            val flareRows = TREE_FLARE_ROWS[sp].coerceIn(3, 12)
-            val keep = BooleanArray(12)
-            for (i in 0 until flareRows) keep[(i * 22 + (flareRows - 1)) / (2 * (flareRows - 1))] = true
-            for ((fi, y) in doubleArrayOf(.5, .8, 1.1, 1.25, 1.45, 1.7, 2.05, 2.45, 2.95, 3.55, 4.2, 5.0).withIndex()) {
-                if (!keep[fi]) continue
-                val v = TREE_GROUND + (y - .5) * (flareTop - TREE_GROUND) / 4.5
-                if (v > bottom + .05) ys += v
-            }
+        val flareTop = maxOf(TREE_FLARE_TOP[sp], TREE_GROUND + TREE_ROOT_H[sp] + TREE_ROOT_H_RAND[sp] + .4)
+        // TREE_FLARE_ROWS of the 12 flare rows stay, spread evenly (the lowest and the highest always).
+        val flareRows = TREE_FLARE_ROWS[sp].coerceIn(3, 12)
+        val keep = BooleanArray(12)
+        for (i in 0 until flareRows) keep[(i * 22 + (flareRows - 1)) / (2 * (flareRows - 1))] = true
+        for ((fi, y) in doubleArrayOf(.5, .8, 1.1, 1.25, 1.45, 1.7, 2.05, 2.45, 2.95, 3.55, 4.2, 5.0).withIndex()) {
+            if (!keep[fi]) continue
+            val v = TREE_GROUND + (y - .5) * (flareTop - TREE_GROUND) / 4.5
+            if (v > bottom + .05) ys += v
         }
         val gap = TREE_LIMB_HOLE[sp]        // half the height of a limb's hole
         val levelRow = IntArray(levels)
@@ -690,7 +683,7 @@ object Geo {
             ys += y - gap; ys += y + gap
             prevTop = y + gap
         }
-        if (!shadow) ys += maxOf(ts.topY, ys[ys.size - 1] + 3.0)
+        ys += TREE_TOP[sp] - .95
         ys += ys[ys.size - 1] + .7           // the stem narrows over this last row and is closed by a fan
         val rows = ys.size
         val stride = n + 1
@@ -712,7 +705,7 @@ object Geo {
 
         // Limbs: cut a hole in the ring pair, then sprout TREE_LIMB_RINGS rings and a tip from the loop around it.
         val forks = ArrayList<MeshData>()
-        val canopy = if (shadow || !pruneForks) emptyList() else lobeMatrices(sp)   // a fork that lies wholly inside the opaque foliage is never seen: it is not built
+        val canopy = if (!pruneForks) emptyList() else lobeMatrices(sp)   // a fork that lies wholly inside the opaque foliage is never seen: it is not built
         val hole = BooleanArray((rows - 1) * n)
         val ringCount = maxOf(1, TREE_LIMB_RINGS[sp])
         for (l in 0 until levels) {
@@ -822,7 +815,7 @@ object Geo {
 
                 // Forks: tapered tubes whose first ring sits on the limb's centre line (embedded in the limb).
                 val forkCount = TREE_FORK_COUNT[sp]
-                if (!shadow && forkCount > 0) {
+                if (forkCount > 0) {
                     fun limbRadiusAt(s: Double): Double {
                         val sl = along[ringCount - 1]
                         if (s >= sl) return holeR * (.8 - .76 * (ringCount - 1) / ringCount) * thick * maxOf(0.0, (1 - s) / (1 - sl))
@@ -1084,7 +1077,7 @@ object Geo {
         }
         val sides = if (level <= 1) 5 else 3; val n = crown.vertexCount; val v = FloatArray((n + sides * 2) * 7); val ix = ShortArray(crown.idx.size + sides * 6)
         for (i in 0 until n) { for (a in 0..2) { v[i * 7 + a] = crown.pos[i * 3 + a]; v[i * 7 + 4 + a] = crown.nor[i * 3 + a] }; v[i * 7 + 3] = 1f }
-        val high = if (variant == 1) 17f else 11.5f
+        val high = TREE_TOP[variant].toFloat()   // (as high as near by)
         for (k in 0 until sides) for (e in 0..1) {
             val th = 2 * PI * k / sides; val r = if (e == 0) .62f else .20f; val o = (n + k * 2 + e) * 7
             v[o] = (cos(th) * r).toFloat(); v[o + 1] = if (e == 0) .2f else high; v[o + 2] = (sin(th) * r).toFloat(); v[o + 4] = cos(th).toFloat(); v[o + 6] = sin(th).toFloat()

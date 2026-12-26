@@ -24,7 +24,7 @@ class TreeFacesTest {
             assertTrue("$sp/$sh near ${near.idx.size} of ${whole.idx.size}", near.idx.size < whole.idx.size * .75)
             assertTrue("$sp/$sh far ${far.idx.size} of ${whole.idx.size}", far.idx.size < whole.idx.size * .45)
             val plain = Geo.treeBody(false, variant = sp, shape = sh); assertTrue(TreeFaces.of(TreeFaces.body(sp, sh, false, false), plain).idx.size < plain.idx.size * .9)
-            val shade = Geo.treeBody(true, shadow = true, variant = sp, shape = sh); assertTrue(TreeFaces.of(TreeFaces.shade(sp, sh), shade).idx.size < shade.idx.size * .6)
+            val limbs = TreeFaces.of(TreeFaces.limbs(sp, sh), plain).idx.size / 3; assertTrue("$sp $sh: $limbs", limbs in 90..240)   // (what throws the shadow limbs and all)
         }
         for (sp in 0..2) { val c = Geo.treeCanopy(2, 1, sp); assertTrue(TreeFaces.of(TreeFaces.crown(sp, false, true), c).idx.size < c.idx.size * .7)
             val f = Geo.treeCanopy(2, 2, sp); assertTrue(TreeFaces.of(TreeFaces.crown(sp, true, false), f).idx.size < f.idx.size * .95); assertTrue(TreeFaces.of(TreeFaces.crown(sp, true, true), f).idx.size < f.idx.size * .3) }
