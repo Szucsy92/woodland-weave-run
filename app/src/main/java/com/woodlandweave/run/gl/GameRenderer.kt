@@ -62,8 +62,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         /** How far each half of a glitching orb slides out, in its radii (6.3.0: half of what it was), everywhere the same. And how long the runner's own takes, against a trunk (s; half as well). */
         const val ORB_SPLIT = .5; const val OWN_SPLIT_TIME = .25
         const val ORB_SLICES = 2      // a caught Follow orb slides apart into two: a green one to the left and a purple one to the right
-        const val CROWN_NEAR_SUBDIVISIONS = 2     // same canopy detail as the web build, close to the runner
-        const val CROWN_FAR_SUBDIVISIONS = 2      // same detail at every distance: avoids a visible LOD silhouette seam
         // The shadow casters come from a wider lattice than the playable forest (see rebuildProps), so the light on the
         // ground depends on the real forest and not on the part of it that happens to be loaded around the runner.
         const val SHADOW_RADIUS = 22
@@ -147,7 +145,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** The world is drawn as wide as it is: everywhere but round a lone element in the viewer. */
     private val wide get() = !Gallery.active || Gallery.scenic
     private val onCourse get() = engine.sim.mode.pod
-    private var barkTex = 0; private var barkN = 0; private var barkR = 0
+    private var leafTex = 0; private var needleTex = 0; private var barkTex = 0; private var barkN = 0; private var barkR = 0
     private var floorTex = 0; private var floorN = 0; private var floorR = 0
     private var glowLow = 0; private var glowSmooth = 0
     private var glowTex = 0   // only the contact-shadow decals use this one now
@@ -253,7 +251,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // patch of ground has all the trees that can shade it. Then a pool of light is a fact of the forest, not of the loaded part.
     private val SHADOW_FADE_START = 100f
     private var shadowLimbs: Array<Mesh?> = arrayOfNulls(3 * SHAPES)   // stem, roots and limbs, some two hundred faces (without the limbs until 7.5.0)
-    private var shadowCrowns: Array<Mesh?> = arrayOfNulls(3)   // the crowns as they throw their shade: each lobe an icosahedron, about a hundred faces
+    private var shadowCrowns: Array<Mesh?> = arrayOfNulls(3)   // the crowns as they throw their shade: the upper side of every bough, about a hundred faces
     private val SHADOW_FADE_END = 118f
     private val BLACK = floatArrayOf(0f, 0f, 0f)
     /** The gate lattice holds at most 8 gates around the runner (3x3 cells, the origin cell is empty): all rings go out in one instanced draw. */
@@ -340,16 +338,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         meshes = arrayOf(
             Mesh(Geo.treeBody(false, variant = 0), MAX_PROPS), Mesh(Geo.flatQuad(), MAX_PROPS * 2),
             Mesh(Geo.flatQuad(), 1), Mesh(Geo.flatQuad(), 1),
-            Mesh(Geo.treeCanopy(CROWN_NEAR_SUBDIVISIONS, variant = 0), MAX_PROPS),
+            Mesh(Geo.flatQuad(), 1),
             Mesh(Geo.flatQuad(), 1), Mesh(Geo.flatQuad(), 1), // unused slots
-            Mesh(Geo.treeCanopy(CROWN_NEAR_SUBDIVISIONS, CROWN_FAR_SUBDIVISIONS, 0), MAX_PROPS),
+            Mesh(Foliage.mesh(0, Foliage.NEAR), MAX_PROPS),
             Mesh(Geo.treeBody(false, variant = 1), MAX_PROPS), Mesh(Geo.treeBody(false, variant = 2), MAX_PROPS),
             Mesh(Geo.standingStone(0, false), MAX_PROPS), // K_STONE
-            Mesh(Geo.treeCanopy(CROWN_NEAR_SUBDIVISIONS, variant = 1), MAX_PROPS),
-            Mesh(Geo.treeCanopy(CROWN_NEAR_SUBDIVISIONS, variant = 2), MAX_PROPS),
+            Mesh(Geo.flatQuad(), 1),
+            Mesh(Geo.flatQuad(), 1),
             Mesh(Geo.standingStone(0, true), MAX_PROPS), // K_PILLAR
-            Mesh(Geo.treeCanopy(CROWN_NEAR_SUBDIVISIONS, CROWN_FAR_SUBDIVISIONS, 1), MAX_PROPS),
-            Mesh(Geo.treeCanopy(CROWN_NEAR_SUBDIVISIONS, CROWN_FAR_SUBDIVISIONS, 2), MAX_PROPS),
+            Mesh(Foliage.mesh(1, Foliage.NEAR), MAX_PROPS),
+            Mesh(Foliage.mesh(2, Foliage.NEAR), MAX_PROPS),
             Mesh(Geo.standingStone(1, false), MAX_PROPS), // K_STONE_1
         ) + Array(3 * (SHAPES - 1)) { Mesh(Geo.treeBody(false, variant = it / (SHAPES - 1), shape = it % (SHAPES - 1) + 1), MAX_PROPS) }
         box = Mesh(Geo.box(1f, 1f, 1f), 4); orb = Mesh(Geo.icosphere(3), 4); holeBody = Mesh(Geo.icosphere(3), 4)
@@ -360,6 +358,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         // One compact three-species atlas: the same three texture units and one material batch as before.
         // Each species occupies a padded 256x512 tile; no per-tree texture binds or extra draw calls.
+        leafTex = GlUtil.assetTexture(context, "leaves.jpg"); needleTex = GlUtil.assetTexture(context, "needles.jpg")
         barkTex = GlUtil.assetTexture(context, "tree-bark-atlas.jpg", srgb = true)
         barkN = GlUtil.assetTexture(context, "tree-bark-normal-atlas.jpg")
         barkR = GlUtil.assetTexture(context, "tree-bark-rough-atlas.jpg", gray = true)
@@ -897,17 +896,18 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
         // The near trees first, all their kinds, with the program that has no discard; then those that may dissolve.
         fun trees(first: Int, kinds: IntArray, sway: Boolean, material: (Int) -> Unit) {
+            fun leaves(kind: Int) { if (first == CROWN) GL.glBindTexture(GL.GL_TEXTURE_2D, if (kind == K_CROWN_1 || kind == K_CROWN_FAR_1) needleTex else leafTex) }
             val own = clipOn == 0f && only[first] != 0 && only[first + 1] != 0
-            if (!own) { GL.glUseProgram(litProg); material(litProg); for (kind in kinds) meshes[kind].draw(bufs[kind], counts[kind]); return }
+            if (!own) { GL.glUseProgram(litProg); material(litProg); for (kind in kinds) { leaves(kind); meshes[kind].draw(bufs[kind], counts[kind]) }; return }
             for (far in 0..1) {
                 if (kinds.none { if (far == 0) nearCounts[it] > 0 else counts[it] > nearCounts[it] }) continue
                 val p = only[first + far]; scene(p); if (sway) setSway(p, TREE_SWAY, 0f, 0f) else setSway(p, 0f, 0f, 0f); material(p)
-                if (far == 0) { for (kind in kinds) meshes[kind].draw(bufs[kind], nearCounts[kind]); continue }
+                if (far == 0) { for (kind in kinds) { leaves(kind); meshes[kind].draw(bufs[kind], nearCounts[kind]) }; continue }
                 // on the way over: the whole shape thins out while the other fills its place
                 u3(p, "uSwap", swapFrom, swapFrom + SWAP, 1f)
-                for (kind in kinds) meshes[kind].draw(bufs[kind], swapCounts[kind] - nearCounts[kind], nearCounts[kind])
+                for (kind in kinds) { leaves(kind); meshes[kind].draw(bufs[kind], swapCounts[kind] - nearCounts[kind], nearCounts[kind]) }
                 u3(p, "uSwap", swapFrom, swapFrom + SWAP, -1f)
-                for (kind in kinds) (farMeshes[kind] ?: meshes[kind]).draw(bufs[kind], counts[kind] - nearCounts[kind], nearCounts[kind])
+                for (kind in kinds) { leaves(kind); (farMeshes[kind] ?: meshes[kind]).draw(bufs[kind], counts[kind] - nearCounts[kind], nearCounts[kind]) }
             }
             GL.glUseProgram(litProg)
         }
@@ -955,9 +955,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 for (kind in STONE_KINDS) { u1(p, "uDim", if (kind == K_PILLAR) .9f else 0f); meshes[kind].draw(bufs[kind], counts[kind]) }
                 u1(p, "uDim", 0f); GL.glUseProgram(litProg); GL.glDisable(GL.GL_BLEND); GL.glEnable(GL.GL_CULL_FACE); bindMaps(barkTex, barkN, barkR); if (sway) setSway(litProg, TREE_SWAY, 0f, 0f)
             }
-            // Joined canopy lobes are closed surfaces; back-face culling avoids drawing their hidden sides.
+            // The crowns' boughs are closed surfaces; back-face culling avoids drawing their hidden sides.
             GL.glEnable(GL.GL_CULL_FACE); GL.glCullFace(GL.GL_BACK)
             trees(CROWN, ALL_CROWNS, sway) { material(it, if (onCourse) course.crown else crownCol, mode = 5, rough = .9f) }
+            GL.glBindTexture(GL.GL_TEXTURE_2D, barkTex)
             if (sway) setSway(litProg, 0f, 0f, 0f)    // everything drawn after the trees stays put
             GL.glDisable(GL.GL_CULL_FACE)
         }
@@ -1486,10 +1487,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Low keeps the faceted web look; Medium and up get smooth, finely tessellated round shapes and shapely trees. */
     private fun rebuildTierMeshes(f: Features) {
         meshEpoch++
-        val flat = !f.smoothMeshes
         val old = (BODY_KINDS + CROWN_KINDS + CROWN_FAR_KINDS + intArrayOf(K_ROOT, K_BRANCH)).distinct().map { meshes[it] }
-        val nearDetail = if (flat) CROWN_NEAR_SUBDIVISIONS else f.crownNearDetail
-        val farDetail = if (flat) CROWN_FAR_SUBDIVISIONS else f.crownFarDetail
         for (variant in 0..2) {
             // (of each the faces that shape something: TreeFaces)
             for (shape in 0 until SHAPES) {
@@ -1497,15 +1495,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 meshes[k] = Mesh(TreeFaces.of(TreeFaces.body(variant, shape, false, f.lifelikeTrees), whole), MAX_PROPS)
                 farMeshes[k] = Mesh(TreeFaces.of(TreeFaces.body(variant, shape, true, f.lifelikeTrees), whole), MAX_PROPS)
             }
-            val k = CROWN_FAR_KINDS[variant]; val whole = Geo.treeCanopy(nearDetail, farDetail, variant); farMeshes[k]?.release()
-            meshes[k] = Mesh(TreeFaces.of(TreeFaces.crown(variant, flat, false), whole), MAX_PROPS); farMeshes[k] = Mesh(TreeFaces.of(TreeFaces.crown(variant, flat, true), whole), MAX_PROPS)
+            val k = CROWN_FAR_KINDS[variant]; farMeshes[k]?.release(); meshes[k] = Mesh(Foliage.mesh(variant, Foliage.NEAR), MAX_PROPS); farMeshes[k] = Mesh(Foliage.mesh(variant, Foliage.FAR), MAX_PROPS)
             meshes[CROWN_KINDS[variant]] = Mesh(Geo.flatQuad(), 1)   // (never drawn: every crown is of the far kind)
         }
         meshes[K_ROOT] = Mesh(Geo.flatQuad(), 1)
         meshes[K_BRANCH] = Mesh(Geo.flatQuad(), 1)
         shadowLimbs.forEach { it?.release() }
         shadowLimbs = Array(3 * SHAPES) { i -> if (f.shadows) Mesh(TreeFaces.of(TreeFaces.limbs(i / SHAPES, i % SHAPES), Geo.treeBody(false, variant = i / SHAPES, shape = i % SHAPES)), MAX_PROPS) else null }
-        shadowCrowns.forEach { it?.release() }; shadowCrowns = Array(3) { if (f.shadows) Mesh(Geo.treeCanopy(CROWN_NEAR_SUBDIVISIONS, 0, it), MAX_PROPS) else null }
+        shadowCrowns.forEach { it?.release() }; shadowCrowns = Array(3) { if (f.shadows) Mesh(Foliage.mesh(it, Foliage.SHADE), MAX_PROPS) else null }
         for (m in old) m.release()
         // Rings and posts: round on Medium and up.
         val oldRound = arrayListOf(cyl, torusA, torusB, torusC)

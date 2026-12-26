@@ -4,6 +4,7 @@
  */
 package com.woodlandweave.run
 
+import com.woodlandweave.run.gl.Foliage
 import com.woodlandweave.run.gl.Geo
 import com.woodlandweave.run.gl.TreeFaces
 import com.woodlandweave.run.gl.TreeStand
@@ -27,11 +28,11 @@ class MeshesTest {
         }
     }
 
-    /** The stem ends inside the topmost lobe of its crown: over its lower side, so the top does not float, and well under its top, so nothing sticks out (7.5.0). */
+    /** The stem ends inside the topmost bough of its crown: over its lower side, so the top does not float, and well under its top, so nothing sticks out (7.5.0). */
     @Test fun theStemReachesIntoItsTopAndNotThroughIt() {
         for (sp in 0..2) for (shape in 0 until TreeFaces.SHAPES) {
             val b = Geo.treeBody(true, variant = sp, shape = shape); var k = 0; for (v in 0 until b.vertexCount) if (b.pos[v * 3 + 1] > b.pos[k * 3 + 1]) k = v
-            val x = b.pos[k * 3].toDouble(); val top = b.pos[k * 3 + 1].toDouble(); val z = b.pos[k * 3 + 2].toDouble(); val c = Geo.treeCanopy(2, 2, sp); val over = ArrayList<Double>()
+            val x = b.pos[k * 3].toDouble(); val top = b.pos[k * 3 + 1].toDouble(); val z = b.pos[k * 3 + 2].toDouble(); val c = Foliage.mesh(sp, Foliage.NEAR); val over = ArrayList<Double>()
             for (t in 0 until c.idx.size / 3) {   // where a plumb line through the stem's end goes through the foliage
                 fun at(i: Int, a: Int) = c.pos[(c.idx[t * 3 + i].toInt() and 0xffff) * 3 + a].toDouble()
                 val d = (at(1, 2) - at(2, 2)) * (at(0, 0) - at(2, 0)) + (at(2, 0) - at(1, 0)) * (at(0, 2) - at(2, 2)); if (kotlin.math.abs(d) < 1e-12) continue

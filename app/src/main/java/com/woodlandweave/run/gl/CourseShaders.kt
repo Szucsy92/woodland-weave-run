@@ -497,7 +497,7 @@ void main() {
   vec3 p = aPos.xyz; if (aPos.w < 0.5) p.xz *= iT.x;
   vW = vec3(dot(iA, vec4(p, 1.0)), dot(iB, vec4(p, 1.0)), dot(iC, vec4(p, 1.0)));
   vec3 ax = vec3(iA.x, iB.x, iC.x), ay = vec3(iA.y, iB.y, iC.y), az = vec3(iA.z, iB.z, iC.z);
-  vN = ax * aNor.x / dot(ax, ax) + ay * aNor.y / dot(ay, ay) + az * aNor.z / dot(az, az);
+  vN = normalize(ax * aNor.x / dot(ax, ax) + ay * aNor.y / dot(ay, ay) + az * aNor.z / dot(az, az)) * length(aNor);
   vC = vec2(aPos.w, iT.y); vHill = hillAt(vW);
   float d = distance(uCam, vec3(iA.w, iB.w, iC.w));
   gl_Position = d < uRange.x - 24.0 || d > uRange.w + 24.0 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(vW, 1.0);
@@ -522,10 +522,10 @@ void main() {
   float up = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine, vW.y) * 0.75) * smoothstep(0.12, 0.55, n.y);
   vec3 col; float sun = 1.0 - (1.0 - HILL_LEAF) * inHill(vHill);
   if (vC.x > 0.5) {
-    vec3 albedo = mix(uCrown, vec3(0.88, 0.93, 1.0), up * 0.92);
+    float lit = 1.14 * min(length(vN), 1.0);   // (1.14: as near by)
+     vec3 albedo = mix(uCrown * lit, vec3(0.88, 0.93, 1.0), up * 0.92);
     float wrapD = clamp((knl + 0.45) / 1.45, 0.0, 1.0), back = pow(clamp(dot(-v, L), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0);
-    float dap = mix(0.60, 1.30, smoothstep(-0.55, 0.65, sin(vW.x * 0.9 + sin(vW.z * 0.7) * 1.6) * sin(vW.z * 0.8 + sin(vW.x * 0.6) * 1.4))) * 0.7 + 0.3;
-    col = albedo / 3.14159 * mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi + (albedo + uLeafCol) / 3.14159 * uMoon * dap * sun * (wrapD * 0.9 + back * 1.6);
+    col = albedo / 3.14159 * mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi + (albedo + uLeafCol * lit) / 3.14159 * uMoon * 0.96 * sun * (wrapD * 0.9 + back * 1.6);
   } else col = uTrunk * (mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * 0.45 + uMoon * sun * clamp((knl + 0.2) / 1.2, 0.0, 1.0) * 0.32);
   o = show(air(col, vW), 1.0);
 }

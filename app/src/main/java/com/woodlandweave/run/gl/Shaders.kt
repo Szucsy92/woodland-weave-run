@@ -80,7 +80,7 @@ void main() {
   vLY = aPos.y;
   vec4 w = placeVertex(m, aPos);
   vec3 s2 = vec3(dot(m[0].xyz, m[0].xyz), dot(m[1].xyz, m[1].xyz), dot(m[2].xyz, m[2].xyz));
-  vN = mat3(m) * (aNor / max(s2, vec3(1e-6)));
+  vN = normalize(mat3(m) * (aNor / max(s2, vec3(1e-6)))) * length(aNor);   // (its length: how much light gets there, gl/Foliage.kt; everywhere else 1)
   vW = w.xyz; vUv = aUv; vStand = distance(m[3].xz, uCam.xz); vHill = hillAt(vW);
   gl_Position = uVP * w;
 }
@@ -229,7 +229,9 @@ vec3 finish(vec3 col) {
   if (uEncode > 0.5) return linearToSrgb(clamp(col, 0.0, 1.0));
   return clamp(col, vec3(0.0), vec3(60000.0));
 }
+const float LEAF_MID = 0.446;   // (the texture's mean brightness)
 void main() {
+  float leafLit = 1.0;
   vec3 toCam = uCam - vW;
   float dist = length(toCam);
   vec3 v = toCam / max(dist, 1e-4);
@@ -397,11 +399,15 @@ void main() {
     vec3 tint = mix(vec3(.18, .55, .35), vec3(.42, .26, .62), smoothstep(-.3, .3, sin(vLY * .35)));
     emissive += mix(tint, uRedRim, uRed) * rim * near * .22 * smoothstep(.6, 2., vLY) * mix(uLights, .8, uRed);
   } else if (uMode == 5) {
-    // Purple-green shards of light catching the leaf undersides.
+    // The leaves (assets/leaves.jpg): which way each is turned, and how deep it lies. In the distance the mips leave nothing of them but a smooth bough.
+    vec3 lf = texture(uTex, vUv, uLodBias).rgb;
+    n = normalize(n + vec3(lf.r - 0.5, (lf.b - LEAF_MID) * 0.5, lf.g - 0.5) * 2.1);
+    float lit = min(length(vN), 1.0) * (0.53 + lf.b * (0.61 / LEAF_MID));
+    albedo *= lit * mix(vec3(0.86, 0.94, 1.06), vec3(1.10, 1.04, 0.86), lf.b); leafLit = lit;   // (those on top are younger and yellower)
+    // Purple-green light catching the undersides, brighter on some leaves than on others.
     float under = 1.0 - smoothstep(-.75, .15, n.y);
-    float shard = .55 + .45 * sin(vW.x * .8 + sin(vW.z * .6) * 2.2) * sin(vW.z * .7 - sin(vW.x * .5) * 1.8);
-    vec3 glowTint = mix(vec3(.16, .5, .3), vec3(.42, .25, .62), .5 + .5 * sin(vW.x * .23 + vW.z * .31));
-    emissive += mix(glowTint, uRedRim, uRed) * under * shard * .3 * uLeaf.a * mix(uLights, .8, uRed);
+    vec3 glowTint = mix(vec3(.16, .5, .3), vec3(.42, .25, .62), smoothstep(0.42, 0.95, lf.r));
+    emissive += mix(glowTint, uRedRim, uRed) * under * lf.b * lit * .3 * uLeaf.a * mix(uLights, .8, uRed);
   } else if (uMode == 7) {
     // A standing stone (what stands there instead of a tree in the rocky lands, and the pillars in the caves): the rock's texture, layered, moss at its foot and on its head
     vec3 q = texture(uTex, vec2(vUv.x * 2.0, vW.y * 0.16)).rgb, q2 = texture(uTex, vec2(vUv.x, vW.y * 0.05 + 0.3)).rgb;
@@ -429,7 +435,7 @@ void main() {
     emissive *= 1. - up * .7;
   }
   float alpha = pow(min(max(rough, 0.0525) + geometryRoughness, 1.0), 2.0);
-  vec3 col = albedo / PI * (mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi);
+  vec3 col = albedo / PI * (mix(uGroundC, uSky, uMode == 5 ? n.y * 0.40 + 0.60 : n.y * 0.5 + 0.5) * uHemi);   // (some of the sky comes through the leaves)
 #ifdef WILD
   col = col * (1.0 - 0.80 * wildDark) + albedo * (uVein * 0.10 + uSky * 0.05 + 0.030) * wildDark;   // a cave has little light of the sky, and some of its own
   if (wildHot > 0.01) {   // the light of the lava on the rock, breathing; and at its very edge the rock itself is red-hot (as in CourseShaders)
@@ -485,16 +491,18 @@ void main() {
   }
   sh *= 1.0 - uDim; col *= 1.0 - 0.75 * uDim;
   // Dappled, drifting light: patches of sun / moonlight wander over trunks, ground, bushes and leaves.
+  if (uMode == 5) sh *= 0.96; else {
   float dapA = sin(vW.x * 0.9 + sin(vW.z * 0.7) * 1.6);   // static dapple: the light pools stay fixed in the world
   float dapB = sin(vW.z * 0.8 + sin(vW.x * 0.6) * 1.4);
   float dap = smoothstep(-0.55, 0.65, dapA * dapB);
   // Ground receives a stronger, broader dapple so the incoming key light reads as soft pools
   // between the trees. Keep foliage contrast unchanged to avoid washing out the canopy.
   if (uMode == 3) sh *= mix(0.90, 1.10, dap);
-  else sh *= mix(0.6, 1.3, dap) * (uMode == 5 ? 0.7 : 1.0) + (uMode == 5 ? 0.3 : 0.0);
+  else sh *= mix(0.6, 1.3, dap);
+  }
   if (uMode == 5) {
     // Foliage is translucent: wrapped diffuse on the lit side, and the light shining through leaves seen against it.
-    vec3 leaf = albedo + uLeaf.rgb;
+    vec3 leaf = albedo + uLeaf.rgb * leafLit;
     float knl = dot(n, keyL);
     float wrapD = clamp((knl + 0.45) / 1.45, 0.0, 1.0);
     float back = pow(clamp(dot(-v, keyL), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0);

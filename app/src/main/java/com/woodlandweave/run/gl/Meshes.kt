@@ -1,6 +1,6 @@
 /*
  * Woodland Weave Run - gl/Meshes.kt
- * The geometry of the forest and its things: trees (trunk, forks, lobed crowns), ground tiles, spheres,
+ * The geometry of the forest and its things: trees (trunk, forks; the crowns: Foliage.kt), ground tiles, spheres,
  * gates, relics; built once on the CPU (MeshesTest).
  */
 package com.woodlandweave.run.gl
@@ -134,53 +134,6 @@ object Geo {
         }
         val idx = ShortArray(f.size * 3) { f[it / 3][it % 3].toShort() }
         return MeshData(pos, uv, idx).also { it.computeNormals() }
-    }
-
-    /**
-     * THREE.IcosahedronGeometry(1, detail): an unindexed triangle soup in three.js's exact vertex order, so that
-     * the per-vertex displacement below (which is keyed by vertex index) tears and bumps it the same way. Call
-     * [MeshData.computeFlatNormals] once it is displaced.
-     */
-    fun polyhedron(detail: Int): MeshData {
-        val t = (1f + sqrt(5f)) / 2f
-        val vs = floatArrayOf(
-            -1f, t, 0f, 1f, t, 0f, -1f, -t, 0f, 1f, -t, 0f,
-            0f, -1f, t, 0f, 1f, t, 0f, -1f, -t, 0f, 1f, -t,
-            t, 0f, -1f, t, 0f, 1f, -t, 0f, -1f, -t, 0f, 1f,
-        )
-        val ix = intArrayOf(
-            0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
-            3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
-        )
-        val cols = detail + 1
-        val out = ArrayList<Float>()
-        fun lerp(a: FloatArray, b: FloatArray, k: Float) = FloatArray(3) { a[it] + (b[it] - a[it]) * k }
-        fun push(v: FloatArray) {
-            val l = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
-            out += v[0] / l; out += v[1] / l; out += v[2] / l
-        }
-        for (f in 0 until ix.size / 3) {
-            val a = FloatArray(3) { vs[ix[f * 3] * 3 + it] }
-            val b = FloatArray(3) { vs[ix[f * 3 + 1] * 3 + it] }
-            val c = FloatArray(3) { vs[ix[f * 3 + 2] * 3 + it] }
-            val v = Array(cols + 1) { i -> Array(cols - i + 1) { FloatArray(3) } }
-            for (i in 0..cols) {
-                val aj = lerp(a, c, i.toFloat() / cols)
-                val bj = lerp(b, c, i.toFloat() / cols)
-                val rows = cols - i
-                for (j in 0..rows) v[i][j] = if (j == 0 && i == cols) aj else lerp(aj, bj, j.toFloat() / rows)
-            }
-            for (i in 0 until cols) {
-                for (j in 0 until 2 * (cols - i) - 1) {
-                    val k = j / 2
-                    if (j % 2 == 0) { push(v[i][k + 1]); push(v[i + 1][k]); push(v[i][k]) }
-                    else { push(v[i][k + 1]); push(v[i + 1][k + 1]); push(v[i + 1][k]) }
-                }
-            }
-        }
-        val pos = out.toFloatArray()
-        val n = pos.size / 3
-        return MeshData(pos, FloatArray(n * 2), ShortArray(n) { it.toShort() })
     }
 
     fun box(w: Float, h: Float, d: Float): MeshData {
@@ -420,14 +373,14 @@ object Geo {
     // Finomhangolva a Tree Mesh Studio-ban (2026-11-23 14:25). Minden érték fajonként: 0 = oak, 1 = pine, 2 = ancient.
     // A fa-paraméterek egy az egyben megegyeznek a 3D előnézetben látott beállításokkal (TreeTuning.json).
 
-    /** Where the stem ends: inside the topmost lobe of its crown ([lobeMatrices]), a metre or so over its lower side and well under its top (7.5.0; it ended up to 3.5 m under it, and the top floated). */
+    /** Where the stem ends: inside the topmost bough of its crown ([Foliage]), a metre or so over its lower side and well under its top (7.5.0; it ended up to 3.5 m under it, and the top floated). */
     private val TREE_TOP = doubleArrayOf(18.5,  18.95,  18.6)                    // A törzs teteje
     private val TREE_TRUNK_SCALE = doubleArrayOf(1.5225,  0.8925,  1.365)                // Törzs vastagsága
     private val TREE_TRUNK_RADIUS = doubleArrayOf(0.27,  0.27,  0.28)              // Csúcs sugara
     private val TREE_TRUNK_TAPER = doubleArrayOf(0.13,  0.13,  0.12)               // Elvékonyodás felfelé
     private val TREE_FOOT_H = doubleArrayOf(1.7,  1.7,  3.2)                        // Tő kiszélesedés magassága
     private val TREE_FOOT_FLARE = doubleArrayOf(0.38,  0.38,  0.7)                 // Tő kiszélesedés mértéke
-    private val TREE_LEAN = doubleArrayOf(0.008,  0.014,  0.012)                   // Dőlés
+    private val TREE_LEAN = doubleArrayOf(0.006,  0.005,  0.008)                   // Dőlés
     private val TREE_SWAY_AMT = doubleArrayOf(1.0,  1.0,  0.45)                     // Középvonal hullámzása
     private val TREE_RIDGES = intArrayOf(7,  7,  7)                                   // Gyökerek száma
     private val TREE_ROOT_SIGMA = doubleArrayOf(0.21,  0.21,  0.1995)                 // Gyökerek vastagsága
@@ -447,7 +400,7 @@ object Geo {
     private val TREE_LIMB_SPACING = doubleArrayOf(1.42,  1.4,  1.5)                // Ágak távolsága
     private val TREE_LIMB_JITTER = doubleArrayOf(0.45,  0.42,  0.5)                // Ágmagasság szórása
     private val TREE_LEVEL_JITTER = doubleArrayOf(1.4,  1.4,  1.0)                  // Szintek szórása
-    private val TREE_LIMB_LEN = doubleArrayOf(1.2,  0.8,  0.92)                   // Ágak hossza
+    private val TREE_LIMB_LEN = doubleArrayOf(1.2,  0.62,  0.92)                   // Ágak hossza
     private val TREE_LIMB_LEN_BASE = doubleArrayOf(3.0,  4.1,  3.4)                 // Alap ághossz
     private val TREE_LIMB_LEN_SLOPE = doubleArrayOf(0.0,  -0.26,  -0.08)            // Hossz változása felfelé
     private val TREE_LIMB_LEN_RAND = doubleArrayOf(1.25,  0.0,  1.0)                // Ághossz szórása
@@ -474,7 +427,7 @@ object Geo {
     private val TREE_FLARE_TOP = doubleArrayOf(5.0,  5.0,  6.0)                     // Sűrű gyűrűk magassága
     private val TREE_MIN_SIDES = intArrayOf(12, 12, 12, 12)                            // Legkevesebb oldal
     private val TREE_FLARE_ROWS = intArrayOf(12, 9, 12, 12)                           // Törzstő sorai
-    private const val FORK_HIDE_DEPTH = .35f       // a fork is dropped only when all of it is deeper than this share of a lobe's surface radius (the frames differ by the instances' scales)
+    private const val HIDE_DEPTH = .50   // a face is left out only when all of it is deeper in a bough than this share of the bough's reach (stem and crown are not scaled quite alike)
     private const val TREE_GROUND = 1.1                                    // soil level in body space (the instance sits 1.1 m low)
 
     /** Growable vertex and index lists for a hand-built surface. */
@@ -546,8 +499,10 @@ object Geo {
         private val rootSigma = (2 * PI / n) * TREE_ROOT_SIGMA[sp]
         private val rootAngleTan = sin(TREE_ROOT_ANGLE[sp] * PI / 180.0) / cos(TREE_ROOT_ANGLE[sp] * PI / 180.0)
 
-        fun cx(y: Double) = sin(y * .3 + ph[0]) * swayA + sin(y * .71 + ph[1]) * swayB
-        fun cz(y: Double) = cos(y * .26 + ph[2]) * swayZ + sin(y * .5 + ph[3]) * swayC
+        /** Towards its end the stem stands straight again: it has to meet the middle of its top (7.6.0). */
+        private fun calm(y: Double): Double { val q = ((y - 12) / 5).coerceIn(0.0, 1.0); return 1 - .85 * q * q * (3 - 2 * q) }
+        fun cx(y: Double) = (sin(y * .3 + ph[0]) * swayA + sin(y * .71 + ph[1]) * swayB) * calm(y)
+        fun cz(y: Double) = (cos(y * .26 + ph[2]) * swayZ + sin(y * .5 + ph[3]) * swayC) * calm(y)
 
         /** Radius of the trunk surface at angle [a] and height [y]: bark swell, a burl, fluting, the foot flare and the root fins. */
         fun radius(a: Double, y: Double): Double {
@@ -705,7 +660,7 @@ object Geo {
 
         // Limbs: cut a hole in the ring pair, then sprout TREE_LIMB_RINGS rings and a tip from the loop around it.
         val forks = ArrayList<MeshData>()
-        val canopy = if (!pruneForks) emptyList() else lobeMatrices(sp)   // a fork that lies wholly inside the opaque foliage is never seen: it is not built
+        val hidden = if (pruneForks) hiddenInCanopy(sp) else null   // a fork that lies wholly inside the opaque foliage is never seen: it is not built
         val hole = BooleanArray((rows - 1) * n)
         val ringCount = maxOf(1, TREE_LIMB_RINGS[sp])
         for (l in 0 until levels) {
@@ -849,7 +804,7 @@ object Geo {
                                 (base[1] + ey * fl * k2 + dy * fl * .15 * k2 * k2).toFloat(),
                                 (base[2] + ez * fl * k2 + dz * fl * .15 * k2 * k2).toFloat())
                         }
-                        if (canopy.isNotEmpty() && pts.all { deepInCanopy(canopy, it) }) continue
+                        if (hidden != null && pts.all(hidden)) continue
                         val fr = limbRadiusAt(s) * TREE_FORK_THICK[sp]
                         val fork = sweptTube(pts, floatArrayOf(fr.toFloat(), (fr * .72).toFloat(), (fr * .42).toFloat(), .012f), if (lifelike) 8 else 5)
                         // The tube's own UVs run 0..1 over a fork that is only about a metre long (7 tiles along it, 14x too
@@ -910,126 +865,6 @@ object Geo {
         return merged
     }
 
-    /** How far a crown lump bulges in the unit-sphere direction (x, y, z); the lumpiness [crown] applies to every vertex. */
-    private fun crownRadius(x: Float, y: Float, z: Float): Float {
-        val n = sin(x * 5.1f + y * 2.3f) * sin(z * 4.7f - y * 3.1f) * .16f + sin(x * 11 + z * 9) * .05f
-        val lump = sin(x * 2.1f + 1.3f) * sin(z * 1.7f + y * 2.6f) * .32f + sin(y * 7.7f + x * 6.1f) * cos(z * 8.3f) * .12f
-        return max(.35f, 1 + n + lump)
-    }
-
-    /** True when the world point lies well inside the lumpy surface of the lobe placed by [m] (a crown transform). */
-    private fun insideLobe(m: FloatArray, x: Float, y: Float, z: Float, depth: Float = .9f): Boolean {
-        val dx = x - m[12]; val dy = y - m[13]; val dz = z - m[14]
-        // Columns of m are the lobe's axes scaled by its size: the local coordinate along each is dot(axis, d) / |axis|^2.
-        val lx = (m[0] * dx + m[1] * dy + m[2] * dz) / (m[0] * m[0] + m[1] * m[1] + m[2] * m[2])
-        val ly0 = (m[4] * dx + m[5] * dy + m[6] * dz) / (m[4] * m[4] + m[5] * m[5] + m[6] * m[6])
-        val lz = (m[8] * dx + m[9] * dy + m[10] * dz) / (m[8] * m[8] + m[9] * m[9] + m[10] * m[10])
-        val ly = ly0 / (if (ly0 < 0f) .45f else .8f)   // undo the squash crown() puts on the lower and upper half
-        val rho = sqrt(lx * lx + ly * ly + lz * lz)
-        if (rho < 1e-6f) return true
-        if (rho > 1.7f) return false                    // beyond the largest bulge
-        return rho < crownRadius(lx / rho, ly / rho, lz / rho) * depth
-    }
-
-    /**
-     * Drops the triangles of a merged canopy that lie inside another lobe: all three corners and the centre of the triangle
-     * must be inside some other lobe's surface, so what remains is the outer skin of the union. Those faces were never
-     * visible (the crowns are opaque and back-face culled) but cost vertex work and overdraw. Vertices that are no longer
-     * used are dropped too; positions, normals and UVs of the rest are unchanged.
-     */
-    private fun pruneBuriedCrowns(merged: MeshData, parts: List<Pair<MeshData, FloatArray>>): MeshData {
-        if (parts.size < 2) return merged
-        val indexBase = IntArray(parts.size)
-        var ib = 0
-        for (p in parts.indices) { indexBase[p] = ib; ib += parts[p].first.idx.size }
-        fun buried(p: Int, x: Float, y: Float, z: Float): Boolean {
-            for (q in parts.indices) if (q != p && insideLobe(parts[q].second, x, y, z)) return true
-            return false
-        }
-        val keep = ShortArray(merged.idx.size)
-        var kept = 0
-        for (p in parts.indices) {
-            var j = 0
-            val count = parts[p].first.idx.size
-            while (j < count) {
-                val a = merged.idx[indexBase[p] + j].toInt() and 0xFFFF
-                val b = merged.idx[indexBase[p] + j + 1].toInt() and 0xFFFF
-                val c = merged.idx[indexBase[p] + j + 2].toInt() and 0xFFFF
-                val ax = merged.pos[a * 3]; val ay = merged.pos[a * 3 + 1]; val az = merged.pos[a * 3 + 2]
-                val bx = merged.pos[b * 3]; val by = merged.pos[b * 3 + 1]; val bz = merged.pos[b * 3 + 2]
-                val cx = merged.pos[c * 3]; val cy = merged.pos[c * 3 + 1]; val cz = merged.pos[c * 3 + 2]
-                val hidden = buried(p, ax, ay, az) && buried(p, bx, by, bz) && buried(p, cx, cy, cz) &&
-                    buried(p, (ax + bx + cx) / 3f, (ay + by + cy) / 3f, (az + bz + cz) / 3f)
-                if (!hidden) { keep[kept++] = a.toShort(); keep[kept++] = b.toShort(); keep[kept++] = c.toShort() }
-                j += 3
-            }
-        }
-        if (kept == merged.idx.size) return merged
-        val remap = IntArray(merged.vertexCount) { -1 }
-        var used = 0
-        for (k in 0 until kept) { val v = keep[k].toInt() and 0xFFFF; if (remap[v] < 0) remap[v] = used++ }
-        val pos = FloatArray(used * 3); val uv = FloatArray(used * 2); val nor = FloatArray(used * 3)
-        for (v in remap.indices) {
-            val r = remap[v]
-            if (r < 0) continue
-            pos[r * 3] = merged.pos[v * 3]; pos[r * 3 + 1] = merged.pos[v * 3 + 1]; pos[r * 3 + 2] = merged.pos[v * 3 + 2]
-            uv[r * 2] = merged.uv[v * 2]; uv[r * 2 + 1] = merged.uv[v * 2 + 1]
-            nor[r * 3] = merged.nor[v * 3]; nor[r * 3 + 1] = merged.nor[v * 3 + 1]; nor[r * 3 + 2] = merged.nor[v * 3 + 2]
-        }
-        val idx = ShortArray(kept) { remap[keep[it].toInt() and 0xFFFF].toShort() }
-        return MeshData(pos, uv, idx).also { it.nor = nor }
-    }
-
-    /** The placement (a crown transform each) of the lobes of one species' canopy: the single source of the canopy's shape. */
-    private fun lobeMatrices(variant: Int): List<FloatArray> {
-        val out = ArrayList<FloatArray>(7)
-        fun h(salt: Int) = hash(variant, 0, salt)
-        val leanDir = .73
-        val leanAmt = doubleArrayOf(.018, .045, .012)[variant.coerceIn(0, 2)]
-        val lx = cos(leanDir) * leanAmt
-        val lz = sin(leanDir) * leanAmt
-        fun ox(hh: Double) = -hh * lz
-        fun oz(hh: Double) = hh * lx
-        fun add(x: Double, y: Double, z: Double, rx: Double, ry: Double, rz: Double, sx: Double, sy: Double, sz: Double) {
-            val m = FloatArray(16)
-            Mat.compose(m, 0, x, y, z, rx, ry, rz, Mat.YXZ, sx, sy, sz)
-            out += m
-        }
-        if (variant == 1) {
-            // Pine: five compact overlapping tiers form a readable conical crown.
-            for (tier in 0 until 5) {
-                val y = 7.8 + tier * 2.75
-                val radius = 4.45 - tier * .70
-                add((h(20 + tier) - .5) * .28, y, (h(30 + tier) - .5) * .28,
-                    .025, h(40 + tier) * PI * 2, .025, radius, 1.55 - tier * .10, radius * .94)
-            }
-            return out
-        }
-        // Oak and ancient: broad broken crowns, with extra spread and irregularity on the old tree.
-        val ancient = variant == 2
-        val lobeCount = if (ancient) 7 else 6
-        add(ox(18.0), 18.0 + h(71) * 1.2, oz(18.0), .12, h(83) * PI * 2, -.08,
-            if (ancient) 4.0 else 3.35, if (ancient) 2.65 else 3.0, if (ancient) 4.1 else 3.45)
-        for (c in 0 until lobeCount) {
-            val angle = c / lobeCount.toDouble() * PI * 2 + h(74 + c) * .48
-            val spread = (if (ancient) 3.1 else 2.7) + h(81 + c) * (if (ancient) 1.65 else 1.25)
-            val y = (if (ancient) 12.0 else 11.5) + h(71 + c * 3) * 2.5
-            val r = (if (ancient) 3.1 else 2.65) + h(73 + c) * (if (ancient) 1.25 else .95)
-            add(ox(y) + cos(angle) * spread, y, oz(y) + sin(angle) * spread,
-                (h(83 + c) - .5) * .75, angle, (h(77 + c) - .5) * .75,
-                r * (.84 + h(85 + c) * .30), r * (.72 + h(87 + c) * .28), r * (.84 + h(79 + c) * .30))
-        }
-        return out
-    }
-
-    /** Species-specific foliage silhouettes joined into one low-overdraw canopy mesh, without the faces buried inside the neighbouring lobes. */
-    fun treeCanopy(nearSubdivisions: Int, farSubdivisions: Int? = null, variant: Int = 0): MeshData {
-        val crownMesh = if (farSubdivisions == null) crown(nearSubdivisions, false)
-            else crownLod(nearSubdivisions, farSubdivisions)
-        val parts = lobeMatrices(variant).map { crownMesh to it }
-        return pruneBuriedCrowns(mergeTreeParts(parts), parts)
-    }
-
     private const val UNDER = 3; private const val DEEP = .14
     /**
      * A standing stone, 1 high and about 1 in radius at its foot: broad and broken below, waisted, with a blunt head; a [pillar] joins floor and roof instead (as broad above as below).
@@ -1066,16 +901,12 @@ object Geo {
     }
 
     /**
-     * A whole tree of few faces for the distance: the same lobes at the same places as [treeCanopy] (level 1: every lobe an icosahedron, 2: an octahedron), and a plain
-     * stem. Seven floats a vertex: position, 0 for the stem / 1 for the crown, normal. In the crown's own space (the stem's girth is set in the shader).
+     * A whole tree of few faces for the distance: the same boughs at the same places as near by ([Foliage]; level 1 and 2), and a plain stem of a few sides.
+     * Seven floats a corner: where, stem 0 / crown 1, the normal (as long as the light that gets there: 1 all of it).
      */
     fun farTree(variant: Int, level: Int): Pair<FloatArray, ShortArray> {
-        val crown = if (level <= 1) treeCanopy(2, 0, variant) else {
-            val o = MeshData(floatArrayOf(1f, 0f, 0f, -1f, 0f, 0f, 0f, 1f, 0f, 0f, -1f, 0f, 0f, 0f, 1f, 0f, 0f, -1f), FloatArray(12), shortArrayOf(0, 2, 4, 4, 2, 1, 1, 2, 5, 5, 2, 0, 4, 3, 0, 1, 3, 4, 5, 3, 1, 0, 3, 5))
-            o.forEachVertex { _, v -> val k = crownRadius(v[0], v[1], v[2]) * 1.12f; v[0] *= k; v[1] *= k * (if (v[1] < 0) .45f else .8f); v[2] *= k }
-            o.computeNormals(); mergeTreeParts(lobeMatrices(variant).map { o to it })
-        }
-        val sides = if (level <= 1) 5 else 3; val n = crown.vertexCount; val v = FloatArray((n + sides * 2) * 7); val ix = ShortArray(crown.idx.size + sides * 6)
+        val crown = Foliage.mesh(variant, if (level <= 1) Foliage.DISTANT else Foliage.SPECK)
+        val sides = if (level <= 1) 4 else 3; val n = crown.vertexCount; val v = FloatArray((n + sides * 2) * 7); val ix = ShortArray(crown.idx.size + sides * 6)
         for (i in 0 until n) { for (a in 0..2) { v[i * 7 + a] = crown.pos[i * 3 + a]; v[i * 7 + 4 + a] = crown.nor[i * 3 + a] }; v[i * 7 + 3] = 1f }
         val high = TREE_TOP[variant].toFloat()   // (as high as near by)
         for (k in 0 until sides) for (e in 0..1) {
@@ -1088,39 +919,7 @@ object Geo {
     }
 
     /** For TreeBaker: is this place of a body so deep in its own foliage that it is never seen? */
-    fun hiddenInCanopy(variant: Int): (FloatArray) -> Boolean { val lobes = lobeMatrices(variant); return { deepInCanopy(lobes, it) } }
-
-    /** True when the point is deep inside the canopy of this species (its lobes as drawn, [FORK_HIDE_DEPTH] of the surface radius). */
-    private fun deepInCanopy(lobes: List<FloatArray>, p: FloatArray): Boolean {
-        for (m in lobes) if (insideLobe(m, p[0], p[1], p[2], FORK_HIDE_DEPTH)) return true
-        return false
-    }
-
-    /**
-     * The far crown: the triangles of [far] subdivisions, but the positions, normals and texture coordinates of the [near] crown at
-     * the vertices the two levels share (the vertices of the lower level come first, in the same order). The lumps and the shading
-     * therefore agree with the near crown; only the fine sampling between the shared vertices is dropped.
-     */
-    fun crownLod(near: Int, far: Int): MeshData {
-        val hi = crown(near, false)
-        val lo = icosphere(far)
-        val n = lo.vertexCount
-        val m = MeshData(hi.pos.copyOf(n * 3), hi.uv.copyOf(n * 2), lo.idx)
-        m.nor = hi.nor.copyOf(n * 3)
-        return m
-    }
-
-    /** Lumpy leaf mass; CROWN_SUBDIVISIONS keeps the instance count affordable on phones. */
-    fun crown(subdivisions: Int, flat: Boolean = true): MeshData {
-        val g = if (flat) polyhedron(subdivisions) else icosphere(subdivisions)
-        g.forEachVertex { _, v ->
-            val k = crownRadius(v[0], v[1], v[2])
-            v[0] *= k; v[1] *= k; v[2] *= k
-            v[1] *= if (v[1] < 0) .45f else .8f
-        }
-        if (flat) g.computeFlatNormals() else g.computeNormals()
-        return g
-    }
+    fun hiddenInCanopy(variant: Int): (FloatArray) -> Boolean = { Foliage.inside(variant, it[0].toDouble(), it[1].toDouble(), it[2].toDouble(), HIDE_DEPTH) }
 }
 
 /** Static geometry plus a streaming per-instance matrix buffer. */

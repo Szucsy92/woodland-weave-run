@@ -18,10 +18,10 @@ import java.util.zip.GZIPOutputStream
 import kotlin.math.*
 
 object TreeBaker {
-    /** How far (m) the surface may move: near, far, in the shadow map; the crowns in the distance (near by they stay whole: their light and their snow show every corner), the Low tier's fine crowns near by. */
-    var NEAR = .016; var FAR = .055; var LIMBS = .15; var CROWN = .50; var FINE = .10
+    /** How far (m) the surface may move: near, far, in the shadow map. */
+    var NEAR = .026; var FAR = .075; var LIMBS = .34
     /** What a wrong place in the bark (m of it) and a wrong normal weigh against a wrong place of the surface. */
-    private const val BARK = .10; private const val LIGHT = .10; private const val CROWN_LIGHT = 1.0
+    private const val BARK = .10; private const val LIGHT = .10
 
     class Off(val max: Double, val mean: Double)
 
@@ -162,10 +162,6 @@ object TreeBaker {
             r += Triple(TreeFaces.body(sp, shape, true, false), plain, slim(plain, FAR, girth, 22.0, hidden = hidden))
             r += Triple(TreeFaces.limbs(sp, shape), plain, slim(plain, LIMBS, 0.0, 0.0, light = 0.0, hidden = hidden))
         }
-        val crown = Geo.treeCanopy(2, 1, sp)
-        r += Triple(TreeFaces.crown(sp, false, true), crown, slim(crown, CROWN, 0.0, 0.0, light = CROWN_LIGHT))
-        val fine = Geo.treeCanopy(2, 2, sp)   // (the Low tier's)
-        r += Triple(TreeFaces.crown(sp, true, false), fine, slim(fine, FINE, 0.0, 0.0, light = CROWN_LIGHT)); r += Triple(TreeFaces.crown(sp, true, true), fine, slim(fine, CROWN, 0.0, 0.0, light = CROWN_LIGHT))
         r
     }.sortedBy { it.first }
 

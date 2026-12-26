@@ -48,9 +48,6 @@ class Features(val quality: Quality, val depthOk: Boolean = true) {
 
     // Shapes
     val smoothMeshes = r >= 1
-    val crownNearDetail = 2
-    /** Every crown is drawn coarse: the near crown's vertices and normals on a quarter of the triangles, mostly inside the fog. */
-    val crownFarDetail = 1
     val lifelikeTrees = r >= 1
 
     /** Contrast-adaptive sharpening of the final picture; counters the softness of upscaling, MSAA and bloom. */

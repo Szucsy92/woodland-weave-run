@@ -1,0 +1,128 @@
+/*
+ * Woodland Weave Run - gl/Foliage.kt
+ * The crowns of the trees (7.6.0): not smooth lumps but boughs. A crown is a handful of clumps, each a low dome (a pine's: a hanging tier) whose rim runs out into tips with gaps
+ * between them, so few faces make a leafy outline; the leaves themselves are a texture (assets/leaves.jpg, needles.jpg). One description of every crown, from which its four meshes are
+ * made: near by, far, and the two of the Racer's distant trees. The same tips stand at the same places in all of them, so the one can dissolve into the other.
+ */
+package com.woodlandweave.run.gl
+
+import com.woodlandweave.run.sim.hash
+import kotlin.math.*
+
+object Foliage {
+    /** One clump: its middle, its reach and height (m), which way it leans and how far, how many tips, a pine's tier or not. [small]: left out in the distance. */
+    class Clump(val x: Double, val y: Double, val z: Double, val r: Double, val h: Double, val toward: Double, val lean: Double, val tips: Int, val tier: Boolean, val seed: Int, val small: Boolean)
+
+    /** Which mesh: near by; far; the Racer's distant trees, the nearer and the farther ones; what throws the shadow (the upper side alone). */
+    const val NEAR = 0; const val FAR = 1; const val DISTANT = 2; const val SPECK = 3; const val SHADE = 4
+
+    private val crowns: Array<List<Clump>> by lazy { Array(3) { clumps(it) } }
+    fun of(species: Int): List<Clump> = crowns[species.coerceIn(0, 2)]
+
+    private fun clumps(sp: Int): List<Clump> {
+        fun h(salt: Int) = hash(sp, 7, salt)
+        val out = ArrayList<Clump>()
+        if (sp == 1) {
+            // Pine: hanging tiers, the lower the wider, and a pointed top the stem ends in.
+            for (t in 0 until 5) out += Clump((h(20 + t) - .5) * .24, 7.35 + t * 2.72 - (if (t == 4) .23 else .0), (h(30 + t) - .5) * .24, 4.65 - t * .74, if (t == 4) 2.40 else 2.05 - t * .12, h(40 + t) * 2 * PI, .05, intArrayOf(9, 9, 8, 6, 5)[t], true, 100 + t, false)
+            return out
+        }
+        val old = sp == 2
+        // A top, boughs at its shoulders, a broad ring of boughs under them; between them the stem and the sky are seen.
+        out += Clump(.0, 18.1, .1, if (old) 3.3 else 2.75, if (old) 2.5 else 2.55, h(1) * 2 * PI, .10, 9, false, 200 + sp, false)
+        val m = if (old) 5 else 4; val n = if (old) 8 else 6
+        for (k in 0 until m) { val a = h(2) * 2 * PI + (k + (h(3 + k) - .5) * .4) * 2 * PI / m; val far = (if (old) 2.9 else 2.2) + h(150 + k) * .6
+            out += Clump(cos(a) * far, 15.5 + h(8 + k) * 1.1, sin(a) * far, (if (old) 2.35 else 1.95) + h(160 + k) * .5, 1.75 + h(170 + k) * .4, a, .22, 8, false, 210 + sp * 8 + k, k % 2 == 1) }
+        for (k in 0 until n) { val a = (k + (h(10 + k) - .5) * .45) * 2 * PI / n; val far = (if (old) 4.3 else 3.35) + h(30 + k) * (if (old) 1.2 else .9)
+            out += Clump(cos(a) * far, 12.0 + h(50 + k) * 1.7, sin(a) * far, (if (old) 2.75 else 2.35) + h(70 + k) * .7, (if (old) 2.05 else 1.95) + h(90 + k) * .5, a, .10 + .14 * h(110 + k), 9, false, 230 + sp * 16 + k, false) }
+        return out
+    }
+
+    private class Frame(val c: Clump) {
+        // up leans outward; east lies along the lean, south across it
+        private val cl = cos(c.lean); private val sl = sin(c.lean); private val ca = cos(c.toward); private val sa = sin(c.toward)
+        val up = doubleArrayOf(ca * sl, cl, sa * sl); val east = doubleArrayOf(ca * cl, -sl, sa * cl); val south = doubleArrayOf(-sa, 0.0, ca)
+        fun at(a: Double, q: Double, h: Double): DoubleArray { val e = cos(a) * q * c.r; val s = sin(a) * q * c.r; return doubleArrayOf(c.x + east[0] * e + south[0] * s + up[0] * h, c.y + east[1] * e + south[1] * s + up[1] * h, c.z + east[2] * e + south[2] * s + up[2] * h) }
+    }
+
+    /** Is the place well inside a clump of this crown (within [share] of its reach)? */
+    fun inside(species: Int, x: Double, y: Double, z: Double, share: Double = .62, but: Clump? = null): Boolean = of(species).any { c -> c !== but && within(c, x, y, z, share) }
+    private fun within(c: Clump, x: Double, y: Double, z: Double, share: Double): Boolean {
+        val f = Frame(c); val dx = x - c.x; val dy = y - c.y; val dz = z - c.z
+        val u = dx * f.up[0] + dy * f.up[1] + dz * f.up[2]; val e = dx * f.east[0] + dy * f.east[1] + dz * f.east[2]; val s = dx * f.south[0] + dy * f.south[1] + dz * f.south[2]
+        val q = hypot(e, s) / (c.r * share); if (q >= 1) return false
+        return if (c.tier) u > c.h * .30 && u < c.h * share * (1 - q) + .02 else abs(u - c.h * .15) < c.h * share * .8 * sqrt(1 - q * q)
+    }
+
+    fun mesh(species: Int, level: Int): MeshData {
+        val pos = ArrayList<Float>(); val nor = ArrayList<Float>(); val uv = ArrayList<Float>(); val idx = ArrayList<Short>()
+        val all = of(species); val low = all.minOf { it.y }; val top = all.maxOf { it.y + it.h }; val wide = all.maxOf { hypot(it.x, it.z) + it.r }; val pine = species == 1
+        for (c in all) {
+            if (c.small && level >= DISTANT && level != SHADE) continue
+            val f = Frame(c); fun r(i: Int, salt: Int) = hash(c.seed, i, salt)
+            val base = pos.size / 3; val u0 = r(0, 9) * 7; val v0 = r(1, 9) * 7
+            /** A corner: where, how much light gets there, how far along the surface from the clump's middle (for the leaves' texture). [under]: the underside's. */
+            fun corner(a: Double, q: Double, h: Double, open: Double, along: Double, under: Boolean = false): Int {
+                val p = f.at(a, q, h); val n = DoubleArray(3)
+                if (under) { val e = f.at(a, 1.0, 0.0); for (k in 0..2) n[k] = -f.up[k] + (e[k] - doubleArrayOf(c.x, c.y, c.z)[k]) / c.r * q * .6 } else {
+                    // the clump's own roundness, and some of the whole crown's: so the clumps are lit as one crown
+                    val o = f.at(a, 0.0, if (c.tier) -c.r * .45 else -c.h * .10); val m = doubleArrayOf(0.0, if (pine) p[1] - 2.5 else (low + top) / 2 - 2.0, 0.0)
+                    var l = 0.0; var g = 0.0; for (k in 0..2) { val e = p[k] - o[k]; l += e * e; val e2 = p[k] - m[k]; g += e2 * e2 }; l = sqrt(l); g = sqrt(g).coerceAtLeast(1e-6)
+                    for (k in 0..2) n[k] = (p[k] - o[k]) / l * .72 + (p[k] - m[k]) / g * .28
+                }
+                val l = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); val deep = if (pine) (.62 + .38 * (hypot(p[0], p[2]) / (c.r * .8)).coerceAtMost(1.0)) else .60 + .40 * (hypot(p[0], p[2]) / wide * .75 + ((p[1] - low) / (top - low)).coerceIn(0.0, 1.0) * .75).coerceAtMost(1.0)
+                for (k in 0..2) { pos += p[k].toFloat(); nor += (n[k] / l * open * deep).toFloat() }
+                val s = along * c.r * (if (pine) .44 else .19); uv += (cos(a) * s + u0).toFloat(); uv += (sin(a) * s + v0).toFloat()   // (a leaf is some 35 cm long, a pine's twigs as long)
+                return pos.size / 3 - 1
+            }
+            fun face(a: Int, b: Int, d: Int) { idx += a.toShort(); idx += b.toShort(); idx += d.toShort() }
+            val n = c.tips; val turn = r(2, 9) * 2 * PI; val tier = c.tier
+            fun tipA(i: Int) = turn + (i + (r(i, 1) - .5) * .42) * 2 * PI / n
+            fun tip(i: Int): Int = if (tier) corner(tipA(i), .80 + r(i, 2) * .34, c.h * (-.16 + r(i, 3) * .20), .95, 1.05) else corner(tipA(i), .94 + r(i, 2) * .20, c.h * (.02 + r(i, 3) * .26), .92, 1.05)
+            fun gap(i: Int): Int { val a = tipA(i); var b = tipA((i + 1) % n); if (b < a) b += 2 * PI; val m = (a + b) / 2; return if (tier) corner(m, .52 + r(i, 4) * .10, c.h * (.22 + r(i, 5) * .08), .55, .56) else corner(m, .74 + r(i, 4) * .10, c.h * (.10 + r(i, 5) * .12), .62, .80) }
+            fun shoulder(i: Int): Int = if (tier) corner(tipA(i) , .34 + r(i, 6) * .06, c.h * (.46 + r(i, 7) * .10), .90, .46) else corner(tipA(i) + PI / n, .60 + r(i, 6) * .14, c.h * (.70 + r(i, 7) * .18), 1.0, .66)
+            fun foot(): Int = corner(0.0, 0.0, if (tier) c.h * (if (c.y > 17) .08 else .30) else   // (a tier is hollow from below, but for the topmost: the stem ends in it)
+                -c.h * .42, if (tier) .30 else .40, 0.0, true)
+            val head = corner(0.0, 0.0, c.h, if (tier) .75 else 1.0, 0.0)
+            when (level) {
+                NEAR -> if (tier) {
+                    // Every bough: its shoulder, its tip, a side tip on either hand, and the gap to the next one, cut deep; and all of it once more from below, where the gaps are dark.
+                    val s = IntArray(n) { shoulder(it) }
+                    fun rim(under: Boolean) = IntArray(n * 4) { k -> val b = k / 4; val a = tipA(b); val w = 2 * PI / n; val reach = .80 + r(b, 2) * .34; val hang = c.h * (-.16 + r(b, 3) * .20); val o = if (under) .62 else 1.0
+                        when (k % 4) { 0 -> corner(a - w * (.31 + .05 * r(b, 10)), reach * (.58 + .10 * r(b, 11)), hang + c.h * .16, .80 * o, .60, under); 1 -> corner(a, reach, hang, .95 * o, 1.05, under)
+                            2 -> corner(a + w * (.31 + .05 * r(b, 12)), reach * (.58 + .10 * r(b, 13)), hang + c.h * .16, .80 * o, .60, under)
+                            else -> { var e = tipA((b + 1) % n); if (e < a) e += 2 * PI; corner((a + e) / 2, (if (under) .34 else .36) + r(b, 4) * .08, c.h * (.24 + r(b, 5) * .08), if (under) .14 else .50, .42, under) } } }
+                    val t = rim(false); val u = rim(true); val foot = foot()
+                    for (i in 0 until n) { val j = (i + 1) % n; val o = i * 4; face(head, s[j], s[i]); face(s[i], t[o + 1], t[o]); face(s[i], t[o + 2], t[o + 1]); face(s[i], t[o + 3], t[o + 2]); face(s[i], s[j], t[o + 3]); face(s[j], t[j * 4], t[o + 3])
+                        for (k in o until o + 4) face(foot, u[k], u[(k + 1) % (n * 4)]) }
+                } else {
+                    // (half as many shoulders as tips; an odd tip out is the last shoulder's)
+                    val m = n / 2; val t = IntArray(n) { tip(it) }; val s = IntArray(m) { shoulder(it * 2) }; val foot = foot()
+                    for (i in 0 until m) { val j = (i + 1) % m; val e = if (i == m - 1) n else i * 2 + 2; face(head, s[j], s[i]); face(s[i], s[j], t[e % n]); for (k in i * 2 until e) face(s[i], t[(k + 1) % n], t[k]) }
+                    for (i in 0 until n) face(foot, t[i], t[(i + 1) % n])
+                }
+                FAR, SHADE -> if (tier) {
+                    val t = IntArray(n) { tip(it) }; val g = IntArray(n) { gap(it) }
+                    for (i in 0 until n) { val j = (i + 1) % n; face(head, g[i], t[i]); face(head, t[j], g[i]) }
+                    if (level == FAR) { val u = IntArray(n) { corner(tipA(it), .80 + r(it, 2) * .34, c.h * (-.16 + r(it, 3) * .20), .55, 1.05, true) }; val foot = foot(); for (i in 0 until n) face(foot, u[i], u[(i + 1) % n]) }
+                } else {
+                    val m = if (level == SHADE) 6 else n; val t = IntArray(m) { tip(it * n / m) }; for (i in 0 until m) face(head, t[(i + 1) % m], t[i]); if (level == FAR) { val foot = foot(); for (i in 0 until n) face(foot, t[i], t[(i + 1) % n]) }
+                }
+                else -> {
+                    // (fewer tips; a flat underside)
+                    val m = (if (level == DISTANT) 4 else 3) + (if (tier) 1 else 0); val t = IntArray(m) { tip(it * n / m) }; for (i in 0 until m) face(head, t[(i + 1) % m], t[i]); for (i in 1 until m - 1) face(t[0], t[i], t[i + 1])
+                }
+            }
+            // what lies inside another clump is not drawn
+            if (pine || level == SHADE) continue
+            var w = 0; val keep = ArrayList<Short>(); val from = idx.indexOfFirst { (it.toInt() and 0xffff) >= base }
+            while (from >= 0 && from + w < idx.size) {
+                val q = IntArray(3) { idx[from + w + it].toInt() and 0xffff }; fun at(i: Int, k: Int) = pos[q[i] * 3 + k].toDouble()
+                val hid = (0..2).all { inside(species, at(it, 0), at(it, 1), at(it, 2), .86, c) } && inside(species, (at(0, 0) + at(1, 0) + at(2, 0)) / 3, (at(0, 1) + at(1, 1) + at(2, 1)) / 3, (at(0, 2) + at(1, 2) + at(2, 2)) / 3, .86, c)
+                if (!hid) for (i in q) keep += i.toShort(); w += 3
+            }
+            while (from >= 0 && idx.size > from) idx.removeAt(idx.size - 1); idx.addAll(keep)
+        }
+        val m = MeshData(pos.toFloatArray(), uv.toFloatArray(), idx.toShortArray()); nor.toFloatArray().copyInto(m.nor); return TreeFaces.pick(m, IntArray(idx.size) { idx[it].toInt() and 0xffff })
+    }
+}

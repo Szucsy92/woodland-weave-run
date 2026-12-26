@@ -32,7 +32,7 @@ In the running modes it is worked out for the piece of the wilds he is on (193 x
 ground twice as much light is left in it as in the Racer. The caves' vaults and hills (some 5000 triangles each, only those near) are drawn into the shadow map, so no light and no trunk's shadow comes through the rock.
 
 ## The crowns' shade, and when the shadow maps are drawn (7.5.0)
-There are two depth maps, seen from the same side: the solid parts (stems, roots and limbs, stones, rock: 1024 x 1024) and the crowns (512 x 512, each lobe an icosahedron, 100 to 151 faces a crown). `Light.shadeAt` asks
+There are two depth maps, seen from the same side: the solid parts (stems, roots and limbs, stones, rock: 1024 x 1024) and the crowns (512 x 512, the upper side of every bough, 60 to 85 faces a crown (gl/Foliage.kt)). `Light.shadeAt` asks
 both at once: three places of the one, one of the other (`uCrownShift` leads from the one to the other), four in all as before. The crowns are apart because the beams ask the map of the solid parts only: with the crowns
 in it they would be cut off. `CROWN_LEFT` is what a crown leaves of the key light on the ground (.14 on a course, .16 in the woods); stems and stones under a crown keep .55 of it, so nothing turns black. In the woods the
 light pools fall through the foliage's openings into that shade; where no crown stands between, the sun is there whole (`OPEN_SUN`).
