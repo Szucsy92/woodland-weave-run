@@ -18,7 +18,7 @@ class RunnerViewTest {
 
     /** [secs] of running from (x, z) with a hand that steers this way and that; falls do not count, hits push him on. */
     private fun ride(x: Double, z: Double, h: Double, view: CameraView, secs: Int, seed: Long): Ride {
-        val r = Random(seed); val s = Simulation(); s.reset(Difficulty.NORMAL, GameMode.FREEROAM, Phase.MENU); beginRun(s); s.phase = Phase.RUNNING; s.x = x; s.z = z; s.heading = h; s.distance = 900.0; Footing.none(); Footing.forest(x, z)
+        val r = Random(seed); val s = Simulation(); s.reset(Difficulty.NORMAL, GameMode.FREEROAM, Phase.MENU); beginRun(s); s.phase = Phase.RUNNING; s.awake = true; s.x = x; s.z = z; s.heading = h; s.distance = 900.0; Footing.none(); Footing.forest(x, z)
         val v = RunnerView(); var n = 0; var inTrunk = 0; var under = 0; var jump = 0.0; var swing = 0.0; var behind = 0; var off = 0.0; var sum = 0.0; var inRock = 0; var dim = 0
         var steer = 0.0; var want = 0.0; var px = 0.0; var py = 0.0; var pz = 0.0; var pa = 0.0; var ox = 0.0; var oz = 0.0; var oy = 0.0
         for (i in 0 until secs * 60) {

@@ -76,7 +76,7 @@ class EffectsModel {
             shown > 0 -> if (shown >= 2) 0.0 else .7   // (a race seen again and the menu's film: clear when it is watched, a little soft behind the result)
             s.phase == Phase.MENU -> 1.1
             lying -> (1.4 + .5 * sin(s.elapsed * .4)) * (if (s.behind) .22 else 1.0)   // (from outside his orb lies there in the picture: it is to be seen, not to swim before his eyes)
-            awake -> (1 - s.phaseTime / 1.15) * 1.2
+            awake -> 0.0   // (he comes round out of the haze that began in the menu: gl/Haze.kt)
             else -> impact * 1.7
         }
         // A tree hit: a sharp punch that decays (the old sine envelope started at 0 and was smeared away by the blur).

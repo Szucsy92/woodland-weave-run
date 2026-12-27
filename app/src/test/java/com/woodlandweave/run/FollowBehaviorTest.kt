@@ -30,6 +30,9 @@ import kotlin.math.sqrt
  * from real numbers. A failing run reports the same line.
  */
 class FollowBehaviorTest {
+    /** He has come round (the way he goes in the haze at a start has its own test, HazeTest): every run begins at its own place. */
+    private fun awake(s: Simulation) { s.phase = Phase.RUNNING; s.awake = true; s.elapsed += 1.15 }
+
     private val dt = 1.0 / 60
 
     private fun wrap(a: Double): Double { var r = a; while (r > PI) r -= 2 * PI; while (r < -PI) r += 2 * PI; return r }
@@ -85,7 +88,7 @@ class FollowBehaviorTest {
     private fun play(d: Difficulty, seed: Int, startDistance: Double, seconds: Double, openField: Boolean = false, lazy: Boolean = false): Stats {
         val s = Simulation()
         s.reset(d, GameMode.FOLLOW, Phase.MENU)
-        beginRun(s)
+        beginRun(s); awake(s)
         // A fixed start (what beginRun picks at random): another place of the world, another route, another side for every seed.
         val r = java.util.Random(seed * 7919L + d.ordinal)
         s.x = seed * 1731.0 + d.ordinal * 400.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.0; s.distance = startDistance
@@ -269,7 +272,7 @@ class FollowBehaviorTest {
     @Test fun followIntroStartsSlowAndPicksUp() {
         val s = Simulation()
         s.mode = GameMode.FOLLOW
-        beginRun(s)
+        beginRun(s); awake(s)
         var first = 0.0; var last = 0.0; var n = 0
         while (n < 900) {
             stepSimulation(s, 0.0, 1.0 / 60.0)
@@ -327,7 +330,7 @@ class FollowBehaviorTest {
         val wall = (-3..3).map { Tree(it * 3.0, -40.0, 1.0, "w$it") }
         val s = Simulation()
         s.reset(Difficulty.HARD, GameMode.FOLLOW, Phase.MENU)
-        beginRun(s)
+        beginRun(s); awake(s)
         s.foPlan = 0; s.foPhase = 0.0
         s.trees = wall
         s.phase = Phase.RUNNING; s.foIntro = false
@@ -361,7 +364,7 @@ class FollowBehaviorTest {
         for (d in Difficulty.values()) {
             val s = Simulation()
             s.reset(d, GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             s.foPlan = 0; s.foPhase = 0.0
             s.trees = trees
             s.phase = Phase.RUNNING; s.foIntro = false
@@ -394,7 +397,7 @@ class FollowBehaviorTest {
         for (xOff in listOf(-0.6, 0.0, 0.4)) {
             val s = Simulation()
             s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.foh = 0.0
             s.trees = listOf(Tree(xOff, -9.0, 1.0, "t0"), Tree(xOff + 2.5, -14.0, 1.0, "t1"))
             s.phase = Phase.RUNNING
@@ -417,7 +420,7 @@ class FollowBehaviorTest {
         for (side in listOf(-1.0, 1.0)) for (comesBack in listOf(true, false)) {
             val s = Simulation()
             s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             s.trees = emptyList()
             s.foPlan = 0; s.foPhase = 0.0
             s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.distance = 400.0
@@ -446,7 +449,7 @@ class FollowBehaviorTest {
         for (d in Difficulty.values()) {
             val s = Simulation()
             s.reset(d, GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             s.trees = emptyList()
             val lv = levelOf(d)
             s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.distance = (lv.maxSpeed - lv.startSpeed) * lv.accel + 60.0
@@ -491,7 +494,7 @@ class FollowBehaviorTest {
         for (d in listOf(Difficulty.values()[1], Difficulty.values()[2])) for (seed in 1..8) for (top in listOf(false, true)) {
             val s = Simulation()
             s.reset(d, GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             val lv = levelOf(d)
             s.x = seed * 1731.0 + d.ordinal * 400.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.0
             s.distance = if (top) (lv.maxSpeed - lv.startSpeed) * lv.accel + 60.0 else 0.0
@@ -534,7 +537,7 @@ class FollowBehaviorTest {
         fun run(trees: List<Tree>): Pair<Double, Double> {
             val s = Simulation()
             s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.foh = 0.0
             s.foLat0 = 4.3; s.foLane = -1.0
             s.fox = s.x + s.foLat0; s.foz = s.z + FOLLOW_BEHIND
@@ -559,7 +562,7 @@ class FollowBehaviorTest {
         val trees = (0..3).map { Tree(3.0 + it * 2.6, -11.0 - it * 0.5, 1.0, "r$it") }
         val s = Simulation()
         s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
-        beginRun(s)
+        beginRun(s); awake(s)
         s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.foh = 0.0
         s.foLat0 = 4.3; s.foLane = -1.0
         s.fox = s.x + s.foLat0; s.foz = s.z + FOLLOW_BEHIND
@@ -579,7 +582,7 @@ class FollowBehaviorTest {
         val trees = (0..9).map { Tree((if (it % 2 == 0) 2.2 else -2.2), -22.0 - it * 7.0, 1.0, "w$it") }
         val s = Simulation()
         s.reset(Difficulty.values()[0], GameMode.FOLLOW, Phase.MENU)
-        beginRun(s)
+        beginRun(s); awake(s)
         s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.foh = 0.0
         s.trees = trees; s.phase = Phase.RUNNING
         var last = 0.0; var reversals = 0; var t = 0.0
@@ -601,7 +604,7 @@ class FollowBehaviorTest {
         for (dxTree in doubleArrayOf(-0.3, 0.0, 0.3)) {
             val s = Simulation()
             s.reset(Difficulty.values()[2], GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             s.phase = Phase.RUNNING; s.x = 0.0; s.z = 0.0; s.heading = 0.0; s.distance = 0.0
             s.trees = listOf(Tree(dxTree, -14.0, 1.2, "t"))   // (its berth starts ~2 m in front of the orb, as in the log: free = 2 m)
             s.foIntro = true; s.foKicked = true; s.foIntroT = FOLLOW_INTRO_TIME
@@ -638,7 +641,7 @@ class FollowBehaviorTest {
             if (!follow && start != "caught") continue
             val s = Simulation()
             s.reset(d, GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             s.phase = Phase.RUNNING
             s.x = seed * 1731.0 + 57.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.3 * (seed % 5 - 2); s.distance = (lv.maxSpeed - lv.startSpeed) * lv.accel + 80.0
             s.foIntro = false; s.foAge = 30.0; s.foPlan = seed % FOLLOW_PLANS
@@ -682,7 +685,7 @@ class FollowBehaviorTest {
         for (seed in 1..12) for (caught in listOf(true, false)) {
             val s = Simulation()
             s.reset(d, GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             s.phase = Phase.RUNNING
             s.x = seed * 1731.0 + 57.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.3 * (seed % 5 - 2); s.distance = (lv.maxSpeed - lv.startSpeed) * lv.accel + 80.0
             s.foIntro = false; s.foAge = 30.0; s.foPlan = seed % FOLLOW_PLANS
@@ -715,7 +718,7 @@ class FollowBehaviorTest {
         for (d in listOf(Difficulty.values()[1], Difficulty.values()[2])) for (seed in 1..8) for (top in listOf(false, true)) {
             val s = Simulation()
             s.reset(d, GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             val lv = levelOf(d)
             s.x = seed * 1731.0 + d.ordinal * 400.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.0
             s.distance = if (top) (lv.maxSpeed - lv.startSpeed) * lv.accel + 60.0 else 0.0
@@ -753,7 +756,7 @@ class FollowBehaviorTest {
         for (d in listOf(Difficulty.values()[1], Difficulty.values()[2])) for (seed in 1..6) for (top in listOf(false, true)) {
             val s = Simulation()
             s.reset(d, GameMode.FOLLOW, Phase.MENU)
-            beginRun(s)
+            beginRun(s); awake(s)
             val lv = levelOf(d)
             s.x = seed * 1731.0 + d.ordinal * 400.0; s.z = -seed * 947.0 - 3.0; s.heading = 0.0
             s.distance = if (top) (lv.maxSpeed - lv.startSpeed) * lv.accel + 60.0 else 0.0

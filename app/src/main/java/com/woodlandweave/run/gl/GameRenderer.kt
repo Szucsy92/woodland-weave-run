@@ -444,7 +444,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         dueNs = beat.stands; tuner.keep(real); PerfStatus.say(auto)
         val even = pace.step(real); val dt = if (heard != 0L) real else even   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)
         // (while the film still covers what is being loaded, the game's time waits: it begins with the first picture that is seen of it)
-        engine.frame(if (covering) COVERED_DT else dt); val mid = System.nanoTime()
+        engine.frame(if (covering) COVERED_DT else dt, dt, covering || landing); post.haze = engine.haze.now.toFloat(); val mid = System.nanoTime()
         if (!film(dt)) { draw(if (covering) COVERED_DT else dt); if (covering) cover(dt, System.nanoTime() - mid) else if (landing) land(dt, System.nanoTime() - mid) }
         val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid)
         reportWork(end - begun, beat.stands)
@@ -673,7 +673,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (engine.map == null && !landing && atlas.tex != 0) atlas.rest()   // (the run has begun on the ground: the map's memory is wanted elsewhere)
             if (covering) return false
             // (with friends the clock runs on: nothing covers it then)
-            if (post.filming) { if (clips.showing && !engine.netRace && !clips.failed) { covering = true; coveredFor = 0.0; coveredN = 0; quick = 0 } else { post.keep(DISSOLVE_CALM); clips.want(null) } }
+            if (post.filming) { if (clips.showing && !engine.netRace && !clips.failed) { covering = true; coveredFor = 0.0; coveredN = 0; quick = 0 } else { post.keep(DISSOLVE_CALM); clips.want(null); if (engine.wakes) { engine.haze.set(); post.haze = 1f } } }
             return false
         }
         if (covering) covering = false   // (he has gone back meanwhile)
@@ -716,7 +716,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** The film once more, over what was drawn just now ([took] ns); or, when all of it is there, softly over into the game. On the very first run it also finds out what the phone can do (gl/AutoTune.kt). */
     private fun cover(dt: Double, took: Long) {
         coveredFor += dt; coveredN++; quick = if (took < COVER_QUICK) quick + 1 else 0; filmTime += dt; trackGlass(dt)
-        val there = gathering == null && coveredN >= COVER_LEAST && quick >= 4 && !tuner.auto.learning
+        val there = gathering == null && coveredN >= COVER_LEAST && quick >= 4 && !tuner.auto.learning && (engine.haze.full || !engine.wakes)   // (the film is in the haze by then: he sees it blur, not change)
         clips.draw(dt); post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime)
         if (there || coveredFor > (if (tuner.auto.learning) COVER_LEARN else COVER_MOST)) { covering = false; post.keep(DISSOLVE_CALM); clips.want(null); tuner.auto.pardon(.6) }
     }

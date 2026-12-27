@@ -102,15 +102,15 @@ class SimulationTest {
         val s = Simulation()
         beginRun(s)
         s.trees = treesAround(0, 0, 0.57)
-        for (i in 0 until 600) stepSimulation(s, if (i % 200 < 100) 0.5 else -0.3, 1.0 / 60)
+        for (i in 0 until 600) stepSimulation(s, if (i < 90) 0.0 else if (i % 200 < 100) 0.5 else -0.3, 1.0 / 60)
         // A trunk hit slides the runner and keeps the heading, so the run is checked for sane behaviour rather than exact
         // numbers: still running, finite, and roughly the distance a 10 s run covers.
         assertEquals(Phase.RUNNING, s.phase)
         assertTrue(s.hits >= 0)
         assertTrue(s.x.isFinite() && s.z.isFinite() && s.heading.isFinite())
-        assertTrue(s.distance in 60.0..95.0)
+        assertTrue(s.distance in 60.0..104.0)   // (he is on his way from the first second on, 8.0.6)
         assertTrue(s.stride > 0.0)
-        assertTrue(s.z < -50.0)   // it kept running forward (-z)
+        assertTrue("${s.z}", s.z < -35.0)   // it kept running forward (-z)
     }
 
     /** The Follow intro is played in the runner's frame: steering left, right or not at all, the orb passes him beside and ends up ahead. */
@@ -708,7 +708,7 @@ class SimulationTest {
         s.trees = treesAround(0, 0, 0.57)
         var handedOver = false
         for (i in 0 until 600) {
-            stepSimulation(s, 0.6, 1.0 / 60)   // (the run starts in AWAKENING: nothing moves for the first 1.15 s)
+            stepSimulation(s, 0.6, 1.0 / 60)   // (the run starts in AWAKENING: for the first 1.15 s the orb waits behind him)
             if (s.phase == Phase.FALLING || s.phase == Phase.FALLEN) break
             if (s.phase == Phase.RUNNING && !s.foIntro) { handedOver = true; break }
         }

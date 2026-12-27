@@ -171,7 +171,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
     val coveredNow by rememberUpdatedState(multiOpen || timesOpen || pickOpen || netUi.play != null)   // (a tap beside these does not start a race)
     val s = ui.settings
     val running = ui.phase == Phase.AWAKENING || ui.phase == Phase.RUNNING
-    val menu = ui.phase == Phase.MENU || ui.phase == Phase.FALLEN
+    val menu = (ui.phase == Phase.MENU || ui.phase == Phase.FALLEN) && !ui.waking   // (he has tapped: it goes, as the picture behind it goes into the haze)
     val paused = ui.pause == PauseState.PAUSED
     val room = netUi.play; val film = ui.replay?.full == true && menu
     LaunchedEffect(room?.myTurn, room?.round, room?.inRace) { if (room?.myTurn != true || room.inRace) pickOpen = false }
@@ -288,7 +288,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             )
             Soft(ui.takeIf { menu && it.loading && !inGallery }) { LoadingLine() }
             // The riddle in the bottom left corner: only while the menu is what the player sees (not in the settings, not in the gallery, and not beside the Racer's wide panel).
-            MenuRiddle(show = menu && !ui.map && !ui.loading && !settingsOpen && !inGallery && !s.mode.pod && ui.race == null, starting = ui.phase == Phase.AWAKENING)
+            MenuRiddle(show = menu && !ui.map && !ui.loading && !settingsOpen && !inGallery && !s.mode.pod && ui.race == null, starting = ui.waking || ui.phase == Phase.AWAKENING)
             // in a room's game: who is there, whose turn it is, when it starts; a race seen again: its own few buttons
             if (net != null) Soft(room?.takeIf { !inGallery && !settingsOpen && running && ui.race?.ride == true && !pickOpen }) { RoomStrip(it, net, onPick = { pickOpen = true }) }
             Soft(ui.replay?.takeIf { film }) { ReplayOverlay(it, engine) }

@@ -100,6 +100,8 @@ data class UiState(
     val ready: Boolean = false,
     /** He has tapped, and the place he starts on is being loaded. */
     val loading: Boolean = false,
+    /** He has tapped, everything is there: the picture goes into the haze he comes round out of (gl/Haze.kt), and the menu goes with it. */
+    val waking: Boolean = false,
     /** The map is open (ui/MapUi.kt): what it says for a moment, whether the orb has been put down, whether it is drawn already. */
     val map: Boolean = false, val mapSays: String = "", val mapBusy: Boolean = false, val mapReady: Boolean = false, val mapAgain: Boolean = false,
     /** The id of the element on show in the element viewer (developer settings), null when it is closed. */
@@ -342,14 +344,32 @@ class GameEngine(
         if (!settings.mode.pod && settings.startPlace == StartPlace.MAP) { val at = mapLast; if (s.phase == Phase.FALLEN && at != null) thereAgain(at) else openMap(); return@post }
         // (the place he picked is still being looked up, or the app has just opened: a moment, then he starts there)
         if (!settings.mode.pod && startRoll != startSet) { startWanted = true; readying = films; if (startDue) { startDue = false; rollStart(settings.startPlace, show = false) }; publish(force = true); return@post }
-        if (settings.mode.pod && RaceTrack.standing != cardCourse() && !startNow) { readying = films; publish(force = true); startNow = true; onCourse(cardCourse()) { startNow = true; startHere(); startNow = false }; return@post }
-        startHere()
+        if (settings.mode.pod && RaceTrack.standing != cardCourse() && !startNow) { readying = films; publish(force = true); startNow = true; onCourse(cardCourse()) { startNow = true; wake(); startNow = false }; return@post }
+        wake()
     }
     private var startNow = false
+
+    // ---- the haze he comes round out of (gl/Haze.kt, 8.0.6) ----
+    val haze = com.woodlandweave.run.gl.Haze()
+    /** Everything is there for the start; it only waits till the picture is all haze. */
+    private var waking = false
+    /** A start has been made, and he is just coming round. */
+    val wakes: Boolean get() = sim.phase == Phase.AWAKENING
+    /** The start itself. Behind a film the game is made ready at once (the film blurs meanwhile, and stays in front until that is done); a picture of the game's own goes into the haze first. */
+    private fun wake() { if (menuClip != null) startHere() else { readying = true; waking = true; publish(force = true) } }
+    /** A run or a race begins: whoever could not be told before is in the haze at once. */
+    private fun beginHere(s: Simulation, atOnce: Boolean = false) { beginRun(s); if (menuClip == null || atOnce) haze.set() }
+    /** The haze a picture later ([real], s); [covered]: the film (or the map) is still in front of what is being loaded. */
+    private fun dim(real: Double, covered: Boolean) {
+        val m = map; val down = m != null && mapStart != null && (m.ready || m.live) && m.left < HAZE_LANDING
+        haze.step(real, readying || down || covered && wakes || net?.pendingStart?.let { it.goAtLocalMs - netLead - System.currentTimeMillis() < 500 } == true)
+        if (waking && haze.full) { waking = false; startHere() }
+        sim.haze = haze.now
+    }
     /** The place that is set has not been looked for yet (while the menu has its films, that waits for the start). */
     private var startDue = false
     private fun startHere() {
-        readying = false; val s = sim; if (s.phase != Phase.MENU && s.phase != Phase.FALLEN || net?.pendingStart != null) return
+        readying = false; waking = false; val s = sim; if (s.phase != Phase.MENU && s.phase != Phase.FALLEN || net?.pendingStart != null) return
         if (settings.mode.pod) { s.trackId = cardCourse(); RaceTrack.select(s.trackId) }   // (before the orbs are put on a grid: on this one's, not on the last one's, which may not stand any more)
         ownRaces()
         applySelection()
@@ -358,7 +378,7 @@ class GameEngine(
         // the course on the card (CoursePick), or the next in order; beginRun puts the orb on its grid, and so builds and selects it
         s.trackId = cardCourse()
         lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE
-        beginRun(s)
+        beginHere(s)
         // a race alone begins with a look at the course (sim/CourseTour.kt); then he comes down to the grid while it is counted down
         if (s.mode == GameMode.RACE) toGrid() else tour = null
         letGo()
@@ -435,7 +455,7 @@ class GameEngine(
         Thread({ if (!loud) android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); val p = runCatching { com.woodlandweave.run.world.MapPaint.get(!loud) }.getOrNull(); post { painting = 0; if (mapPaint == null && (map != null || settings.startPlace == StartPlace.MAP)) mapPaint = p } }, "paint").start()
     }
     /** After a fall a tap begins at the place on the map he chose before; the map itself is one touch away ([toMap]). */
-    private fun thereAgain(at: Start) { readying = true; publish(force = true); scope.launch(Dispatchers.Default) { val g = Footing.make(at.x, at.z); post { if (readying && sim.phase == Phase.FALLEN) { sim.start = at; startSet = ++startRoll; startDue = false; Footing.ahead(g); startHere() } } } }
+    private fun thereAgain(at: Start) { readying = true; publish(force = true); scope.launch(Dispatchers.Default) { val g = Footing.make(at.x, at.z); post { if (readying && sim.phase == Phase.FALLEN) { sim.start = at; startSet = ++startRoll; startDue = false; Footing.ahead(g); wake() } } } }
     fun toMap() = post { if (!readying && !settings.mode.pod && !inRun() && !netRace) openMap() }
     /** Back to the menu; its films go on. */
     fun closeMap() = post { shutMap(); publish(force = true) }
@@ -472,7 +492,8 @@ class GameEngine(
             filmEye.set(m.eye); filmAim.set(m.target); filmDark = mapFoot.dark(m.x, m.z) * m.stands; s.x = Wilds.near(m.eye.x - m.x) + m.x; s.z = m.eye.z; s.heading = m.turn; Gallery.fogPush = max(0.0, m.dist * (1 - m.stands) * 2).toFloat()
         } else if (look != null) { look = null; Gallery.fogPush = 0f }
         val q = mapStart
-        if (q != null && m.landed) { shutMap(); s.start = q; startSet = ++startRoll; startDue = false; Footing.ahead(g ?: Footing.make(q.x, q.z)); s.reset(s.difficulty, if (s.mode.pod) settings.mode else s.mode, Phase.MENU, s.elapsed); keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU; startHere() }
+        // (he starts out of the haze, and before the eye stands quite still down there: one movement goes over into the other)
+        if (q != null && haze.full && (m.landed || m.live && m.left < HAZE_LANDING - com.woodlandweave.run.gl.Haze.RISE)) { shutMap(); s.start = q; startSet = ++startRoll; startDue = false; Footing.ahead(g ?: Footing.make(q.x, q.z)); s.reset(s.difficulty, if (s.mode.pod) settings.mode else s.mode, Phase.MENU, s.elapsed); keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU; startHere() }
     }
 
     // ---- behind the menu: films made beforehand (gl/ClipPlayer.kt, assets/film; 7.8.0) ----
@@ -499,7 +520,7 @@ class GameEngine(
     /** He has tapped, and what he starts on is being loaded; the next frame after it is there it runs. */
     private var readying = false
     /** He wants something else meanwhile. */
-    private fun notReady() { if (readying) { readying = false; startWanted = false; courseTurn++ } }
+    private fun notReady() { if (readying) { readying = false; waking = false; startWanted = false; courseTurn++ } }
     /** The frame of the menu while a film runs: only its clock, the sounds and what the interface shows. */
     private fun filmFrame(real: Double) {
         endFilm(); val s = sim; s.elapsed += real; s.phaseTime += real; steeringNow = 0.0
@@ -727,7 +748,7 @@ class GameEngine(
         if (against != null) { s.difficulty = Difficulty.values()[against.difficulty.coerceIn(0, 2)]; CoursePick.index = against.track }
         ghost = against ?: trials?.best(CourseCatalog.norm(k), s.difficulty.ordinal)
         s.mode = GameMode.RACE; s.raceField = ghost?.let { g -> listOf(RivalSpec("ghost", if (dare != null) g.name else if (against != null) "Run of ${trialName(g.at).substringBefore(',')}" else "Your best", RivalKind.GHOST, 1, if (g.colour == myOrbColour) (g.colour + 1) % ORB_COLOURS else g.colour)) } ?: emptyList()
-        s.raceSlot = 0; s.trackId = CourseCatalog.norm(k); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE; beginRun(s); toGrid(); letGo(); audio.play(Sting.START); publish(force = true)
+        s.raceSlot = 0; s.trackId = CourseCatalog.norm(k); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE; beginHere(s); toGrid(); letGo(); audio.play(Sting.START); publish(force = true)
     }
     private var ghost: Ghost? = null
     /** The ghost drives as it did. */
@@ -748,7 +769,7 @@ class GameEngine(
         readying = false; val s = sim; if (net?.playing != true || net?.pendingStart != null || netRace && s.phase == Phase.RUNNING && !s.race.finished) return
         endReplay(); netRace = false; netColour = -1; trialOn = false; ghost = null; tour = null; tape = null; practice = true; s.pause = PauseState.NONE
         s.mode = GameMode.RIDE; s.difficulty = settings.difficulty; s.raceField = emptyList(); s.raceSlot = 0; s.trackId = CourseCatalog.norm(k); RaceTrack.select(s.trackId); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE
-        beginRun(s); letGo(); publish(force = true)
+        beginHere(s); letGo(); publish(force = true)
     }
 
     /** Which place the menu asked for when the last start was looked for; counts the ones looked for and the one that stands. */
@@ -846,7 +867,7 @@ class GameEngine(
         netColour = mine.colour
         s.raceSlot = mine.slot
         s.cell = ""; keyCx = Int.MIN_VALUE
-        beginRun(s); toGrid(friends = true)
+        beginHere(s, atOnce = true); toGrid(friends = true)
         val late = lateMs / 1000.0
         if (late > 1.15) { s.phase = Phase.RUNNING; s.phaseTime = 0.0; s.race.countdown = max(0.0, RACE_COUNTDOWN + RACE_TOUR_SHORT - (late - 1.15)) }
         else if (late > 0) s.phaseTime = late
@@ -950,13 +971,14 @@ class GameEngine(
 
     // ---- the frame ------------------------------------------------------------------------
 
-    fun frame(real: Double) {
+    /** [real]: s since the last one, for the game; [seen]: for who looks at the screen (while a film covers what is being loaded, the game's time waits: [covered]). */
+    fun frame(real: Double, seen: Double = real, covered: Boolean = false) {
         theatre.back(sim)   // (the tape's orbs out of the picture: whatever is worked out is worked out with the live ones)
         var command = commands.poll()
         while (command != null) { command(); command = commands.poll() }
-        if (Gallery.active) { galleryFrame(real); return }
+        if (Gallery.active) { dim(seen, false); galleryFrame(real); return }
         val s = sim
-        courseComes(); pickClip(real)
+        courseComes(); dim(seen, covered); pickClip(real)
         if (menuClip != null) { filmFrame(real); return }
         flyTour(); if (map != null) { mapFrame(real); if (map != null && !map!!.live) { s.elapsed += real; netBeforeStep(); if (s.phase != Phase.MENU) shutMap(); handleEvents(real); publish(force = false); return } } else runFilm(real)
         rebuildWorldIfNeeded()
@@ -1592,10 +1614,12 @@ class GameEngine(
         val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
         val leanAmount = lean
         val running = s.phase == Phase.RUNNING
+        // (how much of his stride is in the view: he is on his way already while he comes round, 8.0.6)
+        val go = if (running) 1.0 else if (s.phase == Phase.AWAKENING) 1 - waking else 0.0
         val steering = steeringNow
         val leanTarget = if (lying) sin(t * .13) * .035 else steering
-        val bob = if (running) (sin(s.stride) * .5 + .5) * .03 else sin(t * .4) * .012
-        val lateralStep = if (running) sin(s.stride * .5) * .09 else 0.0
+        val bob = (sin(s.stride) * .5 + .5) * .03 * go + sin(t * .4) * .012 * (1 - go)
+        val lateralStep = sin(s.stride * .5) * .09 * go
         val stepX = cos(s.heading) * lateralStep
         val stepZ = -sin(s.heading) * lateralStep
         lean += (leanTarget - lean) * min(1.0, raw * (if (running) 15.0 else 2.0))
@@ -1657,17 +1681,17 @@ class GameEngine(
             c.ty = c.ey + 18 * tan(pitch)
         }
         c.rotX = warpW * sin(t * 1.7) * .035 + bump * .085 + waking * sin(t * 5) * .045 + fall * .065 * sin(t * .32) +
-            (if (running) sin(s.stride) * .006 else 0.0)
+            sin(s.stride) * .006 * go
         c.rotY = -leanAmount * .06
         c.rotZ = warpW * (sin(t * 1.1) * .12 + sin(t * 2.7) * .04) - leanAmount * .065 + bump * .12 + fall * .72 +
-            waking * sin(t * 4) * .03 + (if (running) sin(s.stride * .5) * .007 else sin(t * .4) * .008)
+            waking * sin(t * 4) * .03 + sin(s.stride * .5) * .007 * go + sin(t * .4) * .008 * (1 - go)
 
         val swayTarget = if (running) -steering * LAMP_SWAY else 0.0
         lampSway += (swayTarget - lampSway) * min(1.0, raw * 4)
-        val stepSway = if (running) sin(s.stride) * LAMP_STEP_SWAY else 0.0
+        val stepSway = sin(s.stride) * LAMP_STEP_SWAY * go
         val rx = cos(vh); val rz = -sin(vh)
         lampX = c.ex + rx * (lampSway + stepSway)
-        lampY = c.ey + .35 + (if (running) (sin(s.stride) * .5 + .5) * .05 else 0.0)
+        lampY = c.ey + .35 + (sin(s.stride) * .5 + .5) * .05 * go
         lampZ = c.ez + rz * (lampSway + stepSway)
         // Lying after a fall the lamp used to blink between 14 % and 3.5 % with no way between (two fast waves, a hard threshold). Now: the same range, slower waves
         // (3.4 and 7.1 rad/s instead of 5.7 and 13.2) through a smoothstep, then the factor itself is followed softly (~0.1 s), so waking up and the first light are soft too.
@@ -1687,7 +1711,7 @@ class GameEngine(
         if (w.out > 0) {
             c.ex = w.eye[0]; c.ey = w.eye[1]; c.ez = w.eye[2]; c.tx = w.target[0]; c.ty = w.target[1]; c.tz = w.target[2]
             // (an orb has no steps: the sway of his stride goes, the lean of a turn and the blow of a hit stay)
-            val still = 1 - w.out; if (running) { c.rotX -= sin(s.stride) * .006 * w.out; c.rotZ -= sin(s.stride * .5) * .007 * w.out }
+            val still = 1 - w.out; c.rotX -= sin(s.stride) * .006 * w.out * go; c.rotZ -= sin(s.stride * .5) * .007 * w.out * go
             c.rotX -= bump * .085 * .5 * w.out; c.rotZ -= bump * .12 * .5 * w.out
             c.rotZ -= fall * .60 * w.out   // (outside he does not lie on his side: the picture only tilts a little)
             // the light is his own: it stays in the orb, wherever the eye is
@@ -1921,7 +1945,7 @@ class GameEngine(
             gallery = if (Gallery.active) gWanted ?: Gallery.item?.id else null,
             replay = replay?.let { q -> ReplayUi(watched, q.scene.label, q.k + 1, q.scenes.size, !q.slow, max(0.0, q.t), q.pace < .8, replayTitle) },
             lesson = lesson,
-            loading = readying, map = map != null, mapAgain = sim.phase == Phase.FALLEN && mapLast != null && settings.startPlace == StartPlace.MAP, mapSays = mapSays, mapBusy = mapStart != null, mapReady = mapPaint != null,
+            loading = readying && !waking, waking = waking, map = map != null, mapAgain = sim.phase == Phase.FALLEN && mapLast != null && settings.startPlace == StartPlace.MAP, mapSays = mapSays, mapBusy = mapStart != null, mapReady = mapPaint != null,
             race = if (menuClip != null) (if (settings.mode.pod) CourseCatalog.specs[cardCourse()].let { c -> RaceHud(laps = c.laps, recordTime = recordTime[c.id] ?: -1.0, recordLap = recordLap[c.id] ?: -1.0) } else null) else if (!s.mode.pod) null else s.race.let { r ->
                 RaceHud(
                     quiet = lesson?.let { it.held && (!it.start || shoot || r.countdown <= .05) } ?: false, tour = flying, sight = if (flying) tour?.now?.label ?: "" else "", countdown = if (r.countdown <= 0 || r.countdown > RACE_COUNTDOWN || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(), grid = !flying && r.countdown > RACE_COUNTDOWN && s.phase == Phase.RUNNING,
@@ -1967,4 +1991,6 @@ private val LANDS_FROM = StartPlace.CENTRE.ordinal   // (before it: the map)
 private const val LAND_FILM = 5.6          // (s) so long the film of a land is (assets/film): then "Map" goes on to the next
 private const val LAMP_INTENSITY = 53.0   // the headlamp (was 65: about a fifth dimmer)
 private const val LAMP_SWAY = .40          // how far it swings sideways with the steering (m; was .55)
+/** So long (s) before the eye is down from the map the picture begins to go into the haze. */
+private const val HAZE_LANDING = .75
 private const val LAMP_STEP_SWAY = .06     // and with each stride (m; was .09)

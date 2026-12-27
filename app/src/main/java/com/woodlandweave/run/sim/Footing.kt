@@ -275,7 +275,7 @@ object Footing {
      * other, and he looked fixedly aside however he tilted the phone (6.0.3).
      */
     private fun guide(s: Simulation, dx: Double, dz: Double, most: Double) {
-        if (s.phase != Phase.RUNNING) return
+        if (!s.onFoot) return
         var d = atan2(-dx, -dz) - s.heading; d = atan2(sin(d), cos(d)); val his = if (d * s.steerNow > 0) 1 - ramp(.08, .35, abs(s.steerNow)) else 1.0; s.heading += d.coerceIn(-most, most) * his
     }
 

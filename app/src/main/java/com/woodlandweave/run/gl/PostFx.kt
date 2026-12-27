@@ -317,13 +317,13 @@ class PostFx {
         return msaaOk && resolveOk && GL.glGetError() == GL.GL_NO_ERROR
     }
 
-    private fun smallTex(fmt: Int, tw: Int, th: Int, fbo: IntArray, tex: IntArray, i: Int, levels: Int = 1): Boolean {
+    private fun smallTex(fmt: Int, tw: Int, th: Int, fbo: IntArray, tex: IntArray, i: Int, levels: Int = 1, small: Boolean = false): Boolean {
         val t = IntArray(1); val f = IntArray(1)
         GL.glGenTextures(1, t, 0); GL.glGenFramebuffers(1, f, 0)
         tex[i] = t[0]; fbo[i] = f[0]
         GL.glBindTexture(GL.GL_TEXTURE_2D, t[0])
         GL.glTexStorage2D(GL.GL_TEXTURE_2D, levels, fmt, tw, th)
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR)
+        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, if (small) GL.GL_LINEAR_MIPMAP_LINEAR else GL.GL_LINEAR)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE)
@@ -403,8 +403,9 @@ class PostFx {
         }
         if (prepassProg != 0 && linear && depthTex != 0) {
             val pf = IntArray(1); val pt = IntArray(1)
-            var good = smallTex(hdrFmt, w, h, pf, pt, 0)
-            if (!good && packedOk) { GL.glDeleteFramebuffers(1, pf, 0); GL.glDeleteTextures(1, pt, 0); packedOk = false; good = smallTex(hdrFmt, w, h, pf, pt, 0) }
+            // (with its smaller copies: the haze at a start is drawn from them, gl/Haze.kt)
+            val sizes = 1 + floor(ln(max(w, h).toDouble()) / ln(2.0)).toInt(); var good = smallTex(hdrFmt, w, h, pf, pt, 0, sizes, true)
+            if (!good && packedOk) { GL.glDeleteFramebuffers(1, pf, 0); GL.glDeleteTextures(1, pt, 0); packedOk = false; good = smallTex(hdrFmt, w, h, pf, pt, 0, sizes, true) }
             if (good) {
                 prepassFbo = pf[0]; prepassTex = pt[0]
             } else {
@@ -688,6 +689,8 @@ class PostFx {
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4); GL.glDisable(GL.GL_BLEND)
     }
 
+    /** The haze over whatever is drawn, the game or a film (gl/Haze.kt). */
+    var haze = 0f
     /** Is there a film where the game would be? */
     val filming get() = filmTex != 0
     /** What is on the screen now goes into [fbo] ([fw] x [fh]) as it is: a film that begins, begins from it. False: there is nothing yet. */
@@ -703,7 +706,7 @@ class PostFx {
         val p = filmProg; GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0); GL.glViewport(0, 0, sw, sh); GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND); GL.glDisable(GL.GL_SCISSOR_TEST)
         GL.glColorMask(true, true, true, true); GL.glClearColor(0f, 0f, 0f, 1f); anew()
         val n = panels(glass); tex(0, film); tex(5, film); GL.glUseProgram(p); GL.glUniform1i(loc(p, "tDiffuse"), 0); GL.glUniform1i(loc(p, "uBackdrop"), 5); GL.glUniform1i(loc(p, "uShadowC0"), 4)
-        GL.glUniform1f(loc(p, "uSrcSrgb"), 1f); GL.glUniform1f(loc(p, "uSharpen"), .18f); GL.glUniform1f(loc(p, "uVig"), 1f); GL.glUniform1f(loc(p, "gateSx"), 1f); GL.glUniform1f(loc(p, "time"), (time % 1000).toFloat())
+        GL.glUniform1f(loc(p, "uSrcSrgb"), 1f); GL.glUniform1f(loc(p, "uHaze"), haze); GL.glUniform1f(loc(p, "uSharpen"), .18f); GL.glUniform1f(loc(p, "uVig"), 1f); GL.glUniform1f(loc(p, "gateSx"), 1f); GL.glUniform1f(loc(p, "time"), (time % 1000).toFloat())
         GL.glUniform1fv(loc(p, "reach"), still.reach.size, still.reach, 0); GL.glUniform1f(loc(p, "waveT"), -1f)
         GL.glUniform4f(loc(p, "hole"), still.hole[0], still.hole[1], still.hole[2], 0f); GL.glUniform4f(loc(p, "gate"), still.gate[0], still.gate[1], still.gate[2], 0f)
         GL.glUniform2f(loc(p, "resolution"), fw.toFloat(), fh.toFloat()); GL.glUniform2f(loc(p, "uRootDp"), glass?.rootWidthDp ?: 1f, glass?.rootHeightDp ?: 1f)
@@ -757,6 +760,7 @@ class PostFx {
             GL.glBindTexture(GL.GL_TEXTURE_2D, resolveTex)
             if (!skip) GL.glGenerateMipmap(GL.GL_TEXTURE_2D)   // (a still screen: the blur's mip chain may be a frame old)
         }
+        if (haze > .001f && (inPicture != resolveTex || glassCount == 0 || skip)) { GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GL.GL_TEXTURE_2D, inPicture); GL.glGenerateMipmap(GL.GL_TEXTURE_2D) }
         GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glUseProgram(program)
         GL.glUniform1i(loc("tDiffuse"), 0)
@@ -776,7 +780,7 @@ class PostFx {
         }
         GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glUniform1f(loc("uSrcSrgb"), if (prepassed || linear) 0f else 1f)
-        GL.glUniform1f(loc("uSharpen"), pp.sharpen); GL.glUniform1f(loc("uVig"), pp.corners)
+        GL.glUniform1f(loc("uHaze"), haze); GL.glUniform1f(loc("uSharpen"), pp.sharpen); GL.glUniform1f(loc("uVig"), pp.corners)
         GL.glUniform1f(loc("blur"), e.blur.toFloat()); GL.glUniform1f(loc("glitch"), e.glitch.toFloat()); GL.glUniform1f(loc("uBoostFx"), e.boostFx.toFloat())
         GL.glUniform1f(loc("frost"), e.frost.toFloat()); GL.glUniform1f(loc("lens"), e.lens.toFloat())
         GL.glUniform1f(loc("wave"), e.wave.toFloat()); GL.glUniform1f(loc("waveT"), e.waveT.toFloat()); GL.glUniform3f(loc("waveAt"), e.waveAt[0], e.waveAt[1], e.waveAt[2])

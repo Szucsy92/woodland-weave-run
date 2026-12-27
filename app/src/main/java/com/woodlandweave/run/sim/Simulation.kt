@@ -932,6 +932,8 @@ class Simulation : PodBody {
     var threat = 0.0
     val cleared = LinkedHashSet<String>(); val clearedAt = HashMap<String, Double>(); val thrown = HashMap<String, TreeThrow>()   // (and the way each one flies: sim/TreeThrow.kt)
     var surviveTime = -1.0; var surviveDay = false; var lastGate = ""; val found = ArrayList<String>()
+    /** The start (8.0.6): how thick the haze before his eyes is (0..1, told by the engine), how long (s) he has been on his way, and whether he has all of his pace. */
+    var haze = 0.0; var wakeT = 0.0; var awake = true
     val foundAt = HashMap<String, Double>()   // when (s.elapsed) each relic of this run was found
     var gateKick = -1.0   // seconds since the gate was passed; < 0 when idle
     // the black hole: the time in it (-1: none), the exit flash, the hole's id, where he went in and where he comes out, and his pace as it
@@ -1040,8 +1042,20 @@ class Simulation : PodBody {
     }
 }
 
+/** So long (s) he takes to come round. On foot he is on his way in it already, first slowly (8.0.6); on a course he stands. */
+const val WAKE_TIME = 1.15
+/** How much of his pace he has when he sets off, in the thickest of the haze; and the least time (s) he takes to all of it. */
+const val WAKE_PACE = .12; const val WAKE_RUN = 1.5
+/** He is on his feet and on his way: running, or just coming round in the wood. */
+val Simulation.onFoot: Boolean get() = phase == Phase.RUNNING || phase == Phase.AWAKENING && !mode.pod
+/** What coming round leaves him of his pace: he hardly moves while nothing can be made out, and has all of it when the picture is clear ([Simulation.haze]), so he runs into nothing he could not see. */
+fun wakePace(s: Simulation, dt: Double): Double {
+    if (s.awake) return 1.0; s.wakeT += dt; val u = (s.wakeT / WAKE_RUN).coerceIn(0.0, 1.0); val k = min(u * u * (3 - 2 * u), 1 - s.haze.coerceIn(0.0, 1.0))
+    if (k >= .999) s.awake = true; return WAKE_PACE + (1 - WAKE_PACE) * k
+}
+
 fun beginRun(s: Simulation) {
-    s.reset(s.difficulty, s.mode, Phase.AWAKENING)
+    s.reset(s.difficulty, s.mode, Phase.AWAKENING); s.awake = false; s.wakeT = 0.0
     if (s.mode == GameMode.FOLLOW) {
         // A different route every run: one of FOLLOW_PLANS (never the one just taken), started at another point of its waves. The orb comes
         // from behind, from the right or the left, and overtakes the runner up to its start point (the intro, see stepFollowOrb).
@@ -1128,7 +1142,7 @@ fun runnerInsideTrunk(s: Simulation): Boolean {
 }
 
 fun collide(s: Simulation, tree: Tree): Boolean {
-    if (s.phase != Phase.RUNNING) return false
+    if (!s.onFoot) return false
     if (s.powerUp == PowerUpType.GHOST || s.warp >= 0 || s.warpOut >= 0) return false   // no hits inside the hole or in its exit flash: he goes through the wood
     if (s.cleared.contains(tree.id)) return false
     val dx = s.x - tree.x; val dz = s.z - tree.z
@@ -1304,7 +1318,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     }
     if (surviveOn(s) && (s.phase == Phase.FALLING || s.phase == Phase.FALLEN)) s.threat = 1.0
     else s.threat = max(0.0, s.threat - dt)
-    if (s.phase == Phase.AWAKENING && s.phaseTime >= 1.15) { s.phase = Phase.RUNNING; s.phaseTime = 0.0 }
+    if (s.phase == Phase.AWAKENING && s.phaseTime >= WAKE_TIME) { s.phase = Phase.RUNNING; s.phaseTime = 0.0 }
     if (s.phase == Phase.FALLING && s.phaseTime >= 2.8) { s.phase = Phase.FALLEN; s.phaseTime = 2.8 }
     val surviveBefore = s.surviveTime
     if (s.mode == GameMode.SURVIVE) {
@@ -1317,7 +1331,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     // past him on one side (the Follow mode's lens kick and sound as it comes into view); it is gone behind him when the red glow starts, which then
     // always shines from behind him, as if the orb chased him. The side alternates from run to run (see nextSurviveSide). It is placed after he has moved.
     if (surviveBefore < 0 && s.surviveTime >= 0) { s.soSide = nextSurviveSide(); s.soKicked = false }
-    if (s.phase != Phase.RUNNING) return
+    if (!s.onFoot) return
     if (s.holeIn >= 0) { if (stepHoleIn(s, dt)) { s.holeIn = -1.0; beginWarp(s, s.holeId, s.holeX, s.holeZ) }; return }   // (a black hole has his orb: the eye follows it in)
     if (s.dive >= 0) { stepDive(s, dt); return }   // falling through a day gate: no steering, no collisions
     if (s.mode.pod) { stepRace(s, steering, dt); return }   // the pod race: its own physics (Race.kt)
@@ -1325,7 +1339,7 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     // The heading is free in every mode: there is no limit to it (Classic and Survive used to hold it within 37.5 degrees of straight on).
     val turnRate = if (s.mode == GameMode.FREEROAM || s.mode == GameMode.FOLLOW) FREEROAM_TURN else CLASSIC_TURN
     val free = s.mode == GameMode.FREEROAM
-    if (s.mode == GameMode.FOLLOW) stepFollowOrb(s, dt)
+    if (s.mode == GameMode.FOLLOW) { if (s.phase == Phase.RUNNING) stepFollowOrb(s, dt) else s.foh = s.heading }   // (it waits behind him till he is awake: he is to see it come)
     val count = ceil(dt / (1.0 / 120)).toInt()
     if (count <= 0) return
     val sub = dt / count
@@ -1333,8 +1347,8 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
     // in a black hole: tossed about at his own pace, steering, through the wood (stepWarpWay); the clock runs above
     if (s.warp >= 0) for (i in 0 until count) { if (s.phase == Phase.RUNNING) stepWarpWay(s, s.warp - dt + (i + 1) * sub, sub, steering, turnRate) }
     else for (i in 0 until count) {
-        if (s.phase != Phase.RUNNING) break
-        val speed = min(level.maxSpeed, level.startSpeed + s.distance / level.accel) *
+        if (!s.onFoot) break
+        val speed = min(level.maxSpeed, level.startSpeed + s.distance / level.accel) * wakePace(s, sub) *
             (if (s.powerUp == PowerUpType.FREEZER) FREEZER_SLOW else 1.0) * (if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
         s.heading -= steering * turnRate * sub
         s.pushX *= exp(-7 * sub)

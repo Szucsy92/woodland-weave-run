@@ -846,6 +846,7 @@ uniform vec3 waveAt;   // the runner's own orb on the screen (from the middle, i
 uniform float blur, glitch, frost, lens, wave, waveT, warp, flash, hue, time;
 uniform float uBoostFx;   // the Boost orb's effect, 0..1: a sharp circle in the middle, a gently glitching edge (see below)
 uniform float uSrcSrgb;
+uniform float uHaze;    // the haze he comes round out of (gl/Haze.kt), 0..1
 uniform float uSharpen, uVig;   // uVig: how bright the picture's corners stay
 uniform vec4 hole;
 uniform vec4 holeOwn;  // his own orb before a black hole: its place (from the middle, in screen heights), how far round it the pull lets go of the picture, and how much
@@ -915,6 +916,17 @@ vec3 tap(vec2 uv) {
 vec3 sampleBlur(vec2 uv, float bl) {
   vec2 d = vec2(bl * 8.0) / resolution;
   return (tap(uv) * 4.0 + tap(uv + d) + tap(uv - d) + tap(uv + vec2(d.x, -d.y)) + tap(uv + vec2(-d.x, d.y))) / 8.0;
+}
+// The haze at a start: a wide, even blur of the picture as it is, out of its smaller copies (they are made only while there is a haze).
+vec3 hazed(vec2 uv, float k) {
+  float s = k * ${f(Haze.WIDTH)}; float lod = max(0.0, log2(max(1.0, s * resolution.y * 0.8)));
+  vec2 sg = vec2(s * resolution.y / resolution.x, s); vec3 acc = vec3(0.0); float all = 0.0;
+  for (int i = 0; i < 14; i++) {
+    float fi = float(i) + 0.5; float r = sqrt(fi / 14.0) * 2.1; float a = fi * 2.39996323; float w = exp(-0.5 * r * r);
+    vec3 c = textureLod(tDiffuse, clamp(uv + vec2(cos(a), sin(a)) * r * sg, vec2(0.002), vec2(0.998)), lod).rgb;
+    acc += (uSrcSrgb > 0.5 ? srgbToLinear(c) : c) * w; all += w;
+  }
+  return acc / all;
 }
 // Interleaved gradient noise: cheap, blue-ish, no visible pattern.
 // Interleaved gradient noise: smooth and nearly invisible, fine for the +-1/255 final dither and the grain.
@@ -1310,6 +1322,7 @@ void main() {
     vec3 detail = clamp(c - around, -abs(c) * 0.4 - 0.03, abs(c) * 0.4 + 0.03);
     c = max(c + detail * uSharpen * (1.0 - clamp(blur, 0.0, 1.0)), vec3(0.0));
   }
+  if (uHaze > 0.001) c = mix(c, hazed(uv, uHaze), smoothstep(0.0, 0.12, uHaze));
   float vignette = 1.0 - smoothstep(0.28, 0.78, length(vUv - 0.5));
   c *= mix(uVig, 1.0, vignette);
   float cold = dot(c, vec3(0.3, 0.55, 0.15));
@@ -1322,7 +1335,7 @@ void main() {
 #ifdef Q_DEPTH
   {
     float dd0 = texture(uDepth, uv).r;
-    if (uAoK > 0.0) c *= mix(1.0, texture(uAO, vUv).r, uAoK);
+    if (uAoK > 0.0) c *= mix(1.0, texture(uAO, vUv).r, uAoK * (1.0 - smoothstep(0.0, 0.3, uHaze)));
 #if defined(Q_SHAFTS) || defined(Q_SHAFTS_LITE)
     if (uShaftSteps > 0.5) c = shafts(c, uv, dd0);
 #endif

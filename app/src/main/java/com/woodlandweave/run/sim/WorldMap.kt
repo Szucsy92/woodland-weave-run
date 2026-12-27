@@ -76,6 +76,8 @@ class WorldMap(x0: Double, z0: Double, private val ground: (Double, Double) -> D
     // ---- the flight to where the orb was put ----
     private var fly = -1.0; private var flySecs = FLIGHT; private var ax = 0.0; private var az = 0.0; private var ad = 0.0; private var at = 0.0; private var al = 0.0; private var bx = 0.0; private var bz = 0.0; private var bd = 0.0; private var bt = 0.0; private var bl = 0.0
     val flying get() = fly >= 0
+    /** So long (s) till it is down (it may still wait over the place: [ready]). */
+    val left get() = if (fly >= 0) (1 - fly) * flySecs else if (landed) 0.0 else 1e9
     /** It is there. */
     var landed = false; private set
     /** Down to (x, z), looking the way [heading], [near] m behind it. */
