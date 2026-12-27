@@ -1,7 +1,7 @@
 /*
  * Woodland Weave Run - ui/MapUi.kt
  * What lies over the map one picks a place on (sim/WorldMap.kt draws nothing of it itself): the fingers' ways (one moves it, or looks round near the ground; two zoom, turn and tilt it), the names of the
- * lands and of what is to be seen there, and one's own orb at the foot of the screen, to be picked up and put where the run is to begin.
+ * lands and of what is to be seen there (sim/MapNames.kt), and one's own orb in the upper right corner, to be picked up and put where the run is to begin.
  */
 package com.woodlandweave.run.ui
 
@@ -50,11 +50,14 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -62,17 +65,12 @@ import androidx.compose.ui.unit.sp
 import com.woodlandweave.run.GameEngine
 import com.woodlandweave.run.UiState
 import com.woodlandweave.run.input.TwoFingers
-import com.woodlandweave.run.sim.StartPlace
+import com.woodlandweave.run.sim.MapNames
 import com.woodlandweave.run.sim.WorldMap
-import com.woodlandweave.run.world.SightKind
-import com.woodlandweave.run.world.Sights
 import com.woodlandweave.run.world.V3
-import com.woodlandweave.run.world.Wilds
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlinx.coroutines.launch
 
 private val Ink = Color(0xFFF2F0F6)
@@ -84,6 +82,7 @@ fun MapOverlay(ui: UiState, engine: GameEngine) {
     fun u(x: Float) = ((x - size.width / 2f) / size.height).toDouble()
     fun v(y: Float) = ((size.height / 2f - y) / size.height).toDouble()
     var frame by remember { mutableLongStateOf(0L) }; LaunchedEffect(Unit) { while (true) withFrameNanos { frame = it } }
+    var home by remember { mutableStateOf(Offset.Unspecified) }
     var tried by remember { mutableStateOf(false) }   // (he has moved it: the first hint goes)
     Box(
         Modifier.fillMaxSize().onSizeChanged { size = it }.pointerInput(Unit) {
@@ -118,7 +117,7 @@ fun MapOverlay(ui: UiState, engine: GameEngine) {
             }
         },
     ) {
-        val m = engine.map; if (m != null && ui.mapReady && frame >= 0) Names(m, size, frame)
+        val m = engine.map; if (m != null && ui.mapReady && frame >= 0) Names(m) { frame }
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
             if (!ui.mapBusy) {
                 Row(Modifier.align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
@@ -128,7 +127,9 @@ fun MapOverlay(ui: UiState, engine: GameEngine) {
                         Text(ui.mapSays.ifEmpty { if (m?.looks == true) "Drag to look round, tap to walk" else "Drag your orb to where you want to run" }, color = if (ui.mapSays.isEmpty()) Quiet else Color(0xFFFFC477), fontSize = 12.sp, style = Shade)
                     }
                 }
-                Column(Modifier.align(Alignment.TopEnd), horizontalAlignment = Alignment.End) {
+                // (the orb's own place: OwnOrb is drawn over it)
+                Box(Modifier.align(Alignment.TopEnd).size(56.dp).onGloballyPositioned { home = it.boundsInRoot().center })
+                Column(Modifier.align(Alignment.TopEnd).padding(end = 76.dp, top = 6.dp), horizontalAlignment = Alignment.End) {
                     // which way is north; a tap turns it up again
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0x99101A2C)).border(1.dp, Color(0x33D4D3DA), RoundedCornerShape(22.dp)).clickable { engine.onMap { it.north() } }, contentAlignment = Alignment.Center) {
                         Canvas(Modifier.size(26.dp).graphicsLayer { rotationZ = if (frame >= 0) ((m?.turn ?: 0.0) * 180 / PI).toFloat() else 0f }) {
@@ -142,7 +143,7 @@ fun MapOverlay(ui: UiState, engine: GameEngine) {
                 if (ui.mapReady && !tried) Text("One finger moves the map  ·  two zoom and turn it  ·  two up or down tilt it", color = Quiet, fontSize = 11.sp, style = Shade, modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp))
             }
         }
-        if (ui.mapReady && !ui.mapBusy) OwnOrb(ui, engine, size, ::u, ::v)
+        if (ui.mapReady && !ui.mapBusy && home != Offset.Unspecified) OwnOrb(engine, home, ::u, ::v)
     }
 }
 
@@ -153,54 +154,45 @@ private fun MapButton(t: String, onClick: () -> Unit) {
     Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0x99101A2C)).border(1.dp, Color(0x33D4D3DA), RoundedCornerShape(22.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Text(t, color = Ink, fontSize = 20.sp) }
 }
 
-/** His orb, waiting at the foot of the screen; it is picked up, hangs a little over the finger so that one sees where it goes, and is put down. */
+/** The runner's orb in its pale white, waiting in the corner ([home]); it is picked up, comes to hang a little over the finger so that one sees where it goes, and is put down. */
 @Composable
-private fun OwnOrb(ui: UiState, engine: GameEngine, size: IntSize, u: (Float) -> Double, v: (Float) -> Double) {
-    val density = LocalDensity.current.density; val scope = rememberCoroutineScope(); var held by remember { mutableStateOf<Offset?>(null) }; val back = remember { Animatable(0f) }; var left by remember { mutableStateOf(Offset.Zero) }
-    val home = Offset(size.width / 2f, size.height - 62f * density); val lift = 58f * density; val c = podColour(ui.settings.orbColour)
+private fun OwnOrb(engine: GameEngine, home: Offset, u: (Float) -> Double, v: (Float) -> Double) {
+    val density = LocalDensity.current.density; val scope = rememberCoroutineScope(); var held by remember { mutableStateOf<Offset?>(null) }; val back = remember { Animatable(1f) }; var left by remember { mutableStateOf(Offset.Zero) }
+    val c = Color(0xFF000000.toInt() or OrbChoice.PALE); val r = 34f * density
+    // (over the finger only once it is on its way: in the corner it would be out of the picture)
+    fun over(p: Offset) = Offset(p.x, p.y - 58f * density * (hypot(p.x - home.x, p.y - home.y) / (120f * density)).coerceIn(0f, 1f))
     val beat by rememberInfiniteTransition(label = "orb").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart), label = "beat")
-    val at = held?.let { Offset(it.x, it.y - lift) } ?: (left + (home - left) * back.value).let { if (left == Offset.Zero) home else it }; val r = 34f * density
+    val at = held?.let { over(it) } ?: (left + (home - left) * back.value)
     Box(Modifier.offset { IntOffset((at.x - r * 2).roundToInt(), (at.y - r * 2).roundToInt()) }.size((r * 4 / density).dp)) {
         Canvas(Modifier.fillMaxSize()) {
             val m = center; val q = r * .62f
             drawCircle(Brush.radialGradient(listOf(c.copy(alpha = .55f), c.copy(alpha = 0f)), m, r * 1.7f), r * 1.7f, m)
-            if (held == null) drawCircle(c.copy(alpha = .5f * (1 - beat)), q * (1f + beat * .9f), m, style = androidx.compose.ui.graphics.drawscope.Stroke(2f * density))
+            if (held == null) drawCircle(c.copy(alpha = .7f * (1 - beat)), q * (1f + beat * .9f), m, style = androidx.compose.ui.graphics.drawscope.Stroke(2f * density))
             drawCircle(Brush.radialGradient(listOf(Color.White, c, c.copy(red = c.red * .45f, green = c.green * .45f, blue = c.blue * .45f)), m - Offset(q * .32f, q * .36f), q * 1.7f), q, m)
         }
     }
     // the place one takes hold of it (a little larger than it looks)
-    Box(Modifier.offset { IntOffset((home.x - r * 1.3f).roundToInt(), (home.y - r * 1.3f).roundToInt()) }.size((r * 2.6f / density).dp).pointerInput(size) {
+    Box(Modifier.offset { IntOffset((home.x - r * 1.3f).roundToInt(), (home.y - r * 1.3f).roundToInt()) }.size((r * 2.6f / density).dp).pointerInput(home) {
         awaitEachGesture {
-            val d = awaitFirstDown(requireUnconsumed = false); d.consume(); val o = Offset(home.x - r * 1.3f, home.y - r * 1.3f); var p = d.position + o; held = p; val from = p
-            while (true) { val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull { it.id == d.id }; ev.changes.forEach { it.consume() }; if (ch == null || !ch.pressed) break; p = ch.position + o; held = p; engine.mapHover(u(p.x), v(p.y - lift), hypot(p.x - from.x, p.y - from.y) > 40 * density) }
+            val d = awaitFirstDown(requireUnconsumed = false); d.consume(); val o = Offset(home.x - r * 1.3f, home.y - r * 1.3f); var p = d.position + o; held = p; fun away() = hypot(p.x - home.x, p.y - home.y) > 60 * density
+            while (true) { val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull { it.id == d.id }; ev.changes.forEach { it.consume() }; if (ch == null || !ch.pressed) break; p = ch.position + o; held = p; val q = over(p); engine.mapHover(u(q.x), v(q.y), away()) }
             // (a mere touch, or put back where it was: nothing)
-            if (hypot(p.x - from.x, p.y - from.y) > 40 * density) engine.mapDrop(u(p.x), v(p.y - lift)) else engine.mapHover(0.0, 0.0, false)
-            left = Offset(p.x, p.y - lift); held = null; scope.launch { back.snapTo(0f); back.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
+            val q = over(p); if (away()) engine.mapDrop(u(q.x), v(q.y)) else engine.mapHover(0.0, 0.0, false)
+            left = q; held = null; scope.launch { back.snapTo(0f); back.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
         }
     })
 }
 
-/** The names of the lands from afar; nearer, what is to be seen in them. [frame] makes them follow the map: without it Compose would leave them where they are, the map itself being the same one. */
+/** The names on the map (sim/MapNames.kt), drawn anew for every picture of it ([frame]): so they stay with their places. */
 @Composable
-private fun Names(m: WorldMap, size: IntSize, @Suppress("UNUSED_PARAMETER") frame: Long) {
-    val lands = remember { landNames() }; val p = remember { V3() }; val sights = remember { Sights.all.filter { it.kind != SightKind.GORGE && it.kind != SightKind.SUMMIT } }; if (m.live) return
-    val far = ((m.dist - 420) / 500).coerceIn(0.0, 1.0).toFloat(); val near = (1 - (m.dist - 620) / 500).coerceIn(0.0, 1.0).toFloat() * ((m.dist - 30) / 60).coerceIn(0.0, 1.0).toFloat()
-    @Composable fun name(x: Double, z: Double, up: Double, t: String, a: Float, big: Boolean, reach: Double) {
-        if (a < .02f) return; m.project(x, Wilds.land(x, z) + up, z, p); if (p.z <= 1) return; val px = size.width / 2f + p.x * size.height; val py = size.height / 2f - p.y * size.height; if (px < -200 || px > size.width + 200 || py < 0 || py > size.height) return
-        val d = hypot(Wilds.near(x - m.x), Wilds.near(z - m.z)); val k = a * (1 - ((d - reach * .8) / (reach * .2)).coerceIn(0.0, 1.0)).toFloat(); if (k < .02f) return
-        Text(t, color = if (big) Ink else Quiet, fontSize = if (big) 15.sp else 11.sp, letterSpacing = if (big) 2.4.sp else .4.sp, fontWeight = if (big) FontWeight.Light else FontWeight.Normal, maxLines = 1, textAlign = TextAlign.Center, style = Shade,
-            modifier = Modifier.graphicsLayer { alpha = k; translationX = px.toFloat() - this.size.width / 2; translationY = py.toFloat() - this.size.height })
-    }
-    for (l in lands) name(l.x, l.z, 30.0, l.name.uppercase(), far, true, 1700.0)
-    for (s in sights) name(s.x, s.z, 12.0, when (s.kind) { SightKind.CAVE -> "cave"; SightKind.FALL -> "waterfall"; SightKind.WATER -> "lake"; SightKind.CRATER -> "crater"; else -> "" }, near, false, 900.0)
-}
-private class LandName(val name: String, val x: Double, val z: Double)
-/** Every land's name in the middle of its largest piece: the place in it that is farthest from any other land. */
-private fun landNames(): List<LandName> {
-    val n = 64; val s = Wilds.SIZE / n; val kind = IntArray(n * n) { Wilds.kind((it % n - n / 2 + .5) * s, (it / n - n / 2 + .5) * s) }
-    return StartPlace.entries.filter { it.land >= 0 }.map { l ->
-        var best = 0; var most = -1.0
-        for (k in kind.indices) if (kind[k] == l.land) { var r = 1; while (r < 14 && (0 until 16).all { val a = it * PI / 8; kind[Math.floorMod(k / n + (sin(a) * r).roundToInt(), n) * n + Math.floorMod(k % n + (cos(a) * r).roundToInt(), n)] == l.land }) r++; if (r > most) { most = r.toDouble(); best = k } }
-        LandName(l.label, (best % n - n / 2 + .5) * s, (best / n - n / 2 + .5) * s)
+private fun Names(m: WorldMap, frame: () -> Long) {
+    val measure = rememberTextMeasurer(); val at = remember { V3() }
+    val big = TextStyle(color = Ink, fontSize = 15.sp, letterSpacing = 2.4.sp, fontWeight = FontWeight.Light, shadow = Shade.shadow); val small = TextStyle(color = Quiet, fontSize = 11.sp, letterSpacing = .4.sp, shadow = Shade.shadow)
+    val laid = remember(measure) { MapNames.all.distinctBy { it.text }.associate { it.text to measure.measure(it.text, if (it.big) big else small) } }
+    Canvas(Modifier.fillMaxSize()) {
+        if (frame() < 0) return@Canvas
+        for (n in MapNames.all) { MapNames.at(m, n, at); if (at.z < .02) continue; val l = laid[n.text] ?: continue
+            val px = size.width / 2 + (at.x * size.height).toFloat(); val py = size.height / 2 - (at.y * size.height).toFloat(); if (px < -l.size.width || px > size.width + l.size.width || py < 0 || py > size.height + l.size.height) continue
+            drawText(l, topLeft = Offset(px - l.size.width / 2f, py - l.size.height), alpha = at.z.toFloat()) }
     }
 }

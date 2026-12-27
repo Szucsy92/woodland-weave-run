@@ -317,7 +317,11 @@ class GameEngine(
             }
             s.trackId = k; lastRaceTrack = k
         }
-        endReplay()   // (the race behind its result went on in the wood: the ground was made anew for both places in every frame, 6.0.2)
+        otherWorld()
+    }
+    /** The world of the mode that is set, as the menu's: the wood, or the course that is selected. */
+    private fun otherWorld() {
+        val s = sim; endReplay()   // (the race behind its result went on in the wood: the ground was made anew for both places in every frame, 6.0.2)
         applySelection()
         s.reset(s.difficulty, s.mode, Phase.MENU, s.elapsed)
         keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU
@@ -406,6 +410,7 @@ class GameEngine(
     private object MapLook : Look { override val name = "map"; override val secs = 1e9; override fun at(t: Double, eye: V3, target: V3) {} }
     private fun openMap() {
         if (map != null) return; endReplay(); endFilm(); val s = sim; if (s.phase == Phase.FALLEN) backToMenu()
+        if (s.mode.pod) otherWorld()   // (while the menu shows films the last world stays: after a race that was the course, and who came down to the ground stood in an empty sky over it, 7.9.1)
         val at = mapLast; map = WorldMap(at?.x ?: 40.0, at?.z ?: 60.0); mapStart = null; mapGround = null; mapAsked = false; mapHover = false; mapMark[3] = 0.0; mapSays = ""; lesson = null
         paintMap()
         publish(force = true)

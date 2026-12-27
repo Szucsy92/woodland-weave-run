@@ -153,7 +153,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val cf = CourseFrame()
     /** On a course (a race, the free ride), not in the element viewer. */
     /** The world is drawn as wide as it is: everywhere but round a lone element in the viewer. */
-    private val wide get() = !Gallery.active || Gallery.scenic
+    private val wholeWorld get() = !Gallery.active || Gallery.scenic
     private val onCourse get() = engine.sim.mode.pod
     private var leafTex = 0; private var needleTex = 0; private var barkTex = 0; private var barkN = 0; private var barkR = 0
     private var floorTex = 0; private var floorN = 0; private var floorR = 0
@@ -698,7 +698,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
     /** Away with the map, softly. Its last picture is kept first: it is read once more for that. */
     private fun unmap(seconds: Double) { mapping = false; landing = false; post.keep(seconds); atlas.rest() }
-    private fun charted(m: WorldMap, p: com.woodlandweave.run.world.MapPaint) = atlas.draw(m, p, post.screenW, post.screenH, levelOf(engine.sim.difficulty).treeGap, engine.mapMark, Palette.linear(com.woodlandweave.run.ui.OrbChoice.rgb(engine.settings.orbColour)))
+    private fun charted(m: WorldMap, p: com.woodlandweave.run.world.MapPaint) = atlas.draw(m, p, post.screenW, post.screenH, levelOf(engine.sim.difficulty).treeGap, engine.mapMark, Palette.linear(com.woodlandweave.run.ui.OrbChoice.PALE))
     /** The map once more over the place that was drawn just now ([took] ns), or softly over into it. */
     private fun land(dt: Double, took: Long) {
         val m = engine.map; val p = engine.mapPaint; coveredFor += dt; coveredN++; quick = if (took < COVER_QUICK) quick + 1 else 0
@@ -858,18 +858,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Forest.
         if (!shadowActive) { solidDrawn.valid = false; crownDrawn.valid = false }
         val midX = cam.ex + aheadX; val midZ = cam.ez + aheadZ; val stay = if (onCourse) SHADOW_STAY_COURSE else SHADOW_STAY
+        // (Never call this one `wide` again: under that name it hid the question whether the world is drawn at all, and from 7.6.1 to 7.9.0 the running modes had neither their sky nor their lava.)
         // On a course the crowns' map is a wide one, far ahead: the stems are in it too, and it goes on where the other one ends.
-        val wide = onCourse; val farX = cam.ex + aheadX * WIDE_AHEAD / SHADOW_AHEAD; val farZ = cam.ez + aheadZ * WIDE_AHEAD / SHADOW_AHEAD; val farStay = if (wide) WIDE_STAY else stay
-        if (wide) { val h = groundHeight(farX, farZ); wideY = if (!crownDrawn.valid || abs(h - wideY) > 60) h else wideY + (h - wideY) * min(1.0, dt * 1.5) } else wideY = pp.base + 1.0
+        val farMap = onCourse; val farX = cam.ex + aheadX * WIDE_AHEAD / SHADOW_AHEAD; val farZ = cam.ez + aheadZ * WIDE_AHEAD / SHADOW_AHEAD; val farStay = if (farMap) WIDE_STAY else stay
+        if (farMap) { val h = groundHeight(farX, farZ); wideY = if (!crownDrawn.valid || abs(h - wideY) > 60) h else wideY + (h - wideY) * min(1.0, dt * 1.5) } else wideY = pp.base + 1.0
         // The two maps are drawn when they are due, and never both in one frame, but for the first time. While the shockwave throws trees over, their shadows go along.
         // (And now and then in any case, and at once in another world: whatever else may have come or gone.)
         val here: Any? = if (onCourse) RaceTrack.world else Footing.patch; if (here !== shadowWorld) { shadowWorld = here; solidDrawn.valid = false; if (onCourse) crownDrawn.valid = false }
-        shadowTick++; if (shadowTick % 40 == 0) solidDrawn.valid = false else if (shadowTick % 40 == 20 && !wide) crownDrawn.valid = false
+        shadowTick++; if (shadowTick % 40 == 0) solidDrawn.valid = false else if (shadowTick % 40 == 20 && !farMap) crownDrawn.valid = false
         val wave = s.elapsed < waveOver; val first = !solidDrawn.valid && !crownDrawn.valid
-        val solidOld = solidDrawn.stale(midX, midZ, moonDirV, stay) || wave && shadowTick % 4 == 0; val crownOld = (if (wide && crownDrawn.valid) wideMade != null || crownDrawn.stale(farX, farZ, moonDirV, farStay, wideY) else crownDrawn.stale(farX, farZ, moonDirV, farStay, wideY)) || wave && shadowTick % 4 == 2
+        val solidOld = solidDrawn.stale(midX, midZ, moonDirV, stay) || wave && shadowTick % 4 == 0; val crownOld = (if (farMap && crownDrawn.valid) wideMade != null || crownDrawn.stale(farX, farZ, moonDirV, farStay, wideY) else crownDrawn.stale(farX, farZ, moonDirV, farStay, wideY)) || wave && shadowTick % 4 == 2
         val solidDue = shadowActive && solidOld && (first || !crownOld || !solidLast)   // (both due, as while the light turns: they take turns)
         val crownDue = shadowActive && crownOld && (first || !solidDue); if (solidDue || crownDue) solidLast = solidDue && !first
-        fillInstances(s, cam, solidDue || crownDue && !wide)
+        fillInstances(s, cam, solidDue || crownDue && !farMap)
         val smap = shadow; val cmap = crownMap
         if (smap != null && cmap != null && shadowActive) {
             if (solidDue || crownDue) {
@@ -879,10 +880,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             }
             val my = if (onCourse) cam.ey.toFloat() else pp.base + 1f
             smap.place(0, midX.toFloat(), my, midZ.toFloat(), shadowMid); cmap.place(crownFront, midX.toFloat(), my, midZ.toFloat(), crownShift); cmap.place(crownFront, farX.toFloat(), wideY.toFloat(), farZ.toFloat(), crownMid)
-            val ext = feat.shadowExtent; val part = if (wide) 1f else .5f; val zoom = if (wide) ext / WIDE else 1f; val deep = if (wide) 259f / (WIDE_DEEP - 1) else 1f
+            val ext = feat.shadowExtent; val part = if (farMap) 1f else .5f; val zoom = if (farMap) ext / WIDE else 1f; val deep = if (farMap) 259f / (WIDE_DEEP - 1) else 1f
             crownScale[0] = zoom * part; crownScale[1] = zoom * part; crownScale[2] = deep; crownShift[0] *= part; crownShift[1] *= part; for (k in 0..2) crownShift[k] -= shadowMid[k] * crownScale[k]
-            crownShift[2] -= if (wide) 2.4f / WIDE_DEEP else .002f   // (what stands in the way at least so near a place throws no shade on it: a stem none on itself)
-            crownMid[0] *= part; crownMid[1] *= part; crownMid[2] = part * (.5 - (if (wide) 1.6 else 1.3) * farStay / (2 * (if (wide) WIDE else ext))).toFloat()   // (1.3: the one map may wait for the other; 1.6: the wide one takes a while to be made)
+            crownShift[2] -= if (farMap) 2.4f / WIDE_DEEP else .002f   // (what stands in the way at least so near a place throws no shade on it: a stem none on itself)
+            crownMid[0] *= part; crownMid[1] *= part; crownMid[2] = part * (.5 - (if (farMap) 1.6 else 1.3) * farStay / (2 * (if (farMap) WIDE else ext))).toFloat()   // (1.3: the one map may wait for the other; 1.6: the wide one takes a while to be made)
             shadowMid[2] = (.5 - 1.3 * stay / (2 * ext)).toFloat()
             System.arraycopy(smap.vp[0], 0, pp.lightVp0, 0, 16)
             pp.shadowTex0 = smap.tex[0]
@@ -975,7 +976,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 bindMaps(floorTex, floorN, floorR); GL.glDisable(GL.GL_CULL_FACE)
                 wilds.drawSolid(cf, here)
             }
-            if (here.hot && wide) { wilds.drawLava(cf, here); GL.glUseProgram(litProg) }
+            if (here.hot && wholeWorld) { wilds.drawLava(cf, here); GL.glUseProgram(litProg) }
         }
         // The near trees first, all their kinds, with the program that has no discard; then those that may dissolve.
         fun trees(first: Int, kinds: IntArray, sway: Boolean, material: (Int) -> Unit) {
@@ -1140,7 +1141,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (portalOn) { GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, portal.tex); GL.glActiveTexture(GL.GL_TEXTURE0) }
         // Trunks and crowns first, so the ground is shaded only where it shows (ghost trees are blended, they need the ground under them).
         // what is behind it all, where nothing stands (on a course it is part of its solid world)
-        fun sky() { if (!onCourse && wide) course.drawSky(cf, null) }
+        fun sky() { if (!onCourse && wholeWorld) course.drawSky(cf, null) }
         if (e.ghostK > 0) { ground(); sky(); forest() } else { forest(); ground(); sky(); GL.glUseProgram(litProg) }   // the code that follows (landmarks, black holes, spores) expects litProg bound, not the ground's
         if (onCourse) { course.drawClear(cf, RaceTrack.world, eyeInPipe(cam)); GL.glUseProgram(litProg) }
         else Footing.patch?.let { wilds.drawClear(cf, it); GL.glUseProgram(litProg) }
@@ -2277,7 +2278,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         pp.cave = 0f; cf.cave = 0f
         if (onCourse) { courseAir(k, tw); return }
         val wood = landShare[0]; val open = 1f - wood
-        if (open > .003f && wide) {
+        if (open > .003f && wholeWorld) {
             var hz = FloatArray(3); var sk = FloatArray(3); var gr = FloatArray(3)
             for (q in 1 until landShare.size) { val a = landShare[q] / open; if (a < .002f) continue; val o = Air.open(CourseCatalog.specs[q].look, k, tw); for (c in 0..2) { hz[c] += a * o.fog[c]; sk[c] += a * o.shade[c]; gr[c] += a * o.ground[c] } }
             // (Survive's red dark is its own everywhere)
@@ -2288,9 +2289,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             hemi *= 1f + (.70f + .60f * snowHere) * w
         }
         airLight = sky; zenith = FloatArray(3) { fog[it] + (sky[it] * .80f - fog[it]) * .75f }
-        air[1] = (.10f + .75f * open) * (1f - .8f * red); air[2] = 2.4f; air[3] = if (!wide || !Visuals.FAR_HILLS) 0f else (1f - .75f * red)
+        air[1] = (.10f + .75f * open) * (1f - .8f * red); air[2] = 2.4f; air[3] = if (!wholeWorld || !Visuals.FAR_HILLS) 0f else (1f - .75f * red)
         // his head under water: it is the water he looks through, blue-green and near
-        val wet = if (!wide) 0.0 else ramp(-.05, .30, wilds.over(engine.camera))
+        val wet = if (!wholeWorld) 0.0 else ramp(-.05, .30, wilds.over(engine.camera))
         if (wet > 0) {
             val w = wet.toFloat(); val l = .16f + hemi * .80f; val deep = floatArrayOf((.006f + sky[0] * .02f) * l, (.105f + sky[1] * .10f) * l, (.135f + sky[2] * .10f) * l)
             fog = Palette.mix(fog, deep, w); sky = Palette.mix(sky, FloatArray(3) { deep[it] * 1.5f }, w); airLight = sky; zenith = Palette.mix(zenith, deep, w); groundC = Palette.mix(groundC, deep, w * .7f)
@@ -2394,7 +2395,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (rv in s.rivals) if (hypot(rv.x - s.x, rv.z - s.z) < RIVAL_SEE) orbTail(s, rv, rivalColour(rv), rv.dim.toDouble(), rv.spec.slot, t)
     }
 
-    private fun onVolcano() = !onCourse && wide && Footing.patch?.hot == true
+    private fun onVolcano() = !onCourse && wholeWorld && Footing.patch?.hot == true
     /**
      * The air of a volcano: smoke that rises out of the crater and the chasms, leans with the wind and thins out; sparks over the lava near by; and flakes of ash sinking round the eye.
      */

@@ -49,6 +49,14 @@ class WorldMapTest {
         println("$n of 400 places can be begun at, $near of them right there, $no not"); assertTrue(n > 340 && near > n * .85)
         val p = Wilds.ponds.maxBy { it.reach }; var why: Starts.No? = null; Starts.by(Volcano.X, Volcano.Z, 0.0) { why = it }; assertEquals(Starts.No.LAVA, why); assertTrue(Wilds.deep(p.x, p.z) > -99)
     }
+    @Test fun theNamesStayWithTheirPlaces() {
+        val m = WorldMap(100.0, -200.0); rest(m, 5.0); val big = MapNames.all.filter { it.big }; println(big.joinToString { "${it.text} ${it.x.toInt()} ${it.z.toInt()}" })
+        for (l in StartPlace.entries) if (l.land >= 0) assertTrue(l.label, big.any { it.text == l.label.uppercase() }); for (n in big) assertEquals(n.text, StartPlace.entries.first { it.label.uppercase() == n.text }.land, Wilds.kind(n.x, n.z))
+        var seen = 0
+        fun check() { val q = V3(); for (n in MapNames.all) { MapNames.at(m, n, q); if (q.z < .3 || abs(q.x) > .9 || abs(q.y) > .45) continue; seen++; val p = m.project(n.x, n.y, n.z, V3()); assertEquals(p.x, q.x, 1e-9); assertEquals(p.y, q.y, 1e-9)
+            if (n.big) { val g = m.pick(q.x, q.y); if (g != null) assertTrue("${n.text} lies ${hypot(Wilds.near(g.x - n.x), Wilds.near(g.z - n.z))} m off", hypot(Wilds.near(g.x - n.x), Wilds.near(g.z - n.z)) < 260) } } }
+        check(); val a = MapNames.at(m, big[0], V3()); m.drag(.0, .0, .25, -.1); rest(m); check(); val b = MapNames.at(m, big[0], V3()); assertTrue("it goes along", hypot(a.x - b.x, a.y - b.y) > .1); m.twist(1.2); rest(m); check(); m.zoom(1.5, .1, .1); rest(m); check(); repeat(30) { m.drag(.0, .0, .3, .1); rest(m, .3); check() }; assertTrue("$seen", seen > 60)
+    }
     @Test fun twoFingersKnowWhatTheyDo() {
         val f = TwoFingers(20f); f.begin(100f, 500f, 400f, 500f); var m = f.move(101f, 490f, 401f, 492f); assertEquals(TwoFingers.Way.NONE, m.way); for (k in 1..10) m = f.move(100f, 490f - k * 10, 402f, 492f - k * 11); assertEquals(TwoFingers.Way.TILT, m.way); m = f.move(40f, 390f, 500f, 380f); assertEquals("a tilt stays one", 1f, m.zoom, 0f)
         f.begin(100f, 500f, 400f, 500f); var z = 1f; for (k in 1..10) { m = f.move(100f - k * 10, 500f, 400f + k * 10, 500f); z *= m.zoom }; assertEquals(TwoFingers.Way.PINCH, m.way); assertTrue("$z", z in 1.35f..1.7f)

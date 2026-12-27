@@ -376,6 +376,7 @@ void main() {
 #ifdef Q_ENV
     // Puddles: dark, glassy, flat water that mirrors the sky.
     float pn = sin(vW.x * .37 + sin(vW.z * .29) * 2.3) * sin(vW.z * .33 - sin(vW.x * .21) * 1.9) + .5 * sin(vW.x * 1.7 + vW.z * 1.3) * sin(vW.z * 1.9 - vW.x * 1.1);
+    pn -= .95 * (1.0 - smoothstep(.0, .30, sin(vW.x * .083 + 1.7 + sin(vW.z * .061) * 1.8) * sin(vW.z * .077 - sin(vW.x * .053) * 1.6)));   // (they lie in some places only, two in five of those there were until 7.9.0; those that are left are as large as they were)
     float pud = smoothstep(.55, .85, pn);
 #ifdef WILD
     pud *= wildA * (1.0 - wildDark) * smoothstep(0.93, 0.985, normalize(vN).y);   // (the wood's puddles: none on a slope)

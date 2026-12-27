@@ -128,6 +128,7 @@ class MapRenderer {
         if (tileN < MOST) { tiles.put((x - bx).toFloat()).put((z - bz).toFloat()).put(s.toFloat()).put(d.toFloat()); tileN++ }
     }
     /** What everything is measured from on the GPU: near the eye, so that no place of the world is shaky. */
+    // (it goes on over the seam of the world and never springs back: the land comes round again by itself, but the clouds and the grain of the wood do not, and all of them were others at once, 7.9.1)
     private var bx = 0.0; private var bz = 0.0
 
     /** The map as [m] sees it; [keep]: how thick the wood is. [mark]: where the orb would be put (x, y, z, how plainly it is shown), in the colour [tint]. False: this phone cannot draw it. */
@@ -141,7 +142,7 @@ class MapRenderer {
         tiles.position(0); tileN = 0; val x0 = floor(m.x / 1024) * 1024; val z0 = floor(m.z / 1024) * 1024; for (j in -3..3) for (i in -3..3) square(m, x0 + i * 1024, z0 + j * 1024, 1024.0)
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, msFbo); GL.glViewport(0, 0, w, h); GL.glColorMask(true, true, true, true); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND); GL.glDisable(GL.GL_SCISSOR_TEST); GL.glDisable(GL.GL_CULL_FACE); GL.glEnable(GL.GL_DEPTH_TEST); GL.glClearColor(.1f, .12f, .2f, 1f); GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
         val time = (m.time % 3600).toFloat(); val trees = grown != null; val shown = if (!trees) 0f else (1 - (m.dist - TREES * .62) / (TREES * .38)).coerceIn(0.0, 1.0).toFloat(); val reach = (grown?.far ?: 0.0).toFloat()
-        fun common(q: Int) { GL.glUseProgram(q); GL.glUniformMatrix4fv(loc(q, "uVP"), 1, false, vp, 0); GL.glUniform3f(loc(q, "uEye"), (e.x - bx).toFloat(), e.y.toFloat(), (e.z - bz).toFloat()); GL.glUniform2f(loc(q, "uBase"), Wilds.near(bx).toFloat(), Wilds.near(bz).toFloat()); GL.glUniform4f(loc(q, "uMid"), (m.x - bx).toFloat(), (m.z - bz).toFloat(), EDGE.toFloat(), m.dist.toFloat()); GL.glUniform1f(loc(q, "uTime"), time)
+        fun common(q: Int) { GL.glUseProgram(q); GL.glUniformMatrix4fv(loc(q, "uVP"), 1, false, vp, 0); GL.glUniform3f(loc(q, "uEye"), (e.x - bx).toFloat(), e.y.toFloat(), (e.z - bz).toFloat()); GL.glUniform2f(loc(q, "uBase"), bx.toFloat(), bz.toFloat()); GL.glUniform4f(loc(q, "uMid"), (m.x - bx).toFloat(), (m.z - bz).toFloat(), EDGE.toFloat(), m.dist.toFloat()); GL.glUniform1f(loc(q, "uTime"), time)
             GL.glUniform4f(loc(q, "uTrees"), ((grown?.x ?: 0.0) - bx).toFloat(), ((grown?.z ?: 0.0) - bz).toFloat(), reach, shown) }
         common(landP); texture(0, heightT); texture(1, colourT); texture(2, shapeT); texture(3, leafT); GL.glUniform1i(loc(landP, "uHeight"), 0); GL.glUniform1i(loc(landP, "uColour"), 1); GL.glUniform1i(loc(landP, "uShape"), 2); GL.glUniform1i(loc(landP, "uLeaves"), 3)
         val k = mark?.get(3)?.toFloat() ?: 0f; GL.glUniform4f(loc(landP, "uMark"), ((mark?.get(0) ?: 0.0) - bx).toFloat(), ((mark?.get(2) ?: 0.0) - bz).toFloat(), max(1.6, m.dist * .035).toFloat(), k); GL.glUniform3f(loc(landP, "uTint"), tint[0], tint[1], tint[2])
