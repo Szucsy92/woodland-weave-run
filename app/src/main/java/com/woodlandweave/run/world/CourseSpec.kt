@@ -32,8 +32,11 @@ class Stretch(val from: Double, val to: Double, val way: Way)
 /** A cave: half width and height of its middle size (m); both breathe along it by [vary] (halls and narrows); openings in the roof at the knot numbers [holes]. */
 class CaveSpec(val from: Double, val to: Double, val half: Double, val high: Double, val vary: Double = 0.30, val holes: List<Double> = emptyList(), val cover: Double = 14.0)
 
-/** A jump's lip at [at]: the ground rises [rise] m over [run] m up to it. Across, it is centred [lane] m right of the line and [half] m wide each way (0: the full width). */
-class KickSpec(val at: Double, val rise: Double, val run: Double, val lane: Double = 0.0, val half: Double = 0.0)
+/**
+ * A hill to fly from; its crest at [at]: the ground rises [rise] m over [run] m up to it. Across, it is centred [lane] m right of the line and [half] m wide each way (0: the full width).
+ * [tilt] (8.0.5): it leans, its right edge higher by this share of the rise and its left edge lower by as much (less than 0: the other way round); who takes it on the high side flies farther, and all are thrown a little to the low one.
+ */
+class KickSpec(val at: Double, val rise: Double, val run: Double, val lane: Double = 0.0, val half: Double = 0.0, val tilt: Double = 0.0)
 
 /**
  * A leap: at knot [at] the ground rises [rise] m over [run] m to a lip and is gone for [gap] m; beyond, the way goes on [drop] m lower than the line and comes back to it within a
@@ -117,6 +120,8 @@ class CourseSpec(
     private val great: Double = Double.NaN,
     /** How long it is (m; a lap, or from the start to the finish), so that its card can say it without building it (CourseWorldTest compares). */
     val metres: Int = 0,
+    /** How far (m) behind its crest a hill of this country falls away again ([kicks], world/Line.kt, Kick.lee): long and soft in the dunes, short and steep where it is rock. */
+    val lee: Double = 5.0,
 ) {
     val greatLeap: Double get() = if (!great.isNaN()) great else jumps.maxByOrNull { it.gap + it.drop }?.at ?: Double.NaN
 }

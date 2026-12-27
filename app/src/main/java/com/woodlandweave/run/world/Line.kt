@@ -35,8 +35,10 @@ private const val HALL_SHARE = 0.72
 const val PIPE_R = 9.0
 const val PIPE_HALF = 6.0
 
-/** A kicker as it lies on the line: its lip at arc [s]. */
-class Kick(val s: Double, val rise: Double, val run: Double, val lane: Double, val half: Double)
+/** A kicker as it lies on the line: its lip at arc [s]; [wide]: from its middle to its edge (m), [tilt]: how it leans (KickSpec).
+ * [lee] over 0: it is a hill of the land, no ramp (8.0.5): behind the crest it falls away over so many metres instead of breaking off, its crest is not straight, its height not the same everywhere, and one that does not go across
+ * the whole way rises and falls softly at its sides. 0: the lip of a chasm. */
+class Kick(val s: Double, val rise: Double, val run: Double, val lane: Double, val half: Double, val tilt: Double = 0.0, val wide: Double = 1.0, val lee: Double = 0.0)
 
 class Line(val closed: Boolean, val branch: BranchSpec?, val n: Int) {
     val x = DoubleArray(n); val y = DoubleArray(n); val z = DoubleArray(n)
@@ -87,8 +89,13 @@ class Line(val closed: Boolean, val branch: BranchSpec?, val n: Int) {
         for (k in kicks) {
             var d = k.s - a
             if (closed) { if (d > length / 2) d -= length else if (d < -length / 2) d += length }
+            if (d < -k.lee - 4 || d >= k.run + 4) continue
+            if (k.lee > 0) { val p = k.s * .37; d += 1.7 * sin(l * .19 + p) + .8 * sin(l * .47 + 2.3 * p)   // (the crest's line; .37: every hill has its own)
+                if (d <= -k.lee || d >= k.run) continue
+                val over = k.rise * (1 + .09 * sin(l * .31 + 1.7 * p)) * (if (k.half <= 0) 1.0 else 1 - ramp(k.half * .45, k.half + 1.5, abs(l - k.lane))) * (if (k.tilt == 0.0) 1.0 else 1 + k.tilt * ((l - k.lane) / k.wide).coerceIn(-1.0, 1.0))
+                best = max(best, over * (if (d >= 0) (1 - d / k.run).pow(1.7) else 1 - ramp(0.0, k.lee, -d))); continue }
             if (d < 0 || d >= k.run) continue
-            val side = if (k.half <= 0) 1.0 else 1 - ramp(k.half - 2.6, k.half, abs(l - k.lane))
+            val side = (if (k.half <= 0) 1.0 else 1 - ramp(k.half - 2.6, k.half, abs(l - k.lane))) * (if (k.tilt == 0.0) 1.0 else 1 + k.tilt * ((l - k.lane) / k.wide).coerceIn(-1.0, 1.0))
             best = max(best, k.rise * (1 - d / k.run).pow(1.7) * side)
         }
         return best
@@ -99,7 +106,7 @@ class Line(val closed: Boolean, val branch: BranchSpec?, val n: Int) {
      */
     fun reckonFlights() {
         val g = 22.0; val cave = DoubleArray(n)
-        fun floor(i: Int) = y[i] + kick(s[i], kicks.firstOrNull { val d = it.s - s[i]; d >= 0 && d < it.run }?.lane ?: 0.0)
+        fun floor(i: Int) = y[i] + kick(s[i], kicks.firstOrNull { val d = it.s - s[i]; d >= 0 && d < it.run }?.let { it.lane + (if (it.half <= 0) kotlin.math.sign(it.tilt) * it.wide else 0.0) } ?: 0.0)
         val h = DoubleArray(n) { floor(it) }
         for (i in 0 until n) {
             if (ring[i] || way[i] == Way.AIR || way[i] == Way.PIPE || !closed && (i == 0 || i == n - 1)) continue
@@ -223,7 +230,7 @@ object LineBuilder {
             fun st(k: Double) = k + 2
             val l = build(spec, ks, false, b.half, b.stretches.map { Stretch(st(it.from), st(it.to), it.way) },
                 b.caves.map { CaveSpec(st(it.from), st(it.to), it.half, it.high, it.vary, it.holes.map { h -> st(h) }, it.cover) },
-                b.kicks.map { KickSpec(st(it.at), it.rise, it.run, it.lane, it.half) }, b.shoulders.map { ShoulderSpec(st(it.from), st(it.to), it.shoulder) }, emptyList(), emptyList(), emptyList(), b)
+                b.kicks.map { KickSpec(st(it.at), it.rise, it.run, it.lane, it.half, it.tilt) }, b.shoulders.map { ShoulderSpec(st(it.from), st(it.to), it.shoulder) }, emptyList(), emptyList(), emptyList(), b)
             val s0 = main.s[main.wrap(a - 22)]; val s1 = main.s[main.wrap(c + 22)]
             for (i in 0 until l.n) l.main[i] = mix(s0, s1, l.s[i] / l.length)
             l
@@ -386,7 +393,7 @@ object LineBuilder {
         if (branch == null) for (r in spec.ravines) for (i in line.atKnot(r.from)..line.atKnot(r.to)) if (line.roof[i] > 0 && line.way[i] == Way.DECK) line.pit[i] = r.depth
         // a pipe's mouths: the way narrows to them
         for (r in line.runs(Way.PIPE)) for (i in 0 until n) { var d = min(abs(i - r.first), abs(i - r.last)); if (closed) d = min(d, min(abs(i + n - r.first), abs(i + n - r.last))); if (line.way[i] == Way.PIPE) line.half[i] = PIPE_HALF else { line.mouth[i] = max(line.mouth[i], 1 - ramp(1.0, 24.0, d * LINE_STEP)); line.half[i] = mix(line.half[i], PIPE_HALF, 1 - ramp(8.0, 70.0, d * LINE_STEP)) } }
-        val lips = kicks.map { Kick(line.s[line.atKnot(it.at)], it.rise, it.run, it.lane, it.half) } + jumps.map { Kick(line.s[line.atKnot(it.at)] + 0.5, it.rise, it.run, 0.0, 0.0) }
+        val lips = kicks.map { val i = line.atKnot(it.at); Kick(line.s[i], it.rise, it.run, it.lane, it.half, it.tilt, if (it.half > 0) it.half else line.half[i], spec.lee) } + jumps.map { Kick(line.s[line.atKnot(it.at)] + 0.5, it.rise, it.run, 0.0, 0.0) }
         line.kicks = lips
         if (lips.isNotEmpty()) { line.reckonFlights(); roomToFly(line) }
         return line

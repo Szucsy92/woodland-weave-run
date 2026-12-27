@@ -216,7 +216,7 @@ object Placer {
         val main = route.main
         patch(main, 0.0, 3.5, 0.0, main.half[0] * 0.98, MarkKind.START)
         if (!main.closed) patch(main, main.length - FINISH_RUN, 3.5, 0.0, main.half[main.at(main.length - FINISH_RUN)] * 0.98, MarkKind.FINISH)
-        for (l in route.lines) for (k in l.kicks) patch(l, k.s - 4.6, 1.5, k.lane, (if (k.half > 0) k.half - 1.5 else l.half[l.at(k.s)] - .8), MarkKind.LIP)
+        for (l in route.lines) for (k in l.kicks) if (k.lee <= 0) patch(l, k.s - 4.6, 1.5, k.lane, (if (k.half > 0) k.half - 1.5 else l.half[l.at(k.s)] - .8), MarkKind.LIP)
         // the forks: arrows well before the way parts, on the side it parts to, in the colour of where it goes; and on along its first metres
         for ((bi, b) in route.branches.withIndex()) {
             val kind = when (spec.branches[bi].level) { Level.HIGH -> MarkKind.HIGH; Level.LOW -> MarkKind.LOW; Level.COVERED -> MarkKind.COVERED }

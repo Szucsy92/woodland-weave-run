@@ -1117,9 +1117,8 @@ private fun RaceHudView(r: RaceHud, paused: Boolean = false) {
             Column(Modifier.align(Alignment.BottomStart)) {
                 Text(RaceTrack.name.uppercase(), color = TextC, fontSize = 30.sp, fontWeight = FontWeight.Light, letterSpacing = 5.sp, style = big)
                 val c = RaceTrack.world.spec; val far = String.format(java.util.Locale.ROOT, "%.1f km", (if (c.closed) RaceTrack.length else RaceTrack.world.goal) / 1000)
-                Crossfade(r.sight, animationSpec = tween(350), label = "sight") { q ->
-                    Text(q.ifEmpty { (listOf(far, if (c.laps > 1) "${c.laps} laps" else "one long run") + c.tags).joinToString("  ·  ") }, color = Muted, fontSize = 13.sp, letterSpacing = 1.sp, style = small)
-                }
+                Text((listOf(far, if (c.laps > 1) "${c.laps} laps" else "one long run") + c.tags).joinToString("  ·  "), color = Muted, fontSize = 13.sp, letterSpacing = 1.sp, style = small)
+                Crossfade(r.sight, animationSpec = tween(350), label = "sight") { q -> Text(q, color = TextC, fontSize = 13.sp, letterSpacing = 1.sp, style = small, modifier = Modifier.padding(top = 3.dp)) }
             }
             Text("tap to skip", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomEnd), style = small)
         }

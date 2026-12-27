@@ -1151,7 +1151,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // what is behind it all, where nothing stands (on a course it is part of its solid world)
         fun sky() { if (!onCourse && wholeWorld) course.drawSky(cf, null) }
         if (e.ghostK > 0) { ground(); sky(); forest() } else { forest(); ground(); sky(); GL.glUseProgram(litProg) }   // the code that follows (landmarks, black holes, spores) expects litProg bound, not the ground's
-        if (onCourse) { course.drawClear(cf, RaceTrack.world, eyeInPipe(cam)); GL.glUseProgram(litProg) }
+        if (onCourse) { course.painted = !e.flying && !e.showing; course.drawClear(cf, RaceTrack.world, eyeInPipe(cam)); GL.glUseProgram(litProg) }
         else Footing.patch?.let { wilds.drawClear(cf, it); GL.glUseProgram(litProg) }
         drawLandmarks(s, e)
         drawBlackHoles(s)
@@ -1861,7 +1861,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun drawFlowOrbsPass(e: GameEngine, fadeMul: Float, own: Boolean = false) {
         val sim = e.sim
         val follow = !own && followOrbShown(sim)      // the red orb of the Follow mode: the same sphere, red
-        val rivals = !own && sim.mode.pod   // the pods (mine and the rivals') are orbs like the Follow orb (below)
+        val rivals = !own && sim.mode.pod && !e.flying   // the pods (mine and the rivals') are orbs like the Follow orb (below)
         val mine = if (own && !holeSwallowed(sim)) e.runnerShown else 0.0; val melts = e.runnerShown > 0 && !mirrorPass   // his own orb in the running modes, seen from behind it (6.1.0)
         var any = follow || rivals || mine > 0
         for (o in e.orbs) if (o.taken == null || pickupK(sim, o) < 1.0) { any = true; break }
@@ -2411,7 +2411,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         w.lava?.let { lavaAir(it.pools, 0.0, 0.0, 1500.0, engine.eyeDark, e.camera, t) }
         // the orbs are drawn by drawFlowOrbsPass, their halos by buildOrbHalos; here the comet tail of light each leaves behind (in the orb's own light shade while boosting)
         if (!e.ownOrbHidden) orbTail(s, s, Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1.0, 0, t)
-        for (rv in s.rivals) if (hypot(rv.x - s.x, rv.z - s.z) < RIVAL_SEE) orbTail(s, rv, rivalColour(rv), rv.dim.toDouble(), rv.spec.slot, t)
+        if (!e.flying) for (rv in s.rivals) if (hypot(rv.x - s.x, rv.z - s.z) < RIVAL_SEE) orbTail(s, rv, rivalColour(rv), rv.dim.toDouble(), rv.spec.slot, t)
     }
 
     private fun onVolcano() = !onCourse && wholeWorld && Footing.patch?.hot == true
@@ -2990,7 +2990,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             flare(fs, ox, oy, oz, sz, mine)
             slideGlow(fs, ox, oy, oz, fs.heading, orbCatchSpread(fs))
         }
-        if (fs.mode.pod) for (rv in fs.rivals) {   // the rivals' orbs glow like the Follow orb: a steady halo in their colour, swelling while boosting
+        if (fs.mode.pod && !e.flying) for (rv in fs.rivals) {   // the rivals' orbs glow like the Follow orb: a steady halo in their colour, swelling while boosting
             if (hypot(rv.x - fs.x, rv.z - fs.z) > RIVAL_SEE) continue
             orbCentre(rv, rv.spec.slot * 77 + 5); val ox = oc[0]; val oy = oc[1]; val oz = oc[2]
             val big = if (rv.race.turbo > 0) 1.35 else 1.0

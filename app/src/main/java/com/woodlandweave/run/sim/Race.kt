@@ -51,7 +51,11 @@ const val RACE_SHOT = 0.45           // ...and for so long (s) it is pushed twic
 /** The go (6.5.0): everybody is shot off the grid: for so long (s) at the most, with this push (m/s2), until this share of the top speed; the picture springs with it (gl/Effects.kt). */
 const val RACE_LAUNCH_TIME = 0.7; const val RACE_LAUNCH_PUSH = 72.0; const val RACE_LAUNCH = 0.80
 const val RACE_ENERGY_TIME = 13.0   // (s) the boost's energy fills in this time at full speed (twice as long at a crawl)...
-const val RACE_ENERGY_AIR = 1.8     // ...so many times faster in the air: a leap is worth it
+/**
+ * In the air it fills faster and faster, the longer the flight (8.0.5: his idea): after t seconds in the air 1 + RACE_ENERGY_AIR * t times as fast. A hop of 1 s brings some 17 % of a full ring, 1.5 s 33 %, 2 s 54 %, 2.5 s 79 %. (Until then
+ * it was 1.8 times as fast from .25 s on, however long it flew: 1 s 12 %, 2 s 26 %.) What was gathered while falling off the course is gone when the orb is set back.
+ */
+const val RACE_ENERGY_AIR = 2.5
 const val RACE_ENERGY_START = 0.35  // what is in it at the go
 const val RACE_FINISH_COAST = 3.0   // (s) after the line the pod coasts, then the result
 const val POD_CONTACT = 1.9         // (m) two pods touch when their orbs are this near (an orb is 0.85 m in radius, plus its glass)
@@ -208,6 +212,8 @@ class RaceState {
     var splash = 0.0
     // the way back onto the course: the last good place, and how long it has been off it or stuck
     var goodLine = 0; var goodAt = 0; var lostT = 0.0; var stuckX = 0.0; var stuckZ = 0.0; var stuckY = 0.0; var stuckT = 0.0
+    /** It is in a flight; and what was in the ring before it. */
+    var airborne = false; var energySafe = 0.0
     /** Counts the times it was set back (the camera cuts there instead of flying over). */
     var resets = 0
     /** 0..1: how much it is on the rough ground beside or over the way ([ROAM_TOP]). */
@@ -537,7 +543,8 @@ private fun tick(r: RaceState, dt: Double) {
 /** The boost's energy fills, by how fast the orb goes and whether it flies. */
 private fun charge(r: RaceState, dt: Double, top: Double) {
     if (r.turbo > 0 || r.ignite > 0 || r.finished) return
-    r.energy = min(1.0, r.energy + dt / RACE_ENERGY_TIME * (0.5 + 0.5 * (r.speed / top).coerceIn(0.0, 1.0)) * (if (r.orb.air > 0.25) RACE_ENERGY_AIR else 1.0))
+    r.energy = min(1.0, r.energy + dt / RACE_ENERGY_TIME * (0.5 + 0.5 * (r.speed / top).coerceIn(0.0, 1.0)) * (1 + RACE_ENERGY_AIR * r.orb.air).also { r.airborne = r.orb.air > 0.25 })
+    if (!r.airborne) r.energySafe = r.energy
     if (r.energy >= 1.0) r.fullT += dt
 }
 
@@ -600,6 +607,7 @@ private fun backOnCourse(b: PodBody, dt: Double, pace: Double, roams: Boolean = 
     var k = 0
     while (k < 60 && (0..6).any { val j = g.wrap(i + it); g.way[j] == Way.AIR || g.ring[j] || g.kicks.any { q -> val e = q.s - g.s[j]; e > -4 && e < q.run + 6 } }) { i = g.wrap(i + 3); k++ }
     putOnLine(b, r.goodLine, g.wrap(i + 3), 0.0, max(pace, 14.0))
+    if (r.airborne) { r.energy = min(r.energy, r.energySafe); r.airborne = false }
     r.resets++; r.backIn = 99.0; r.backAt = 0.0; r.rough = 0.0
 }
 

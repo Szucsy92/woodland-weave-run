@@ -388,7 +388,7 @@ class GameEngine(
     /** The sample of the course's line it flies at (-1: it does not). */
     val flyingAt: Int get() = if (flying) tour!!.index else replay?.index ?: if (look != null) filmAt else -1
     /** How dark it is where the eye is. */
-    val eyeDark: Double get() = replay?.dark ?: (if (look != null) filmDark else null) ?: tour?.let { if (sim.race.countdown > 0 && inTour) it.dark else null } ?: rig.dark
+    val eyeDark: Double get() = replay?.dark ?: (if (look != null) filmDark else null) ?: (if (flying) tour?.dark else null) ?: rig.dark
     /** A tap while the course is shown: on to the grid. */
     fun skipTour() { if (flying) commands.add { if (flying) { if (!netRace) sim.race.countdown = RACE_COUNTDOWN else if (sim.phase == Phase.RUNNING) skipped = sim.race.countdown } } }
     /** Before the ground's trees are gathered: where the eye flies in this frame. */
@@ -648,7 +648,7 @@ class GameEngine(
     /** Counts the changes in the picture that no jump of the eye tells of: another thickness of the wood, Christmas, another element in the same place. */
     @Volatile var cutAsked = 0; private set
     /** How long (s) the picture takes to go over now. */
-    val dissolve: Double get() = if (replay != null || flying) DISSOLVE_SHOT else if (inRun() && sim.phase == Phase.RUNNING && !Gallery.active) (if (sim.mode.pod && sim.race.backAt in 0.0.. .1) DISSOLVE_BACK else DISSOLVE_RUN) else DISSOLVE_CALM
+    val dissolve: Double get() = if (replay != null || flying || tour != null && inTour && sim.race.countdown > 0) DISSOLVE_SHOT else if (inRun() && sim.phase == Phase.RUNNING && !Gallery.active) (if (sim.mode.pod && sim.race.backAt in 0.0.. .1) DISSOLVE_BACK else DISSOLVE_RUN) else DISSOLVE_CALM
 
     // ---- a race seen again (sim/Tape.kt, sim/Replay.kt) ----
     /** The tape of the race that is run or was run last. */
@@ -1711,7 +1711,7 @@ class GameEngine(
     private var hitX = 0.0; private var hitZ = 0.0; private var lieX = 0.0; private var lieZ = 0.0; private var lieSet = false
     /** The eye is in the orb (the Woodland view): my own orb and its halo are not drawn then. */
     val tailRoom: Double get() = if (replay != null) 60.0 else rig.boom * .42
-    val ownOrbHidden: Boolean get() = replay == null && sim.mode.pod && rig.boom < 1.3 && !(tour != null && sim.race.countdown > .45) && Gallery.item?.view != GalleryView.GRID
+    val ownOrbHidden: Boolean get() = flying || replay == null && sim.mode.pod && rig.boom < 1.3 && Gallery.item?.view != GalleryView.GRID
     private val camTrees = ArrayList<Tree>(16)
 
     /** The race's eye: the rig's (sim/CameraRig), and on it the kick of a crash and the menu's look round. The lamp stays with the orb. */
@@ -1728,10 +1728,7 @@ class GameEngine(
         c.ex = rig.eye.x; c.ey = rig.eye.y; c.ez = rig.eye.z; c.tx = rig.target.x; c.ty = rig.target.y; c.tz = rig.target.z
         c.upX = rig.up.x; c.upY = rig.up.y; c.upZ = rig.up.z; c.fov = rig.fov
         val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
-        tour?.let { q ->   // before the start: over the course, then down to where this view is
-            if (s.race.countdown <= 0 || !inTour) return@let
-            val from = if (skipped > 0) skipped else RACE_COUNTDOWN
-            if (!flying) q.settle(if (s.phase == Phase.AWAKENING) 0.0 else (from - s.race.countdown) / (RACE_COUNTDOWN - .3), s, rig.eye, rig.target, rig.up, rig.fov)
+        if (flying) tour?.let { q ->   // before the start: over the course; then this view is there, with the grid in it
             c.ex = q.eye.x; c.ey = q.eye.y; c.ez = q.eye.z; c.tx = q.target.x; c.ty = q.target.y; c.tz = q.target.z; c.upX = q.up.x; c.upY = q.up.y; c.upZ = q.up.z; c.fov = q.fov
         }
         c.rotX = abs(bump) * .035 + rig.shakeY; c.rotY = rig.shakeX; c.rotZ = rig.roll + bump * .05

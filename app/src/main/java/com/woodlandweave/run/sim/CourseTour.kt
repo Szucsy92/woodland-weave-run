@@ -1,9 +1,9 @@
 /*
  * Woodland Weave Run - sim/CourseTour.kt
- * Before a race: the course is shown, then the eye comes down to the grid while it is counted down (5.9.3; made anew and longer in 7.8.0). First the start from high up, then four of the best the course
- * has, in the order they come, each for three seconds and each in its own way: round a loop or a corkscrew, along beside its great leap over the chasm, past a bridge, and through a pipe, a
- * cave or a waterfall; then half a turn round the player's orb, from its face to the place behind it where the race is seen from. A tap skips it. Who races on the same course again, and a race
- * with friends (everybody's phone shows it at the same time; who skips it waits on the grid), has the short one: the start and the two best.
+ * Before a race: the three finest places of the course are shown, in the order they come, each in its own way: round a loop or a corkscrew, along beside its great leap over the chasm, past a bridge, through a
+ * pipe, a cave or a waterfall (5.9.3; made anew in 7.8.0). Then it goes softly over into the race's own view, and it is counted down. Nothing of the start and none of the orbs are seen in it, and the eye does
+ * not go round the grid (8.0.5: until then the first look was the start from high up, and the last half a turn round the player's orb). A tap skips it. Who races on the same course again, and a race
+ * with friends (everybody's phone shows it at the same time; who skips it waits on the grid), has the short one: the two best.
  * Every way of the eye is tried out against rock, ground, trees and what would stand before the picture ([crane]); where none is free it flies along the course, as it did before.
  * Pure Kotlin: CourseTourTest flies it over every course.
  */
@@ -24,10 +24,10 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** How long (s) one look lasts, in the whole tour and in the short one. */
-const val TOUR_LOOK = 3.2; const val TOUR_LOOK_SHORT = 2.4
+const val TOUR_LOOK = 3.4; const val TOUR_LOOK_SHORT = 3.6
 /** So many looks in each. */
-const val TOUR_LOOKS = 5; const val TOUR_LOOKS_SHORT = 3
-/** How long (s) they last after the wake-up (1.15 s); the countdown ([RACE_COUNTDOWN]) comes after them. The short one is also that of a race with friends. */
+const val TOUR_LOOKS = 3; const val TOUR_LOOKS_SHORT = 2
+/** How long (s) they last after the wake-up (1.15 s); the countdown ([RACE_COUNTDOWN]) comes after them. The short one is also that of a race with friends: as long as it was before 8.0.5 (7.2 s in all), for a friend's phone with an older version counts with it. */
 const val RACE_TOUR = TOUR_LOOK * TOUR_LOOKS - 1.15; const val RACE_TOUR_SHORT = TOUR_LOOK_SHORT * TOUR_LOOKS_SHORT - 1.15
 
 /** [film]: as many looks as this at all that the course has, each kind before a second one of it (the menu's film, sim/Film.kt); 0: the look before a race. */
@@ -35,7 +35,7 @@ class CourseTour(val world: CourseWorld, film: Int = 0) {
     /** What the course has to show, the best first; [lead]: how far (m) before it a flight towards it begins; [label]: what the caption says. */
     enum class Sight(val worth: Double, val lead: Double, val label: String) {
         LOOP(6.0, 88.0, "The loop"), TWIST(5.0, 88.0, "The corkscrew"), PIPE(4.5, 34.0, "The glass pipe"), LEAP(4.4, 52.0, "The great leap"), FALL(3.9, 58.0, "The waterfall"), CAVE(3.0, 46.0, "The cave"), BRIDGE(2.0, 50.0, "The bridge"), CRATER(5.5, 0.0, "The crater"), WAY(2.8, 40.0, "The other way"),
-        VIEW(1.0, 30.0, "The high ground"), START(9.0, 0.0, "")
+        VIEW(1.0, 30.0, "The high ground")
     }
     /** A way of the eye that is not the course's own: where it is and what it looks at, [u] 0..1. */
     private class Crane(val fov: Double, val on: (Double, V3, V3) -> Unit)
@@ -43,7 +43,7 @@ class CourseTour(val world: CourseWorld, film: Int = 0) {
 
     private val l: Line = world.main
     val shots: List<Shot>
-    /** The start and the two best, for the short tour. */
+    /** The two best, for the short tour. */
     val short: List<Shot>
     /** What is being shown. */
     var now: Shot? = null; private set
@@ -70,11 +70,13 @@ class CourseTour(val world: CourseWorld, film: Int = 0) {
             for (b in world.spec.branches) found += Sight.WAY to l.atKnot((b.from + b.to) / 2)
             found.removeAll { it.first == Sight.LEAP }; if (great > 0) found += Sight.LEAP to great
             val take = ArrayList<Pair<Sight, Int>>(); fun apart(i: Int, far: Double) = take.all { val d = abs(l.s[it.second] - l.s[i]); min(d, l.length - d) > far }
+            // (nothing by the start and the finish)
+            fun away(i: Int) = l.s[i] > FROM_START && (if (l.closed) l.length else world.goal) - l.s[i] > FROM_START
             // (another kind each time, as long as there is one)
-            while (take.size < TOUR_LOOKS - 1) take += found.filter { q -> q !in take && apart(q.second, 110.0) && take.all { it.first != q.first || abs(l.s[it.second] - l.s[q.second]) > 420 } && (q.second in 40 until l.n - 40) && (cranes(q.first) || clear(q.first, q.second)) }.maxByOrNull { q -> q.first.worth - 3.4 * take.count { it.first == q.first } }
-                ?: (Sight.VIEW to ((40 until l.n - 40 step 4).filter { apart(it, 160.0) && clear(Sight.VIEW, it) && l.roof[it] <= 0 }.maxByOrNull { l.y[it] } ?: (l.n * (take.size + 1) / 6)))
-            out += shot(Sight.START, l.at(l.s[0] + 8)); for (q in take.sortedBy { it.second }) out += shot(q.first, q.second); shots = out
-            val best = take.sortedByDescending { it.first.worth }.take(TOUR_LOOKS_SHORT - 1).map { it.second }; short = out.filter { it.sight == Sight.START || it.at in best }
+            while (take.size < TOUR_LOOKS) take += found.filter { q -> q !in take && away(q.second) && apart(q.second, 110.0) && take.all { it.first != q.first || abs(l.s[it.second] - l.s[q.second]) > 420 } && (q.second in 40 until l.n - 40) && (cranes(q.first) || clear(q.first, q.second)) }.maxByOrNull { q -> q.first.worth - 3.4 * take.count { it.first == q.first } }
+                ?: (Sight.VIEW to ((40 until l.n - 40 step 4).filter { apart(it, 160.0) && away(it) && clear(Sight.VIEW, it) && l.roof[it] <= 0 }.maxByOrNull { l.y[it] } ?: (l.n * (take.size + 1) / 4)))
+            for (q in take.sortedBy { it.second }) out += shot(q.first, q.second); shots = out
+            val best = take.sortedByDescending { it.first.worth }.take(TOUR_LOOKS_SHORT).map { it.second }; short = out.filter { it.at in best }
         }
     }
     private fun cranes(s: Sight) = s == Sight.LOOP || s == Sight.TWIST || s == Sight.LEAP || s == Sight.BRIDGE || s == Sight.CRATER || s == Sight.WAY
@@ -101,9 +103,6 @@ class CourseTour(val world: CourseWorld, film: Int = 0) {
         val a0 = l.s[i]; val all = ArrayList<Pair<Double, Crane>>(); val m = V3()
         fun round(c: V3, from: Double, turn: Double, far0: Double, far1: Double, up0: Double, up1: Double, fov: Double) = Crane(fov) { u, e, g -> val k = even(u); val a = from + turn * k; val d = far0 + (far1 - far0) * k; e.set(c.x + sin(a) * d, c.y + up0 + (up1 - up0) * soft(u), c.z + cos(a) * d); g.set(c) }
         when (s) {
-            Sight.START -> { val c = by(a0 + 34, 0.0, 2.0, V3()); val h = kotlin.math.atan2(-l.tx[i], -l.tz[i])
-                // from the side and high up round to behind the start and lower, on down the way
-                for (side in doubleArrayOf(1.0, -1.0)) for ((n, q) in listOf(1.0, .8, .62, .45).withIndex()) for (turn in doubleArrayOf(1.35, .9, .5)) for (up in doubleArrayOf(1.0, 1.4, 1.9)) all += (n + 2 * (1.35 - turn) + (up - 1) * 2) to round(c, h + side * (turn + .12), -side * turn, 104 * q, 58 * q, 52 * q * up, 21 * q * up, 66.0) }
             Sight.LOOP, Sight.TWIST -> { val c = middle(i); val h = kotlin.math.atan2(-l.tx[i], -l.tz[i]); val r = if (s == Sight.LOOP) 46.0 else 50.0
                 for (side in doubleArrayOf(1.0, -1.0)) for ((n, q) in listOf(1.0, 1.2, .85).withIndex()) for (up in doubleArrayOf(-4.0, 6.0, 16.0)) all += (n + up * .04) to round(c, h + side * .45, side * 1.45, r * q * 1.12, r * q, up, up + 9, 66.0) }
             Sight.LEAP -> { val gap = world.spec.jumps.firstOrNull { it.at == world.spec.greatLeap }?.gap ?: 40.0
@@ -202,27 +201,13 @@ class CourseTour(val world: CourseWorld, film: Int = 0) {
         up.set(0.0, 1.0, 0.0); fov = 74.0; dark = l.dark[index]
     }
 
-    /**
-     * Coming down to the grid: [u] 0..1. [body] is the orb, ([toEye], [toTarget], [toUp], [toFov]) the race's own view of it, which is what it ends in.
-     */
-    fun settle(u: Double, body: PodBody, toEye: V3, toTarget: V3, toUp: V3, toFov: Double) {
-        val k = u.coerceIn(0.0, 1.0); val e = k * k * k * (k * (k * 6 - 15) + 10); val o = body.race.orb; val px = body.x; val py = o.y + ORB_R; val pz = body.z
-        // from before the orb round to behind it, from far to near
-        val far = 1 - e; val turn = TURN * far; val bx = -o.nose.x * 9 * (1 + .5 * far); val by = 2.4 + 3.2 * far; val bz = -o.nose.z * 9 * (1 + .5 * far)
-        val dx = bx * far + (toEye.x - px) * e; val dy = by * far + (toEye.y - py) * e; val dz = bz * far + (toEye.z - pz) * e
-        val x = dx * cos(turn) + dz * sin(turn); val z = -dx * sin(turn) + dz * cos(turn)
-        val free = if (far < 1e-3) 1.0 else world.collision.sweep(px, py + .6, pz, px + x, py + max(dy, .8), pz + z, 0.45, touch, w).let { it + (1 - it) * e * e }
-        eye.set(px + x * free, py + dy * free, pz + z * free)
-        val floor = world.terrain.height(eye.x, eye.z) + .5; if (far > 1e-3 && eye.y < floor && world.main.roof[body.race.orb.spot.i] <= 0) eye.y = floor
-        target.set(px + (toTarget.x - px) * e, py + .3 * far + (toTarget.y - py) * e, pz + (toTarget.z - pz) * e)
-        up.set(toUp.x * e, 1 - e + toUp.y * e, toUp.z * e).unit(); fov = 62.0 + (toFov - 62.0) * e; dark = world.darkAt(o.spot); index = o.spot.i
-    }
-
     companion object {
         var why: StringBuilder? = null
         private const val APART = 90.0
         /** How far (m) each flight goes; how high (m) over the way in the open. */
         const val RUN = 60.0; const val HIGH = 9.5
-        private const val LOOK = 2.0; private const val TURN = 2.7
+        private const val LOOK = 2.0
+        /** So far (m) along the course from its start and its finish everything lies that is shown before a race. */
+        const val FROM_START = 170.0
     }
 }
