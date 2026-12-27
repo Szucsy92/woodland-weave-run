@@ -55,10 +55,10 @@ def main():
     for n in COLOURS: save(icon(n), os.path.join(RES, 'drawable-nodpi', f'pp_fg_{n}.png'))
     save(over(trees(), orb('red', True)), os.path.join(RES, 'drawable-nodpi', 'pp_fg_mono.png'))
     # the app's own icon (settings, the installer) and the old square and round ones
-    red = Image.open(os.path.join(RES, 'drawable-nodpi', 'pp_fg_red.png'))
+    base = Image.open(os.path.join(RES, 'drawable-nodpi', 'pp_fg_pale.png'))   # (the default colour: ui/OrbChoice.kt)
     for d, k in (('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4)):
-        p = os.path.join(RES, f'mipmap-{d}'); red.resize((int(108 * k),) * 2, Image.LANCZOS).save(os.path.join(p, 'ic_launcher_foreground.png'))
-        full = Image.new('RGBA', (N, N), BACK + (255,)); full.alpha_composite(red); full = full.crop((72, 72, 360, 360)); s = 4
+        p = os.path.join(RES, f'mipmap-{d}'); base.resize((int(108 * k),) * 2, Image.LANCZOS).save(os.path.join(p, 'ic_launcher_foreground.png'))
+        full = Image.new('RGBA', (N, N), BACK + (255,)); full.alpha_composite(base); full = full.crop((72, 72, 360, 360)); s = 4
         for name, r in (('ic_launcher', .18), ('ic_launcher_round', .5)):
             m = Image.new('L', (288 * s, 288 * s), 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, 288 * s - 1, 288 * s - 1), int(288 * s * r), fill=255)
             q = full.copy(); q.putalpha(m.resize((288, 288), Image.LANCZOS)); q.resize((int(48 * k),) * 2, Image.LANCZOS).save(os.path.join(p, name + '.png'))

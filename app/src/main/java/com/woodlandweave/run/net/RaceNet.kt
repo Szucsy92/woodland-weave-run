@@ -85,7 +85,7 @@ class RaceNet(context: Context, private val relays: List<String>, private val tu
     private val runs = File(app.filesDir, "dares").apply { mkdirs() }
     @Volatile var me: Profile = store.profile(); private set
     /** The colour of my orb (the setting): it goes out in the greeting. */
-    @Volatile var myColour = 0
+    @Volatile var myColour = com.woodlandweave.run.ui.OrbChoice.DEFAULT
         set(v) { if (field != v) { field = v; main.post { greetAll() } } }
 
     /** One room we are in. */

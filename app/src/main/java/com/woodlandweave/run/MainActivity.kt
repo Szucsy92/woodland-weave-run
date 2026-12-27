@@ -182,25 +182,19 @@ class MainActivity : ComponentActivity() {
 
     /**
      * The launcher icon follows the orb colour (as OurPlace's follows its colour theme): the manifest has one activity-alias per colour, exactly
-     * one enabled. Switched only when the game goes to the background (the launcher refreshes then, and the system may restart the process);
-     * the marker is written first, so even a restart cannot repeat it. The new alias is enabled before the old ones are disabled: never without an icon.
+     * one enabled. Switched only when the game goes to the background (the launcher refreshes then, and the system may restart the process).
+     * What stands is asked of the system each time (8.0.2). Until then a note of our own said it, written before the switch: if the game was ended in between (swiped away at once), the note was
+     * wrong for good, and that colour's icon never came. Now a switch that was cut off is finished the next time.
      */
     private fun syncLauncherIcon() {
         if (!settingsRead) return   // (closed before the choice was read: not known yet)
-        val sp = getSharedPreferences("launcher", MODE_PRIVATE)
-        val want = engine.settings.orbColour.coerceIn(0, OrbChoice.COUNT - 1)
-        val have = sp.getInt("icon", 0)
-        if (have == want) return
-        sp.edit().putInt("icon", want).commit()
         runCatching {
-            val pm = packageManager
-            pm.setComponentEnabledSetting(ComponentName(packageName, "$packageName.${OrbChoice.ALIASES[want]}"),
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-            OrbChoice.ALIASES.forEachIndexed { i, alias ->
-                if (i != want) pm.setComponentEnabledSetting(ComponentName(packageName, "$packageName.$alias"),
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-            }
-        }.onFailure { sp.edit().putInt("icon", have).apply() }
+            val pm = packageManager; val names = OrbChoice.ALIASES.map { ComponentName(packageName, "$packageName.$it") }
+            val steps = OrbChoice.iconSteps(names.map { pm.getComponentEnabledSetting(it) }, engine.settings.orbColour); if (steps.isEmpty()) return
+            // (all in one from Android 13 on: the launcher sees one change, not two)
+            if (Build.VERSION.SDK_INT >= 33) pm.setComponentEnabledSettings(steps.map { (i, state) -> PackageManager.ComponentEnabledSetting(names[i], state, PackageManager.DONT_KILL_APP) })
+            else for ((i, state) in steps) pm.setComponentEnabledSetting(names[i], state, PackageManager.DONT_KILL_APP)
+        }
     }
 
     override fun onPause() {

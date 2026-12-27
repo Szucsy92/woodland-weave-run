@@ -1229,7 +1229,7 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
             Column(Modifier.fillMaxWidth().animateContentSize(tween(320, easing = FastOutSlowInEasing))) {
                 SettingRow("Time of day", "Own: every place at the hour that suits it. Auto: by the clock") { Seg(listOf(ForestMood.MANUAL to "Own", ForestMood.AUTO to "Auto"), s.mood, a.setMood) }
                 GraphicsBlock(s, a, onFxDrag)
-                SettingRow("Orb colour", "The app's icon, and your orb in the Racer") { OrbPicker(s.orbColour, a.setOrbColour) }
+                SettingRow("Orb colour", "Your orb in the Racer, and the app's icon once you leave the game") { OrbPicker(s.orbColour, a.setOrbColour) }
                 // the Racer's own, only on its tab
                 if (s.mode.pod) SettingRow("Camera", "Where the eye rides; Action can make scenes") { Seg(listOf(CameraView.WOODLAND to "Woodland", CameraView.NEAR to "Close", CameraView.CHASE to "Far", CameraView.ACTION to "Action"), s.cameraView, a.setCameraView) }
                 // the running modes' own (6.1.0): from behind his orb, or from within it, as it always was

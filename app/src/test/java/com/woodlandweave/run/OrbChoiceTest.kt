@@ -51,6 +51,16 @@ class OrbChoiceTest {
         assertEquals(8, many.size); assertEquals(ORB_COLOURS, many.map { it.colour }.toSet().size)
     }
 
+    /** Whatever stands (a switch may have been cut off after any step), the next time it comes right; and there is always an icon. */
+    @Test fun theIconComesRightFromWhateverStands() {
+        val n = OrbChoice.COUNT; var all = 1; repeat(n) { all *= 3 }
+        for (k in 0 until all) for (want in 0 until n) {
+            var q = k; val st = MutableList(n) { val v = q % 3; q /= 3; v }; fun icons() = st.indices.filter { st[it] == 1 || st[it] == 0 && it == OrbChoice.DEFAULT }
+            val had = icons().isNotEmpty(); for ((i, v) in OrbChoice.iconSteps(st.toList(), want)) { st[i] = v; if (had) assertTrue(icons().isNotEmpty()) }
+            assertEquals(listOf(want), icons()); assertTrue(OrbChoice.iconSteps(st, want).isEmpty())
+        }
+    }
+
     @Test fun everyColourHasItsLauncherIconInTheManifest() {
         assertEquals(OrbChoice.COUNT, OrbChoice.ALIASES.size)
         val manifest = java.io.File("src/main/AndroidManifest.xml").takeIf { it.exists() }?.readText() ?: return   // (run from the app module)
@@ -60,7 +70,9 @@ class OrbChoiceTest {
             assertTrue(java.io.File("src/main/res/mipmap-anydpi-v26/pp_icon_${OrbChoice.NAMES[i].lowercase()}.xml").exists())
             assertTrue(java.io.File("src/main/res/drawable-nodpi/pp_fg_${OrbChoice.NAMES[i].lowercase()}.png").exists())
         }
-        // exactly the first (red, the default) starts enabled, and the activity itself is no launcher
+        // exactly the default one (the runner's own pale white) starts enabled, and the activity itself is no launcher
+        assertEquals(OrbChoice.PALE, OrbChoice.rgb(OrbChoice.DEFAULT)); assertEquals(OrbChoice.DEFAULT, com.woodlandweave.run.data.Settings().orbColour)
+        assertTrue(Regex("android:name=\"\\.${OrbChoice.ALIASES[OrbChoice.DEFAULT]}\"\\s+android:targetActivity=\"\\.MainActivity\"\\s+android:enabled=\"true\"").containsMatchIn(manifest))
         assertEquals(1, Regex("android:enabled=\"true\"").findAll(manifest).count())
         assertEquals(OrbChoice.COUNT, Regex("android.intent.category.LAUNCHER").findAll(manifest).count())
     }

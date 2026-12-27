@@ -92,8 +92,8 @@ data class Settings(
     val raceBest: Map<String, Int> = emptyMap(),
     val raceBestLap: Map<String, Int> = emptyMap(),
     val raceLastMs: Int = 0,
-    /** The colour of my orb: 0 until 6 (ui.OrbChoice; 0 = the Follow orb's red). Sent to the others in a race with friends. */
-    val orbColour: Int = 0,
+    /** The colour of my orb: 0 until 6 (ui.OrbChoice; the runner's own pale white until he picks another, red before 8.0.2). Sent to the others in a race with friends. */
+    val orbColour: Int = com.woodlandweave.run.ui.OrbChoice.DEFAULT,
     /** The race camera: the Action camera (the default since 7.0.0, sim/ActionScene.kt), behind the orb far or close, or Woodland's own eye in the orb. */
     val cameraView: CameraView = CameraView.ACTION,
     /** The Action camera's scenes (7.1.0): slow motion and once round at the big leaps, the look at a ram. Off: it only rides behind the orb. */
@@ -175,7 +175,7 @@ class SettingsRepo(private val context: Context) {
             totalCatches = p[K.totalCatches] ?: 0,
             taught = p[K.taught] ?: 0,
             raceBest = CourseCatalog.specs.mapNotNull { c -> p[K.raceBest(c.id)]?.let { c.id to it } }.toMap(), raceBestLap = CourseCatalog.specs.mapNotNull { c -> p[K.raceLap(c.id)]?.let { c.id to it } }.toMap(), raceLastMs = p[K.raceLast] ?: 0,
-            orbColour = (p[K.orbColour] ?: 0).coerceIn(0, com.woodlandweave.run.ui.OrbChoice.COUNT - 1),
+            orbColour = (p[K.orbColour] ?: com.woodlandweave.run.ui.OrbChoice.DEFAULT).coerceIn(0, com.woodlandweave.run.ui.OrbChoice.COUNT - 1),
             scenes = p[K.scenes] ?: true,
             cameraView = p.enumOf(K.cameraView, p.enumOf(K.cameraBefore, CameraView.CHASE).let { if (it == CameraView.CHASE) CameraView.ACTION else it }),
             runView = p.enumOf(K.runView, CameraView.NEAR),
