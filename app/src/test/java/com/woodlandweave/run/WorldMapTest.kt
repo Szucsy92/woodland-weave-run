@@ -36,6 +36,8 @@ class WorldMapTest {
         // one finger looks all the way round, and up into the crowns; the place stays
         val x = m.x; val t = m.turn; repeat(60) { m.drag(0.0, 0.0, .1, 0.0); m.step(1.0 / 60) }; rest(m, 1.0); assertTrue("round ${m.turn - t}", m.turn - t > 2 * PI); assertEquals(x, m.x, 1e-6); repeat(30) { m.drag(0.0, 0.0, 0.0, -.1); m.step(1.0 / 60) }; rest(m, 1.0); assertTrue("up ${m.tilt}", m.tilt > 2.2)
         m.drag(0.0, 0.0, 0.0, .75); rest(m, 1.0); val at = V3(m.x, 0.0, m.z); m.walk(0.0, -.2); rest(m); val gone = hypot(m.x - at.x, m.z - at.z); assertTrue("walked $gone m", gone in .5..45.5); assertTrue(m.looks)
+        // the orb let go of before the sky falls to the ground under it; and while the view stands still the place under the finger is the place it comes to
+        repeat(12) { m.drag(0.0, 0.0, 0.0, -.05) }; rest(m, 1.0); assertNull("the sky", m.pick(.1, .45)); val fallen = m.below(.1, .45); assertNotNull(fallen); val on = m.project(fallen!!.x, fallen.y, fallen.z, V3()); assertEquals(.1, on.x, .02); assertTrue(on.y < .45)
         m.zoom(.8, 0.0, 0.0); rest(m); assertFalse(m.live); assertEquals(WorldMap.UP, m.dist, 2.0)
     }
     @Test fun itFliesToTheOrb() {

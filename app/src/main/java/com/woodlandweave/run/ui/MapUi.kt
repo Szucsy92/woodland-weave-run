@@ -88,7 +88,8 @@ fun MapOverlay(ui: UiState, engine: GameEngine) {
         Modifier.fillMaxSize().onSizeChanged { size = it }.pointerInput(Unit) {
             val two = TwoFingers(9f * density); var lastTap = 0L; var lastAt = Offset.Zero
             awaitEachGesture {
-                val first = awaitFirstDown(requireUnconsumed = false); first.consume(); val began = first.uptimeMillis; val from = first.position; var most = 1; var moved = false; var one = first.position; var pair: Pair<PointerId, PointerId>? = null; var upAt = began
+                val first = awaitFirstDown(); first.consume()   // (only what nobody over the map has taken: the orb and the buttons are theirs alone; until 7.9.1 the view turned along with the orb)
+                val began = first.uptimeMillis; val from = first.position; var most = 1; var moved = false; var one = first.position; var pair: Pair<PointerId, PointerId>? = null; var upAt = began
                 while (true) {
                     val ev = awaitPointerEvent(); val on = ev.changes.filter { it.pressed }; ev.changes.forEach { it.consume(); upAt = it.uptimeMillis }; if (on.isEmpty()) break; if (on.size > most) most = on.size
                     if (on.size >= 2) {

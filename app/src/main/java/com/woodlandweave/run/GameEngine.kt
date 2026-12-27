@@ -431,7 +431,7 @@ class GameEngine(
     /** It is let go of there. */
     fun mapDrop(u: Double, v: Double) = post {
         mapHover = false; val m = map ?: return@post; if (m.flying || mapStart != null || mapPaint == null) return@post
-        val p = m.pick(u, v); if (p == null) { mapSay("Put it on the ground"); return@post }
+        val p = m.below(u, v); if (p == null) { mapSay("Put it on the ground"); return@post }
         val q = Starts.by(p.x, p.z, m.turn) { mapSay(it.says) }; if (q == null) { buzz(30, 40, 30); return@post }
         mapStart = q; mapLast = q; buzz(40); audio.cue(Cue.ORB); mapMark[0] = q.x; mapMark[1] = Wilds.floor(q.x, q.z); mapMark[2] = q.z; mapMark[3] = 1.0
         // (its ground is made while the eye goes down to it)
@@ -447,7 +447,7 @@ class GameEngine(
             // the ground of the place one is coming near to, made off this thread
             val g = mapGround; val far = g == null || max(abs(m.x - g.x), abs(m.z - g.z)) > 60
             if (!m.live) { if (far) m.ready = false; if (far && !mapAsked && m.dist < 260) { mapAsked = true; val x = m.x; val z = m.z; scope.launch(Dispatchers.Default) { val q = Footing.make(x, z); post { mapAsked = false; if (map === m && mapStart == null) { mapGround = q; if (max(abs(m.x - x), abs(m.z - z)) <= 60) m.ready = true } } } } }
-            val p = if (mapHover && mapPaint != null) m.pick(mapHu, mapHv) else null
+            val p = if (mapHover && mapPaint != null) m.below(mapHu, mapHv) else null
             if (p != null) { mapMark[0] = p.x; mapMark[1] = p.y; mapMark[2] = p.z }; mapMark[3] += ((if (p != null) 1.0 else 0.0) - mapMark[3]) * min(1.0, raw * 12)
         }
         val g = mapGround

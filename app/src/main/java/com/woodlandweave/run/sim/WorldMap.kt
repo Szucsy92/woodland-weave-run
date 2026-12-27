@@ -151,6 +151,8 @@ class WorldMap(x0: Double, z0: Double, private val ground: (Double, Double) -> D
             was = a; if (ey > 0 && eye.y + ey * a > 420) return null; q = max(step, h * .35) }
         return null
     }
+    /** Where something let go of at (u, v) comes to lie: there; and standing on the ground, held up before the sky, it falls to the ground that is seen under it. */
+    fun below(u0: Double, v0: Double): V3? { pick(u0, v0)?.let { return it }; if (!looks) return null; var q = v0; while (q > -.5) { q -= .02; pick(u0, q)?.let { return it } }; return null }
     /** Where (px, py, pz) is on the screen: (u, v, how far before the eye); behind it the last one is less than 0. The world being round, it is the nearest one of it that is meant. */
     fun project(px: Double, py: Double, pz: Double, out: V3): V3 {
         val dx = x + Wilds.near(px - x) - eye.x; val dy = py - eye.y; val dz = z + Wilds.near(pz - z) - eye.z; val w = dx * f.x + dy * f.y + dz * f.z; val t = tan(FOV / 2) * 2 * max(abs(w), 1e-3)
