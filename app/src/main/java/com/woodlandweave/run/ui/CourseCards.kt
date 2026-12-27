@@ -93,7 +93,7 @@ fun CourseCarousel(modifier: Modifier = Modifier, films: Boolean = true, onCours
         if (films) { onCourse(page); return@LaunchedEffect }
         if (!CourseWorlds.ready(page)) delay(BUILD_AFTER_MS)
         val k = page; val w = CourseWorlds.standing(k) ?: withContext(building) { CourseWorlds.build(k) { CoursePick.index == k } } ?: return@LaunchedEffect   // (he has gone on to another one)
-        if (w.index == k) onCourse(page)
+        if (w.index == CourseWorlds.real(k)) onCourse(page)
     }
     /** Lets the cards glide on by [d] (-1, 0, 1) and makes the one that comes the card on show. */
     fun go(d: Int) {
@@ -139,7 +139,7 @@ private fun CourseCard(c: CourseSpec, picture: ImageBitmap?, length: Int) {
     Box(Modifier.fillMaxSize()) {
         if (picture != null) Image(picture, contentDescription = c.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x22000000), .38f to Color(0x00000000), .62f to Color(0x99060510), 1f to Color(0xE6060510))))
-        Text(if (c.laps > 1) "${c.laps} laps" else "one long run", color = CardText, fontSize = 11.sp,
+        Text(c.goes, color = CardText, fontSize = 11.sp,
             modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x99060510)).padding(horizontal = 8.dp, vertical = 3.dp))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
             Text(c.name, color = CardText, fontSize = 19.sp, fontWeight = FontWeight.Medium, maxLines = 1)

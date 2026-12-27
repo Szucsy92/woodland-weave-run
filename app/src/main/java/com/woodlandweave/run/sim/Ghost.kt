@@ -72,7 +72,7 @@ class Ghost(val track: Int, val difficulty: Int, val timeMs: Int, val bestLapMs:
         const val F = 10
         /** So often (s) a mark; from so long before the go. */
         const val STEP = 0.1; const val FROM = -0.5
-        private const val MAGIC = 0x57574731; private const val MOST = 6200
+        private const val MAGIC = 0x57574731; private const val MOST = 9100
 
         /** The player's run on [t], finished at [time]. Null: there is none on it. */
         fun of(t: RaceTape, difficulty: Int, name: String, colour: Int, at: Long): Ghost? {
@@ -104,6 +104,9 @@ class Ghost(val track: Int, val difficulty: Int, val timeMs: Int, val bestLapMs:
 /** Puts [b] where the ghost was at [t] s of its race, and finds its place on the course. */
 fun ghostAt(b: PodBody, g: Ghost, t: Double) {
     val p = g.sample(t); val r = b.race; val sp = r.orb.spot; val far = abs(p.x - b.x) + abs(p.z - b.z) > 25
+    if (RaceTrack.grand != null && b is Rival && p.lap != RaceTrack.leg && !(p.lap >= RaceTrack.laps && RaceTrack.leg == RaceTrack.laps - 1)) {   // (it is on another stage: how far on, roughly, at its own pace)
+        hide(b, 0.0); r.lap = p.lap; r.away = RaceTrack.legMetres(p.lap) * .5; r.time = max(0.0, t); r.finished = t >= g.time; r.finishTime = if (r.finished) g.time else -1.0; return
+    }
     RaceTrack.world.route.find(p.x, p.y + ORB_R, p.z, sp, r.orb.placed && !far)
     val arc = RaceTrack.world.route.arc(sp)
     place(b, p.copy(line = sp.line, spot = sp.i, side = sp.side, index = RaceTrack.world.main.at(arc), turboLeft = if (p.turbo) 1.0 else 0.0)); r.arc = arc; r.time = max(0.0, t)

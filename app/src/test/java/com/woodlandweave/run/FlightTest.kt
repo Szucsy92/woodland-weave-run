@@ -26,7 +26,7 @@ class FlightTest {
     }
 
     @Test fun nothingHangsOrStandsInTheWayOfAFlight() {
-        for (c in CourseCatalog.specs.indices) {
+        for (c in 0..CourseCatalog.NOMAD) {
             val w = CourseWorlds.get(c)
             for (l in w.route.lines) for (i in 0 until l.n) if (l.roof[i] > 0 && l.fly[i] > 2) assertTrue("${w.spec.id} u ${l.u[i]}: ${l.fly[i]} m high under a roof of ${l.roof[i]}", l.roof[i] > l.fly[i] + 4)
             for (s in w.placed.solids) if (!s.touch) for (k in 0 until s.count) { val x = s.pos[k * 3].toDouble(); val y = s.pos[k * 3 + 1].toDouble(); val z = s.pos[k * 3 + 2].toDouble()

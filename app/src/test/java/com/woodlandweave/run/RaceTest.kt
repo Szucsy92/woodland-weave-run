@@ -115,7 +115,7 @@ class RaceTest {
         var t = 0.0; while (!s.race.wrongWay && t < 3) { stepSimulation(s, 0.0, 1.0 / 60); t += 1.0 / 60 }
         assertTrue("told after $t s", t in 0.5..1.5)
         o.v.scale(-1.0); o.nose.scale(-1.0); s.heading += Math.PI; repeat(60) { stepSimulation(s, lineSteer(s, 0.0, 16.0, 2.4), 1.0 / 60) }; assertFalse("he has turned round", s.race.wrongWay)
-        for (c in 0 until CourseCatalog.count) { val q = Simulation(); q.trackId = c; q.reset(Difficulty.NORMAL, GameMode.RACE, Phase.RUNNING); q.race.countdown = 0.0; q.throttle = true; var n = 0
+        for (c in 0..CourseCatalog.NOMAD) { val q = Simulation(); q.trackId = c; q.reset(Difficulty.NORMAL, GameMode.RACE, Phase.RUNNING); q.race.countdown = 0.0; q.throttle = true; var n = 0
             while (!q.race.finished && n++ < 60 * 200) { stepSimulation(q, lineSteer(q, 0.0, 16.0, 2.4), 1.0 / 60); assertFalse("course $c at ${q.race.arc}", q.race.wrongWay) } }
     }
 

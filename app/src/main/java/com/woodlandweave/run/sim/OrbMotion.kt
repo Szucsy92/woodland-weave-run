@@ -189,7 +189,7 @@ object OrbMotion {
         if (y < g0 + ORB_R * 0.35) { y = g0 + ORB_R; if (v.y < 0) v.y = 0.0; floor = true }
         // the water carries it (a pipe under it is dry)
         var wet = false
-        val lake = if (world.spec.lakes.isEmpty()) null else world.waterAt(x, z)
+        val lake = if (world.waters.isEmpty()) null else world.waterAt(x, z)
         if (lake != null && y < lake.level + ORB_R && !inPipe(world, sp, x, y, z, k)) {
             if (o.air > 0.05 || !o.splash && o.on != null) o.splash = o.air > 0.05
             y = lake.level + ORB_R; if (v.y < 0) { if (o.air > 0.10 && -v.y > 2.5) o.landed = max(o.landed, -v.y); v.y = 0.0 }; wet = true; floor = true

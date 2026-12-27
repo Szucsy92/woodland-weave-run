@@ -23,7 +23,7 @@ class NoShortcutTest {
 
     /** Along beside the way, [far] m over its edge, up and down whatever stands there: he is left alone (but where he falls into a ravine or into lava, or is wedged in), and he is slower than on it. */
     @Test fun besideTheWayHeMayRoam() {
-        for (c in CourseCatalog.specs.indices) { val l = on(c).let { RaceTrack.world.main }; var n = 0; var back = 0; var sum = 0.0; var on = 0.0
+        for (c in 0..CourseCatalog.NOMAD) { val l = on(c).let { RaceTrack.world.main }; var n = 0; var back = 0; var sum = 0.0; var on = 0.0
             for (i in 30 until l.n - 60 step 25) for (side in listOf(-1, 1)) for (out in listOf(14.0, 30.0)) { if ((0..125).any { val j = l.wrap(i + it * 2); l.way[j] != Way.GROUND && l.way[j] != Way.CAVE || l.ring[j] }) continue   // (nothing else than ground for the next 250 m or so)
                 val s = on(c); val far = l.half[i] + out; putOnLine(s, 0, i, side * far, 40.0); s.race.y = maxOf(s.race.y, top(s.x, s.z) + .1); val r0 = s.race.resets; var t = 0.0; val a0 = l.s[i]
                 while (t < 5 && s.race.resets == r0) { step(s, lineSteer(s, side * far / l.half[s.race.orb.spot.i], 16.0, 2.4)); t += 1.0 / 60; assertTrue(s.race.y > RaceTrack.world.terrain.height(s.x, s.z) - 1) }
@@ -32,7 +32,7 @@ class NoShortcutTest {
     }
     /** Over the hill of every cave, from end to end: he may, but through it is quicker. */
     @Test fun overACaveIsNoShortcut() {
-        for (c in CourseCatalog.specs.indices) { on(c); val w = RaceTrack.world; val l = w.main
+        for (c in 0..CourseCatalog.NOMAD) { on(c); val w = RaceTrack.world; val l = w.main
             for (cave in w.spec.caves) { val i = l.atKnot(cave.from + (cave.to - cave.from) * .15); val e = l.s[l.atKnot(cave.from + (cave.to - cave.from) * .85)]; if (l.hole[i]) continue
                 fun drive(side: Double, over: Boolean): Triple<Double, Boolean, Double> { val s = on(c); putOnLine(s, 0, i, side, 40.0); if (over) { s.race.y = top(s.x, s.z) + .1; if (s.race.y < l.y[i] + l.roof[i]) return Triple(-1.0, false, 0.0) }; val r0 = s.race.resets; var t = 0.0; var up = 0.0
                     while (t < 30 && s.race.resets == r0 && l.s[s.race.orb.spot.i] < e) { step(s, lineSteer(s, side / l.half[s.race.orb.spot.i], 16.0, 2.4)); t += 1.0 / 60; val sp = s.race.orb.spot; if (sp.over > l.roof[sp.i]) up += 1.0 / 60 }; return Triple(t, s.race.resets != r0, up) }
@@ -40,7 +40,7 @@ class NoShortcutTest {
     }
     /** Far away from the course he is set back, near where he left it; the picture comes apart before it, and together again after. */
     @Test fun whoGoesFarAwayIsSetBack() {
-        for (c in CourseCatalog.specs.indices) { val l = on(c).let { RaceTrack.world.main }; var n = 0; var most = 0.0; var longest = 0.0
+        for (c in 0..CourseCatalog.NOMAD) { val l = on(c).let { RaceTrack.world.main }; var n = 0; var most = 0.0; var longest = 0.0
             for (i in 30 until l.n - 60 step 60) for (side in listOf(-1, 1)) { if (l.way[i] != Way.GROUND || l.ring[i]) continue
                 val s = on(c); val o = s.race.orb; putOnLine(s, 0, i, side * l.half[i], 40.0); val r = l.right(i, V3()); o.nose.set(r.x * side, 0.0, r.z * side); o.v.set(o.nose).scale(40.0); val r0 = s.race.resets; var t = 0.0; var before = 0.0; var gone = 0.0; var last = 0.0
                 while (t < 12 && s.race.resets == r0) { last = s.race.backGlitch; before = maxOf(before, last); gone = maxOf(gone, abs(o.spot.side) - l.half[o.spot.i]); step(s, 0.0); t += 1.0 / 60 }
@@ -55,6 +55,6 @@ class NoShortcutTest {
     }
     /** Every lane of every course, at every difficulty: never put back. */
     @Test fun whoStaysOnTheWayIsLeftAlone() {
-        for (c in CourseCatalog.specs.indices) for (lane in listOf(-.6, 0.0, .6)) { val s = on(c); val r0 = s.race.resets; var t = 0.0; while (t < 130 && s.race.lap < 1 && !s.race.finished) { stepRace(s, lineSteer(s, lane, 16.0, 2.4), 1.0 / 60); s.elapsed += 1.0 / 60; t += 1.0 / 60; assertEquals("${RaceTrack.name} at $t", 0.0, s.race.backGlitch, 1e-9); assertEquals("${RaceTrack.name} lane $lane at $t: slowed", 0.0, s.race.rough, 1e-9) }; assertEquals("${RaceTrack.name} lane $lane", r0, s.race.resets) }
+        for (c in 0..CourseCatalog.NOMAD) for (lane in listOf(-.6, 0.0, .6)) { val s = on(c); val r0 = s.race.resets; var t = 0.0; while (t < 130 && s.race.lap < 1 && !s.race.finished) { stepRace(s, lineSteer(s, lane, 16.0, 2.4), 1.0 / 60); s.elapsed += 1.0 / 60; t += 1.0 / 60; assertEquals("${RaceTrack.name} at $t", 0.0, s.race.backGlitch, 1e-9); assertEquals("${RaceTrack.name} lane $lane at $t: slowed", 0.0, s.race.rough, 1e-9) }; assertEquals("${RaceTrack.name} lane $lane", r0, s.race.resets) }
     }
 }

@@ -138,7 +138,7 @@ class CourseRenderer(private val context: Context) {
     private var chunkLow = FloatArray(0); private var chunkHigh = FloatArray(0)
     // the course on the GPU
     private var world: CourseWorld? = null
-    private var parts: List<Part> = emptyList(); private var marks: Part? = null; private var crystals: Part? = null; private var posts: Part? = null; private val POST = FloatArray(3) { Palette.raceEdge[it] * 1.7f + .03f }; private var falls: List<Part> = emptyList(); private var lava: List<Part> = emptyList(); private var water: Part? = null
+    private var parts: List<Part> = emptyList(); private var marks: Part? = null; private var crystals: Part? = null; private var posts: Part? = null; private val POST = FloatArray(3) { Palette.raceEdge[it] * 1.7f + .03f }; private var falls: List<Part> = emptyList(); private var lava: List<Part> = emptyList(); private var water: List<Part> = emptyList(); private val NO_EDGE = FloatArray(3)
     private var groves: List<Grove> = emptyList(); private val treeVao = IntArray(6); private val treeBuf = IntArray(13); private val treeIdx = IntArray(6)
     private var maskTex = 0; private val maskBox = FloatArray(3); private lateinit var glowP: Prog; private lateinit var rushP: Prog
     private var cSoil = FloatArray(3); private var cGrow = FloatArray(3); private var cPath = FloatArray(3); private var cRock = FloatArray(3); private var cDark = FloatArray(3)
@@ -150,7 +150,7 @@ class CourseRenderer(private val context: Context) {
     /** A new GL context: everything of the old one is gone. */
     fun create() {
         ground = null; bored = null; solid = null; viewers.clear(); soils.clear(); soilsComing.clear(); rockTex = 0; shown = null; next = null; heightT.lost(); lookT.lost(); hillT.lost(); hillGoes = -1; world = null; hillVersion = -1
-        parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); lava = emptyList(); water = null; groves = emptyList(); treeVao.fill(0); shadeVao.fill(0); shadeP = null; maskTex = 0; kit = null; coming = null
+        parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); lava = emptyList(); water = emptyList(); dryTex = 0; landGround = null; landSolid = null; landsOf = null; felt = null; groves = emptyList(); treeVao.fill(0); shadeVao.fill(0); shadeP = null; maskTex = 0; kit = null; coming = null
         skyP = Prog(GlUtil.program(CourseShaders.SKY_VS, CourseShaders.SKY_FS))
         waterP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.WATER_FS)); fallP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.FALL_FS))
         rimP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.RIM_FS)); glassP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.GLASS_FS)); markP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.MARK_FS))
@@ -164,11 +164,38 @@ class CourseRenderer(private val context: Context) {
 
     /** The ground's shaders for a graphics tier (its defines are the lit shader's). */
     fun tier(defines: String) {
+        made = defines; landGround?.let { GL.glDeleteProgram(it.id) }; landSolid?.let { GL.glDeleteProgram(it.id) }; landGround = null; landSolid = null
         ground?.let { GL.glDeleteProgram(it.id) }; bored?.let { GL.glDeleteProgram(it.id) }; solid?.let { GL.glDeleteProgram(it.id) }
         ground = Prog(GlUtil.program(CourseShaders.TERRAIN_VS, CourseShaders.groundFs(defines)))
         bored = Prog(GlUtil.program(CourseShaders.TERRAIN_VS, CourseShaders.groundFs(defines + "#define BORE\n")))
         solid = Prog(GlUtil.program(CourseShaders.SOLID_VS, CourseShaders.groundFs(defines + "#define SOLID\n")))
         viewers.clear()
+    }
+
+    // ---- a course through several lands (world/Regions.kt) ----
+    private var made = ""; private var landGround: Prog? = null; private var landSolid: Prog? = null
+    /** The ground's shaders with all the lands in them; made when such a course is shown for the first time. */
+    private fun landShaders() { if (landGround != null) return
+        landGround = Prog(GlUtil.program(CourseShaders.TERRAIN_VS, CourseShaders.groundFs(made + "#define LANDS\n"))); landSolid = Prog(GlUtil.program(CourseShaders.SOLID_VS, CourseShaders.groundFs(made + "#define LANDS\n#define SOLID\n"))) }
+    private val landC = FloatArray(120); private val landK = FloatArray(32); private var landsOf: CourseWorld? = null; private var landHere = 0; private var landBy = 1
+    /** What a program of [landShaders] has to know: every land's colours and snow line, the map of their shares, and the two soils round the eye. */
+    private fun lay(p: Prog, w: CourseWorld) {
+        val r = w.regions ?: return; val k = kit ?: return
+        if (landsOf !== w) { landsOf = w; for (q in 0 until r.n) { val l = r.list[q].look; for ((c, h) in intArrayOf(l.ground, l.growth, l.path, l.rock, l.rockDark).withIndex()) System.arraycopy(hex(h), 0, landC, (q * 5 + c) * 3, 3)
+            landK[q * 4] = min(l.snow, com.woodlandweave.run.world.Regions.NO_SNOW).toFloat(); landK[q * 4 + 1] = if (l.soil == "soil_ash") 1f else 0f; landK[q * 4 + 2] = if (l.soil == "soil_neon") 1f else 0f } }
+        GL.glUniform3fv(p.loc("uLandC[0]"), 40, landC, 0); GL.glUniform4fv(p.loc("uLandK[0]"), 8, landK, 0); val e = com.woodlandweave.run.world.Regions.CELL
+        p.v4("uLandAt", (r.x0 - e / 2).toFloat(), (r.z0 - e / 2).toFloat(), (1 / (r.nx * e)).toFloat(), (1 / (r.nz * e)).toFloat()); p.v2("uHave", landHere.toFloat(), landBy.toFloat())
+        p.i("uSoilB", 7); p.i("uLands0", 8); p.i("uLands1", 9); tex(8, k.lands[0]); tex(9, k.lands[1]); tex(7, soils[r.list[landBy].look.soil] ?: 0); tex(0, soils[r.list[landHere].look.soil] ?: 0)
+    }
+    /** Once a frame: the eye is [arc] m along the way; the leaves, the rock in the air's dust and the soils at hand are those of the land there. */
+    fun feel(w: CourseWorld, arc: Double) {
+        val r = w.regions ?: return; val here = r.of(arc); landHere = here; landBy = r.beside(arc); val l = r.look(arc); if (l !== felt) { felt = l; wear(l) }
+    }
+    private var felt: com.woodlandweave.run.world.LookSpec? = null
+    /** The colours of a land for all that is drawn in one colour. */
+    private fun wear(q: com.woodlandweave.run.world.LookSpec) {
+        cSoil = hex(q.ground); cGrow = hex(q.growth); cPath = hex(q.path); cRock = hex(q.rock); cDark = hex(q.rockDark); crystal = hex(q.crystal)
+        val lf = hex(q.leaf); leaf = FloatArray(3) { lf[it] * .20f + .62f * (lf[it] * .72f + .28f * (lf[0] * .21f + lf[1] * .72f + lf[2] * .07f)) }; crown = FloatArray(3) { Palette.crown[it] * .5f + lf[it] * .10f }
     }
 
     // ---- uploads ----
@@ -202,6 +229,10 @@ class CourseRenderer(private val context: Context) {
             chunkLow[j * cx + i] = lo; chunkHigh[j * cx + i] = hi
         }
     }
+    /** The mask of a course without a pipe: water everywhere. */
+    private var dryTex = 0
+    private fun dry(): Int { if (dryTex == 0) { val t = IntArray(1); GL.glGenTextures(1, t, 0); dryTex = t[0]; GL.glActiveTexture(GL.GL_TEXTURE1); GL.glBindTexture(GL.GL_TEXTURE_2D, dryTex); val b = ByteBuffer.allocateDirect(4); b.put(byteArrayOf(-1, -1, -1, -1)).position(0)
+        GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA8, 1, 1, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, b); nearest() }; return dryTex }
     internal fun nearest() {
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_NEAREST); GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_NEAREST)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE); GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE)
@@ -212,18 +243,25 @@ class CourseRenderer(private val context: Context) {
      * still in the picture. Until 5.9.3 all of it (five to eight megabytes) went up in the one frame in which the course was changed.
      */
     private inner class Kit(val w: CourseWorld) {
-        val parts = ArrayList<Part>(); var marks: Part? = null; var crystals: Part? = null; var posts: Part? = null; val falls = ArrayList<Part>(); val lava = ArrayList<Part>(); var water: Part? = null
+        val parts = ArrayList<Part>(); var marks: Part? = null; var crystals: Part? = null; var posts: Part? = null; val falls = ArrayList<Part>(); val lava = ArrayList<Part>(); val water = ArrayList<Part>()
         var groves: List<Grove> = emptyList(); val vao = IntArray(6); val buf = IntArray(13); val idx = IntArray(6); var mask = 0; val box = FloatArray(3)
         private val places = maker.submit(Callable { places(w) }); private val todo = ArrayDeque<() -> Unit>()
         init {
             for (q in w.solids) todo += { parts += Part(q.stuff, q) }
             todo += { marks = Part(Stuff.RIBBON, w.placed.marks) }; w.placed.crystals?.let { q -> todo += { crystals = Part(Stuff.ROCK, q) } }; w.placed.posts?.let { q -> todo += { posts = Part(Stuff.ROCK, q) } }
-            for (q in w.placed.falls) todo += { falls += Part(Stuff.GLASS, q.sheet) }; for (q in w.lava?.solids ?: emptyList()) todo += { lava += Part(Stuff.LAVA, q) }; w.lake?.let { q -> todo += { water = Part(Stuff.GLASS, disk(q)) } }
-            w.lakeMask?.let { k -> todo += { mask(k) } }; todo += { soil(w.spec.look.soil) }; for (k in 0 until 7) todo += { plant(k) }
+            for (q in w.placed.falls) todo += { falls += Part(Stuff.GLASS, q.sheet) }; for (q in w.lava?.solids ?: emptyList()) todo += { lava += Part(Stuff.LAVA, q) }; for (q in w.waters) todo += { water += Part(Stuff.GLASS, disk(q)) }
+            w.lakeMask?.let { k -> todo += { mask(k) } }; todo += { soil(w.spec.look.soil) }; w.regions?.let { r -> for (q in r.list) todo += { soil(q.look.soil) }; for (q in 0..1) todo += { shares(r, q) } }; for (k in 0 until 7) todo += { plant(k) }
         }
         val done get() = todo.isEmpty()
         /** One small step. [wait]: also for what another thread still works at (else it is asked again later). */
         fun step(wait: Boolean): Boolean { if (todo.isEmpty()) return false; if (todo.size == 7 && !wait && !places.isDone) return false; todo.removeFirst()(); return true }
+        /** The map of the lands' shares (four of them in each of two textures). */
+        val lands = IntArray(2)
+        private fun shares(r: com.woodlandweave.run.world.Regions, q: Int) {
+            GL.glGenTextures(1, lands, q); val b = ByteBuffer.allocateDirect(r.map[q].size).order(ByteOrder.nativeOrder()); b.put(r.map[q]).position(0); GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GL.GL_TEXTURE_2D, lands[q])
+            GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA8, r.nx, r.nz, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, b); nearest(); LoadLog.up(r.map[q].size)
+            GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR); GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
+        }
         private fun mask(k: com.woodlandweave.run.world.LakeMask) {
             val id = IntArray(1); GL.glGenTextures(1, id, 0); mask = id[0]; val b = ByteBuffer.allocateDirect(k.data.size).order(ByteOrder.nativeOrder()); b.put(k.data).position(0)
             GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GL.GL_TEXTURE_2D, mask); GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 1)
@@ -246,8 +284,8 @@ class CourseRenderer(private val context: Context) {
             GL.glBindVertexArray(0)
         }
         fun release() {
-            parts.forEach { it.release() }; marks?.release(); crystals?.release(); posts?.release(); falls.forEach { it.release() }; water?.release(); lava.forEach { it.release() }
-            if (vao[0] != 0) { GL.glDeleteVertexArrays(6, vao, 0); GL.glDeleteBuffers(13, buf, 0) }; if (mask != 0) GL.glDeleteTextures(1, intArrayOf(mask), 0)
+            parts.forEach { it.release() }; marks?.release(); crystals?.release(); posts?.release(); falls.forEach { it.release() }; water.forEach { it.release() }; lava.forEach { it.release() }
+            if (vao[0] != 0) { GL.glDeleteVertexArrays(6, vao, 0); GL.glDeleteBuffers(13, buf, 0) }; if (mask != 0) GL.glDeleteTextures(1, intArrayOf(mask), 0); if (lands[0] != 0) GL.glDeleteTextures(2, lands, 0)
         }
     }
     private var kit: Kit? = null; private var coming: Kit? = null
@@ -273,9 +311,7 @@ class CourseRenderer(private val context: Context) {
         parts = k.parts; marks = k.marks; crystals = k.crystals; posts = k.posts; falls = k.falls; lava = k.lava; water = k.water; groves = k.groves
         System.arraycopy(k.vao, 0, treeVao, 0, 6); System.arraycopy(k.buf, 0, treeBuf, 0, 13); System.arraycopy(k.idx, 0, treeIdx, 0, 6); maskTex = k.mask; System.arraycopy(k.box, 0, maskBox, 0, 3)
         val q = w.spec.look
-        cSoil = hex(q.ground); cGrow = hex(q.growth); cPath = hex(q.path); cRock = hex(q.rock); cDark = hex(q.rockDark); crystal = hex(q.crystal)
-        val lf = hex(q.leaf); leaf = FloatArray(3) { lf[it] * .20f + .62f * (lf[it] * .72f + .28f * (lf[0] * .21f + lf[1] * .72f + lf[2] * .07f)) }; crown = FloatArray(3) { Palette.crown[it] * .5f + lf[it] * .10f }
-        soil(q.soil)
+        felt = null; wear(q); soil(q.soil)
     }
     internal fun disk(l: LakeSpec): Solid {
         val m = MeshMaker(Stuff.GLASS); val r = l.radius + 26.0; val rings = 10; val cols = 48
@@ -320,7 +356,7 @@ class CourseRenderer(private val context: Context) {
         p.f("uFogNear", f.fogNear); p.f("uFogFar", f.fogFar); p.f("uHemi", f.hemi); p.f("uTime", f.time); p.f("uEncode", f.encode); p.f("uSnow", f.snow)
         p.v3("uZenith", f.zenith); p.v4("uAir", f.air[0], f.air[1], f.air[2], f.air[3]); GL.glUniform3fv(p.loc("uRidge[0]"), 3, f.ridge, 0); p.i("uHorizon", Light.HORIZON_UNIT)
         p.f("uCave", f.cave); p.v4("uDeep", f.deep[0], f.deep[1], f.deep[2], min(300f, f.fogFar)); if (w == null) p.f("uRoofs", 0f)
-        val l = w?.lake; if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
+        val l = if (w == null) null else if (w.waters.size == 1) w.waters[0] else w.waterBy(f.camX.toDouble(), f.camZ.toDouble(), 900.0); if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
     }
     // ---- the hills' shadow (world/HillShade.kt) ----
     private val hills = HillShade(); private val hillT = Staged(Light.HILL_UNIT, GL.GL_R16F, GL.GL_RED, GL.GL_FLOAT, smooth = true); private var hillVersion = -1; private var hillGoes = -1; private var hillRow = 0; private var hillNext = 0f; private var hillOf: Any? = null; private var hillB: FloatBuffer? = null; private val hillAt = FloatArray(4); private var hillMid = 0f; private var hillK = 0f
@@ -426,13 +462,13 @@ class CourseRenderer(private val context: Context) {
         GL.glEnable(GL.GL_DEPTH_TEST); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND); GL.glDisable(GL.GL_CULL_FACE)
         tex(0, soils[k.soil] ?: 0); tex(1, rockTex)
         if (f.shadowTex != 0) { tex(5, f.shadowTex); tex(Light.CROWN_UNIT, f.crownTex) }
-        val fire = if (w.lava != null) 1f else 0f
+        val fire = if (w.lava != null) 1f else 0f; val many = w.regions != null; if (many) landShaders(); val edge = if (w.spec.wild) NO_EDGE else Palette.raceEdge
         if (ground == null) farTrees(f, w)
         for (pass in 0..1) {
-            val p = (if (pass == 0) solid else if (byMouth(f, w)) bored else ground) ?: continue
+            val p = (if (many) (if (pass == 0) landSolid else landGround) else if (pass == 0) solid else if (byMouth(f, w)) bored else ground) ?: continue
             use(p, f, w); if (p === bored) { GL.glUniform4fv(p.loc("uMouth[0]"), 2, mouth, 0); GL.glUniform3fv(p.loc("uMouthN[0]"), 2, mouthN, 0) }
             p.i("uSoil", 0); p.i("uRock", 1); p.i("uShadow0", 5); p.i("uCrownMap", Light.CROWN_UNIT); hill(p.loc("uHillAt"), p.loc("uHill"), p.loc("uHillK"))
-            p.v3("uCSoil", cSoil); p.v3("uCGrow", cGrow); p.v3("uCPath", cPath); p.v3("uCRock", cRock); p.v3("uCDark", cDark); p.v3("uEdge", Palette.raceEdge)
+            p.v3("uCSoil", cSoil); p.v3("uCGrow", cGrow); p.v3("uCPath", cPath); p.v3("uCRock", cRock); p.v3("uCDark", cDark); p.v3("uEdge", edge); if (many) lay(p, w)
             p.f("uPulse", f.pulse); p.f("uFire", fire)
             p.v3("uVein", crystal); p.v3("uCaveGlow", FloatArray(3) { .15f + .17f * crystal[it] + .10f * cRock[it] })
             GL.glUniform4fv(p.loc("uLocalPos[0]"), 4, f.localPos, 0); GL.glUniform4fv(p.loc("uLocalColor[0]"), 4, f.localColor, 0)
@@ -442,7 +478,7 @@ class CourseRenderer(private val context: Context) {
             if (pass == 0) {
                 if (fire > 0f) { grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0) }
                 for (s in arrayOf(Stuff.ROCK, Stuff.LAND, Stuff.RIBBON)) { kind(if (s == Stuff.ROCK) 1f else if (s == Stuff.LAND) 0f else 2f); for (q in parts) if (q.stuff == s && near(f, q)) q.draw() }
-            } else { farTrees(f, w); use(p, f, w); tex(0, soils[k.soil] ?: 0); tex(1, rockTex); if (f.shadowTex != 0) { tex(5, f.shadowTex); tex(Light.CROWN_UNIT, f.crownTex) }; kind(0f); grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0); for (l in lattices) l.draw() }
+            } else { farTrees(f, w); use(p, f, w); tex(0, soils[k.soil] ?: 0); tex(1, rockTex); if (many) lay(p, w); if (f.shadowTex != 0) { tex(5, f.shadowTex); tex(Light.CROWN_UNIT, f.crownTex) }; kind(0f); grid(p, t); GL.glActiveTexture(GL.GL_TEXTURE0); for (l in lattices) l.draw() }
         }
         if (lava.isNotEmpty()) { use(lavaP, f, w); lavaP.i("uRock", 1); lavaP.f("uShine", .35f); tex(1, rockTex); roofs(lavaP, w); for (q in lava) if (near(f, q, 0f, 0f, LAVA_SHINES)) q.draw() }
         if (parts.any { it.stuff == Stuff.RIM && near(f, it) }) { use(rimP, f, w); rimP.v3("uEdge", Palette.raceEdge); for (q in parts) if (q.stuff == Stuff.RIM && near(f, q)) q.draw() }
@@ -486,7 +522,7 @@ class CourseRenderer(private val context: Context) {
                     if (most < x * x) continue   // (all of it nearer than this level begins)
                     val all = dx * dx + dz * dz > (y + 1f) * (y + 1f) && most < (z - 1f) * (z - 1f); if (all != (whole == 1)) continue
                     if (!ready) { val p = if (whole == 1) treeWholeP else treeP; ready = true
-                        if (on !== p) { on = p; use(p, f, w); p.v3("uCrown", crown); p.v3("uLeafCol", leaf); p.v3("uTrunk", tone); p.f("uSnowLine", w.spec.look.snow.toFloat()); hill(p.loc("uHillAt"), p.loc("uHill"), p.loc("uHillK")) }
+                        if (on !== p) { on = p; use(p, f, w); p.v3("uCrown", crown); p.v3("uLeafCol", leaf); p.v3("uTrunk", tone); p.f("uSnowLine", (felt ?: w.spec.look).snow.toFloat()); hill(p.loc("uHillAt"), p.loc("uHill"), p.loc("uHillK")) }
                         p.v4("uRange", x, y, z, q) }
                     if (!bound) { bound = true; GL.glBindVertexArray(treeVao[level * 3 + sp]) }
                     val o = g.first[sp] * TREE_FLOATS * 4
@@ -555,7 +591,8 @@ class CourseRenderer(private val context: Context) {
         if (painted) marks?.let { m -> use(markP, f, w); roofs(markP, w); markP.v3("uEdge", Palette.raceEdge); markP.v3("uHigh", Palette.forkHigh); markP.v3("uLow", Palette.forkLow); markP.v3("uCover", Palette.forkCover); 
             GL.glEnable(GL.GL_POLYGON_OFFSET_FILL); GL.glPolygonOffset(-2f, -4f); m.draw(); GL.glDisable(GL.GL_POLYGON_OFFSET_FILL) }
         fun glass() { var on = false; for (q in parts) if (q.stuff == Stuff.GLASS && near(f, q)) { if (!on) { use(glassP, f, w); glassP.v3("uEdge", Palette.raceEdge); glassP.f("uInside", if (inside) 1f else 0f); mouths(w); GL.glUniform4fv(glassP.loc("uMouth[0]"), 2, mouth, 0); GL.glUniform3fv(glassP.loc("uMouthN[0]"), 2, mouthN, 0); on = true }; q.draw() } }
-        fun lake() { water?.let { if (near(f, it)) { use(waterP, f, w); waterP.i("uSoil", 0); tex(0, rockTex); waterP.i("uMask", 1); tex(1, maskTex); waterP.v3("uMaskBox", maskBox); grid(waterP, w.terrain); it.draw() } } }
+        fun lake() { for ((q, part) in water.withIndex()) if (near(f, part)) { use(waterP, f, w); val l = w.waters[q]; waterP.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat())
+            waterP.i("uSoil", 0); tex(0, rockTex); waterP.i("uMask", 1); tex(1, if (maskTex != 0) maskTex else dry()); waterP.v3("uMaskBox", if (maskTex != 0) maskBox else NO_EDGE); grid(waterP, w.terrain); part.draw() } }
         // The water first, always: the glass itself knows whether there is water before it (6.4.2; it lay over the glass seen in through a mouth, and cut the pipe level with the lake)
         lake(); glass()
         GL.glBindVertexArray(0); GL.glActiveTexture(GL.GL_TEXTURE0)

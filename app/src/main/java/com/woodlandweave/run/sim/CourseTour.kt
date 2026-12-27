@@ -1,8 +1,8 @@
 /*
  * Woodland Weave Run - sim/CourseTour.kt
  * Before a race: the three finest places of the course are shown, in the order they come, each in its own way: round a loop or a corkscrew, along beside its great leap over the chasm, past a bridge, through a
- * pipe, a cave or a waterfall (5.9.3; made anew in 7.8.0). Then it goes softly over into the race's own view, and it is counted down. Nothing of the start and none of the orbs are seen in it, and the eye does
- * not go round the grid (8.0.5: until then the first look was the start from high up, and the last half a turn round the player's orb). A tap skips it. Who races on the same course again, and a race
+ * pipe, a cave or a waterfall (5.9.3; made anew in 7.8.0). Nothing of the start and none of the orbs are seen in it (8.0.5). Then the orbs stand at the line, and while it is counted down the eye goes half a turn round the
+ * player's, from its face to the place behind it where the race is seen from ([settle]; it was gone in 8.0.5 and 8.0.6). A tap skips it. Who races on the same course again, and a race
  * with friends (everybody's phone shows it at the same time; who skips it waits on the grid), has the short one: the two best.
  * Every way of the eye is tried out against rock, ground, trees and what would stand before the picture ([crane]); where none is free it flies along the course, as it did before.
  * Pure Kotlin: CourseTourTest flies it over every course.
@@ -63,7 +63,8 @@ class CourseTour(val world: CourseWorld, film: Int = 0) {
         for (k in world.spec.falls) found += Sight.FALL to l.atKnot(k)
         val great = world.spec.greatLeap.let { if (it.isNaN()) -1 else l.atKnot(it) }
         val out = ArrayList<Shot>()
-        if (film > 0) { gather(found, film, out); shots = out; short = out }
+        if (film == 0 && world.spec.show.isNotEmpty()) { for ((k, says) in world.spec.show) out += shot(Sight.LEAP, l.atKnot(k), says); shots = out; short = out.takeLast(TOUR_LOOKS_SHORT) }
+        else if (film > 0) { gather(found, film, out); shots = out; short = out }
         else {
             // the crater of a volcano, from over its rim; the ways that leave the course, by their names; of its leaps only the great one
             world.lava?.let { f -> world.spec.lava?.craters?.firstOrNull()?.let { c -> found += Sight.CRATER to (0 until l.n).minByOrNull { hypot(l.x[it] - c.x, l.z[it] - c.z) }!! } }
@@ -80,7 +81,7 @@ class CourseTour(val world: CourseWorld, film: Int = 0) {
         }
     }
     private fun cranes(s: Sight) = s == Sight.LOOP || s == Sight.TWIST || s == Sight.LEAP || s == Sight.BRIDGE || s == Sight.CRATER || s == Sight.WAY
-    private fun shot(s: Sight, i: Int): Shot { val ring = s == Sight.LOOP || s == Sight.TWIST; return Shot(s, i, if (ring) middle(i) else null, path(l.s[i] - s.lead), crane(s, i), if (s == Sight.WAY) world.spec.branches.minByOrNull { abs(l.atKnot((it.from + it.to) / 2) - i) }!!.name else s.label) }
+    private fun shot(s: Sight, i: Int, says: String? = null): Shot { val ring = s == Sight.LOOP || s == Sight.TWIST; return Shot(s, i, if (ring) middle(i) else null, path(l.s[i] - s.lead), crane(s, i), says ?: if (s == Sight.WAY) world.spec.branches.minByOrNull { abs(l.atKnot((it.from + it.to) / 2) - i) }!!.name else s.label) }
 
     // ---- the ways beside the course ----
     /** The way at arc [a], [side] m to the right of it and [up] m over it (seen from above: a banked way leans nothing over). */
@@ -105,10 +106,16 @@ class CourseTour(val world: CourseWorld, film: Int = 0) {
         when (s) {
             Sight.LOOP, Sight.TWIST -> { val c = middle(i); val h = kotlin.math.atan2(-l.tx[i], -l.tz[i]); val r = if (s == Sight.LOOP) 46.0 else 50.0
                 for (side in doubleArrayOf(1.0, -1.0)) for ((n, q) in listOf(1.0, 1.2, .85).withIndex()) for (up in doubleArrayOf(-4.0, 6.0, 16.0)) all += (n + up * .04) to round(c, h + side * .45, side * 1.45, r * q * 1.12, r * q, up, up + 9, 66.0) }
-            Sight.LEAP -> { val gap = world.spec.jumps.firstOrNull { it.at == world.spec.greatLeap }?.gap ?: 40.0
-                // along beside it, over the drop: from before the lip to where one comes down, a little up and out
-                for (side in doubleArrayOf(1.0, -1.0)) for ((n, w) in listOf(24.0, 30.0, 19.0, 15.0).withIndex()) for (up in doubleArrayOf(5.0, 9.0, 14.0, 22.0, 30.0)) all += (n + up * .08) to Crane(68.0) { u, e, g ->
-                    val k = even(u); by(a0 - 30 + (gap + 44) * k, side * (w + 7 * soft(u)), 0.0, e); val y = l.y[i] + up + 5 * soft(u); e.y = y; by(a0 + 2 + (gap * .75) * k, 0.0, 2.0, g); g.y = l.y[i] + 2 - 5 * k }
+            Sight.LEAP -> { val gap = world.spec.jumps.firstOrNull { l.atKnot(it.at) == i }?.gap ?: world.spec.jumps.firstOrNull { it.at == world.spec.greatLeap }?.gap ?: 40.0
+                // (a wide natural ravine: up along it from the side, low over its water or its fire, towards where the way leaps over it)
+                if (world.spec.wild) for (side in doubleArrayOf(1.0, -1.0)) for ((n, d) in listOf(100.0 to 50.0, 84.0 to 42.0, 70.0 to 36.0).withIndex()) for ((k, up) in listOf(4.0, 9.0, 15.0).withIndex()) all += (-9 + n + k * .6 + (if (side > 0) 0.0 else .3)) to Crane(70.0) { u, e, g ->
+                    by(a0 + gap * .5, side * (d.first + (d.second - d.first) * even(u)), 0.0, e); e.y = l.y[i] + up + 4 * soft(u); by(a0 + gap * (.5 + .3 * soft(u)), 0.0, 0.0, g); g.y = l.y[i] - 3 }
+                // along beside it, over the drop: from before the lip on, a little up and out. The eye goes straight on, whatever the way does under it, and what it looks at goes on before it: the picture
+                // turns evenly and only one way (8.1.0: they went by the line's own metres, which count the drop at the lip too, so there it swung back for a moment)
+                val lx = l.x[i]; val lz = l.z[i]; val p0 = by(a0 - 34, 0.0, 0.0, V3()); val p1 = by(a0 + gap + 30, 0.0, 0.0, V3()); val dl = max(1e-6, hypot(p1.x - p0.x, p1.z - p0.z)); val ox = (p1.x - p0.x) / dl; val oz = (p1.z - p0.z) / dl
+                for (side in doubleArrayOf(1.0, -1.0)) for ((n, w) in listOf(30.0, 24.0, 36.0, 19.0, 15.0).withIndex()) for (up in doubleArrayOf(5.0, 9.0, 14.0, 22.0, 30.0)) all += (n + up * .08) to Crane(68.0) { u, e, g ->
+                    val k = even(u); val on = -34 + (34 + gap * .30) * k; val out = side * (w + 6 * soft(u)); e.set(lx + ox * on - oz * out, l.y[i] + up + 5 * soft(u), lz + oz * on + ox * out)
+                    val to = gap * (.30 + .45 * k); g.set(lx + ox * to, l.y[i] + 2 - 5 * k, lz + oz * to) }
                 // or from where one comes down, back up at the lip, going away from it and up
                 for ((n, side) in listOf(4.0, -4.0, 0.0).withIndex()) all += (3.6 + n * .1) to Crane(64.0) { u, e, g -> val k = even(u); by(a0 + gap + 24 + 26 * k, side, 4.5 + 11 * k, e); by(a0, 0.0, 2.5, g) } }
             Sight.BRIDGE -> { var n = i; var q = 0; while (l.way[n] == Way.DECK && q++ < 200) n = l.wrap(n + 1); val far = if (n > i) l.s[n] - a0 else 60.0; val c = by(a0 + far / 2, 0.0, 1.0, V3()); val h = kotlin.math.atan2(-l.tx[i], -l.tz[i])
@@ -201,12 +208,28 @@ class CourseTour(val world: CourseWorld, film: Int = 0) {
         up.set(0.0, 1.0, 0.0); fov = 74.0; dark = l.dark[index]
     }
 
+    /**
+     * The orbs stand at the line, and it is counted down: the race has begun for the eye (his wish: gone in 8.0.5, back in 8.1.0). [u] 0..1. [body] is the orb, ([toEye], [toTarget], [toUp], [toFov]) the race's own view of it, which is what it ends in.
+     */
+    fun settle(u: Double, body: PodBody, toEye: V3, toTarget: V3, toUp: V3, toFov: Double) {
+        val k = u.coerceIn(0.0, 1.0); val e = k * k * k * (k * (k * 6 - 15) + 10); val o = body.race.orb; val px = body.x; val py = o.y + ORB_R; val pz = body.z
+        // from before the orb round to behind it, from far to near
+        val far = 1 - e; val turn = TURN * far; val bx = -o.nose.x * 9 * (1 + .5 * far); val by = 2.4 + 3.2 * far; val bz = -o.nose.z * 9 * (1 + .5 * far)
+        val dx = bx * far + (toEye.x - px) * e; val dy = by * far + (toEye.y - py) * e; val dz = bz * far + (toEye.z - pz) * e
+        val x = dx * cos(turn) + dz * sin(turn); val z = -dx * sin(turn) + dz * cos(turn)
+        val free = if (far < 1e-3) 1.0 else world.collision.sweep(px, py + .6, pz, px + x, py + max(dy, .8), pz + z, 0.45, touch, w).let { it + (1 - it) * e * e }
+        eye.set(px + x * free, py + dy * free, pz + z * free)
+        val floor = world.terrain.height(eye.x, eye.z) + .5; if (far > 1e-3 && eye.y < floor && world.main.roof[body.race.orb.spot.i] <= 0) eye.y = floor
+        target.set(px + (toTarget.x - px) * e, py + .3 * far + (toTarget.y - py) * e, pz + (toTarget.z - pz) * e)
+        up.set(toUp.x * e, 1 - e + toUp.y * e, toUp.z * e).unit(); fov = 62.0 + (toFov - 62.0) * e; dark = world.darkAt(o.spot); index = o.spot.i
+    }
+
     companion object {
         var why: StringBuilder? = null
         private const val APART = 90.0
         /** How far (m) each flight goes; how high (m) over the way in the open. */
         const val RUN = 60.0; const val HIGH = 9.5
-        private const val LOOK = 2.0
+        private const val LOOK = 2.0; private const val TURN = 2.7
         /** So far (m) along the course from its start and its finish everything lies that is shown before a race. */
         const val FROM_START = 170.0
     }

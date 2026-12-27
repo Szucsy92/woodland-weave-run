@@ -368,6 +368,7 @@ object LineBuilder {
         for (j in jumps) { val a = line.atKnot(j.at); var i = a + 1; while (i < n && line.s[i] - line.s[a] < j.gap) { line.way[i] = Way.AIR; i++ } }
         // the banks
         for (i in 0 until n) line.shoulder[i] = spec.country.shoulder
+        for (q in spec.regions.indices) for (i in 0 until n) { val a = spec.regions[q].from; if (q > 0) line.shoulder[i] = mix(line.shoulder[i], spec.regions[q].country.shoulder, ramp(a - 1.5, a + 1.5, line.u[i])) }
         for (sh in shoulders) for (i in 0 until n) { val w = min(ramp(sh.from - 0.25, sh.from + 0.1, line.u[i]), 1 - ramp(sh.to - 0.1, sh.to + 0.25, line.u[i])); line.shoulder[i] = mix(line.shoulder[i], sh.shoulder, w) }
         // the caves: they breathe (halls and narrows), and are open to the sky at their holes
         for ((ci, c) in caves.withIndex()) {

@@ -61,6 +61,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // The film covers what is being loaded for at least so many pictures, till four in a row took less than this (ns), and at most so long (s; the longer one only on the very first run).
         /** So long (s) at the most the first film waits on its first picture. */
         private const val STILL = 1.5
+        /** From so far (m) the rift at the end of a stage is seen. */
+        private const val RIFT_SEE = 520.0
         private const val COVER_LEAST = 10; private const val COVER_QUICK = 40_000_000L; private const val COVER_MOST = 3.5; private const val COVER_LEARN = 6.0
         /** The game's step meanwhile (s): it stands. */
         private const val COVERED_DT = 1e-4
@@ -445,6 +447,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val even = pace.step(real); val dt = if (heard != 0L) real else even   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)
         // (while the film still covers what is being loaded, the game's time waits: it begins with the first picture that is seen of it)
         engine.frame(if (covering) COVERED_DT else dt, dt, covering || landing); post.haze = engine.haze.now.toFloat(); val mid = System.nanoTime()
+        if (!filmed) engine.stageAhead?.let { course.ahead(it, 700_000L) }
         if (!film(dt)) { draw(if (covering) COVERED_DT else dt); if (covering) cover(dt, System.nanoTime() - mid) else if (landing) land(dt, System.nanoTime() - mid) }
         val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid)
         reportWork(end - begun, beat.stands)
@@ -1311,9 +1314,23 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         o[0] = qx.toFloat(); o[1] = qy.toFloat(); o[2] = (2.6 * hypot(sx - dx, sy - dy) + .8 * RUNNER_ORB_R / max(.6, e.runner.gap) / tan(Math.toRadians(FOV / 2.0))).toFloat(); o[3] = .9f * k
     }
 
+    /** The rift at the end of a stage (sim/Race.kt, RaceTrack.grand): x, y, z of its middle and its radius; null when there is none before him. */
+    private val riftAt = DoubleArray(4); private var riftOf = -1
+    private fun rift(s: Simulation): DoubleArray? {
+        val t = RaceTrack; if (!onCourse || t.grand == null || t.leg >= t.laps - 1 || engine.flying || t.closed && !s.race.halfway) return null   // (on a ring it hangs where he started: it is not there before he comes round)
+        if (riftOf != t.epoch) { riftOf = t.epoch; val l = t.line; val i = if (t.closed) l.at(l.length - 6) else l.at(t.goal); val j = l.wrap(i + 6); val r = l.half[i] * .95; riftAt[0] = l.x[j]; riftAt[1] = l.y[j] + r * .72; riftAt[2] = l.z[j]; riftAt[3] = r }
+        return if (hypot(riftAt[0] - s.x, riftAt[2] - s.z) < RIFT_SEE) riftAt else null
+    }
+    private fun holeAt(x: Double, y: Double, z: Double, r: Double, cam: CameraPose, far: Double, over: Double): FloatArray? {
+        val d = max(.5, sqrt((x - cam.ex).pow(2) + (y - cam.ey).pow(2) + (z - cam.ez).pow(2))); val px = vp[0] * x + vp[4] * y + vp[8] * z + vp[12]; val py = vp[1] * x + vp[5] * y + vp[9] * z + vp[13]; val pw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15]
+        if (pw <= 0f) return null
+        return floatArrayOf((px / pw * .5 + .5).toFloat(), (py / pw * .5 + .5).toFloat(), (.5 * r / d / tan(Math.toRadians(max(30.0, engine.camera.fov) / 2.0))).coerceAtMost(.42).toFloat(), ((far - d) / over).coerceIn(0.0, .8).toFloat())
+    }
+
     /** Where the nearest black hole sits on screen, for the lens effect. */
     private fun holeScreen(s: Simulation, cam: CameraPose): FloatArray? {
         // (the element viewer leaves out a hole that is not the element on show: then its pull on the picture too, else it bends whatever stands by it, 5.9.2)
+        rift(s)?.let { r -> return holeAt(r[0], r[1], r[2], r[3], cam, 260.0, 170.0) }
         if (s.mode != GameMode.FREEROAM || s.warp >= 0 || !Gallery.shows("holes")) return null
         var best: BlackHole? = null; var bestD = 90.0
         for (h in holesAround(s.x, s.z)) {   // (the lens pull only round an entry; an exit pulls nothing)
@@ -1982,6 +1999,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** The black holes: a plain black body and a tilted accretion veil (three faint glows turning slowly), exactly as before. */
     private fun drawBlackHoles(s: Simulation) {
+        rift(s)?.let { r -> blackHole(r[0], r[1], r[2], r[3] / HOLE_RADIUS, s.elapsed, 0); return }
         if (s.mode != GameMode.FREEROAM || s.warp >= 0 || !Gallery.shows("holes")) return   // (in the hole: none drawn, as before 4.1.0)
         val t = s.elapsed
         var i = 0
@@ -1991,21 +2009,25 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (d >= HOLE_SEE) continue
             if (i >= Visuals.BlackHole.MAX_VISIBLE) break
             val y = groundHeight(h.x, h.z) + HOLE_HEIGHT + sin(t * .6 + i) * Visuals.BlackHole.BOB
-            if (Visuals.BlackHole.BODY) {
-                // The body: pure black and untouched by fog, so it reads from far away.
-                material(litProg, BLACK, mode = 2, fogOn = 0f)
-                place(parent, h.x, y, h.z, 0.0, 0.0, 0.0, HOLE_RADIUS)
-                uploadOne(if (distSq(h.x, y, h.z) < 50.0 * 50.0) holeBody else holeMid, parent)
-            }
-            if (Visuals.BlackHole.VEILS) {
-                // A tilted accretion veil: three faint, soft glows turning slowly.
-                Mat.compose(parent, 0, h.x, y, h.z, 1.2 + sin(t * .2 + i) * .12, 0.0, .35 + sin(t * .15 + i * 2) * .1, Mat.XYZ, 1.0, 1.0, 1.0)
-                for (r in holeRingColors.indices) {
-                    val spin = t * (.9 - r * .28) * (if (r % 2 == 1) -1 else 1)
-                    additiveVeil(holeRingColors[r], Visuals.BlackHole.RING_ALPHA[r], ringTex, parent, Visuals.BlackHole.RING_SIZE[r], Visuals.BlackHole.RING_SIZE[r], rz = spin, fogOn = 0f)
-                }
-            }
+            blackHole(h.x, y, h.z, 1.0, t, i)
             i++
+        }
+    }
+    /** One of them, [big] times as big as those in the wood. */
+    private fun blackHole(x: Double, y: Double, z: Double, big: Double, t: Double, i: Int) {
+        if (Visuals.BlackHole.BODY) {
+            // The body: pure black and untouched by fog, so it reads from far away.
+            material(litProg, BLACK, mode = 2, fogOn = 0f)
+            place(parent, x, y, z, 0.0, 0.0, 0.0, HOLE_RADIUS * big)
+            uploadOne(if (big > 1.0 || distSq(x, y, z) < 50.0 * 50.0) holeBody else holeMid, parent)
+        }
+        if (Visuals.BlackHole.VEILS) {
+            // A tilted accretion veil: three faint, soft glows turning slowly.
+            Mat.compose(parent, 0, x, y, z, 1.2 + sin(t * .2 + i) * .12, 0.0, .35 + sin(t * .15 + i * 2) * .1, Mat.XYZ, 1.0, 1.0, 1.0)
+            for (r in holeRingColors.indices) {
+                val spin = t * (.9 - r * .28) * (if (r % 2 == 1) -1 else 1); val size = Visuals.BlackHole.RING_SIZE[r] * big
+                additiveVeil(holeRingColors[r], Visuals.BlackHole.RING_ALPHA[r], ringTex, parent, size, size, rz = spin, fogOn = 0f)
+            }
         }
     }
 
@@ -2288,7 +2310,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** The hour of the place that is in the picture (LookSpec.hour); [jumped]: it is another place than in the last picture. */
     private fun ownHour(jumped: Boolean): Double {
         val set = if (onCourse) engine.settings.raceTimeOfDay else engine.settings.timeOfDay; if (set >= 0) return set.toDouble()   // (only the tools that make pictures of the game set one)
-        if (onCourse) return RaceTrack.world.spec.look.hour
+        if (onCourse) return RaceTrack.world.look(engine.lookArc).hour
         val q = shareHere.indices.maxByOrNull { shareHere[it] } ?: 0; if (jumped || dayCyc < 0 || shareHere[q] > .62f) hourLand = q
         return CourseCatalog.specs[hourLand].look.hour
     }
@@ -2320,7 +2342,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
 
     private fun courseAir(k: Float, tw: Float) {
-        val e = engine; val look = RaceTrack.world.spec.look; val o = Air.open(look, k, tw); val sun = Palette.linear(look.sun)
+        val e = engine; val look = RaceTrack.world.look(e.lookArc); course.feel(RaceTrack.world, e.lookArc); val o = Air.open(look, k, tw); val sun = Palette.linear(look.sun)
         fog = o.fog; sky = o.sky; groundC = o.ground; airLight = o.shade
         hemi = .95f + .25f * k
         moonCol = FloatArray(3) { moonCol[it] * (.35f + .65f * sun[it]) }
@@ -2347,7 +2369,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Brings the panorama of where the eye is to the GPU (a new one about every 12 m). */
     private fun panorama(cam: CameraPose, dt: Double) {
         if (!Visuals.FAR_HILLS) { air[0] = .5f; return }
-        if (onCourse) { val t = RaceTrack.world.terrain; horizon.follow(t, cam.ex, cam.ey, cam.ez, dt, fogFar * .85, min(1.0, RaceTrack.world.spec.look.trees * 1.6), { x, z -> t.height(x, z) }, !engine.playing) }
+        if (onCourse) { val t = RaceTrack.world.terrain; horizon.follow(t, cam.ex, cam.ey, cam.ez, dt, fogFar * .85, min(1.0, RaceTrack.world.look(engine.lookArc).trees * 1.6), { x, z -> t.height(x, z) }, !engine.playing) }
         else horizon.follow(Wilds, cam.ex, cam.ey, cam.ez, dt, 0.0, 1.0, { x, z -> Wilds.land(x, z) }, !engine.playing)
         air[0] = .25f + .5f * horizon.mix
         if (horizonTex == 0) { val id = IntArray(1); GL.glGenTextures(1, id, 0); horizonTex = id[0]; horizonSent = -1; horizonMade = false }
@@ -2776,7 +2798,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** Snow instead of pollen: flakes on a fixed lattice that wraps around the player; the position is a function of time (no state). */
     private fun buildSnow(s: Simulation, t: Double) {
-        val lake = if (onCourse) RaceTrack.world.lake else null
+        val lake = if (onCourse) RaceTrack.world.waterBy(engine.camera.ex, engine.camera.ez, 5.0) else null
         val sheltered = onCourse && (engine.eyeDark > .3 || lake != null && engine.camera.ey < lake.level && hypot(engine.camera.ex - lake.x, engine.camera.ez - lake.z) < lake.radius + 26)   // (none falls in a cave or under the lake)
         val box = 36.0; val tall = 15.0; val range = box * .5
         val gy = groundHeight(s.x, s.z)
@@ -2890,7 +2912,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Sparse forest pollen. Ground height is cached at spawn time. */
     private fun buildPollen(s: Simulation, e: GameEngine, t: Double) {
         val v = Visuals.Pollen
-        val lake = if (onCourse) RaceTrack.world.lake else null
+        val lake = if (onCourse) RaceTrack.world.waterBy(engine.camera.ex, engine.camera.ez, 5.0) else null
         val sheltered = onCourse && (engine.eyeDark > .3 || lake != null && engine.camera.ey < lake.level && hypot(engine.camera.ex - lake.x, engine.camera.ez - lake.z) < lake.radius + 26)   // (none falls in a cave or under the lake)
         val ember = surviveStage(s) == SurviveStage.RED
         val rangeSq = v.RANGE * v.RANGE
@@ -3015,6 +3037,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** A dim violet halo around each black hole that carries through the fog, and a few orbiting sparks. */
     private fun buildBlackHoleGlow(s: Simulation, t: Double) {
+        rift(s)?.let { r -> bHoleGlow.add(r[0], r[1], r[2], r[3] * 5.0, r[3] * 5.0, Palette.purple, .42)
+            for (k in 0 until 16) { val a = t * (1.6 - k * .06) + k * 1.7; val rad = r[3] * (1.15 + (k % 4) * .16); bHoleGlow.add(r[0] + cos(a) * rad, r[1] + sin(a * .9 + k) * r[3] * .3, r[2] + sin(a) * rad, 1.5, 1.5, Palette.lavender, .8) }; return }
         if (s.mode != GameMode.FREEROAM) return
         var hi = 0
         for (h in holesAround(s.x, s.z)) {

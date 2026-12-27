@@ -18,7 +18,7 @@ class ActionSceneTest {
 
     private class Seen { var scenes = 0; var longest = 0.0; var shortest = 99.0; var leaps = 0; var turned = 0.0; var rate = 0.0; var jump = 0.0; var stuck = 0.0; var worst = ""; var missed = 0; val under = ArrayList<Double>(); var resets = 0; var slowest = 1.0; var nearest = 9.0; var nearAt = 0.0; val at = ArrayList<Double>(); val rounds = ArrayList<Double>(); val middles = ArrayList<Double>(); val edges = ArrayList<Double>() }
     /** A lap as the engine drives it: at 60 frames a second, the world as slow as the scene has it. */
-    private fun drive(s: Simulation, live: Boolean = false, scenes: Boolean = true, finger: (ActionScene, Double) -> Pair<Double, Double> = { _, _ -> 0.0 to 0.0 }, gas: (ActionScene) -> Boolean = { true }, secs: Double = 170.0, lane: Double = 0.0): Seen {
+    private fun drive(s: Simulation, live: Boolean = false, scenes: Boolean = true, finger: (ActionScene, Double) -> Pair<Double, Double> = { _, _ -> 0.0 to 0.0 }, gas: (ActionScene) -> Boolean = { true }, secs: Double = 300.0, lane: Double = 0.0): Seen {
         val a = ActionScene(); val rig = CameraRig(); val w = RaceTrack.world; val q = Seen(); val dt = 1.0 / 60; var t = 0.0; var air = 0.0; var began = 0.0; var count = 0; var had = false; val eye = V3(); var first = true; val e0 = V3(); val base = V3(); var was = 0.0; var sum = 0.0; var yaw = 0.0; var low = 9.0; var lowAt = 0.0; var firstSlow = -1.0; var lastSlow = 0.0; val r0 = s.race.resets
         while (t < secs && !s.race.finished && s.race.lap < 1) {
             val f = finger(a, t); val on = scenes && s.race.countdown <= 0
@@ -46,7 +46,7 @@ class ActionSceneTest {
     }
 
     @Test fun theGreatLeapIsAScene() {
-        for (c in CourseCatalog.specs.indices) {
+        for (c in 0..CourseCatalog.NOMAD) {
             val s = race(c); val q = drive(s, lane = if (c == 1) LEAPING else 0.0); val n = RaceTrack.world.spec.name
             println("$n: ${q.leaps} leaps, ${q.scenes} scenes, ${"%.1f..%.1f s".format(q.shortest, q.longest)}, turned ${"%.2f".format(q.turned)}, ${"%.1f rad/s".format(q.rate)}, step ${"%.2f m".format(q.jump)} ${q.worst}, set back ${q.resets}, slowest ${q.slowest} rounds ${q.rounds.map { "%.2f".format(it) }} middles ${q.middles.map { "%.2f".format(it) }}")
             println("    at ${q.at.map { it.toInt() }}, as near as ${"%.2f".format(q.nearest)} at ${"%.2f".format(q.nearAt)} rad")
@@ -76,7 +76,7 @@ class ActionSceneTest {
     /** On the hill over every cave, along its crest and beside it: hops there are no leap, however deep the way lies under them. */
     @Test fun onTopOfACaveThereIsNoScene() {
         var hops = 0
-        for (c in CourseCatalog.specs.indices) { val s0 = race(c); val l = RaceTrack.line; val w = RaceTrack.world
+        for (c in 0..CourseCatalog.NOMAD) { val s0 = race(c); val l = RaceTrack.line; val w = RaceTrack.world
             for (cave in s0.let { w.spec.caves }) for (side in listOf(-14.0, 0.0, 14.0)) { val s = race(c); s.race.countdown = 0.0; val i = l.atKnot(cave.from + (cave.to - cave.from) * .35); putOnLine(s, 0, i, side, 38.0); s.race.y = w.terrain.height(s.x, s.z) + .1; val a = ActionScene(); s.throttle = true; val r0 = s.race.resets
                 var t = 0.0; while (t < 5.0) { a.step(s, 1.0 / 60, true, false, true, 0.0, 0.0); stepRace(s, lineSteer(s, 0.0, 16.0, 2.4), a.pace / 60); s.elapsed += a.pace / 60; t += 1.0 / 60; val o = s.race.orb; val over = o.y - l.y[o.spot.i]; if (o.air > .3 && over > 8) hops++; if (over > 6 && s.race.resets == r0) assertFalse("${w.spec.name} on the cave from ${cave.from}: ${a.kind}", a.kind == ActionScene.Kind.LEAP) } } }
         println("$hops frames in the air over a cave"); assertTrue(hops > 50)

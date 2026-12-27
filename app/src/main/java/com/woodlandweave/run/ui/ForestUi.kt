@@ -273,7 +273,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             if (power != null) PowerFrame(power, active = ui.power != null)
 
             // (the settings panel reaches up to where the HUD is: with it open the HUD is not shown, so the two never overlap)
-            Soft(ui.takeIf { !inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING) }) { u -> val r = u.race; if (r != null) RaceHudView(r, paused = u.pause != PauseState.NONE) else Hud(u) }
+            Soft(ui.takeIf { !inGallery && !settingsOpen && (running || ui.phase == Phase.FALLING) }) { u -> val r = u.race; if (r != null) RaceHudView(r, paused = u.pause != PauseState.NONE || ui.phase == Phase.MENU) else Hud(u) }
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.settings.mode == GameMode.FOLLOW && ui.race == null) OrbCompass(engine)
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true && room == null && ui.lesson?.ring != true) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
             // (a race with friends: no pause; the back button leaves it)
@@ -871,7 +871,7 @@ private fun RacerContent(ui: UiState, a: Actions, updates: UpdateController, onS
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TimeScore("Last", last, Modifier.weight(1f))
                         TimeScore("Record", rh.recordTime, Modifier.weight(1f))
-                        if (rh.laps > 1) TimeScore("Best lap", rh.recordLap, Modifier.weight(1f))
+                        if (rh.laps > 1 && rh.stage.isEmpty()) TimeScore("Best lap", rh.recordLap, Modifier.weight(1f))
                     }
                 }
                 UpdateBanner(updates)
@@ -1116,8 +1116,8 @@ private fun RaceHudView(r: RaceHud, paused: Boolean = false) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 26.dp, end = 26.dp, bottom = 22.dp)) {
             Column(Modifier.align(Alignment.BottomStart)) {
                 Text(RaceTrack.name.uppercase(), color = TextC, fontSize = 30.sp, fontWeight = FontWeight.Light, letterSpacing = 5.sp, style = big)
-                val c = RaceTrack.world.spec; val far = String.format(java.util.Locale.ROOT, "%.1f km", (if (c.closed) RaceTrack.length else RaceTrack.world.goal) / 1000)
-                Text((listOf(far, if (c.laps > 1) "${c.laps} laps" else "one long run") + c.tags).joinToString("  ·  "), color = Muted, fontSize = 13.sp, letterSpacing = 1.sp, style = small)
+                val c = RaceTrack.spec; val far = String.format(java.util.Locale.ROOT, "%.1f km", (if (c.legs.isNotEmpty()) c.metres.toDouble() else if (c.closed) RaceTrack.length else RaceTrack.world.goal) / 1000)
+                Text((listOf(far, c.goes) + c.tags).joinToString("  ·  "), color = Muted, fontSize = 13.sp, letterSpacing = 1.sp, style = small)
                 Crossfade(r.sight, animationSpec = tween(350), label = "sight") { q -> Text(q, color = TextC, fontSize = 13.sp, letterSpacing = 1.sp, style = small, modifier = Modifier.padding(top = 3.dp)) }
             }
             Text("tap to skip", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomEnd), style = small)
@@ -1127,10 +1127,10 @@ private fun RaceHudView(r: RaceHud, paused: Boolean = false) {
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = 4.dp, bottom = 10.dp)) {
         if (!r.ride) Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text(if (r.laps > 1) "LAP ${r.lap}/${r.laps}" else "${r.done} %", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp, bottom = 4.dp), style = small)
+                Text(if (r.stage.isNotEmpty()) "${r.stage}  ${r.lap}/${r.laps}" else if (r.laps > 1) "LAP ${r.lap}/${r.laps}" else "${r.done} %", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp, bottom = 4.dp), style = small)
                 Text(raceClock(r.time), color = TextC, fontSize = 26.sp, fontWeight = FontWeight.Light, letterSpacing = 1.04.sp, style = big)
             }
-            if (r.lastLap > 0 && r.laps > 1) Text("last ${raceClock(r.lastLap)} · best ${raceClock(r.bestLap)}", color = Muted, fontSize = 11.sp, style = small)
+            if (r.lastLap > 0 && r.laps > 1 && r.stage.isEmpty()) Text("last ${raceClock(r.lastLap)} · best ${raceClock(r.bestLap)}", color = Muted, fontSize = 11.sp, style = small)
         }
         // the place, and the others' order on the right (dot = their engine colour)
         if (r.board.size > 1 && !r.ride) Column(Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 2.dp), horizontalAlignment = Alignment.End) {
@@ -1151,7 +1151,7 @@ private fun RaceHudView(r: RaceHud, paused: Boolean = false) {
             r.countdown > 0 -> "${r.countdown}"
             r.grid -> "READY"
             r.ride -> null
-            r.time in 0.0..0.8 -> "GO!"
+            r.go -> "GO!"
             else -> null
         }
         // (3, 2, 1, GO! bold, with a glowing edge: ui/CountLetters.kt; what is raced on is not said here any more, 6.4.2)

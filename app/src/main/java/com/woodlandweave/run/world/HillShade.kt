@@ -20,6 +20,8 @@ class HillShade {
         const val UNDER = 6f
         /** The sun has to go this far (of the unit circle: a third of a degree) before the shade is made anew. */
         private const val MOVED = .006f
+        /** On a course on which the day goes by while one rides (Regions.kt; and its ground is the biggest): a degree. */
+        private const val MOVED_FAR = .018f
 
         /** The height (m) of the shadow at every node of [w]'s ground, the light coming from [sun] (a unit vector towards it). */
         fun bake(w: CourseWorld, sun: FloatArray): FloatArray = bake(w.terrain, w.ground.bare, sun)
@@ -57,13 +59,13 @@ class HillShade {
     private val sun = FloatArray(3); private val going = FloatArray(3); private var coming: Future<FloatArray>? = null; private var goes: Any? = null
 
     /** Once a frame. */
-    fun follow(w: CourseWorld, light: FloatArray, dt: Double) = follow(w, light, dt, false) { bake(w, it) }
+    fun follow(w: CourseWorld, light: FloatArray, dt: Double) = follow(w, light, dt, false, if (w.regions != null) MOVED_FAR else MOVED) { bake(w, it) }
     /** [w]: whose shade it is; [on]: it goes on from the one before (the next piece of the wilds: where both lie they are the same, so nothing has to come in softly); [make] works it out, on a thread of its own. */
-    fun follow(w: Any, light: FloatArray, dt: Double, on: Boolean, make: (FloatArray) -> FloatArray) {
+    fun follow(w: Any, light: FloatArray, dt: Double, on: Boolean, moved: Float = MOVED, make: (FloatArray) -> FloatArray) {
         coming?.let { c ->
             if (c.isDone) { coming = null; if (goes === w) { if (world !== w && !on) strength = 0f; heights = c.get(); world = w; System.arraycopy(going, 0, sun, 0, 3); version++ } }
         }
-        val far = world !== w || max(abs(light[0] - sun[0]), max(abs(light[1] - sun[1]), abs(light[2] - sun[2]))) > MOVED
+        val far = world !== w || max(abs(light[0] - sun[0]), max(abs(light[1] - sun[1]), abs(light[2] - sun[2]))) > moved
         if (far && coming == null) { System.arraycopy(light, 0, going, 0, 3); goes = w; val l = light.copyOf(); coming = maker.submit(Callable { val t = System.nanoTime(); make(l).also { LoadLog.aside("hill shade", System.nanoTime() - t) } }) }
         if (world === w || on) strength = minOf(1f, strength + (dt / .6).toFloat())
     }

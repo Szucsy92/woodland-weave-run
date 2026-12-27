@@ -6,18 +6,22 @@
 package com.woodlandweave.run.world
 
 import com.woodlandweave.run.diag.LoadLog
+import kotlin.math.hypot
+import kotlin.math.min
 
 class CourseWorld(val index: Int, val spec: CourseSpec) {
     val route: Route = LineBuilder.route(spec)
     val ground: Ground = TerrainBuilder.build(spec, route)
     val terrain: Terrain get() = ground.terrain
+    /** All the open water: the lakes, and what stands in the ravines one leaps over (the radius is counted as a lake's: 26 m less than it reaches). */
+    val waters: List<LakeSpec> = spec.lakes + spec.jumps.filter { it.flood == Flood.WATER }.map { j -> val m = route.main; val a = m.atKnot(j.at); val b = m.at(m.s[a] + j.gap); LakeSpec((m.x[a] + m.x[b]) / 2, (m.z[a] + m.z[b]) / 2, j.reach - 26, min(m.y[a], m.y[b]) - j.depth + j.deep, 0.0) }
     val placed: Placement
     /** Everything that is drawn as rock, land, ribbon or glass. */
     val solids: List<Solid>
     val collision: Collision
     init {
         val built = SolidBuilder.build(spec, route, ground)
-        placed = Placer.place(spec, route, ground, Collision(ground.terrain, built), built)
+        placed = Placer.place(spec, route, ground, Collision(ground.terrain, built), built, waters)
         solids = built + placed.solids
         collision = Collision(ground.terrain, solids)
     }
@@ -27,12 +31,18 @@ class CourseWorld(val index: Int, val spec: CourseSpec) {
     /** Where the race ends along the main line: the line itself for laps, the finish for a run. */
     val goal: Double get() = if (spec.closed) main.length else main.length - Placer.FINISH_RUN
     val lake: LakeSpec? get() = spec.lakes.firstOrNull()
+    /** The lands it goes through (null: it is one land). */
+    val regions: Regions? get() = ground.regions
+    /** How it looks [arc] m along the way. */
+    fun look(arc: Double): LookSpec = regions?.look(arc) ?: spec.look
+    /** The water nearest to (x, z) on the map, if there is any within [reach] m of its shore. */
+    fun waterBy(x: Double, z: Double, reach: Double): LakeSpec? { var best: LakeSpec? = null; var d = reach; for (l in waters) { val q = hypot(l.x - x, l.z - z) - l.radius - 26; if (q < d) { d = q; best = l } }; return best }
     /** Where the lake's surface is open (not inside a pipe through it). */
     val lakeMask: LakeMask? = lake?.let { LakeMask.bake(route, it) }
 
     /** The lake whose water stands over (x, z), or null. */
     fun waterAt(x: Double, z: Double): LakeSpec? {
-        for (l in spec.lakes) { val dx = x - l.x; val dz = z - l.z; val r = l.radius + 26; if (dx * dx + dz * dz < r * r && terrain.height(x, z) < l.level) return l }
+        for (l in waters) { val dx = x - l.x; val dz = z - l.z; val r = l.radius + 26; if (dx * dx + dz * dz < r * r && terrain.height(x, z) < l.level) return l }
         return null
     }
     /** How dark it is at a place: under the rock, away from its openings. */
@@ -41,12 +51,14 @@ class CourseWorld(val index: Int, val spec: CourseSpec) {
 
 object CourseWorlds {
     private const val KEEP = 3
+    /** The course whose ground is wanted for course [i]: itself, or the first stage of one that is made of others (it has none of its own). */
+    fun real(i: Int): Int { val k = CourseCatalog.norm(i); return CourseCatalog.specs[k].legs.firstOrNull() ?: k }
     private val kept = LinkedHashMap<Int, CourseWorld>()
     @Volatile private var standing: Map<Int, CourseWorld> = emptyMap()
     private val building = Any()
     /** Whether course [i] stands already; and its world if it does (neither ever waits, not even while another is being built). */
-    fun ready(i: Int) = CourseCatalog.norm(i) in standing
-    fun standing(i: Int): CourseWorld? = standing[CourseCatalog.norm(i)]?.also { put(it) }
+    fun ready(i: Int) = real(i) in standing
+    fun standing(i: Int): CourseWorld? = standing[real(i)]?.also { put(it) }
     /** The world of course [i], built the first time (a moment on a phone); the last [KEEP] are kept. */
     fun get(i: Int): CourseWorld = build(i) { true }!!
     /**
@@ -58,7 +70,7 @@ object CourseWorlds {
         synchronized(building) {
             standing(i)?.let { return it }
             if (!still()) return null
-            val k = CourseCatalog.norm(i); val t = System.nanoTime(); return CourseWorld(k, CourseCatalog.specs[k]).also { LoadLog.aside("course", System.nanoTime() - t); put(it) }
+            val k = real(i); val t = System.nanoTime(); return CourseWorld(k, CourseCatalog.specs[k]).also { LoadLog.aside("course", System.nanoTime() - t); put(it) }
         }
     }
     private fun put(w: CourseWorld) = synchronized(kept) {

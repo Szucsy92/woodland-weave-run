@@ -114,7 +114,7 @@ class RaceTape(val track: Int, val laps: Int) {
     /** The laps, one after the other (a run from end to end has one). */
     fun lapScenes(): List<Scene> {
         val ends = lapEnds.ifEmpty { listOf(to) }
-        return ends.mapIndexed { k, e -> val a = if (k == 0) from else ends[k - 1]; val b = if (k == ends.size - 1) to else e; Scene(if (laps > 1) Moment.LAP else Moment.RUN, a, b, a, -1, if (laps > 1) "Lap ${k + 1}" else Moment.RUN.label) }
+        return ends.mapIndexed { k, e -> val a = if (k == 0) from else ends[k - 1]; val b = if (k == ends.size - 1) to else e; Scene(if (laps > 1) Moment.LAP else Moment.RUN, a, b, a, -1, if (laps > 1) (if (track == com.woodlandweave.run.world.CourseCatalog.INFINITY) "Stage ${k + 1}" else "Lap ${k + 1}") else Moment.RUN.label) }
     }
 
     companion object {

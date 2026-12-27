@@ -40,7 +40,7 @@ class FilmTest {
     }
 
     @Test fun everyCourseHasItsFilm() {
-        for (c in 0 until CourseCatalog.count) {
+        for (c in 0..CourseCatalog.NOMAD) {
             val w = CourseWorlds.get(c); val t = CourseTour(w, CourseFilm.PARTS); println("${w.spec.name}: " + t.shots.joinToString { it.sight.name }); assertTrue(w.spec.name, t.shots.size in 4..CourseFilm.PARTS)
             val was = V3(); val hit = Touch(); val work = Collision.Work()
             for (k in t.shots.indices) for (i in 0..120) { t.fly(k, i / 120.0); if (i > 0) { assertTrue("${w.spec.name} ${t.shots[k].sight}: jerks", V3(t.eye.x - was.x, t.eye.y - was.y, t.eye.z - was.z).len() < 1.2); assertTrue("${w.spec.name} ${t.shots[k].sight}: through something", w.collision.sweep(was.x, was.y, was.z, t.eye.x, t.eye.y, t.eye.z, .3, hit, work) > .99) }; was.set(t.eye) }
@@ -66,7 +66,7 @@ class FilmTest {
     }
 
     @Test fun everybodyIsShotOffTheGrid() {
-        for (c in 0 until CourseCatalog.count) {
+        for (c in 0..CourseCatalog.NOMAD) {
             val s = Simulation(); s.trackId = c; s.raceField = aiField(3, Difficulty.NORMAL); s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.RUNNING); s.phase = Phase.RUNNING; s.race.countdown = .1
             val top = raceTop(Difficulty.NORMAL); var worst = 99.0
             for (i in 0 until 60) { s.elapsed += 1.0 / 60; stepRace(s, lineSteer(s, 0.05, 16.0, 2.4), 1.0 / 60); for (r in s.rivals) worst = minOf(worst, hypot(r.x - s.x, r.z - s.z)) }

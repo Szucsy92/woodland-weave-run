@@ -23,7 +23,7 @@ class ReplayTest {
         return Raced(s, tape)
     }
     @Test fun everyCourseIsSeenAgain() {
-        for (c in 0 until CourseCatalog.count) {
+        for (c in 0..CourseCatalog.NOMAD) {
             val q = race(c); val name = RaceTrack.world.spec.name; assertTrue("$name: not over the line", q.s.race.finished); val best = q.tape.best(); assertTrue("$name: ${best.size} scenes", best.size >= 3); assertEquals(Moment.FINISH, best.last().kind)
             for (k in 1 until best.size) assertTrue(best[k].from >= best[k - 1].to); assertEquals(RaceTrack.laps, q.tape.lapScenes().size)
             println("$name (${q.tape.pods[0].n} states, ${"%.0f".format(q.tape.to)} s): " + best.joinToString { "${it.kind} ${it.at.toInt()}" })

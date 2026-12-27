@@ -81,7 +81,7 @@ class SurroundTest {
     /** Along every course: where there are falls they are heard coming, at their loudest as one goes through, and going; and lava only where there is some. */
     @Test fun theCoursesAreHeard() {
         var falls = 0
-        for (c in CourseCatalog.specs.indices) { RaceTrack.select(c); val w = RaceTrack.world; val q = Surroundings(); val l = w.main; val e = V3(); val right = V3()
+        for (c in 0..CourseCatalog.NOMAD) { RaceTrack.select(c); val w = RaceTrack.world; val q = Surroundings(); val l = w.main; val e = V3(); val right = V3()
             var lava = 0.0; val top = DoubleArray(w.placed.falls.size)
             for (i in 0 until l.n step 2) { l.point(i, 0.0, 1.0, e); l.right(i, right); q.course(w, e.x, e.y, e.z, right.x, right.z); assertTrue(q.fall in 0.0..1.0 && q.lava in 0.0..1.0 && abs(q.fallSide) <= 1 && abs(q.lavaSide) <= 1); lava = max(lava, q.lava)
                 for ((k, f) in w.placed.falls.withIndex()) if (hypot(e.x - f.x, e.z - f.z) < 4 && e.y in f.y - 1.0..f.top) top[k] = max(top[k], q.fall) }

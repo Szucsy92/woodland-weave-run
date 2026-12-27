@@ -133,6 +133,8 @@ fun blend(a: PodSample, b: PodSample, f: Double, t: Double = a.t + (b.t - a.t) *
 
 /** Puts orb [b] where [p] says it is, with all that is seen of it. */
 fun place(b: PodBody, p: PodSample) {
+    // (in a race in stages: on another one than ours)
+    if (b is Rival && RaceTrack.grand != null) { val r = b.race; if (p.lap != RaceTrack.leg && !(p.lap >= RaceTrack.laps && RaceTrack.leg == RaceTrack.laps - 1)) { hide(b, p.index * com.woodlandweave.run.world.LINE_STEP); r.lap = p.lap; r.crossed = p.crossed; return }; r.away = -1.0 }
     val r = b.race; val o = r.orb; b.x = p.x; b.z = p.z; b.heading = p.heading; o.y = p.y; o.v.set(p.vx, p.vy, p.vz)
     o.up.set(p.ux, p.uy, p.uz); if (o.up.len() < .1) o.up.set(0.0, 1.0, 0.0); o.up.unit()
     o.nose.set(p.nx, p.ny, p.nz).flatten(o.up); if (o.nose.len() < .1) o.nose.set(-kotlin.math.sin(p.heading), 0.0, -kotlin.math.cos(p.heading)); o.nose.unit()

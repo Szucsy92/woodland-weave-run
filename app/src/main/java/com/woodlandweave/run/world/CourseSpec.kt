@@ -42,7 +42,12 @@ class KickSpec(val at: Double, val rise: Double, val run: Double, val lane: Doub
  * A leap: at knot [at] the ground rises [rise] m over [run] m to a lip and is gone for [gap] m; beyond, the way goes on [drop] m lower than the line and comes back to it within a
  * couple of hundred metres. A ravine [depth] m deep, reaching [reach] m to each side, is cut under it (depth 0: none). In a cave it is a pit from wall to wall.
  */
-class JumpSpec(val at: Double, val gap: Double, val rise: Double = 4.5, val run: Double = 28.0, val drop: Double = 5.0, val depth: Double = 50.0, val reach: Double = 120.0)
+class JumpSpec(
+    val at: Double, val gap: Double, val rise: Double = 4.5, val run: Double = 28.0, val drop: Double = 5.0, val depth: Double = 50.0, val reach: Double = 120.0,
+    /** What stands at the bottom of the ravine, and how deep (m). (Lava also stands in every chasm of a course whose lava is [LavaSpec.everywhere].) */
+    val flood: Flood = Flood.NONE, val deep: Double = 0.0,
+)
+enum class Flood { NONE, WATER, LAVA }
 
 /** A ravine across the line from knot [from] to knot [to] (a bridge or a ribbon goes over it): [depth] m deep, reaching [reach] m to each side. */
 class RavineSpec(val from: Double, val to: Double, val depth: Double, val reach: Double)
@@ -72,7 +77,7 @@ class RiverSpec(val points: List<Pair<Double, Double>>, val half: Double, val le
 class StreamSpec(val from: Double, val to: Double, val side: Int, val shaft: Boolean = false)
 
 /** The lava of a course (world/Lava.kt): the craters, what runs out of them, the streams in the caves; and lava stands in every chasm of its leaps and bridges, up to [fill] m deep. */
-class LavaSpec(val craters: List<CraterSpec>, val rivers: List<RiverSpec> = emptyList(), val streams: List<StreamSpec> = emptyList(), val fill: Double = 9.0)
+class LavaSpec(val craters: List<CraterSpec>, val rivers: List<RiverSpec> = emptyList(), val streams: List<StreamSpec> = emptyList(), val fill: Double = 9.0, val everywhere: Boolean = true)
 
 enum class Level { HIGH, LOW, COVERED }
 
@@ -122,6 +127,16 @@ class CourseSpec(
     val metres: Int = 0,
     /** How far (m) behind its crest a hill of this country falls away again ([kicks], world/Line.kt, Kick.lee): long and soft in the dunes, short and steep where it is rock. */
     val lee: Double = 5.0,
+    /** The lands it goes through, one after the other (none: it is one land all the way, that of [look] and [country]). */
+    val regions: List<RegionSpec> = emptyList(),
+    /** Nothing made by hand on it (8.1.0): no violet edge, no lights beside the way, no signs; only the lines at its start and its finish. */
+    val wild: Boolean = false,
+    /** It is made of other courses, raced one after the other as one (8.1.0): their numbers in the catalogue (sim/Race.kt, RaceTrack). */
+    val legs: List<Int> = emptyList(),
+    /** The leaps (their knots) the look before the race shows, and what is written under each; none said: the finest three things of the course (sim/CourseTour.kt). */
+    val show: List<Pair<Double, String>> = emptyList(),
 ) {
+    /** How it is raced, in words. */
+    val goes: String get() = if (legs.isNotEmpty()) "${legs.size} stages" else if (laps > 1) "$laps laps" else "one long run"
     val greatLeap: Double get() = if (!great.isNaN()) great else jumps.maxByOrNull { it.gap + it.drop }?.at ?: Double.NaN
 }

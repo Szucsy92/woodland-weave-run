@@ -15,7 +15,7 @@ class LeapsTest {
     /** Round every course: each long flight is told a moment before the lip, and its end a moment before the ground; and the growl begins with it, twice a leap. */
     @Test fun everyLeapIsForeseen() {
         val dt = 1.0 / 60; var leaps = 0; var early = 0; var soon = 0
-        for (c in CourseCatalog.specs.indices) {
+        for (c in 0..CourseCatalog.NOMAD) {
             val s = Simulation(); s.mode = GameMode.RACE; s.trackId = c; s.raceField = emptyList(); s.raceSlot = 0; placeOnGrid(s); s.phase = Phase.RUNNING; s.race.countdown = 0.0; s.throttle = true
             val p = Pull(); var k = 0; var lip = -9.0; var land = -9.0; var was = 0.0; var up = 0.0; var told = 0.0; var resets = 0; var growl = 0.0; var begun = -9.0
             while (k++ < 60 * 60) { val t = k * dt; stepRace(s, lineSteer(s, 0.0, 16.0, 2.4), dt); s.elapsed += dt; val o = s.race.orb

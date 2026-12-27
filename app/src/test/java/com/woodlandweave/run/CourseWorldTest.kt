@@ -16,13 +16,13 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 class CourseWorldTest {
-    private val all get() = CourseCatalog.specs.indices
+    private val all get() = 0..CourseCatalog.NOMAD
 
-    @Test fun thereAreEightCoursesEachWithItsOwnLook() {
-        assertEquals(8, CourseCatalog.count)
-        assertEquals(8, CourseCatalog.specs.map { it.id }.toSet().size)
-        assertEquals("a soil of its own", 8, CourseCatalog.specs.map { it.look.soil }.toSet().size)
-        assertEquals("an air of its own", 8, CourseCatalog.specs.map { it.look.fogNear to it.look.fogFar }.toSet().size)
+    @Test fun thereAreEightCoursesOfOneLandEachAndTwoThroughAll() {
+        val lands = CourseCatalog.specs.take(CourseCatalog.LANDS); assertEquals(8, CourseCatalog.LANDS); assertEquals(10, CourseCatalog.count)
+        assertEquals(10, CourseCatalog.specs.map { it.id }.toSet().size); assertEquals("nomad", CourseCatalog.specs[CourseCatalog.NOMAD].id); assertEquals("infinity", CourseCatalog.specs[CourseCatalog.INFINITY].id)
+        assertEquals("a soil of its own", 8, lands.map { it.look.soil }.toSet().size)
+        assertEquals("an air of its own", 8, lands.map { it.look.fogNear to it.look.fogFar }.toSet().size)
         for (c in CourseCatalog.specs) { assertTrue(c.name.isNotBlank() && c.line.isNotBlank() && c.tags.isNotEmpty()); assertTrue(c.laps in 1..9) }
     }
 

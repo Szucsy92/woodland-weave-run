@@ -179,7 +179,19 @@ object CourseCatalog {
             streams = listOf(StreamSpec(28.25, 28.95, 1), StreamSpec(29.8, 31.05, -1), StreamSpec(32.45, 33.45, 1)), 17.0),
         bank = 0.8, tags = listOf("crater rim", "lava leaps", "fire caves", "narrow tunnel"), metres = 3575, lee = 5.0)
 
-    val specs: List<CourseSpec> = listOf(forest, waves, gorge, canyon, mountains, ascent, coaster, volcano)
+    /** The eight courses, each of one land (the running modes have the same eight: world/Wilds.kt), and Nomad, that goes through all of them. */
+    private val nomad = Nomad.spec(forest.look, waves.look, gorge.look, canyon.look, mountains.look, ascent.look, coaster.look, volcano.look)
+    /**
+     * Infinity (8.1.0): the eight courses as one race, each ridden once, from the old wood by way of the deep and the summit to the last loops. It has no ground of its own: a stage ends in a rift that hangs
+     * over the way, and behind it lies the next (sim/Race.kt, RaceTrack.grand).
+     */
+    private val infinity = listOf(0, 1, 2, 3, 5, 4, 7, 6).let { o -> val all = listOf(forest, waves, gorge, canyon, mountains, ascent, coaster, volcano)
+        CourseSpec("infinity", "Infinity", "All eight courses in one race, one after the other, without a stop.", closed = false, laps = o.size, half = 16.0, knots = emptyList(), country = forest.country, look = coaster.look,
+            tags = listOf("8 stages", "every course", "from start to finish"), metres = o.sumOf { all[it].metres }, legs = o) }
+    val specs: List<CourseSpec> = listOf(forest, waves, gorge, canyon, mountains, ascent, coaster, volcano, nomad, infinity)
+    const val NOMAD = 8; const val INFINITY = 9
+    /** How many of them are one land each (the rest go through all). */
+    const val LANDS = 8
     val count get() = specs.size
     fun norm(i: Int) = ((i % count) + count) % count
     /** The course of the next game when none is picked: in order, starting with the first. */
