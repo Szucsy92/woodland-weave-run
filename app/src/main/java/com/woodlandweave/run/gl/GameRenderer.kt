@@ -155,7 +155,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** The world is drawn as wide as it is: everywhere but round a lone element in the viewer. */
     private val wholeWorld get() = !Gallery.active || Gallery.scenic
     private val onCourse get() = engine.sim.mode.pod
-    private var leafTex = 0; private var needleTex = 0; private var barkTex = 0; private var barkN = 0; private var barkR = 0
+    private var signsTex = 0; private var leafTex = 0; private var needleTex = 0; private var barkTex = 0; private var barkN = 0; private var barkR = 0
     private var floorTex = 0; private var floorN = 0; private var floorR = 0
     private var glowLow = 0; private var glowSmooth = 0
     private var glowTex = 0   // only the contact-shadow decals use this one now
@@ -370,7 +370,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         // One compact three-species atlas: the same three texture units and one material batch as before.
         // Each species occupies a padded 256x512 tile; no per-tree texture binds or extra draw calls.
-        leafTex = GlUtil.assetTexture(context, "leaves.jpg"); needleTex = GlUtil.assetTexture(context, "needles.jpg")
+        signsTex = GlUtil.assetTexture(context, "signs.png"); leafTex = GlUtil.assetTexture(context, "leaves.jpg"); needleTex = GlUtil.assetTexture(context, "needles.jpg")
         barkTex = GlUtil.assetTexture(context, "tree-bark-atlas.jpg", srgb = true)
         barkN = GlUtil.assetTexture(context, "tree-bark-normal-atlas.jpg")
         barkR = GlUtil.assetTexture(context, "tree-bark-rough-atlas.jpg", gray = true)
@@ -553,6 +553,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         else if (tree.stone()) {
             val pillar = tree.id[0] == 'p'; val high = if (pillar) Footing.roof(tree.x, tree.z) + 1.5 else 1.9 + 4.6 * hash(floor(tree.x).toInt(), floor(tree.z).toInt(), 320).pow(1.6) * tree.scale + tree.scale
             TreeStand.composeStone(m, tree.x, tree.z, tree.scale, high) { x, z -> treeGround(x, z, pillar) }
+            m[3] = com.woodlandweave.run.world.Wilds.kind(tree.x, tree.z) + 1f   // (whose signs it has: gl/Signs.kt; Shaders.placeVertex takes it out again)
             return Prop(tree.id, tree.x, tree.z, intArrayOf(if (pillar) K_PILLAR else if (shape < 2) K_STONE else K_STONE_1, K_SHADOW), m, (tree.outline.first - PLAYER_COLLISION_RADIUS).toFloat())   // (as wide as it is: taken for a trunk it threw its shadow on itself, and the lamp did not light it, 6.0.3)
         }
         else TreeStand.composeWood(m, tree.x, tree.z, tree.scale) { x, z -> treeGround(x, z, false) }
@@ -1033,7 +1034,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // what stands there as a stone: as thick as the trunk would be, and gone through just the same as a ghost
             if (!onCourse && STONE_KINDS.any { counts[it] > 0 }) {
                 val p = if (clipOn == 0f && only[STONE] != 0) only[STONE] else litProg; if (p != litProg) scene(p)
-                bindMaps(course.rock(), barkN, barkR); GL.glDisable(GL.GL_CULL_FACE); setSway(p, 0f, 0f, 0f)
+                bindMaps(course.rock(), signsTex, barkR); GL.glDisable(GL.GL_CULL_FACE); setSway(p, 0f, 0f, 0f); GL.glUniform4fv(loc(p, "uSigns[0]"), Signs.table.size / 4, Signs.table, 0)
                 if (g > 0f) { GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA) }
                 material(p, stoneCol, if (g > 0f) Palette.ghostGlow else null, g * .30f, 1f - g * .34f, mode = 7, rough = .85f)
                 for (kind in STONE_KINDS) { u1(p, "uDim", if (kind == K_PILLAR) .9f else 0f); meshes[kind].draw(bufs[kind], counts[kind]) }
@@ -1442,8 +1443,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             localLightColors[offset + 3] = lightRadius
             pickOccluders(index + slot0, s.elapsed, px, pz, cam.ex, cam.ez)
         }
-        if (onCourse) crystalLights(cam) else caveLights(cam, slot0 + picked, slot0 + lightCount)
+        if (onCourse) crystalLights(cam) else { caveLights(cam, slot0 + picked, slot0 + lightCount); signLight(e, slot0 + picked, slot0 + lightCount) }
         pickOccluders(4, s.elapsed, e.lampX, e.lampZ, cam.ex, cam.ez)
+    }
+
+    /** The stones round him whose signs are awake (gl/Signs.kt) light the ground before them a little, on his side of them: one light for all, if a slot is left. */
+    private fun signLight(e: GameEngine, from: Int, until: Int) {
+        var slot = from; while (slot < until && localLightPositions[slot * 4 + 3] > 0f) slot++; if (slot >= until) return
+        var x = 0.0; var z = 0.0; var r = 0.0; var g = 0.0; var b = 0.0; var all = 0.0; var near = Signs.WAKES
+        for (i in props.indices) { val q = props[i]; if (q.m[3] == 0f) continue; val d = Signs.far(q.x, q.z, e.lampX, e.lampZ); if (d >= Signs.WAKES) continue; if (d < near) near = d
+            val k = Signs.weight(d); val out = min(q.girth + 1.3, d) / max(d, .1); x += (q.x + (e.lampX - q.x) * out) * k; z += (q.z + (e.lampZ - q.z) * out) * k; val c = (q.m[3].toInt() - 1) * 4; r += Signs.table[c] * k; g += Signs.table[c + 1] * k; b += Signs.table[c + 2] * k; all += k }
+        if (all <= 1e-9) return; x /= all; z /= all; val o = slot * 4; val snow = .8f - .55f * snowHere   // (snow throws much of it back)
+        localLightPositions[o] = x.toFloat(); localLightPositions[o + 1] = (groundHeight(x, z) + 1.5).toFloat(); localLightPositions[o + 2] = z.toFloat(); localLightPositions[o + 3] = (3.4 * Signs.light(near) * (.9 + .1 * sin(e.sim.elapsed * 2.1))).toFloat()
+        localLightColors[o] = (r / all).toFloat() * snow; localLightColors[o + 1] = (g / all).toFloat() * snow; localLightColors[o + 2] = (b / all).toFloat() * snow; localLightColors[o + 3] = 9f
     }
 
     // ---- the wilds ----

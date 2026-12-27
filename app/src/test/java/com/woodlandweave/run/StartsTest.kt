@@ -25,7 +25,7 @@ class StartsTest {
     @Test fun everyLandHasItsStarts() {
         val r = Random(5)
         for (p in StartPlace.values()) {
-            if (p == StartPlace.RANDOM || p == StartPlace.CHOOSE) continue
+            if (p == StartPlace.MAP) continue
             val all = List(40) { Starts.pick(p, -1, r) }
             for (a in all) { assertEquals(p.label, p.land, a.land); assertEquals(p.label, p.land, Wilds.kind(a.x, a.z)); assertTrue(p.label, Wilds.free(a.x, a.z)) }
             if (p == StartPlace.CENTRE) assertTrue(all.all { it.x == 0.0 && it.z == 0.0 && it.heading == 0.0 })
@@ -33,15 +33,15 @@ class StartsTest {
         }
     }
 
-    @Test fun aRandomStartIsInAnotherLandEveryTime() {
+    @Test fun withoutALandItIsAnotherOneEveryTime() {
         val r = Random(9); var last = Wilds.WOOD; val seen = IntArray(Wilds.LANDS)
-        repeat(200) { val a = Starts.pick(StartPlace.RANDOM, last, r); assertTrue("land $last twice running", a.land != last); last = a.land; seen[last]++ }
+        repeat(200) { val a = Starts.pick(StartPlace.MAP, last, r); assertTrue("land $last twice running", a.land != last); last = a.land; seen[last]++ }
         println("starts by land: ${seen.toList()}"); assertTrue(seen.toList().toString(), seen.all { it >= 12 })
     }
 
     @Test fun theMenusRowGoesRound() {
-        var p = StartPlace.RANDOM; val seen = LinkedHashSet<StartPlace>(); repeat(StartPlace.values().size) { seen += p; p = p.step(1) }
-        assertEquals(StartPlace.RANDOM, p); assertEquals(StartPlace.values().size, seen.size); assertEquals(StartPlace.VOLCANO, StartPlace.RANDOM.step(-1))
+        var p = StartPlace.MAP; val seen = LinkedHashSet<StartPlace>(); repeat(StartPlace.values().size) { seen += p; p = p.step(1) }
+        assertEquals(StartPlace.MAP, p); assertEquals(StartPlace.values().size, seen.size); assertEquals(StartPlace.VOLCANO, StartPlace.MAP.step(-1))
     }
 
     /** From every kind of start, in every mode: he stands there, and straight on he hits nothing for the first seconds; in Follow the orb passes him and is before him. */
@@ -77,7 +77,7 @@ class StartsTest {
         assertNull(shelf.take(StartPlace.DUNES, -1)); shelf.fill(StartPlace.DUNES) { true }
         assertEquals(StartPlace.values().size - 1, shelf.size); assertEquals(shelf.size, made)
         val a = shelf.take(StartPlace.CANYON, -1)!!; assertEquals(StartPlace.CANYON.land, a.start.land); assertEquals(a.start.x, a.ground.x, 1e-9); assertEquals(a.start.z, a.ground.z, 1e-9); assertNull(shelf.take(StartPlace.CANYON, -1))
-        repeat(4) { val b = shelf.take(StartPlace.RANDOM, StartPlace.MOUNTAIN.land)!!; assertTrue(b.start.land != StartPlace.MOUNTAIN.land) }
+        repeat(4) { val b = shelf.take(StartPlace.MAP, StartPlace.MOUNTAIN.land)!!; assertTrue(b.start.land != StartPlace.MOUNTAIN.land) }
         var more = 2; shelf.fill(StartPlace.CANYON) { more-- > 0 }; assertEquals("it stops when the menu closes", StartPlace.values().size - 1 - 5 + 2, shelf.size)
         shelf.clear(); assertEquals(0, shelf.size)
     }

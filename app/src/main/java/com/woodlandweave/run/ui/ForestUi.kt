@@ -822,7 +822,7 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
 private fun StartRow(at: StartPlace, onPick: (StartPlace) -> Unit, toMap: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(0.75f), verticalAlignment = Alignment.CenterVertically) {
         Pill("‹", false) { onPick(at.step(-1)) }
-        Text(if (toMap != null) "Start: the same place" else if (at == StartPlace.CHOOSE) at.label else "Start: ${at.label}", color = TextC, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1,
+        Text(if (toMap != null) "Start: the same place" else "Start: ${at.label}", color = TextC, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1,
             modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { onPick(at.step(1)) }.padding(vertical = 8.dp))
         Pill("›", false) { onPick(at.step(1)) }
         if (toMap != null) { Spacer(Modifier.width(8.dp)); Pill("Map", true) { toMap() } }

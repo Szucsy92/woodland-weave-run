@@ -279,8 +279,8 @@ class GameEngine(
         uiBestSecrets = max(uiBestSecrets, next.bestSecrets)
         uiTotalCatches = max(uiTotalCatches, next.totalCatches)
         if (next.dev != prev.dev) shelf.clear()
-        if (next.startPlace != startFor) { if (films || next.startPlace == StartPlace.CHOOSE) { startFor = next.startPlace; startRoll++; startDue = true; notReady() } else rollStart(next.startPlace, show = true) }
-        if (next.startPlace == StartPlace.CHOOSE && !next.mode.pod) paintMap() else if (map == null) mapPaint = null
+        if (next.startPlace != startFor) { if (films || next.startPlace == StartPlace.MAP) { startFor = next.startPlace; startRoll++; startDue = true; notReady() } else rollStart(next.startPlace, show = true) }
+        if (next.startPlace == StartPlace.MAP && !next.mode.pod) paintMap() else if (map == null) mapPaint = null
         if (next.mode != prev.mode || next.startPlace != prev.startPlace) { notReady(); if (map != null) shutMap() }
         audio.setMode(next.sound, next.music, inRun())
         // Apply the seasonal soundtrack at the moment persisted settings arrive.
@@ -338,7 +338,7 @@ class GameEngine(
         if (net?.pendingStart != null) return@post   // (a race with friends is about to start)
         if (net?.playing == true) { net?.next(); practise(cardCourse()); return@post }   // (in a room: about on the course until the others are ready)
         if (trialOn && settings.mode.pod) { trial(trialOf, trialDare, cardCourse()); return@post }
-        if (!settings.mode.pod && settings.startPlace == StartPlace.CHOOSE) { val at = mapLast; if (s.phase == Phase.FALLEN && at != null) thereAgain(at) else openMap(); return@post }
+        if (!settings.mode.pod && settings.startPlace == StartPlace.MAP) { val at = mapLast; if (s.phase == Phase.FALLEN && at != null) thereAgain(at) else openMap(); return@post }
         // (the place he picked is still being looked up, or the app has just opened: a moment, then he starts there)
         if (!settings.mode.pod && startRoll != startSet) { startWanted = true; readying = films; if (startDue) { startDue = false; rollStart(settings.startPlace, show = false) }; publish(force = true); return@post }
         if (settings.mode.pod && RaceTrack.standing != cardCourse() && !startNow) { readying = films; publish(force = true); startNow = true; onCourse(cardCourse()) { startNow = true; startHere(); startNow = false }; return@post }
@@ -364,7 +364,7 @@ class GameEngine(
         // The relics come back every run (beginRun cleared them); only the best count is kept.
         secretCount = s.found.size
         audio.play(Sting.START)
-        if (!s.mode.pod && settings.startPlace != StartPlace.CHOOSE) rollStart(settings.startPlace, show = false)   // (where the one after this begins: its ground is there long before it is wanted)
+        if (!s.mode.pod && settings.startPlace != StartPlace.MAP) rollStart(settings.startPlace, show = false)   // (where the one after this begins: its ground is there long before it is wanted)
         publish(force = true)
     }
 
@@ -416,14 +416,14 @@ class GameEngine(
         publish(force = true)
     }
     private var painting = false
-    /** Works out what the map is drawn of, off this thread: as soon as he has "Choose on the map" in the menu, so that it is there when he taps. */
-    private fun paintMap() { if (mapPaint != null || painting) return; painting = true; scope.launch(Dispatchers.Default) { val p = runCatching { com.woodlandweave.run.world.MapPaint() }.getOrNull(); post { painting = false; if (map != null || settings.startPlace == StartPlace.CHOOSE) mapPaint = p } } }
+    /** Works out what the map is drawn of, off this thread: as soon as "Map" is set in the menu, so that it is there when he taps. */
+    private fun paintMap() { if (mapPaint != null || painting) return; painting = true; scope.launch(Dispatchers.Default) { val p = runCatching { com.woodlandweave.run.world.MapPaint() }.getOrNull(); post { painting = false; if (map != null || settings.startPlace == StartPlace.MAP) mapPaint = p } } }
     /** After a fall a tap begins at the place on the map he chose before; the map itself is one touch away ([toMap]). */
     private fun thereAgain(at: Start) { readying = true; publish(force = true); scope.launch(Dispatchers.Default) { val g = Footing.make(at.x, at.z); post { if (readying && sim.phase == Phase.FALLEN) { sim.start = at; startSet = ++startRoll; startDue = false; Footing.ahead(g); startHere() } } } }
     fun toMap() = post { if (!readying && !settings.mode.pod && !inRun() && !netRace) openMap() }
     /** Back to the menu; its films go on. */
     fun closeMap() = post { shutMap(); publish(force = true) }
-    private fun shutMap() { if (map == null) return; map = null; if (settings.startPlace != StartPlace.CHOOSE) mapPaint = null; mapGround = null; endFilm(); Gallery.fogPush = 0f; cutAsked++ }
+    private fun shutMap() { if (map == null) return; map = null; if (settings.startPlace != StartPlace.MAP) mapPaint = null; mapGround = null; endFilm(); Gallery.fogPush = 0f; cutAsked++ }
     /** What the fingers do, on the game's thread. */
     fun onMap(f: (WorldMap) -> Unit) { if (map != null) post { map?.let(f) } }
     /** The orb is held over the map at (u, v), in heights of the screen from its middle; [on] false: it is not over it any more. */
@@ -475,7 +475,7 @@ class GameEngine(
     private fun pickClip(real: Double) {
         if (!filmed()) { menuClip = null; return }
         clipT += min(real, .1)
-        // ("Random": one land after the other)
+        // (the map: one land after the other)
         val any = settings.startPlace.ordinal < LANDS_FROM
         if (!settings.mode.pod && any && clipOn == menuClip && clipT > LAND_FILM) { clipLand = LANDS_FROM + (clipLand - LANDS_FROM + 1) % (StartPlace.entries.size - LANDS_FROM); clipT = 0.0 }
         menuClip = if (settings.mode.pod) "course-" + CourseCatalog.specs[cardCourse()].id else "land-" + (if (any) StartPlace.entries[clipLand] else settings.startPlace).name.lowercase()
@@ -1908,7 +1908,7 @@ class GameEngine(
             gallery = if (Gallery.active) gWanted ?: Gallery.item?.id else null,
             replay = replay?.let { q -> ReplayUi(watched, q.scene.label, q.k + 1, q.scenes.size, !q.slow, max(0.0, q.t), q.pace < .8, replayTitle) },
             lesson = lesson,
-            loading = readying, map = map != null, mapAgain = sim.phase == Phase.FALLEN && mapLast != null && settings.startPlace == StartPlace.CHOOSE, mapSays = mapSays, mapBusy = mapStart != null, mapReady = mapPaint != null,
+            loading = readying, map = map != null, mapAgain = sim.phase == Phase.FALLEN && mapLast != null && settings.startPlace == StartPlace.MAP, mapSays = mapSays, mapBusy = mapStart != null, mapReady = mapPaint != null,
             race = if (menuClip != null) (if (settings.mode.pod) CourseCatalog.specs[cardCourse()].let { c -> RaceHud(laps = c.laps, recordTime = recordTime[c.id] ?: -1.0, recordLap = recordLap[c.id] ?: -1.0) } else null) else if (!s.mode.pod) null else s.race.let { r ->
                 RaceHud(
                     quiet = lesson?.let { it.held && (!it.start || shoot || r.countdown <= .05) } ?: false, tour = flying, sight = if (flying) tour?.now?.label ?: "" else "", countdown = if (r.countdown <= 0 || r.countdown > RACE_COUNTDOWN || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(), grid = !flying && r.countdown > RACE_COUNTDOWN && s.phase == Phase.RUNNING,
@@ -1950,7 +1950,7 @@ private const val GALLERY_CLEAR = 18.0      // no trunk this near the element on
 /** Single player: this many computer pods race against you. */
 private const val AI_RIVALS = 3
 private const val FILM_AWAKE = 150.0       // so long (s) after the last touch the menu's film runs at the full rate; then the screen is a still one again (30 pictures a second)
-private val LANDS_FROM = StartPlace.CENTRE.ordinal   // (before it: "Random" and "Choose")
+private val LANDS_FROM = StartPlace.CENTRE.ordinal   // (before it: the map)
 private const val LAND_FILM = 10.0          // (s) so long the film of a land is (assets/film): then "Random" goes on to the next
 private const val LAMP_INTENSITY = 53.0   // the headlamp (was 65: about a fifth dimmer)
 private const val LAMP_SWAY = .40          // how far it swings sideways with the steering (m; was .55)

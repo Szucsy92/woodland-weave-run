@@ -51,7 +51,7 @@ float sunGap(vec3 p, vec3 L, float lowest) {
 uniform float uTime;
 uniform vec3 uSway;   // x: sway of a tree top (metres); y, z unused
 vec4 placeVertex(mat4 m, vec3 p) {
-  vec4 w = m * vec4(p, 1.0);
+  vec4 w = vec4((m * vec4(p, 1.0)).xyz, 1.0);   // (a stone's matrix carries its land in the corner that is always 0: gl/Signs.kt)
   if (uSway.x > 0.0) {
     float h = smoothstep(1.5, 15.0, w.y - m[3].y - 1.1);   // (over its own foot: a tree is anchored 1.1 m under the ground)
     float ph = uTime * 1.25 + w.x * 0.21 + w.z * 0.17;
@@ -73,10 +73,10 @@ layout(location=6) in vec4 iD;
 uniform mat4 uVP;
 out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; flat out float vStand;   // (vStand: how far off the tree itself stands)
 uniform vec3 uCam;
-${Light.HILL_VS}out float vHill;
+${Light.HILL_VS}out float vHill; flat out vec4 vStone; flat out float vSign;   // (a stone's place, how thick and how high it is, and its land: its signs)
 $WIND_FN
 void main() {
-  mat4 m = mat4(iA, iB, iC, iD);
+  mat4 m = mat4(iA, iB, iC, iD); vStone = vec4(m[3].x, m[3].z, length(m[0].xyz), length(m[1].xyz)); vSign = iA.w;
   vLY = aPos.y;
   vec4 w = placeVertex(m, aPos);
   vec3 s2 = vec3(dot(m[0].xyz, m[0].xyz), dot(m[1].xyz, m[1].xyz), dot(m[2].xyz, m[2].xyz));
@@ -100,6 +100,9 @@ uniform vec4 uOcc[30];      // trunks that can block a light: xz, radius (6 per 
 uniform float uLodBias;
 uniform vec4 uLocalColor[4]; // rgb = light colour, w = radius
 uniform float uLampSoft;
+#ifndef WILD
+flat in vec4 vStone; flat in float vSign; uniform vec4 uSigns[8];   // (by land: the colour of its signs, and which pattern; gl/Signs.kt)
+#endif
 uniform float uAlpha, uMaps, uHemi, uLampI, uRedI, uNormalScale, uRough, uLights, uRed, uFogOn, uEncode, uMetal, uSnow;
 #ifdef ONLY
 #define uMode ONLY   // (a program for one material: the compiler throws everything else out)
@@ -417,6 +420,33 @@ void main() {
     vec3 side = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4)); n = normalize(n + side * (q.r - 0.5) * 1.5 + vec3(0.0, (q.g - 0.5) * 1.5, 0.0));
     float moss = max(1.0 - smoothstep(.6, 2.2, vLY), smoothstep(.55, .9, n.y)) * smoothstep(.42, .66, q2.b) * (1.0 - uDim) * (1.0 - uBare);
     albedo = mix(albedo, vec3(.055, .085, .030), moss * .75);
+#ifndef WILD
+    // Signs cut deep into it (8.0.0): dark grooves; who comes near wakes them, from the foot up: a cold fire in the cut, and its glow on the rock beside it
+    float around = 6.6 * vStone.z, tile = around / max(1.0, floor(around / 4.6 + 0.5)), high = vLY * vStone.w, hs = fract(sin(dot(floor(vStone.xy), vec2(12.9898, 78.233))) * 43758.5453), h2 = fract(hs * 91.7);
+    vec2 sq = vec2(vUv.x * around / tile + hs, high / tile + h2), g1 = dFdx(sq), g2 = dFdy(sq); if (abs(g1.x) > 0.4) g1.x = 0.0; if (abs(g2.x) > 0.4) g2.x = 0.0;   // (the seam at its back)
+    float px = max(length(g1), length(g2));
+    // (none at the very foot, where it goes into the ground, nor on its head; the weather has taken some of it, and far off it is finer than the picture)
+    float there = smoothstep(0.55, 1.1, high) * (1.0 - smoothstep(0.80, 0.95, vLY)) * smoothstep(0.24, 0.40, q.b + (q2.b - 0.5) * 0.4 + 0.10) * (1.0 - smoothstep(0.012, 0.05, px));
+    if (there > 0.004) {
+      vec4 sign = uSigns[int(clamp(vSign - 0.5, 0.0, 7.0))]; float mark = mod(sign.w + (h2 < 0.70 ? 0.0 : hs < 0.5 ? 1.0 : 2.0), 3.0); vec3 pick = mark < 0.5 ? vec3(1.0, 0.0, 0.0) : mark < 1.5 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+      float lod = log2(max(px * 512.0, 1.0)), at = dot(textureLod(uNorm, sq, lod).rgb, pick), sd = (at - 0.5) * 0.10, low = sd;
+      float cut = smoothstep(-0.010 - px * 0.5, 0.004 + px * 0.5, sd) * there; albedo *= 1.0 - 0.80 * cut;
+      float come = 1.0 - smoothstep(3.0, 15.0, distance(uLampPos.xz, vStone.xy)), wake = smoothstep(0.0, 0.30, come * 1.45 - vLY * 0.95 - (q2.b - 0.5) * 0.30) * (0.35 + 0.65 * come * come);
+#ifdef Q_ENV
+      // near by the edge is rounded, and the floor lies deeper than it: seen from the side it moves under the edge
+      float close = 1.0 - smoothstep(10.0, 26.0, dist);
+      if (close > 0.0) {
+        vec2 sl = vec2(dot(textureLod(uNorm, sq + vec2(0.006, 0.0), lod).rgb, pick), dot(textureLod(uNorm, sq + vec2(0.0, 0.006), lod).rgb, pick)) - at;
+        if (wake > 0.0) low = min((dot(textureLod(uNorm, sq + vec2(dot(v, side), -v.y) / tile * 0.055 / max(dot(n, v), 0.35) * close, lod).rgb, pick) - 0.5) * 0.10, sd + 0.004);
+        n = normalize(n + (side * sl.x + vec3(0.0, sl.y, 0.0)) * 4.2 * there * close * smoothstep(0.014, 0.0, abs(sd)));
+      }
+#endif
+      if (wake > 0.0) {
+        float bed = smoothstep(-0.001 - px * 0.5, 0.006 + px * 0.5, low) * there, heart = smoothstep(0.001, 0.011, low), flow = 0.78 + 0.22 * sin(uTime * 2.1 - high * 2.4 + hs * 40.0) + 0.10 * sin(uTime * 5.3 + sq.x * 25.0);
+        emissive += (sign.rgb * (bed * mix(0.85, 2.2, heart) + cut * 0.22 + 0.34 * exp(min(sd, 0.0) * 52.0) * (1.0 - cut) * there) + dot(sign.rgb, vec3(0.30, 0.45, 0.25)) * bed * heart * heart * 1.35) * wake * flow;
+      }
+    }
+#endif
   } else if (uMode == 6) {
     // Bushes: a soft silhouette rim so undergrowth reads against the dark floor.
     float prim = pow(1. - abs(dot(n, v)), 2.4);

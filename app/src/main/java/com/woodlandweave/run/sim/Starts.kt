@@ -1,7 +1,7 @@
 /*
  * Woodland Weave Run - sim/Starts.kt
- * Where a run begins (5.6.0). Until now always at the middle of the world, in the old wood; now in the land the player picks in the menu ([StartPlace]), or in a random one, and each time at
- * another place of it. A start is dry, open ground, clear of caves, lava, gates and holes, with no trunk on the first metres of the way, and if one is near he faces one of the world's sights.
+ * Where a run begins (5.6.0). Until now always at the middle of the world, in the old wood; now where the player puts his orb on the map, or in the land he picks in the menu ([StartPlace]),
+ * each time at another place of it. A start is dry, open ground, clear of caves, lava, gates and holes, with no trunk on the first metres of the way, and if one is near he faces one of the world's sights.
  * Not for the Racer: its courses have their grid.
  */
 package com.woodlandweave.run.sim
@@ -19,9 +19,10 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** What the menu offers: any land, the middle of the world as it always was, or one land ([land], as Wilds numbers them; -1: none in particular). */
+/** What the menu offers: the map, the middle of the world as it always was, or one land ([land], as Wilds numbers them; -1: none in particular). */
 enum class StartPlace(val label: String, val land: Int) {
-    RANDOM("Random", -1), /** He picks the place himself, on the map (sim/WorldMap.kt, 7.9.0). */ CHOOSE("Choose on the map", -1), CENTRE("Old wood", Wilds.WOOD), DUNES("Dunes", Wilds.DUNES), GORGE("Red gorge", Wilds.GORGE), CANYON("Canyon", Wilds.CANYON),
+    /** He picks the place himself, on the map (sim/WorldMap.kt, 7.9.0; instead of "Random" since 7.9.3, which a phone that had it set finds itself on too). */
+    MAP("Map", -1), CENTRE("Old wood", Wilds.WOOD), DUNES("Dunes", Wilds.DUNES), GORGE("Red gorge", Wilds.GORGE), CANYON("Canyon", Wilds.CANYON),
     MOUNTAIN("Mountain", Wilds.MOUNTAIN), HIGHLAND("Highland", Wilds.HIGHLAND), DUSK("Dusk land", Wilds.DUSK), VOLCANO("Volcano", Wilds.VOLCANIC);
     /** The next one in the menu's row, [by] 1 or -1, round and round. */
     fun step(by: Int): StartPlace = values()[(ordinal + by).mod(values().size)]
@@ -36,7 +37,7 @@ object Starts {
     /** A sight within this far (m) is what he faces. */
     private const val VIEW = 420.0
 
-    /** A start in the land [at] asks for; for a random one not in the land [last] (the one before). Reads the world: not on the game's thread. */
+    /** A start in the land [at] asks for; without one ([StartPlace.MAP]: what stands behind the menu of a phone that cannot play its films) in any but the land [last] (the one before). Reads the world: not on the game's thread. */
     fun pick(at: StartPlace, last: Int, r: Random = Random): Start {
         if (at == StartPlace.CENTRE) return Start.MIDDLE
         val land = if (at.land >= 0) at.land else (0 until Wilds.LANDS).filter { it != last }.let { it[r.nextInt(it.size)] }
@@ -109,9 +110,9 @@ class StartShelf(private val make: (Double, Double) -> WildPatch = Footing::make
     private val shelf = HashMap<StartPlace, Ready>(); private var age = 0
     val size: Int @Synchronized get() = shelf.size
 
-    /** The start in the land [at] asks for, if there is one: for a random one any land but [last]. */
+    /** The start in the land [at] asks for, if there is one; without a land any but [last]. */
     @Synchronized fun take(at: StartPlace, last: Int, r: Random = Random): Ready? {
-        if (at != StartPlace.RANDOM) return shelf.remove(at)
+        if (at.land >= 0) return shelf.remove(at)
         val k = shelf.keys.filter { it.land != last }; return if (k.isEmpty()) null else shelf.remove(k[r.nextInt(k.size)])
     }
     /** The world has changed (the developer's gates and holes): none of them holds any more. */
@@ -121,7 +122,7 @@ class StartShelf(private val make: (Double, Double) -> WildPatch = Footing::make
     fun fill(at: StartPlace, on: () -> Boolean) {
         val all = StartPlace.values(); val from = age
         for (k in all.indices.sortedBy { k -> val d = (k - at.ordinal).mod(all.size); minOf(d, all.size - d) }) {
-            val p = all[k]; if (p == StartPlace.RANDOM || synchronized(this) { p in shelf }) continue
+            val p = all[k]; if (p.land < 0 || synchronized(this) { p in shelf }) continue
             if (!on()) return
             val s = Starts.pick(p, -1); val g = make(s.x, s.z)
             synchronized(this) { if (age != from) return; shelf[p] = Ready(s, g) }

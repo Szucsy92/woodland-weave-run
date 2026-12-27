@@ -101,7 +101,7 @@ data class Settings(
     /** The running modes' camera (6.1.0): behind his own orb, close or far, or his own eyes, as it always was. */
     val runView: CameraView = CameraView.NEAR,
     /** Where the running modes' runs begin (sim/Starts.kt). */
-    val startPlace: StartPlace = StartPlace.RANDOM,
+    val startPlace: StartPlace = StartPlace.MAP,
 )
 
 private val Context.store by preferencesDataStore("forest")
@@ -179,7 +179,7 @@ class SettingsRepo(private val context: Context) {
             scenes = p[K.scenes] ?: true,
             cameraView = p.enumOf(K.cameraView, p.enumOf(K.cameraBefore, CameraView.CHASE).let { if (it == CameraView.CHASE) CameraView.ACTION else it }),
             runView = p.enumOf(K.runView, CameraView.NEAR),
-            startPlace = p.enumOf(K.startPlace, StartPlace.RANDOM),
+            startPlace = p.enumOf(K.startPlace, StartPlace.MAP),
         )
     }
 

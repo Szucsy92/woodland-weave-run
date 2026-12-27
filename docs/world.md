@@ -41,14 +41,21 @@ In all four running modes. Lava: a hit as from a trunk at the first touch, and o
   by up to 2.5 s (`PORTAL_WAIT_MAX`), and the hole lasts that much longer. The glitch and the lens swell up over the last 0.45 s before each throw (`portalCharge`).
 
 ## Where a run begins (5.6.0)
-`sim/Starts.kt`. The menu's row `Start` (`StartPlace`, kept in the settings) says in which land; *Random* takes another land than the last time, *Old wood* is the middle of the world, where every run began before. In any other
+`sim/Starts.kt`. The menu's row `Start` (`StartPlace`, kept in the settings) says in which land; *Map* opens the map (below), *Old wood* is the middle of the world, where every run began before. In any other
 land it is another place each time: free ground (`Wilds.free`), 5 m clear of trunks and stones, a free lane of 24 m before him, no gate or hole close by, and he faces the nearest sight if there is one within 420 m.
 The place of the *next* run is looked for, and its ground made, while this one begins (`GameEngine.rollStart`, `Footing.ahead`), so nobody waits for it; the menu's film begins at it. The Racer has its grid and Elements its own spots.
 Since 5.9.2 a start in every land lies ready with its ground (`StartShelf`, filled while the menu is open, stopped by a run): picking a land shows it in the next frame. Only a second pick of the same land within moments, or the very first one after the app has opened, still waits for the ground.
 
+## The signs in the stones (8.0.0)
+`gl/Signs.kt` has the colours and patterns by land, `tools/make_signs.py` paints `assets/signs.png` (three patterns of our own, one a channel, as the distance to their lines), `Shaders.LIT_FS` (uMode 7) draws them.
+- A stone's matrix carries its land in the corner that is always 0 (`GameRenderer.treeProp`); `Shaders.placeVertex` takes it out again. So each stone has its own land's colour, also where two lands meet.
+- The pattern is laid round the stone in metres, a whole number of times, and is turned and shifted by its place; seven in ten have their land's own.
+- They wake by how near the runner's lamp is (15 m to 3 m), nothing is kept: the same place looks the same from both sides. In the menu's looks and on the map the lamp is the eye.
+- Cost: one read of the texture for a stone's pixel, three more near by (`Q_ENV` only: the rounded edge, the deeper floor). The awake stones together take one of the local lights that are there anyway, if one is free.
+
 ## The map (7.9.0)
-*Choose on the map* (`StartPlace.CHOOSE`) opens it at START instead of a run (`GameEngine.openMap`).
-- `world/MapPaint.kt` paints the world once, 1024 x 1024: heights, the lit colour of every land at its own hour, water, lava, how dense the wood is. One to three seconds on a workspace machine, not measured on a phone; it begins when the row is set to *Choose on the map*, so mostly it is there before START.
+*Map* (`StartPlace.MAP`, the first in the row and what a new player finds set) opens it at START instead of a run (`GameEngine.openMap`).
+- `world/MapPaint.kt` paints the world once, 1024 x 1024: heights, the lit colour of every land at its own hour, water, lava, how dense the wood is. One to three seconds on a workspace machine, not measured on a phone; it begins when the row is set to *Map*, so mostly it is there before START.
 - `sim/WorldMap.kt` is the eye and what fingers do to it, pure Kotlin. Far off it is the map (`gl/MapRenderer.kt`: squares of land, finer the nearer; the game's own trees by place and size, in a simpler shape, within 330 m, a pelt of crowns beyond; clouds, water, lava). Below 52 m (`DIVE`) it goes down by itself and hands over to the game's own picture (`live`), softly (`DISSOLVE_MAP`), as soon as that ground is made; zooming out lifts it to 95 m again. Nobody hangs between the crowns: neither picture is good there.
 - `input/TwoFingers.kt` finds out from the first real move whether two fingers tilt or pinch, and keeps to it until one is lifted.
 - `sim/MapNames.kt`: the names, each at its place in the world: lands from afar, lakes, caves and falls nearer. `ui/MapUi.kt` draws them anew for every picture, and has the compass (north up again), away from the ground, and the orb in the upper right corner that is put down (`mapHover`, `mapDrop`).
@@ -71,7 +78,7 @@ Since 5.9.2 a start in every land lies ready with its ground (`StartShelf`, fill
 ## The menu's films
 Since 7.8.0 what runs behind the menu are films that were made beforehand (`assets/film`: one for each of the eight lands and the eight courses, H.264, 1280 x 576, 30 pictures a second, 11 to 13 s, the end going over into the beginning), not the game itself. They are there at once, and while one runs nothing of a world is looked for, built or drawn: that is done when he starts.
 - `gl/ClipPlayer.kt`: the phone's decoder plays one into a texture, that is copied into an ordinary one cut to the screen's shape, and `PostFx.film` shows it as the last pass shows the game: with the blurred glass panels, and going softly over from one to the next.
-- `GameEngine.menuClip` says which: the course on the card, the land of the row `Start`, for *Random* one land after the other. The time of day, Christmas and the effects' sliders do not change them.
+- `GameEngine.menuClip` says which: the course on the card, the land of the row `Start`, for *Map* one land after the other. The time of day, Christmas and the effects' sliders do not change them.
 - At a start the ground or the course is made off the game's thread while the film runs on (`readying`, the line LOADING). Then the run begins under the film: it is drawn, but its time stands (`GameRenderer.covering`) until four pictures in a row were quick (3.5 s at most; 6 s on the very first run, in which the game finds out what the phone can do), and the film goes softly over into it. A race with friends does not wait: its clock is everybody's.
 - A phone that cannot play them has the looks below instead, as until 7.8.0. The films are made of the same looks: the game's own renderer draws every picture of them, and ffmpeg puts them together. Who changes how a land or a course looks should have them made anew.
 

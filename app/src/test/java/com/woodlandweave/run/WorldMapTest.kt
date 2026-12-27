@@ -1,6 +1,6 @@
 /*
  * Woodland Weave Run - WorldMapTest.kt
- * "Choose on the map" (sim/WorldMap.kt, 7.9.0): what is under a finger stays under it, who comes near enough comes down to the ground and stands there, the orb begins where it is put or right by it,
+ * The map one begins from (sim/WorldMap.kt, 7.9.0): what is under a finger stays under it, who comes near enough comes down to the ground and stands there, the orb begins where it is put or right by it,
  * and the map shows the world as it is (world/MapPaint.kt).
  */
 package com.woodlandweave.run

@@ -31,7 +31,7 @@ bright orb you chase has a mind of its own: it weaves round the trunks, flees wh
 - **Racer:** the fifth tab. Out of the wood and into the light: you are the orb now, on eight built courses through the very same lands (a gorge, a canyon and its lake, a mountain, caves, loops, a volcano inside and out), against three others, your friends in a room of your own, or the clock and your own best run; and the race can be watched again from other eyes.
 
 **Where it is:** the forest has grown into a world. Four kilometres of old wood, dunes, red gorges, a canyon with a lake you can wade, a snowed-in mountain,
-the high cave country and a smoking volcano with a lake of fire in its mouth, all of it untouched, joined so that it has no end: run straight on for long enough and you come back to where you woke. And you wake somewhere else every time: in the menu, under the difficulty, `Start` is *Random* until you pick a land (the old wood in the middle, the dunes, the red gorge, the canyon, the mountain, the highland, the dusk land, the volcano). There are caves to run through, and water falling over their mouths.
+the high cave country and a smoking volcano with a lake of fire in its mouth, all of it untouched, joined so that it has no end: run straight on for long enough and you come back to where you woke. And you wake where you like: in the menu, under the difficulty, `Start` is *Map*, on which you put your orb down anywhere, until you pick a land (the old wood in the middle, the dunes, the red gorge, the canyon, the mountain, the highland, the dusk land, the volcano). There are caves to run through, and water falling over their mouths.
 
 It runs fully native and offline (only races with friends need the network), and adapts its effects to your phone, so it stays smooth on a modest one.
 
@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 7.9.2; the 7s are *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 8.0.0; the 7s were *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -176,6 +176,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `ReplayTest`, `TrialsTest` | The race again: every course, no eye in a wall; the log of the time trials; the unseen run in the menu changes nothing. |
 | `GhostPowerUpTest` | The Ghost power-up and the orbs' x-ray through the wood. |
 | `OrbDrawTest`, `OrbDroneTest` | The drawn orb's smoothing; the orb's drone. |
+| `SignsTest` | The signs in the stones: every land has its orb's colour and a pattern, the light a stone throws never jumps, the patterns go round without a seam. |
 | `WorldMapTest` | The map one picks a place on: what is under a finger stays there, tilt and turn, down to the ground and up again, what two fingers mean, the orb begins where it is put or right by it, the map shows the world as it is. |
 | `HoursTest` | Every land and course has its own hour, only Auto goes by the clock; the cards know how long the courses are. |
 | `NoShortcutTest` | Beside a course or over the hill of a cave nobody gets far; who stays on the way is never set back. |
@@ -203,7 +204,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `HillShadeTest` | The hills' shadow: its length, its side, none on open ground; in the running modes the caves' hills, and the same from every piece of ground. |
 | `TreeFacesTest` | The trees without the faces that shape nothing: `trees.bin` belongs to today's shapes (run `TreeBaker`'s `main` after changing `Geo.treeBody` or `treeCanopy`), and the surface stays where it was. |
 | `ObstaclesTest` | What the orbs cannot go through (5.7.0): whole Follow runs with the drawn orb never in a stone, a crystal or the lava and hardly touching a hill's wall; a gap between two stones always lets it by; the computer's orbs of the Racer and the boulders by the way. |
-| `StartsTest` | Where a run begins: in the land asked for, on free ground with a free way ahead, another land each time when random; every mode gets off from there. |
+| `StartsTest` | Where a run begins: in the land asked for, on free ground with a free way ahead, another land each time when none is asked for; every mode gets off from there. |
 | `RiddlesTest`, `RiddleLayoutTest`, `StartTapTest`, `TouchSteerTest` | The riddles and their place, the start tap, touch steering. |
 | `UpdaterTest` | Tag parsing, update selection, the trusted-URL rule and the kept download (offered again, never downloaded twice, stale ones deleted). |
 
