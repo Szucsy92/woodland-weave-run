@@ -16,6 +16,7 @@
 ## The shockwave's trees (6.4.0)
 
 * `sim/TreeThrow.kt`: the throw is fixed as the wave takes a tree (`Simulation.thrown`): straight away from him, a little aside by where it stood. Its line just clears the ground of the next 60 m, so it follows a slope up or down; it tips over only as far as the hill leaves room.
+What it can throw (8.0.4): the trees, the standing stones and the caves' pillars round him, and from outside also what stands on the hill over a cave (`Simulation.treesOver`); not the rock itself, the crystals or the ground. A stone keeps its own signs in the air (their mark is a part of its matrix, `TreeStand.mark`, and is never multiplied: `carry`), and the light they throw goes with it. A pillar goes no farther than the cave's wall (`Footing.roomInCave`).
 
 ## Through a day gate behind the orb (6.3.0)
 `enterDayGate(s, gate, behind)`: the engine says whether the eye is behind his orb (Close or Far). Then `stepDiveBehind` moves him: into the ring's middle in `DIVE_IN` .42 s, on under the ground for

@@ -45,6 +45,17 @@ object TreeStand {
         Mat.compose(m, 32, x, base, z, lx, yaw, lz, Mat.XYZ, wide, high, wide)
     }
 
+    /**
+     * One part's matrix ([m] at [at]) moved by [by], as a wave throws it: [out]. Its fourth row is no part of the place: it is carried over as it is ([mark]). (Taken along in the product, as from 8.0.0 to 8.0.3,
+     * a stone's mark multiplied the way it had flown into its height: every stone a wave hit shot up as a striped trunk.)
+     */
+    fun carry(out: FloatArray, by: FloatArray, m: FloatArray, at: Int) {
+        for (c in 0..3) { for (r in 0..2) out[c * 4 + r] = by[r] * m[at + c * 4] + by[4 + r] * m[at + c * 4 + 1] + by[8 + r] * m[at + c * 4 + 2] + (if (c == 3) by[12 + r] else 0f); out[c * 4 + 3] = m[at + c * 4 + 3] }
+    }
+
+    /** What a stone's matrix carries in the corner that is always 0 (gl/Signs.kt): the land whose signs it has (1..8), and behind the point which cut of the pattern is its own. That was asked of its place in the shader: thrown by a wave it changed at every metre (8.0.4). */
+    fun mark(land: Int, x: Double, z: Double): Float = land + 1f + (.02 + .94 * h(x, z, 333)).toFloat()
+
     /** A standing stone in a tree's place, as thick at the ground as the trunk would be ([high] m of it over the ground): its matrix at 0, its contact shadow at 16. */
     fun composeStone(m: FloatArray, x: Double, z: Double, scale: Double, high: Double, ground: (Double, Double) -> Double) {
         val gy = ground(x, z); val sp = species(x, z); val r = GIRTH[sp] * scale * FOOT[sp]

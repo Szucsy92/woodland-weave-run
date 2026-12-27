@@ -32,16 +32,16 @@ private val THROW_AT = doubleArrayOf(3.0, 6.0, 10.0, 15.0, 20.0, 26.0, 33.0, 41.
 /** The steepest it is thrown up (m for each m): up a cliff it is not. */
 private const val THROW_STEEP = 1.9
 
-/** The throw of what stands at ([x], [z]) by the wave of a runner at ([sx], [sz]) who runs along [heading]. */
-fun treeThrow(id: String, x: Double, z: Double, sx: Double, sz: Double, heading: Double, ground: (Double, Double) -> Double): TreeThrow {
+/** The throw of what stands at ([x], [z]) by the wave of a runner at ([sx], [sz]) who runs along [heading]. [free]: so far (m) there is room for it along a way (a cave's pillar: to the wall). */
+fun treeThrow(id: String, x: Double, z: Double, sx: Double, sz: Double, heading: Double, ground: (Double, Double) -> Double, free: (Double, Double) -> Double = { _, _ -> 99.0 }): TreeThrow {
     val seed = id.length * 31 + id.last().code
     val lat = (x - sx) * cos(heading) - (z - sz) * sin(heading); val side = (lat / 9).coerceIn(-1.0, 1.0) * .3   // (straight on, and a little aside)
     var fx = -sin(heading) + cos(heading) * side; var fz = -cos(heading) - sin(heading) * side; val l = hypot(fx, fz); fx /= l; fz /= l
     // The line that just clears all the ground ahead: along a slope up and down, over a crest and not into it.
     val g0 = ground(x, z); var rise = -9.0
-    for (d in THROW_AT) rise = max(rise, (ground(x + fx * d, z + fz * d) - g0) / d)
+    val room = free(fx, fz); for (d in THROW_AT) if (d <= max(room, THROW_AT[0])) rise = max(rise, (ground(x + fx * d, z + fz * d) - g0) / d)
     rise = min(rise, THROW_STEEP)
     // (lying in the air it points up along that line at the least, so its top does not go into the hill)
     val tip = min(.7 + hash(seed, 9, 406) * .7 + max(0.0, -atan(rise)) * .6, PI / 2 - atan(rise) - .16)
-    return TreeThrow(fx, fz, l * (34 + hash(seed, 7, 404) * 16), rise, max(.12, tip), 1.6 + hash(seed, 8, 405) * 2.2)
+    return TreeThrow(fx, fz, min(room, l * (34 + hash(seed, 7, 404) * 16)), rise, max(.12, tip), 1.6 + hash(seed, 8, 405) * 2.2)
 }

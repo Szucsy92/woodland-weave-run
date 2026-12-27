@@ -401,6 +401,13 @@ object Footing {
     }
 
     /** The trees as they stand in the wilds: [round] him (what he can run into), and [over] him (those on the hill over the cave he is in: only seen). */
+    /** So far (m) it is from (x, z) in a cave along (fx, fz) to its wall; 99 where the way leads out of it. */
+    fun roomInCave(x: Double, z: Double, fx: Double, fz: Double): Double {
+        val q = patch?.caves?.firstOrNull { val i = it.cave.place(x - it.sx, z - it.sz, 0.0, aside); i >= 0 && it.cave.roofed(i) } ?: return 99.0; val c = q.cave; var d = 1.0
+        while (d < 60) { val i = c.place(x + fx * d - q.sx, z + fz * d - q.sz, 40.0, aside); if (i < 0 || !c.roofed(i)) return 99.0; if (abs(aside[0]) > c.built.line.half[i] - 1) return d; d += 1.0 }
+        return 99.0
+    }
+    private val aside = DoubleArray(1)
     class Stand(val round: List<Tree>, val over: List<Tree>)
     /** In a cave a trunk's place is a pillar's, or free. */
     fun pillarAt(t: Tree) = hash((t.x * 4).toInt(), (t.z * 4).toInt(), 811) < .34

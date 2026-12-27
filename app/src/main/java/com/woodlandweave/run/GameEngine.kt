@@ -223,7 +223,7 @@ class GameEngine(
     private var lastRaceTrack = -1
     private var keyLevel = -1
     /** The trees on the hill over the cave the runner is in: drawn, but not in his way (Footing.stand). */
-    var roofTrees: List<Tree> = emptyList(); private set
+    var roofTrees: List<Tree> = emptyList(); private set(v) { field = v; sim.treesOver = v }
     private var keyCx = Int.MIN_VALUE; private var keyCz = Int.MIN_VALUE; private var keyUniverse = Int.MIN_VALUE
     private var pollenUniverse = Int.MIN_VALUE
     private var lastPowerUp: PowerUpType? = null

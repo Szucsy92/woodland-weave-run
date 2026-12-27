@@ -555,7 +555,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         else if (tree.stone()) {
             val pillar = tree.id[0] == 'p'; val high = if (pillar) Footing.roof(tree.x, tree.z) + 1.5 else 1.9 + 4.6 * hash(floor(tree.x).toInt(), floor(tree.z).toInt(), 320).pow(1.6) * tree.scale + tree.scale
             TreeStand.composeStone(m, tree.x, tree.z, tree.scale, high) { x, z -> treeGround(x, z, pillar) }
-            m[3] = com.woodlandweave.run.world.Wilds.kind(tree.x, tree.z) + 1f   // (whose signs it has: gl/Signs.kt; Shaders.placeVertex takes it out again)
+            m[3] = TreeStand.mark(com.woodlandweave.run.world.Wilds.kind(tree.x, tree.z), tree.x, tree.z)   // (whose signs it has: gl/Signs.kt; Shaders.placeVertex takes it out again)
             return Prop(tree.id, tree.x, tree.z, intArrayOf(if (pillar) K_PILLAR else if (shape < 2) K_STONE else K_STONE_1, K_SHADOW), m, (tree.outline.first - PLAYER_COLLISION_RADIUS).toFloat())   // (as wide as it is: taken for a trunk it threw its shadow on itself, and the lamp did not light it, 6.0.3)
         }
         else TreeStand.composeWood(m, tree.x, tree.z, tree.scale) { x, z -> treeGround(x, z, false) }
@@ -1361,7 +1361,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * matrix, so they can never drift apart.
      */
     private fun shockMatrix(out: FloatArray, s: Simulation, id: String, bx: Double, by: Double, bz: Double, k: Double) {
-        val w = s.thrown[id] ?: treeThrow(id, bx, bz, s.x, s.z, s.heading, ::groundHeight).also { s.thrown[id] = it }
+        val w = s.thrown[id] ?: throwOf(s, id, bx, bz).also { s.thrown[id] = it }
         w.at(k, throwAt); val sk = throwAt[4].toFloat()
         Matrix.setIdentityM(out, 0)
         Matrix.translateM(out, 0, (bx + throwAt[0]).toFloat(), (by + throwAt[1]).toFloat(), (bz + throwAt[2]).toFloat())
@@ -1458,7 +1458,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun signLight(e: GameEngine, from: Int, until: Int) {
         var slot = from; while (slot < until && localLightPositions[slot * 4 + 3] > 0f) slot++; if (slot >= until) return
         var x = 0.0; var z = 0.0; var r = 0.0; var g = 0.0; var b = 0.0; var all = 0.0; var near = Signs.WAKES
-        for (i in props.indices) { val q = props[i]; if (q.m[3] == 0f) continue; val d = Signs.far(q.x, q.z, e.lampX, e.lampZ); if (d >= Signs.WAKES) continue; if (d < near) near = d
+        for (i in props.indices) { val q = props[i]; if (q.m[3] == 0f || e.sim.elapsed >= q.clearedAt) continue; val d = Signs.far(q.x, q.z, e.lampX, e.lampZ); if (d >= Signs.WAKES) continue; if (d < near) near = d
             val k = Signs.weight(d); val out = min(q.girth + 1.3, d) / max(d, .1); x += (q.x + (e.lampX - q.x) * out) * k; z += (q.z + (e.lampZ - q.z) * out) * k; val c = (q.m[3].toInt() - 1) * 4; r += Signs.table[c] * k; g += Signs.table[c + 1] * k; b += Signs.table[c + 2] * k; all += k }
         if (all <= 1e-9) return; x /= all; z /= all; val o = slot * 4; val snow = .8f - .55f * snowHere   // (snow throws much of it back)
         localLightPositions[o] = x.toFloat(); localLightPositions[o + 1] = (groundHeight(x, z) + 1.5).toFloat(); localLightPositions[o + 2] = z.toFloat(); localLightPositions[o + 3] = (3.4 * Signs.light(near) * (.9 + .1 * sin(e.sim.elapsed * 2.1))).toFloat()
@@ -2203,7 +2203,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                     emit(farCrownKind(kd), tmp2, 0)
                     continue
                 }
-                Matrix.multiplyMM(tmp2, 0, tg, 0, p.m, i * 16)
+                TreeStand.carry(tmp2, tg, p.m, i * 16)
                 emit(farCrownKind(kd), tmp2, 0)
             }
         } }

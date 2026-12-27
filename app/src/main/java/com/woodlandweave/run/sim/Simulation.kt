@@ -904,6 +904,8 @@ class Simulation : PodBody {
     var phase = Phase.MENU; var hits = 0; var cooldown = 0.0; var impact = 0.0; var impactSide = 1
     var pushX = 0.0; var pushZ = 0.0; var lastTree = ""; var cell = ""
     var trees: List<Tree> = emptyList()
+    /** What stands on the hill over a cave while he is not up there: never run into, but a shockwave takes it along (GameEngine.roofTrees). */
+    var treesOver: List<Tree> = emptyList()
         set(value) { field = value; treesRev++ }
     /** What else the Follow orb goes round (the caves' walls and crystals, the lava's shore), piece by piece: [Footing] sets it. */
     var props: List<List<Tree>> = emptyList()
@@ -1197,9 +1199,16 @@ fun shockwaveHit(s: Simulation, along: Double): ShockHit? {
     return if (best.isFinite()) ShockHit(best, false) else null
 }
 
+/** How it flies: a tree or a stone over the land and over the hills of the caves, a cave's pillar along its floor and not through its wall. */
+fun throwOf(s: Simulation, id: String, x: Double, z: Double): TreeThrow {
+    val pillar = id[0] == 'p'
+    return treeThrow(id, x, z, s.x, s.z, s.heading, { a, b -> treeGround(a, b, pillar) }) { fx, fz -> if (pillar) Footing.roomInCave(x, z, fx, fz) else 99.0 }
+}
+
 fun sweepShockwave(s: Simulation) {
     val now = if (s.powerUp == PowerUpType.SHOCKWAVE) s.powerUpTime else 0.0
-    for (o in s.trees) {
+    // (out of doors what stands on the hill over a cave too: until 8.0.4 it stood there as if nothing were)
+    for (list in 0..1) for (o in (if (list == 0) s.trees else if (Footing.inside == null) s.treesOver else emptyList())) {
         if (s.cleared.contains(o.id) || !inShockwave(s, o.x, o.z)) continue
         val along = -(o.x - s.x) * sin(s.heading) - (o.z - s.z) * cos(s.heading)
         val hit = shockwaveHit(s, along) ?: continue
@@ -1207,7 +1216,7 @@ fun sweepShockwave(s: Simulation) {
         val spread = hash(fl(o.x * 7), fl(o.z * 7), 31) * (if (hit.boundary) 0.25 else 0.08)
         s.cleared.add(o.id)
         s.clearedAt[o.id] = s.elapsed + max(0.0, hit.at - now) + spread
-        s.thrown[o.id] = treeThrow(o.id, o.x, o.z, s.x, s.z, s.heading, ::groundHeight)
+        s.thrown[o.id] = throwOf(s, o.id, o.x, o.z)
     }
 }
 

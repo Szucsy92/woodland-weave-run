@@ -422,13 +422,13 @@ void main() {
     albedo = mix(albedo, vec3(.055, .085, .030), moss * .75);
 #ifndef WILD
     // Signs cut deep into it (8.0.0): dark grooves; who comes near wakes them, from the foot up: a cold fire in the cut, and its glow on the rock beside it
-    float around = 6.6 * vStone.z, tile = around / max(1.0, floor(around / 4.6 + 0.5)), high = vLY * vStone.w, hs = fract(sin(dot(floor(vStone.xy), vec2(12.9898, 78.233))) * 43758.5453), h2 = fract(hs * 91.7);
+    float around = 6.6 * vStone.z, tile = around / max(1.0, floor(around / 4.6 + 0.5)), high = vLY * vStone.w, hs = fract(vSign), h2 = fract(hs * 91.7);
     vec2 sq = vec2(vUv.x * around / tile + hs, high / tile + h2), g1 = dFdx(sq), g2 = dFdy(sq); if (abs(g1.x) > 0.4) g1.x = 0.0; if (abs(g2.x) > 0.4) g2.x = 0.0;   // (the seam at its back)
     float px = max(length(g1), length(g2));
     // (none at the very foot, where it goes into the ground, nor on its head; the weather has taken some of it, and far off it is finer than the picture)
     float there = smoothstep(0.55, 1.1, high) * (1.0 - smoothstep(0.80, 0.95, vLY)) * smoothstep(0.24, 0.40, q.b + (q2.b - 0.5) * 0.4 + 0.10) * (1.0 - smoothstep(0.012, 0.05, px));
     if (there > 0.004) {
-      vec4 sign = uSigns[int(clamp(vSign - 0.5, 0.0, 7.0))]; float mark = mod(sign.w + (h2 < 0.70 ? 0.0 : hs < 0.5 ? 1.0 : 2.0), 3.0); vec3 pick = mark < 0.5 ? vec3(1.0, 0.0, 0.0) : mark < 1.5 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+      vec4 sign = uSigns[int(clamp(vSign - 1.0, 0.0, 7.0))]; float mark = mod(sign.w + (h2 < 0.70 ? 0.0 : hs < 0.5 ? 1.0 : 2.0), 3.0); vec3 pick = mark < 0.5 ? vec3(1.0, 0.0, 0.0) : mark < 1.5 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
       float lod = log2(max(px * 512.0, 1.0)), at = dot(textureLod(uNorm, sq, lod).rgb, pick), sd = (at - 0.5) * 0.10, low = sd;
       float cut = smoothstep(-0.010 - px * 0.5, 0.004 + px * 0.5, sd) * there; albedo *= 1.0 - 0.80 * cut;
       float come = 1.0 - smoothstep(3.0, 15.0, distance(uLampPos.xz, vStone.xy)), wake = smoothstep(0.0, 0.30, come * 1.45 - vLY * 0.95 - (q2.b - 0.5) * 0.30) * (0.35 + 0.65 * come * come);
