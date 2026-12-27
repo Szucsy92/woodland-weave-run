@@ -58,7 +58,25 @@ class SightTour {
     /** It is on the last stretch to a cave's mouth: that is no wider than the way, so it has to turn to it as it must. */
     var door = false; private set
 
-    fun reset() { sight = null; way = DoubleArray(0); at = 0; line = false; door = false; gate = 0; exit = 0; plan = 0.0; time = 0.0; look = 0.0; bend = 0.0; turn = 0.0; seen.clear(); reached = 0 }
+    /** The heading that brings it out of the deep of a water, or off lava, NaN while it is in neither (8.0.3); until it is weighed again (s). */
+    var outH = Double.NaN; private set
+    private var outT = 0.0
+
+    /**
+     * It is in the deep or over lava, he behind it: then it goes nowhere but out, the way that is shortest for both, straight and without its swings. (Its way round a water is meant for who comes from the land.)
+     */
+    private fun mired(s: Simulation, dt: Double): Boolean {
+        if (!Footing.orbSwims) { outH = Double.NaN; outT = 0.0; return false }
+        outT -= dt; if (outT > 0) return true; outT = .4
+        var best = Double.MAX_VALUE; var h = s.foh
+        for (k in -OUT_WAYS..OUT_WAYS) {
+            val a = s.heading + k * OUT_STEP; val ux = -sin(a); val uz = -cos(a); var d = 0.0; while (d < OUT_FAR && Harm.into(s.fox + ux * d, s.foz + uz * d) > -3) d += 4.0
+            val cost = d + OUT_TURN * (abs(k) * OUT_STEP + .5 * abs(wrapPi(a - s.foh))) + (if (!outH.isNaN()) OUT_STAY * abs(wrapPi(a - outH)) else 0.0); if (cost < best) { best = cost; h = a }
+        }
+        outH = h; return true
+    }
+
+    fun reset() { outH = Double.NaN; outT = 0.0; sight = null; way = DoubleArray(0); at = 0; line = false; door = false; gate = 0; exit = 0; plan = 0.0; time = 0.0; look = 0.0; bend = 0.0; turn = 0.0; seen.clear(); reached = 0 }
 
     /**
      * The curve that brings it from where it is, the way it goes, to [GATE] m before the mouth of [c] at the end [k] (-1, 1) and on to the mouth, straight in (5.8.0): the rock beside a mouth is
@@ -151,6 +169,11 @@ class SightTour {
     /** One step: how much (rad) the orb's heading "away from him" ([awayH]) is to be bent towards its sight. [free]: 0..1, how free it is to go where it likes. */
     fun step(s: Simulation, dt: Double, awayH: Double, free0: Double): Double {
         look -= dt; time += dt
+        if (mired(s, dt)) {
+            if (sight != null) leave(false); look = .5; door = true; goalH = outH
+            val k = 1 - exp(-4 * SIGHT_RATE * dt); bend += (wrapPi(outH - awayH).coerceIn(-OUT_BEND, OUT_BEND) - bend) * k; turn += ((wrapPi(outH - s.foh) * 1.6).coerceIn(-OUT_RATE, OUT_RATE) - turn) * k
+            return bend
+        }
         if (look <= 0) { look = .5; if (sight == null) choose(s) else if (time > SIGHT_TIME) leave(false)
         }
         // In a cave there is one way: whichever cave they are in, it leads him on through it and well clear of the far mouth before it turns off (a sight behind the hill
@@ -201,7 +224,10 @@ class SightTour {
         return bend
     }
 
-    private companion object { const val AXIS = 9; const val ROUND = 20; const val RIM_WAY = 2.2; const val SHORE_WAY = 1.7
+    private companion object {
+        /** Out of the deep: so many ways to either side are weighed, so far apart (rad), so far (m); what a turn costs (m/rad), and a change of mind; how far its "away" is bent, and how fast it turns (rad/s). */
+        const val OUT_WAYS = 10; const val OUT_STEP = .26; const val OUT_FAR = 300.0; const val OUT_TURN = 16.0; const val OUT_STAY = 14.0; const val OUT_BEND = 1.3; const val OUT_RATE = 1.0
+        const val AXIS = 9; const val ROUND = 20; const val RIM_WAY = 2.2; const val SHORE_WAY = 1.7
         /** So far (m) before a cave's mouth it is on its axis; the sharpest curve (radius, m) that brings it there; it is by the door from so far off. */
         const val GATE = 52.0; const val TIGHT = 42.0; const val SHARP = 17.0; const val DOOR = 110.0
         /** A cave is worth so much of its way (below 1: it goes farther for one than for another sight). */

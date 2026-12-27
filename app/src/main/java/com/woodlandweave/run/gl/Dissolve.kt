@@ -12,7 +12,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /** How long (s) the old picture takes to go: in the menu, the viewer and a replay's or a tour's shots; and in the middle of a race. */
-const val DISSOLVE_CALM = .5; const val DISSOLVE_SHOT = .35; const val DISSOLVE_RUN = .25; /** Between the map and the place itself, which it is seen to become. */ const val DISSOLVE_MAP = .6
+const val DISSOLVE_CALM = .5; const val DISSOLVE_SHOT = .35; const val DISSOLVE_RUN = .25; /** Set back onto the course: longer, the two pictures are seen in each other. */ const val DISSOLVE_BACK = .45; /** Between the map and the place itself, which it is seen to become. */ const val DISSOLVE_MAP = .6
 
 /** Sees from frame to frame whether the eye went on or was put somewhere else. */
 class CutWatch {

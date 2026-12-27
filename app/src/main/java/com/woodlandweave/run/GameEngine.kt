@@ -25,6 +25,7 @@ import com.woodlandweave.run.data.Trials
 import com.woodlandweave.run.data.SettingsRepo
 import com.woodlandweave.run.diag.RunLog
 import com.woodlandweave.run.diag.RunTrace
+import com.woodlandweave.run.gl.DISSOLVE_BACK
 import com.woodlandweave.run.gl.DISSOLVE_CALM
 import com.woodlandweave.run.gl.DISSOLVE_RUN
 import com.woodlandweave.run.gl.DISSOLVE_SHOT
@@ -647,7 +648,7 @@ class GameEngine(
     /** Counts the changes in the picture that no jump of the eye tells of: another thickness of the wood, Christmas, another element in the same place. */
     @Volatile var cutAsked = 0; private set
     /** How long (s) the picture takes to go over now. */
-    val dissolve: Double get() = if (replay != null || flying) DISSOLVE_SHOT else if (inRun() && sim.phase == Phase.RUNNING && !Gallery.active) DISSOLVE_RUN else DISSOLVE_CALM
+    val dissolve: Double get() = if (replay != null || flying) DISSOLVE_SHOT else if (inRun() && sim.phase == Phase.RUNNING && !Gallery.active) (if (sim.mode.pod && sim.race.backAt in 0.0.. .1) DISSOLVE_BACK else DISSOLVE_RUN) else DISSOLVE_CALM
 
     // ---- a race seen again (sim/Tape.kt, sim/Replay.kt) ----
     /** The tape of the race that is run or was run last. */

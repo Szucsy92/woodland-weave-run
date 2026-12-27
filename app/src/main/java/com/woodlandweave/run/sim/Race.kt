@@ -79,11 +79,20 @@ const val SWEEP_FADE = 1.3          // (1/s) how long the run-up across the way 
 const val SWEEP_WEIGHT = 1.6        // (1/s) what a metre of run-up counts beside a m/s of closing
 const val POD_HURT_TIME = 1.2       // (s) the pod that was rammed hurts for this long (at the hardest hit): its top speed is down by...
 const val POD_HURT_TOP = 0.98       // ...this share
-/** Off the course: this far over the way's edge (m), or this deep under it, for this long (s), and the orb is set back onto it. */
+/** A computer's orb off the course: this far over the way's edge (m), or this deep under it, for this long (s), and it is set back onto it. */
 const val LOST_SIDE = 34.0
-/** Beside the way (this far over its edge, m) it may be for a moment too, thrown there or cutting a corner too finely; not longer than [LOST_TIME] (7.8.0: until then one could drive along out there for as long as one liked). */
+/**
+ * The player may climb the rocks beside the way and go over the hill of a cave (8.0.3), as high as he gets, as long as he is near: up to this far (m) over the way's edge. Farther out he is set back in [LOST_TIME] / 3.
+ * Up there and out there it is rough ground: the orb's top speed goes down to this share, so nothing is won by it.
+ */
+const val ROAM_SIDE = 46.0; const val ROAM_TOP = 0.70
+/** (s) standing still for so long it is stuck: on the way; and up on the rocks, where he may be working his way up: but not getting anywhere (10 m) in that time, grinding at a wall or sliding back from it. */
+private const val STUCK_TIME = 1.3; private const val STUCK_ROAM = 3.0
+/** (s) so long before it is set back the picture begins to come apart, and so long after it it comes together again (gl/Effects.kt). */
+const val BACK_SWELL = 0.35; const val BACK_FADE = 0.55
+/** Beside the way (this far over its edge, m) a computer's orb may be for a moment too, thrown there; not longer than [LOST_TIME]. For the player the rough ground begins there. */
 const val LOST_NEAR = 9.0
-/** So high (m) over the way, on the ground, it is on the hill over a cave or up on the rocks beside: back at once, almost (7.8.0). */
+/** So high (m) over the way, on the ground, it is on the hill over a cave or up on the rocks beside: a computer's orb is back at once, almost. */
 const val LOST_HIGH = 9.0
 const val LOST_DEEP = 13.0
 const val LOST_TIME = 2.2
@@ -201,6 +210,12 @@ class RaceState {
     var goodLine = 0; var goodAt = 0; var lostT = 0.0; var stuckX = 0.0; var stuckZ = 0.0; var stuckY = 0.0; var stuckT = 0.0
     /** Counts the times it was set back (the camera cuts there instead of flying over). */
     var resets = 0
+    /** 0..1: how much it is on the rough ground beside or over the way ([ROAM_TOP]). */
+    var rough = 0.0
+    /** (s) until it is set back, if it goes on like this (99: it is not lost); and since it was (-1: long ago). */
+    var backIn = 99.0; var backAt = -1.0
+    /** 0..1: how far the picture has come apart round that moment: it swells up to it and goes softly after it. */
+    val backGlitch: Double get() = if (backAt in 0.0..BACK_FADE) (1 - backAt / BACK_FADE).let { it * it * (3 - 2 * it) } else ease01(1 - backIn / BACK_SWELL)
 
     val speed get() = orb.speed
     fun reset() {
@@ -208,7 +223,7 @@ class RaceState {
         countdown = RACE_COUNTDOWN; time = 0.0; lap = 0; lapStart = 0.0; lastLap = -1.0; bestLap = -1.0
         finished = false; finishTime = -1.0; coast = 0.0; arc = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; energy = RACE_ENERGY_START; fullT = 0.0; ignite = 0.0; shotT = -1.0; goT = -1.0; wrongT = 0.0; wrongWay = false
         crashes = 0; crashCool = 0.0; lastCrash = -99.0; hurt = 0.0; hurtTop = 1.0; ramWho = ""; ramAt = -99.0; ramK = 0.0; rammedAt = -99.0; ramGo = 0.0; driveT = 0.0; steerNow = 0.0
-        landAt = -99.0; landV = 0.0; bounceAt = -99.0; bounceK = 0.0; splash = 0.0; burnT = 0.0; burntAt = -99.0; shoveX = 0.0; shoveZ = 0.0; shovedAt = -99.0; shovedK = 0.0; sweepX = 0.0; sweepZ = 0.0; lostT = 0.0; stuckT = 0.0; goodLine = 0; goodAt = 0; resets++
+        landAt = -99.0; landV = 0.0; bounceAt = -99.0; bounceK = 0.0; splash = 0.0; burnT = 0.0; burntAt = -99.0; shoveX = 0.0; shoveZ = 0.0; shovedAt = -99.0; shovedK = 0.0; sweepX = 0.0; sweepZ = 0.0; lostT = 0.0; stuckT = 0.0; goodLine = 0; goodAt = 0; rough = 0.0; backIn = 99.0; backAt = -1.0; resets++
     }
 
     /** How far round the race this pod is (m from the start line, laps included; negative on the grid). Two pods compare by this; a finished pod by its finish time. */
@@ -468,7 +483,7 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
     for (rv in s.rivals) if (rv.caughtT >= 0.0) { rv.caughtT += dt; if (rv.caughtT >= FOLLOW_CATCH_FX) rv.caughtT = -1.0 }
     s.stride += r.speed * dt * 0.35   // (the hover's hum and sway run on this)
     throughFalls(s)
-    backOnCourse(s, dt, cruise)
+    backOnCourse(s, dt, cruise, true)
     if (ride) return   // (no laps)
     direction(r, dt)
     progress(s, s)
@@ -507,6 +522,7 @@ private fun direction(r: RaceState, dt: Double) {
 private fun tick(r: RaceState, dt: Double) {
     if (!r.finished) r.time += dt else r.coast += dt
     r.turbo = max(0.0, r.turbo - dt)
+    if (r.backAt >= 0) { r.backAt += dt; if (r.backAt > 2.0) r.backAt = -1.0 }
     if (r.goT >= 0) { r.goT += dt; if (r.goT > 2.0) r.goT = -1.0 }
     if (r.shotT >= 0) { r.shotT += dt; if (r.shotT > 2.0) r.shotT = -1.0 }
     if (r.ignite > 0) { r.ignite -= dt; if (r.ignite <= 0) { r.ignite = 0.0; if (!r.finished) { r.turbo = RACE_TURBO_TIME; r.shotT = 0.0 } } }
@@ -531,8 +547,8 @@ private fun engines(r: RaceState, steer: Double, top: Double, pedal: Double, cru
     val d = drive
     d.steer = steer; d.turn = RACE_TURN
     val turbo = if (r.turbo > 0) RACE_TURBO else 1.0
-    d.top = top * turbo * (if (r.hurt > 0) r.hurtTop else 1.0)
-    d.push = 0.0; d.brake = 0.0; d.brakeTo = 0.0; d.cruise = cruise; d.cruisePush = RACE_CRUISE_ACCEL
+    d.top = top * turbo * (if (r.hurt > 0) r.hurtTop else 1.0) * (1 - (1 - ROAM_TOP) * r.rough)
+    d.push = 0.0; d.brake = 0.0; d.brakeTo = 0.0; d.cruise = if (r.rough > 0) min(cruise, d.top) else cruise; d.cruisePush = RACE_CRUISE_ACCEL
     if (r.finished) { d.brake = 7.0; d.brakeTo = 7.0; d.cruise = 0.0; return }
     if (pedal < 0 && r.turbo <= 0) { d.brake = RACE_BRAKE_SOFT; d.brakeTo = cruise * RACE_BRAKE_FLOOR; d.cruise = cruise * RACE_BRAKE_FLOOR; return }
     if (pedal > 0 || r.turbo > 0) { val u = ease01(r.driveT / RACE_THRUST_RAMP); d.push = (if (r.turbo > 0) RACE_ACCEL * RACE_TURBO * (if (r.shotT in 0.0..RACE_SHOT) 2.0 else 1.0) else RACE_ACCEL_BASE + (RACE_ACCEL - RACE_ACCEL_BASE) * u) }
@@ -550,35 +566,41 @@ private fun throughFalls(s: Simulation) {
 
 /**
  * Off the course for a while (over its edge, down a ravine, on another arm of it), or stuck: back onto it, rolling, at the last place it was on (past
- * the drop it fell into, so it is not sent into it again). While it is on the way the place is kept.
+ * the drop it fell into, so it is not sent into it again). While it is on the way the place is kept. [roams] (the player): he may leave the way and climb what stands beside it, near it ([ROAM_SIDE]); then he is
+ * set back abreast of where he was near it last.
  */
-private fun backOnCourse(b: PodBody, dt: Double, pace: Double) {
+private fun backOnCourse(b: PodBody, dt: Double, pace: Double, roams: Boolean = false) {
     val r = b.race; val o = r.orb; val w = RaceTrack.world; val sp = o.spot; val l = w.route.lines[sp.line]
     val arc = w.route.arc(sp)
     var ahead = arc - r.arc; if (w.spec.closed) { if (ahead > w.main.length / 2) ahead -= w.main.length else if (ahead < -w.main.length / 2) ahead += w.main.length }
     val astray = abs(ahead) > 130.0
     val drop = l.way[sp.i] == Way.AIR || l.way[sp.i] == Way.DECK
-    val off = astray || abs(sp.side) > l.half[sp.i] + LOST_SIDE || sp.over < -LOST_DEEP && o.air <= 0.0 || sp.over < -LOST_DEEP * 2.2
+    val wide = l.half[sp.i] + (if (roams) ROAM_SIDE else LOST_SIDE)
+    val off = astray || abs(sp.side) > wide || sp.over < -LOST_DEEP && o.air <= 0.0 || sp.over < -LOST_DEEP * 2.2
     val deep = drop && sp.over < -6.0 && o.air <= 0.0
     val high = !o.held && l.way[sp.i] != Way.PIPE && l.way[sp.i] != Way.RIBBON && o.air <= 0.4 && sp.over > LOST_HIGH && (l.roof[sp.i] > 0 && sp.over > l.roof[sp.i] || abs(sp.side) > l.half[sp.i] + 1.0)
     val beside = !o.held && abs(sp.side) > l.half[sp.i] + LOST_NEAR
+    val rough = roams && (high || beside) && !r.finished; if (roams) r.rough = (r.rough + (if (rough) dt * 1.6 else -dt * 2.5)).coerceIn(0.0, 1.0)
     if (o.burnt) { if (r.burnT <= 0.0) r.burntAt = r.time; r.burnT += dt } else r.burnT = 0.0
+    var fast = 0.0
     if (r.burnT > BURN_TIME) r.lostT = LOST_TIME
-    else if (!off && !deep && !high && !beside) {
+    else if (!off && !deep && (roams || !high && !beside)) {
         r.arc = arc; r.index = w.main.at(arc)
         r.lostT = max(0.0, r.lostT - dt * 1.2)   // (a touch of the way does not wipe it out)
-        if (o.air <= 0.0 && !drop && abs(sp.side) < l.half[sp.i]) { r.goodLine = sp.line; r.goodAt = sp.i }
-    } else r.lostT += dt * (if (deep || astray || high || off && abs(sp.side) > l.half[sp.i] + LOST_SIDE || sp.over < -LOST_DEEP * 2.2) 3.0 else 1.0)
+        if (o.air <= 0.0 && !drop && (rough || abs(sp.side) < l.half[sp.i])) { r.goodLine = sp.line; r.goodAt = sp.i }
+    } else { fast = if (deep || astray || high && !roams || off && abs(sp.side) > wide || sp.over < -LOST_DEEP * 2.2) 3.0 else 1.0; r.lostT += dt * fast }
     r.stuckT += dt
-    if (abs(b.x - r.stuckX) + abs(b.z - r.stuckZ) + abs(o.y - r.stuckY) > 5.0) { r.stuckT = 0.0; r.stuckX = b.x; r.stuckZ = b.z; r.stuckY = o.y }
-    if (r.lostT < LOST_TIME && r.stuckT < 1.3) return
+    if (abs(b.x - r.stuckX) + abs(b.z - r.stuckZ) + abs(o.y - r.stuckY) > (if (rough) 10.0 else 5.0)) { r.stuckT = 0.0; r.stuckX = b.x; r.stuckZ = b.z; r.stuckY = o.y }
+    val still = if (rough) STUCK_ROAM else STUCK_TIME
+    r.backIn = if (r.finished) 99.0 else min(if (fast > 0) (LOST_TIME - r.lostT) / fast else 99.0, still - r.stuckT).let { if (r.burnT > 0) min(it, BURN_TIME - r.burnT) else it }
+    if (r.lostT < LOST_TIME && r.stuckT < still) return
     if (r.finished) return
     val g = w.route.lines[r.goodLine]; var i = r.goodAt
     // on past what it fell from (a jump missed is a jump paid for with time, not a trap)
     var k = 0
     while (k < 60 && (0..6).any { val j = g.wrap(i + it); g.way[j] == Way.AIR || g.ring[j] || g.kicks.any { q -> val e = q.s - g.s[j]; e > -4 && e < q.run + 6 } }) { i = g.wrap(i + 3); k++ }
     putOnLine(b, r.goodLine, g.wrap(i + 3), 0.0, max(pace, 14.0))
-    r.resets++
+    r.resets++; r.backIn = 99.0; r.backAt = 0.0; r.rough = 0.0
 }
 
 /** The player's pod has crashed ([side] which way it was thrown): the camera kicks, the count goes up. */

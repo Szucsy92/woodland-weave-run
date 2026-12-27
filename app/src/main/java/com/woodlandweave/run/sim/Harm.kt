@@ -38,6 +38,9 @@ class Harm {
         /** How high his eyes are over the ground (m). */
         const val EYE = 1.6
 
+        /** How far (m) the place (x, z) is inside the deep of a water or lava; less than 0 outside. */
+        fun into(x: Double, z: Double): Double = max(Wilds.deep(x, z), -Volcano.gap(x, z))
+
         /** What the place (x, z) does to who runs there: his feet on [ground]. */
         fun at(x: Double, z: Double, ground: Double): Peril {
             if (Volcano.gap(x, z) < 0) return Peril.LAVA

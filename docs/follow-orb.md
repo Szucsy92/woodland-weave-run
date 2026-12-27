@@ -54,6 +54,8 @@ In the cave it does not run down the middle: its way there swings from wall to w
 
 It goes round the deep of a water as round a stone (`Pond.rim`), and shows a water by running along its shore.
 
+Are they in the middle of it (he ran in, or was set down there), those outlines are a fence round the lake: the orb ran to and fro inside and never came out (the video of 27 December). Since 8.0.3 they are gone while it swims (`Footing.orbSwims`), and it goes nowhere but out (`SightTour.mired`): of 21 ways round his heading the one that is shortest for both, straight, without its swings. The same over lava, where it used to be thrown to the shore, out of his sight. HarmTest sets both down in every water and in the crater's lake: 68 tries, all out, in 4.6 s on average, 9.7 s at the worst (before: 38 never came out, 8 lost the orb).
+
 Measured (240 runs of 90 s over all lands, and the runs of the tests): about three times as many caves led through and three times as long in them as in 5.7.0; not lost once in 600 runs, never in deep water or lava.
 
 ## Goal

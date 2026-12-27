@@ -21,7 +21,7 @@ There are no pads on the ground any more. Every orb has an energy (`RaceState.en
 - A trunk takes no speed and throws nothing back: the orb rolls off the bark. A hard touch makes the orb glitch; the picture hardly bends (`RACE_HIT_LENS` 0.12 of the runner's lens kick), and the music dips half as far as it did.
 - Out of the glass pipe (5.9.0): the last 46 m draw its nose along the pipe, the rim cannot throw it, and in the air it rolls level round its own nose in about 1.6 s. OrbMotionTest lets it out at every angle, also upside down.
 - It hovers (5.9.0): `orbCentre` lets every orb rise and sink by 0.27 m and drift 0.13 m to the side, each on its own beat, with a fine shiver of the engines. The eye trembles too (`CameraRig.shakeX/Y`): hardly at an even pace, plainly while it pulls away, most in a boost, some 3 pixels of a phone's screen at the strongest (`SHAKE`).
-- If it is ever lost (off the way for long, or standing still), it is put back where it last was well on it (`backOnCourse`).
+- If it is ever lost (far off the way, or stuck), it is put back (`backOnCourse`, see "Beside the way").
 
 ## The race
 Before the countdown the course is shown (`sim/CourseTour.kt`, made anew in 7.8.0): five looks of 3.2 s (`TOUR_LOOK`), going softly over into each other, with a caption that says what is seen. First the start from high up, the eye coming round behind it and down;
@@ -52,8 +52,12 @@ Eight eyes (`ActionCam` in `sim/Replay.kt`): behind, low, ahead looking back, at
 - With friends nothing can be slowed: the eye swings out to the side and back in a leap, and a ram is a glance.
 - While the pause panel is there, the middle of the picture is its own: 3, 2, 1, GO! and the rest wait.
 
-## No way round (7.8.0)
-Until now an orb could drive along up to 34 m beside the way for as long as it liked, and over the hill of a cave instead of through it. Now (`backOnCourse`): more than 9 m over the edge (`LOST_NEAR`) for 2.2 s, or on the ground more than 9 m over the way (`LOST_HIGH`: the hill of a cave, the rocks beside) for .7 s, and it is set back to where it left the way. Touching the way for a moment does not wipe the time out, it only runs back. NoShortcutTest drives beside every course and over every cave; and in seven lanes of every course, at every difficulty, nobody who stays on the way is ever set back.
+## Beside the way (8.0.3)
+He may climb the rocks beside the course and go over the hill of a cave, as high as he gets, as long as he is near: up to 46 m over the way's edge (`ROAM_SIDE`). (From 7.8.0 to 8.0.2 he was set back after 2.2 s beside the way and .7 s on a hill; who had got up there by mistake never got down by himself.) Nothing is won by it: more than 9 m over the edge or over the way it is rough ground, and the orb's top speed goes softly down to 70 % (`ROAM_TOP`). Over a cave takes longer than through it, for every cave.
+
+He is set back (`backOnCourse`) when he is farther out for .7 s, down a ravine, in lava, or stuck: 1.3 s on the way; up on the rocks 3 s in which he has not got 10 m on. He comes back abreast of where he was near the course last, not where he left it. The picture comes softly apart in its colours over .35 s before it (`RaceState.backGlitch`), goes over into the new one in .45 s (`DISSOLVE_BACK`), and comes together again.
+
+The computer's orbs keep the old rules: they are back at once. NoShortcutTest drives beside every course, over every cave and far away from every course; and nobody who stays on the way is ever slowed or set back.
 
 ## The ram (7.0.0)
 A plain shove costs next to nothing (`POD_LOSS_RAM`, `POD_LOSS_HIT`: 1 to 3 %; it was up to 24 %). Under a boost it is a blow (`struck`): the one that is hit loses 5 to 10 % at once and cannot get it back for 2.2 s (`RAM_HURT`), is thrown aside a little farther (`RAM_SHOVE` 1.3), and the one who came loses nothing and shoots off once more (`RAM_GO`). So a boost kept for the one ahead is an advantage every time. It holds for everybody, the computer's orbs and friends too (each phone does what is done to its own orb), whichever camera is on. Whose doing it was is measured from the pace both share (`cameBy`): before, of two side by side whoever was a hand's breadth behind counted as the one who rammed.

@@ -73,4 +73,25 @@ class HarmTest {
         }
         println("Follow: ${near / 60} s by deep water or lava, in it ${bad / 60.0} s, the orb ${orb / 60.0} s"); assertTrue("hardly ever by it", near > 60 * 20); assertTrue("he was in it ${bad / 60.0} s", bad < 60 * 3); assertTrue("the orb was in it ${orb / 60.0} s", orb < 30)
     }
+
+    /** He and the orb are in the middle of it (he ran in, or was set down there): it makes for the shore and leads him out (8.0.3: it was fenced in by the outlines that keep it out). */
+    @Test fun outOfTheDeepTheOrbLeadsHim() {
+        val ground = Footing::class.java.getDeclaredField("coming").also { it.isAccessible = true }; val r = kotlin.random.Random(7); var n = 0; var late = 0; var lost = 0; var sum = 0.0; var worst = 0.0; var least = 0.0
+        fun one(x: Double, z: Double, hot: Boolean) {
+            val a = r.nextDouble() * 6.28; Footing.none(); val s = Simulation(); s.reset(Difficulty.values()[n % 3], GameMode.FOLLOW, Phase.MENU); beginRun(s); s.foPhase = r.nextDouble() * 6; s.foIntro = false; s.x = x; s.z = z
+            s.heading = a; s.fox = s.x - sin(a) * 14; s.foz = s.z - cos(a) * 14; s.foh = a; var kx = Int.MIN_VALUE; var kz = 0; var lv = -1; var steer = 0.0; var out = -1.0; var dry = 0.0; var near = 1e9; for (k in 0 until 40) { var d = 0.0; while (d < 400 && Harm.into(x - sin(k * .157) * d, z - cos(k * .157) * d) > 0) d += 2; near = minOf(near, d) }
+            for (i in 0 until 60 * 45) {
+                Footing.forest(s.x, s.z); (ground.get(Footing) as java.util.concurrent.Future<*>?)?.get(); val cx = floor(s.x / CELL).toInt(); val cz = floor(s.z / CELL).toInt()
+                if (cx != kx || cz != kz || lv != Footing.level) { kx = cx; kz = cz; lv = Footing.level; s.trees = Footing.stand(treesAround(cx, cz, levelOf(s.difficulty).treeGap)).round }
+                s.powerUp = PowerUpType.GHOST; s.powerUpTime = 0.0
+                var off = atan2(-(s.fox - s.x), -(s.foz - s.z)) - s.heading; off = atan2(sin(off), cos(off)); steer += ((-off * 2).coerceIn(-1.0, 1.0) - steer) * (1 - exp(-dt / .12))
+                stepSimulation(s, steer, dt); Footing.track(s, dt); if (s.phase == Phase.FALLING) break
+                if (Harm.into(s.x, s.z) > 0) dry = 0.0 else dry += dt; if (dry > 2) { out = i * dt - 2; break }
+            }
+            n++; if (out < 0) { if (s.phase == Phase.FALLING) lost++ else late++; println("not out: from ${x.toInt()}, ${z.toInt()} ${if (hot) "lava" else "water"} ${s.phase} the orb ${Harm.into(s.fox, s.foz)} he ${Harm.into(s.x, s.z)}") } else { sum += out; least += near / 10; worst = maxOf(worst, out) }
+        }
+        for (p in Wilds.ponds) for (k in 0 until 4) { var x = 0.0; var z = 0.0; var q = 0; do { val a = r.nextDouble() * 6.28; val e = r.nextDouble() * p.reach; x = p.x + cos(a) * e; z = p.z + sin(a) * e } while (Harm.into(x, z) < 6 && q++ < 400); if (Harm.into(x, z) >= 6) one(x, z, false) }
+        for (k in 0 until 8) { val a = k * .785; one(Volcano.X + cos(a) * 20, Volcano.Z + sin(a) * 20, true) }
+        println("out of the deep: $n tries, $late not in 45 s, $lost lost; on average ${"%.1f".format(sum / (n - late - lost).coerceAtLeast(1))} s (the nearest shore ${"%.1f".format(least / (n - late - lost).coerceAtLeast(1))} s off), at the worst ${"%.1f".format(worst)} s"); assertEquals(0, lost); assertEquals(0, late); assertTrue("$worst s", worst < 25)
+    }
 }

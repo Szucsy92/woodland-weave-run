@@ -345,10 +345,13 @@ object Footing {
             orbLow[c.number] = low
             if (low) now += q.rock else if (q.pit.isNotEmpty()) now += q.pit
         }
-        if (p.hot) now += lavaRock(s)
-        deepWater(s)?.let { now += it }
+        // (in the middle of a lake their outlines would be a fence round it: it could not get out, 8.0.3. There it makes for the shore, see SightTour.mired)
+        val into = Harm.into(s.fox, s.foz); orbSwims = if (orbSwims) into > -2.5 else into > .6
+        if (!orbSwims) { if (p.hot) now += lavaRock(s); deepWater(s)?.let { now += it } }
         val had = s.props; if (now.size != had.size || now.indices.any { now[it] !== had[it] }) s.props = now
     }
+    /** The Follow orb is in the deep of a water or over lava. */
+    @Volatile var orbSwims = false; private set
     private var lava: List<Tree>? = null; private var lavaX = 0.0; private var lavaZ = 0.0
     private fun lavaRock(s: Simulation): List<Tree> {
         val sx = Volcano.shiftX(s.fox); val sz = Volcano.shiftZ(s.foz); lava?.let { if (lavaX == sx && lavaZ == sz) return it }
@@ -369,7 +372,7 @@ object Footing {
      */
     private fun shore(s: Simulation) {
         if (s.mode != GameMode.FOLLOW) return
-        val f = Volcano.gap(s.fox, s.foz)
+        val f = Volcano.gap(s.fox, s.foz); if (f < -4 || f < 0 && Volcano.gap(s.x, s.z) < 0) return   // (out on the lake, or with him in it: it leads him out over it, and is not thrown to the shore)
         // (it goes round the shore like round everything else, see [orbLevel]; this is only for when it was squeezed over it between two trunks: back on the shore at once, before it is a step in)
         var g2 = f; for (e in 0 until 4) { if (g2 >= Volcano.SHORE_ORB) break; Volcano.off(s.fox, s.foz, off); s.fox += off[0] * (Volcano.SHORE_ORB - g2); s.foz += off[1] * (Volcano.SHORE_ORB - g2); g2 = Volcano.gap(s.fox, s.foz) }
         if (s.foDrawOn) { val a = s.foDrawX; val b = s.foDrawZ; val d = Volcano.gap(a, b); if (d < .4) { Volcano.off(a, b, off); s.foDrawRX += off[0] * (.4 - d); s.foDrawRZ += off[1] * (.4 - d) } }

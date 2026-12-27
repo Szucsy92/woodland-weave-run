@@ -185,6 +185,8 @@ class EffectsModel {
         if (lastFound != null) glitch += kick(s.elapsed - lastFound)
         glitch += warp * .12
         glitch += punch(1.0) * PORTAL_FX * (charge + (if (thrown && s.portalAt < .4) (1 - s.portalAt / .4).pow(1.6) else 0.0))
+        // Set back onto the course (8.0.3): the picture comes softly apart up to it and together again after it, while the one goes over into the other (gl/Dissolve.kt).
+        if (s.mode.pod) { val b = s.race.backGlitch; if (b > 0) { glitch += b * RACE_BACK_GLITCH; blur += b * .35; gateLens += gateSpring(0.0, aspect) * b * RACE_BACK_LENS } }
         clock += min(delta, .1)
         out.boostFx = boostFxEnvelope(s) * BOOST_FX_STRENGTH * (if (s.mode.pod) RACE_BOOST_FX else 1.0)
         if (s.mode.pod && s.race.splash > 0) blur += s.race.splash * 1.3   // (through a waterfall: the water runs off the view)
@@ -200,6 +202,8 @@ const val PORTAL_FX = 1.35
 
 /** In a race a hit bends the picture only by this share of the runner's lens kick (3.0.0). */
 const val RACE_HIT_LENS = 0.12
+/** Set back onto the course: how strongly the colours come apart (a hit's peak is 1.8), and how much of the lens kick goes with it. */
+const val RACE_BACK_GLITCH = 0.85; const val RACE_BACK_LENS = 0.22
 /** The go: as much of it. */
 const val RACE_GO_LENS = 1.0
 /** The boost's shot: as much of the lens kick of a gate. */

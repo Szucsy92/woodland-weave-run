@@ -71,6 +71,7 @@ class CameraRig {
             val j = line.at(line.s[si] + 20.0 + sp * 0.75)
             line.point(j, 0.35 * o.spot.side.coerceIn(-line.half[j], line.half[j]), 1.0, b)
             b.x -= body.x; b.y -= o.y + ORB_R; b.z -= body.z
+            if (r.rough > 0) b.y *= 1 - r.rough   // (up on the rocks: round with the course, but not down into the ground under him)
             val d = b.len()
             if (d in 8.0..90.0 && !o.held && !line.ring[j]) { b.scale(1 / d); if (b.dot(a) > 0.35) a.scale(1 - 0.40).add(b, 0.40) }
             // in the air it looks a little the way it falls
