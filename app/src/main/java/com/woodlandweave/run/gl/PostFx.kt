@@ -79,6 +79,8 @@ class PostFx {
     private val beamCam = FloatArray(3)   // where the camera was when the beams were last marched
     private var idleTick = 0
     // The last picture, kept at a cut (gl/Dissolve.kt): the last pass drawn once more into a texture, while everything it read is still there.
+    // The menu's film (gl/ClipPlayer.kt): the last pass in its plainest form, and the film's texture while it is what the last pass drew (0: the game).
+    private var filmProg = 0; private var filmTex = 0; private val still = EffectState()
     private var overProg = 0; private var wasFbo = 0; private var wasTex = 0; private var wasW = 0; private var wasH = 0
     private var inPicture = 0; private var inAo = 0; private var inShadow = 0; private var whole = false; private val fading = Fading()
     private var shaftLowBroken = false   // a GL error in the small passes: the beams are marched at full size again, as before
@@ -92,6 +94,9 @@ class PostFx {
     private var w = 1; private var h = 1
     /** Size of the scene target in pixels (the portal target is made from it). */
     val targetW: Int get() = w
+    /** And of the screen. */
+    val screenW: Int get() = sw
+    val screenH: Int get() = sh
     val targetH: Int get() = h
     private var scale = 1f
     private val LEAST = .2f   // (it was .4: on a fine screen the last steps down, half of all there were, changed nothing, 6.2.0)
@@ -111,7 +116,7 @@ class PostFx {
         ssaoProg = 0; aoBlurProg = 0; bloomDownProg = 0; bloomUpProg = 0
         msaaFbo = 0; colorRb = 0; depthRb = 0; resolveFbo = 0; resolveTex = 0; depthTex = 0
         aoFbo = IntArray(2); aoTex = IntArray(2); bloomFbo = IntArray(0); bloomTex = IntArray(0)
-        wasFbo = 0; wasTex = 0; wasW = 0; wasH = 0; whole = false; fading.stop(); overProg = GlUtil.programOrNull(Shaders.POST_VS, Shaders.OVER_FS)
+        filmProg = 0; filmTex = 0; kept = false; wasFbo = 0; wasTex = 0; wasW = 0; wasH = 0; whole = false; fading.stop(); overProg = GlUtil.programOrNull(Shaders.POST_VS, Shaders.OVER_FS)
         val ext = GL.glGetString(GL.GL_EXTENSIONS).orEmpty()
         val ver = GL.glGetString(GL.GL_VERSION).orEmpty()
         hdrAllowed = ext.contains("GL_EXT_color_buffer_float") || ver.contains("OpenGL ES 3.2")
@@ -656,6 +661,7 @@ class PostFx {
      */
     fun keep(seconds: Double) {
         if (!whole || overProg == 0) return
+        if (kept && wasTex != 0 && wasW == sw && wasH == sh) { fading.begin(seconds); return }   // (asked twice before a new picture: it is there already, and what it was drawn from may be gone)
         if (wasTex == 0 || wasW != sw || wasH != sh) {
             if (wasTex != 0) { GL.glDeleteFramebuffers(1, intArrayOf(wasFbo), 0); GL.glDeleteTextures(1, intArrayOf(wasTex), 0) }
             val f = IntArray(1); val t = IntArray(1); val ok = smallTex(GL.GL_RGBA8, sw, sh, f, t, 0); wasFbo = f[0]; wasTex = t[0]; wasW = sw; wasH = sh; fading.stop()
@@ -665,12 +671,13 @@ class PostFx {
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_SCISSOR_TEST); GL.glColorMask(true, true, true, true)
         if (fading.on) { GL.glEnable(GL.GL_BLEND); GL.glBlendColor(0f, 0f, 0f, 1f - fading.share); GL.glBlendFunc(GL.GL_CONSTANT_ALPHA, GL.GL_ONE_MINUS_CONSTANT_ALPHA) }
         else { GL.glDisable(GL.GL_BLEND); GL.glClearColor(0f, 0f, 0f, 1f); anew() }
-        GL.glUseProgram(program)
-        tex(5, resolveTex); if (bloomTex.isNotEmpty()) tex(3, bloomTex[0]); if (depthTex != 0) { tex(1, depthTex); tex(2, inAo) }; if (inShadow != 0) tex(4, inShadow); tex(0, inPicture)
+        if (filmTex != 0) { GL.glUseProgram(filmProg); tex(5, filmTex); tex(0, filmTex) } else { GL.glUseProgram(program)
+        tex(5, resolveTex); if (bloomTex.isNotEmpty()) tex(3, bloomTex[0]); if (depthTex != 0) { tex(1, depthTex); tex(2, inAo) }; if (inShadow != 0) tex(4, inShadow); tex(0, inPicture) }
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         GL.glDisable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glEnable(GL.GL_DEPTH_TEST)
-        fading.begin(seconds)
+        fading.begin(seconds); kept = true
     }
+    private var kept = false
 
     /** What is left of the old picture, over the new one. */
     private fun over(dt: Double) {
@@ -681,8 +688,44 @@ class PostFx {
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4); GL.glDisable(GL.GL_BLEND)
     }
 
+    /** Is there a film where the game would be? */
+    val filming get() = filmTex != 0
+    /** What is on the screen now goes into [fbo] ([fw] x [fh]) as it is: a film that begins, begins from it. False: there is nothing yet. */
+    fun into(fbo: Int, fw: Int, fh: Int): Boolean {
+        if (!whole || overProg == 0) return false; keep(1.0); fading.stop(); if (wasTex == 0) return false
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, fbo); GL.glViewport(0, 0, fw, fh); GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND)
+        GL.glUseProgram(overProg); tex(0, wasTex); GL.glUniform1i(loc(overProg, "uWas"), 0); GL.glUniform1f(loc(overProg, "uK"), 1f); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0); GL.glEnable(GL.GL_DEPTH_TEST); return true
+    }
+    /** The menu's film instead of the game: [film], a picture as it is to be seen ([fw] x [fh], with its smaller copies), with the glass panels over it and what is left of the picture before. False: this phone has no such program. */
+    fun film(film: Int, fw: Int, fh: Int, glass: GlassState?, dt: Double, time: Double): Boolean {
+        if (filmProg == 0) { filmProg = GlUtil.programOrNull(Shaders.POST_VS, Shaders.postFs(SHOCKWAVE_RINGS, SHOCKWAVE_GAP, SHOCKWAVE_SPEED)); if (filmProg == 0) return false }
+        val p = filmProg; GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0); GL.glViewport(0, 0, sw, sh); GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND); GL.glDisable(GL.GL_SCISSOR_TEST)
+        GL.glColorMask(true, true, true, true); GL.glClearColor(0f, 0f, 0f, 1f); anew()
+        val n = panels(glass); tex(0, film); tex(5, film); GL.glUseProgram(p); GL.glUniform1i(loc(p, "tDiffuse"), 0); GL.glUniform1i(loc(p, "uBackdrop"), 5); GL.glUniform1i(loc(p, "uShadowC0"), 4)
+        GL.glUniform1f(loc(p, "uSrcSrgb"), 1f); GL.glUniform1f(loc(p, "uSharpen"), .18f); GL.glUniform1f(loc(p, "uVig"), 1f); GL.glUniform1f(loc(p, "gateSx"), 1f); GL.glUniform1f(loc(p, "time"), (time % 1000).toFloat())
+        GL.glUniform1fv(loc(p, "reach"), still.reach.size, still.reach, 0); GL.glUniform1f(loc(p, "waveT"), -1f)
+        GL.glUniform4f(loc(p, "hole"), still.hole[0], still.hole[1], still.hole[2], 0f); GL.glUniform4f(loc(p, "gate"), still.gate[0], still.gate[1], still.gate[2], 0f)
+        GL.glUniform2f(loc(p, "resolution"), fw.toFloat(), fh.toFloat()); GL.glUniform2f(loc(p, "uRootDp"), glass?.rootWidthDp ?: 1f, glass?.rootHeightDp ?: 1f)
+        GL.glUniform1f(loc(p, "uGlassCount"), n.toFloat()); GL.glUniform4fv(loc(p, "uGlassRect"), 2, glassRect, 0); GL.glUniform4fv(loc(p, "uGlassParam"), 2, glassParam, 0)
+        GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4); whole = true; kept = false; filmTex = film; over(dt); GL.glActiveTexture(GL.GL_TEXTURE0); GL.glEnable(GL.GL_DEPTH_TEST); return true
+    }
+    /** Which glass panels are on screen right now (Compose publishes them in dp, top left origin), into [glassRect] and [glassParam]; how many. */
+    private fun panels(glass: GlassState?): Int {
+        var n = 0; if (glass == null) return 0; val rootH = glass.rootHeightDp
+        for (slot in 0 until GlassState.SLOTS) {
+            val p = glass.get(slot) ?: continue
+            if (p.alpha <= 0.003f || p.right <= p.left || p.bottom <= p.top) continue
+            val k = n * 4
+            glassRect[k] = p.left; glassRect[k + 1] = rootH - p.bottom; glassRect[k + 2] = p.right; glassRect[k + 3] = rootH - p.top
+            glassParam[k] = p.blurDp; glassParam[k + 1] = p.saturate; glassParam[k + 2] = if (p.shadow) 1f else 0f; glassParam[k + 3] = p.alpha
+            n++
+        }
+        return n
+    }
+
     fun present(e: EffectState, glass: GlassState?, pp: PostParams) {
-        val f = effective
+        val f = effective; filmTex = 0; kept = false
         GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, msaaFbo)
         GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, resolveFbo)
         if (blitChecks > 0) { while (GL.glGetError() != GL.GL_NO_ERROR) { /* attribute errors to the blit only */ } }
@@ -704,19 +747,7 @@ class PostFx {
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
         GL.glViewport(0, 0, sw, sh); anew()
 
-        // Which glass panels are on screen right now (Compose publishes them in dp, top left origin).
-        var glassCount = 0
-        val rootW = glass?.rootWidthDp ?: 1f; val rootH = glass?.rootHeightDp ?: 1f
-        if (glass != null) {
-            for (slot in 0 until GlassState.SLOTS) {
-                val p = glass.get(slot) ?: continue
-                if (p.alpha <= 0.003f || p.right <= p.left || p.bottom <= p.top) continue
-                val k = glassCount * 4
-                glassRect[k] = p.left; glassRect[k + 1] = rootH - p.bottom; glassRect[k + 2] = p.right; glassRect[k + 3] = rootH - p.top
-                glassParam[k] = p.blurDp; glassParam[k + 1] = p.saturate; glassParam[k + 2] = if (p.shadow) 1f else 0f; glassParam[k + 3] = p.alpha
-                glassCount++
-            }
-        }
+        val glassCount = panels(glass); val rootW = glass?.rootWidthDp ?: 1f; val rootH = glass?.rootHeightDp ?: 1f
 
         inPicture = if (prepassed) prepassTex else resolveTex; inAo = if (useAo) aoTex[1] else resolveTex; inShadow = pp.shadowTex0
         tex(0, inPicture)

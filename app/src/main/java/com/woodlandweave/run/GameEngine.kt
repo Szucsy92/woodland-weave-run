@@ -97,6 +97,10 @@ data class UiState(
     val warp: Float = 0f,
     val warpFlash: Float = 0f,
     val ready: Boolean = false,
+    /** He has tapped, and the place he starts on is being loaded. */
+    val loading: Boolean = false,
+    /** The map is open (ui/MapUi.kt): what it says for a moment, whether the orb has been put down, whether it is drawn already. */
+    val map: Boolean = false, val mapSays: String = "", val mapBusy: Boolean = false, val mapReady: Boolean = false, val mapAgain: Boolean = false,
     /** The id of the element on show in the element viewer (developer settings), null when it is closed. */
     val gallery: String? = null,
     /** The Race mode's numbers for the HUD and the result (null in the other modes). */
@@ -117,7 +121,7 @@ data class TrialUi(val at: Long, val timeMs: Int, val beforeMs: Int, val best: B
 data class RaceHud(
     val countdown: Int = 0,           // 3, 2, 1 before the go, 0 after
     /** The course is being shown (before the countdown). */
-    val tour: Boolean = false,
+    val tour: Boolean = false, /** What of it is being shown ("": the start). */ val sight: String = "",
     val time: Double = 0.0,
     val lap: Int = 1, val laps: Int = 3,
     /** How much of the race is done (0..100). */
@@ -275,7 +279,9 @@ class GameEngine(
         uiBestSecrets = max(uiBestSecrets, next.bestSecrets)
         uiTotalCatches = max(uiTotalCatches, next.totalCatches)
         if (next.dev != prev.dev) shelf.clear()
-        if (next.startPlace != startFor) rollStart(next.startPlace, show = true)
+        if (next.startPlace != startFor) { if (films || next.startPlace == StartPlace.CHOOSE) { startFor = next.startPlace; startRoll++; startDue = true; notReady() } else rollStart(next.startPlace, show = true) }
+        if (next.startPlace == StartPlace.CHOOSE && !next.mode.pod) paintMap() else if (map == null) mapPaint = null
+        if (next.mode != prev.mode || next.startPlace != prev.startPlace) { notReady(); if (map != null) shutMap() }
         audio.setMode(next.sound, next.music, inRun())
         // Apply the seasonal soundtrack at the moment persisted settings arrive.
         // Do not rely on the simulation event loop to propagate a menu setting change.
@@ -291,7 +297,7 @@ class GameEngine(
         }
         if ((next.christmas != prev.christmas || next.difficulty != prev.difficulty || next.mode != prev.mode) && !inRun()) cutAsked++
         val menu = sim.phase == Phase.MENU || sim.phase == Phase.FALLEN
-        if (menu && !netRace && next.mode.pod != sim.mode.pod) switchWorld() else if (sim.phase == Phase.MENU) applySelection()
+        if (menu && !netRace && next.mode.pod != sim.mode.pod) switchWorld() else if (sim.phase == Phase.MENU) selectInMenu()
         if (menu) fillShelf()
         publish(force = true)
     }
@@ -302,6 +308,7 @@ class GameEngine(
      */
     private fun switchWorld(now: Boolean = false) {
         val s = sim
+        if (films) { if (s.phase == Phase.FALLEN) backToMenu(); return }   // (its film comes; the world is loaded at the start)
         if (settings.mode.pod) {
             val k = if (CoursePick.index in 0 until CourseCatalog.count) CoursePick.index else if (lastRaceTrack >= 0) lastRaceTrack else 0
             if (!now && !(s.mode.pod && RaceTrack.index == k)) {
@@ -316,20 +323,29 @@ class GameEngine(
         keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU
     }
 
+    /** From behind a result to the menu itself. */
+    private fun backToMenu() { val s = sim; endReplay(); if (s.mode == GameMode.RIDE || trialOn) ownRaces(); trialOn = false; tape = null; s.reset(s.difficulty, s.mode, Phase.MENU, s.elapsed); keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU }
+    /** The mode and the difficulty that are set, in the world that is there. */
+    private fun selectInMenu() { if (!films || settings.mode.pod == sim.mode.pod) applySelection() }
+
     fun start() = post {
-        val s = sim
+        val s = sim; if (readying) return@post
         if (s.phase != Phase.MENU && s.phase != Phase.FALLEN) return@post
         if (net?.pendingStart != null) return@post   // (a race with friends is about to start)
         if (net?.playing == true) { net?.next(); practise(cardCourse()); return@post }   // (in a room: about on the course until the others are ready)
         if (trialOn && settings.mode.pod) { trial(trialOf, trialDare, cardCourse()); return@post }
+        if (!settings.mode.pod && settings.startPlace == StartPlace.CHOOSE) { val at = mapLast; if (s.phase == Phase.FALLEN && at != null) thereAgain(at) else openMap(); return@post }
         // (the place he picked is still being looked up, or the app has just opened: a moment, then he starts there)
-        if (!settings.mode.pod && startRoll != startSet) { startWanted = true; return@post }
-        if (settings.mode.pod && RaceTrack.index != cardCourse() && !startNow) { startNow = true; onCourse(cardCourse()) { startNow = true; startHere(); startNow = false }; return@post }
+        if (!settings.mode.pod && startRoll != startSet) { startWanted = true; readying = films; if (startDue) { startDue = false; rollStart(settings.startPlace, show = false) }; publish(force = true); return@post }
+        if (settings.mode.pod && RaceTrack.standing != cardCourse() && !startNow) { readying = films; publish(force = true); startNow = true; onCourse(cardCourse()) { startNow = true; startHere(); startNow = false }; return@post }
         startHere()
     }
     private var startNow = false
+    /** The place that is set has not been looked for yet (while the menu has its films, that waits for the start). */
+    private var startDue = false
     private fun startHere() {
-        val s = sim; if (s.phase != Phase.MENU && s.phase != Phase.FALLEN || net?.pendingStart != null) return
+        readying = false; val s = sim; if (s.phase != Phase.MENU && s.phase != Phase.FALLEN || net?.pendingStart != null) return
+        if (settings.mode.pod) { s.trackId = cardCourse(); RaceTrack.select(s.trackId) }   // (before the orbs are put on a grid: on this one's, not on the last one's, which may not stand any more)
         ownRaces()
         applySelection()
         // single player: three computer pods behind you
@@ -344,7 +360,7 @@ class GameEngine(
         // The relics come back every run (beginRun cleared them); only the best count is kept.
         secretCount = s.found.size
         audio.play(Sting.START)
-        if (!s.mode.pod) rollStart(settings.startPlace, show = false)   // (where the one after this begins: its ground is there long before it is wanted)
+        if (!s.mode.pod && settings.startPlace != StartPlace.CHOOSE) rollStart(settings.startPlace, show = false)   // (where the one after this begins: its ground is there long before it is wanted)
         publish(force = true)
     }
 
@@ -353,10 +369,12 @@ class GameEngine(
     /** The controls as if nobody touched them. */
     private fun letGo() { touch = 0.0; touchHold = null; touchSteer.reset(); tilt = 0.0; recenterTilt() }
     /** The course is shown, then it is counted down; and a new tape is put in. */
-    private fun toGrid() { tour = tourOf(RaceTrack.world); skipped = -1.0; sim.race.countdown = RACE_COUNTDOWN + RACE_TOUR; tape = RaceTape(sim.trackId, RaceTrack.laps); endReplay() }
+    private fun toGrid(friends: Boolean = false) { tour = tourOf(RaceTrack.world); tourBrief = friends || toured == RaceTrack.index; toured = RaceTrack.index; skipped = -1.0; sim.race.countdown = RACE_COUNTDOWN + tourLong; tape = RaceTape(sim.trackId, RaceTrack.laps); endReplay() }
 
     // ---- the look at the course before a race ----
     private var tour: CourseTour? = null
+    /** The course that was shown last: who races there again has the short look; and so has a race with friends. */
+    private var toured = -1; private var tourBrief = false; private val tourLong get() = if (tourBrief) RACE_TOUR_SHORT else RACE_TOUR
     /** Where the countdown stood when the flight was skipped in a race with friends (the others go on watching it, and the go is the same for all); -1: it was not. */
     private var skipped = -1.0
     /** The eye flies over the course (not yet at the grid). */
@@ -372,14 +390,107 @@ class GameEngine(
     private fun flyTour() {
         val t = tour ?: return; val s = sim
         if (!s.mode.pod || !inTour || s.race.countdown <= 0) { tour = null; return }
-        if (flying) t.fly((if (s.phase == Phase.AWAKENING) s.phaseTime else 1.15 + RACE_COUNTDOWN + RACE_TOUR - s.race.countdown) / (1.15 + RACE_TOUR))
+        if (flying) t.fly((if (s.phase == Phase.AWAKENING) s.phaseTime else 1.15 + RACE_COUNTDOWN + tourLong - s.race.countdown) / (1.15 + tourLong), tourBrief)
     }
 
-    // ---- the menu's film: looks at what the forest or the course is known for (sim/Film.kt) ----
+    // ---- the map: he picks the place himself (sim/WorldMap.kt, gl/MapRenderer.kt; 7.9.0) ----
+    /** The map while it is open; [mapPaint]: what it is drawn of, null as long as it is worked out. */
+    @Volatile var map: WorldMap? = null; private set
+    @Volatile var mapPaint: com.woodlandweave.run.world.MapPaint? = null; private set
+    /** Where the orb would stand if it was let go of now: x, y, z, and how plainly that is shown (0..1). */
+    val mapMark = DoubleArray(4); private var mapHover = false; private var mapHu = 0.0; private var mapHv = 0.0
+    private var mapStart: Start? = null; private var mapGround: WildPatch? = null; private var mapAsked = false; private var mapLast: Start? = null; private var mapSays = ""; private var mapSaid = 0.0
+    /** The map is drawn, not the game's own picture. */
+    val mapFar: Boolean get() = map?.live == false
+    /** The place it is over is the game's own picture ([MapLook]). */
+    private object MapLook : Look { override val name = "map"; override val secs = 1e9; override fun at(t: Double, eye: V3, target: V3) {} }
+    private fun openMap() {
+        if (map != null) return; endReplay(); endFilm(); val s = sim; if (s.phase == Phase.FALLEN) backToMenu()
+        val at = mapLast; map = WorldMap(at?.x ?: 40.0, at?.z ?: 60.0); mapStart = null; mapGround = null; mapAsked = false; mapHover = false; mapMark[3] = 0.0; mapSays = ""; lesson = null
+        paintMap()
+        publish(force = true)
+    }
+    private var painting = false
+    /** Works out what the map is drawn of, off this thread: as soon as he has "Choose on the map" in the menu, so that it is there when he taps. */
+    private fun paintMap() { if (mapPaint != null || painting) return; painting = true; scope.launch(Dispatchers.Default) { val p = runCatching { com.woodlandweave.run.world.MapPaint() }.getOrNull(); post { painting = false; if (map != null || settings.startPlace == StartPlace.CHOOSE) mapPaint = p } } }
+    /** After a fall a tap begins at the place on the map he chose before; the map itself is one touch away ([toMap]). */
+    private fun thereAgain(at: Start) { readying = true; publish(force = true); scope.launch(Dispatchers.Default) { val g = Footing.make(at.x, at.z); post { if (readying && sim.phase == Phase.FALLEN) { sim.start = at; startSet = ++startRoll; startDue = false; Footing.ahead(g); startHere() } } } }
+    fun toMap() = post { if (!readying && !settings.mode.pod && !inRun() && !netRace) openMap() }
+    /** Back to the menu; its films go on. */
+    fun closeMap() = post { shutMap(); publish(force = true) }
+    private fun shutMap() { if (map == null) return; map = null; if (settings.startPlace != StartPlace.CHOOSE) mapPaint = null; mapGround = null; endFilm(); Gallery.fogPush = 0f; cutAsked++ }
+    /** What the fingers do, on the game's thread. */
+    fun onMap(f: (WorldMap) -> Unit) { if (map != null) post { map?.let(f) } }
+    /** The orb is held over the map at (u, v), in heights of the screen from its middle; [on] false: it is not over it any more. */
+    fun mapHover(u: Double, v: Double, on: Boolean) = post { mapHover = on; mapHu = u; mapHv = v }
+    /** It is let go of there. */
+    fun mapDrop(u: Double, v: Double) = post {
+        mapHover = false; val m = map ?: return@post; if (m.flying || mapStart != null || mapPaint == null) return@post
+        val p = m.pick(u, v); if (p == null) { mapSay("Put it on the ground"); return@post }
+        val q = Starts.by(p.x, p.z, m.turn) { mapSay(it.says) }; if (q == null) { buzz(30, 40, 30); return@post }
+        mapStart = q; mapLast = q; buzz(40); audio.cue(Cue.ORB); mapMark[0] = q.x; mapMark[1] = Wilds.floor(q.x, q.z); mapMark[2] = q.z; mapMark[3] = 1.0
+        // (its ground is made while the eye goes down to it)
+        m.ready = false; mapGround = null; mapAsked = true; scope.launch(Dispatchers.Default) { val g = Footing.make(q.x, q.z); post { if (map === m) { mapGround = g; m.ready = true } } }
+        m.flyTo(q.x, q.z, q.heading, if (settings.runView.back > 0) 4.0 else WorldMap.NEAREST); publish(force = true)
+    }
+    private fun mapSay(t: String) { mapSays = t; mapSaid = 2.6; publish(force = true) }
+    /** A frame of it. The simulation stands where the eye is, as in the menu's own looks, so all that belongs to a place is there. */
+    private fun mapFrame(raw: Double) {
+        val m = map ?: return; val s = sim; val dt = min(raw, .05); m.step(if (mapPaint == null) 0.0 else dt)
+        if (mapSaid > 0) { mapSaid -= raw; if (mapSaid <= 0) { mapSays = ""; publish(force = true) } }
+        if (mapStart == null) {
+            // the ground of the place one is coming near to, made off this thread
+            val g = mapGround; val far = g == null || max(abs(m.x - g.x), abs(m.z - g.z)) > 60
+            if (!m.live) { if (far) m.ready = false; if (far && !mapAsked && m.dist < 260) { mapAsked = true; val x = m.x; val z = m.z; scope.launch(Dispatchers.Default) { val q = Footing.make(x, z); post { mapAsked = false; if (map === m && mapStart == null) { mapGround = q; if (max(abs(m.x - x), abs(m.z - z)) <= 60) m.ready = true } } } } }
+            val p = if (mapHover && mapPaint != null) m.pick(mapHu, mapHv) else null
+            if (p != null) { mapMark[0] = p.x; mapMark[1] = p.y; mapMark[2] = p.z }; mapMark[3] += ((if (p != null) 1.0 else 0.0) - mapMark[3]) * min(1.0, raw * 12)
+        }
+        val g = mapGround
+        if (m.live && g != null) {
+            if (look !== MapLook) { look = MapLook; lookT = 0.0; Footing.film = g; Footing.low(); keyCx = Int.MIN_VALUE }
+            filmEye.set(m.eye); filmAim.set(m.target); s.x = Wilds.near(m.eye.x - m.x) + m.x; s.z = m.eye.z; s.heading = m.turn; Gallery.fogPush = max(0.0, m.dist * (1 - m.stands) * 2).toFloat()
+        } else if (look != null) { look = null; Gallery.fogPush = 0f }
+        val q = mapStart
+        if (q != null && m.landed) { shutMap(); s.start = q; startSet = ++startRoll; startDue = false; Footing.ahead(g ?: Footing.make(q.x, q.z)); s.reset(s.difficulty, if (s.mode.pod) settings.mode else s.mode, Phase.MENU, s.elapsed); keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU; startHere() }
+    }
+
+    // ---- behind the menu: films made beforehand (gl/ClipPlayer.kt, assets/film; 7.8.0) ----
+    // While one runs, nothing of a world is looked for, built or drawn: it is all loaded when he starts, and the film goes on until it is there.
+    /** This phone plays them (the renderer says when it does not: then the game's own looks are behind the menu, as they were until 7.8.0, see below). */
+    @Volatile var films = true; private set
+    /** The renderer: this phone cannot play them. What waited for a start is made ready now, as before there were films. */
+    fun noFilms() { if (!films) return; films = false; menuClip = null; post { notReady(); if (startDue) { startDue = false; rollStart(settings.startPlace, show = true) }; if (settings.mode.pod != sim.mode.pod && !inRun() && !netRace) switchWorld(); fillShelf(); publish(force = true) } }
+    /** The film that is to be behind the menu now, null: the game itself is to be seen. */
+    @Volatile var menuClip: String? = null; private set
+    private var clipOn = ""; private var clipT = 0.0; private var clipLand = LANDS_FROM + kotlin.random.Random.nextInt(StartPlace.entries.size - LANDS_FROM)
+    /** The renderer has it on the screen. */
+    fun clipOn(name: String) { clipOn = name; clipT = 0.0 }
+    /** The menu, before a run or after one was left: the world is not in the picture. */
+    private fun filmed() = films && map == null && sim.phase == Phase.MENU && sim.pause == PauseState.NONE && replay == null && !Gallery.active && gWanted == null
+    private fun pickClip(real: Double) {
+        if (!filmed()) { menuClip = null; return }
+        clipT += min(real, .1)
+        // ("Random": one land after the other)
+        val any = settings.startPlace.ordinal < LANDS_FROM
+        if (!settings.mode.pod && any && clipOn == menuClip && clipT > LAND_FILM) { clipLand = LANDS_FROM + (clipLand - LANDS_FROM + 1) % (StartPlace.entries.size - LANDS_FROM); clipT = 0.0 }
+        menuClip = if (settings.mode.pod) "course-" + CourseCatalog.specs[cardCourse()].id else "land-" + (if (any) StartPlace.entries[clipLand] else settings.startPlace).name.lowercase()
+    }
+    /** He has tapped, and what he starts on is being loaded; the next frame after it is there it runs. */
+    private var readying = false
+    /** He wants something else meanwhile. */
+    private fun notReady() { if (readying) { readying = false; startWanted = false; courseTurn++ } }
+    /** The frame of the menu while a film runs: only its clock, the sounds and what the interface shows. */
+    private fun filmFrame(real: Double) {
+        endFilm(); val s = sim; s.elapsed += real; s.phaseTime += real; steeringNow = 0.0
+        netBeforeStep(); if (s.phase != Phase.MENU) { menuClip = null; keyCx = Int.MIN_VALUE; return }
+        handleEvents(real); val inMenu = !menuOpen; if (inMenu) menuOpen = true; publish(force = false)
+    }
+
+    // ---- without them: looks at what the forest or the course is known for (sim/Film.kt); the films themselves are made of these ----
     @Volatile private var look: Look? = null; private var lookT = 0.0; private var lookPace = 1.0; private var nextLook: Look? = null; private var wildFilm: WildFilm? = null; private var courseFilm: CourseFilm? = null
     private var filmOf = ""; private var filmTurn = 0; private var thinking = false; private var filmTime = 0.0; private val filmEye = V3(); private val filmAim = V3(); private var filmDark = 0.0; private var filmAt = -1; private var filmPart = 0; private var filmWait = 0.0
     /** The menu's film runs: there is no orb in the picture then, and nothing blurs it but the panels. */
-    val showing: Boolean get() = look != null
+    val showing: Boolean get() = look != null || map != null
     private val courseFilms = java.util.concurrent.ConcurrentHashMap<Int, CourseFilm>()
     private fun filmOn(w: com.woodlandweave.run.world.CourseWorld) = courseFilms[w.index]?.takeIf { it.tour.world === w } ?: CourseFilm(CourseTour(w, CourseFilm.PARTS)).also { courseFilms[w.index] = it; if (courseFilms.size > 3) courseFilms.keys.firstOrNull { k -> k != w.index }?.let { k -> courseFilms.remove(k) } }
     private fun endFilm() { if (look == null && filmOf.isEmpty()) return; look = null; nextLook = null; wildFilm = null; courseFilm = null; filmOf = ""; filmTurn++; thinking = false; Footing.film = null; filmAt = -1; keyCx = Int.MIN_VALUE; runner.fresh(); rig.fresh() }
@@ -565,7 +676,7 @@ class GameEngine(
     // ---- a time trial: alone against the clock, and against a run driven before ----
     private var trialOn = false; private var trialOf: Ghost? = null; private var trialDare: String? = null; private var trialResult: TrialUi? = null
     /** On the card's course against one's own best; [against] a run from the log, or ([dare]) one a friend has sent. */
-    fun startTrial(against: Ghost? = null, dare: String? = null) { val k = against?.track ?: cardCourse(); onCourse(k) { if (!inRun() && net?.pendingStart == null) { if (net?.playing == true) net?.leavePlay(); trial(against, dare, k) } } }
+    fun startTrial(against: Ghost? = null, dare: String? = null) { val k = against?.track ?: cardCourse(); post { if (!readying && filmed()) { readying = true; publish(force = true) } }; onCourse(k) { if (!inRun() && net?.pendingStart == null) { if (net?.playing == true) net?.leavePlay(); trial(against, dare, k) } } }
     /** Not a time trial any more: the next tap is a race. */
     fun endTrial() = post { trialOn = false; trialOf = null; trialDare = null }
     /** Does [then] on the game's thread as soon as course [k] stands (it is built off it). */
@@ -585,13 +696,13 @@ class GameEngine(
         val t = thenOn ?: return
         if (thenTurn != courseTurn) { thenOn = null; return }
         if (courseUp !== aheadWorld && ++thenWaited < COURSE_WAIT) return   // (nobody draws, or it is very slow: it goes on without)
-        thenOn = null; t()
+        thenOn = null; readying = false; t()
     }
     /** The looks at the courses, made with them, off this thread. */
     private val tours = java.util.concurrent.ConcurrentHashMap<Int, CourseTour>()
     private fun tourOf(w: com.woodlandweave.run.world.CourseWorld): CourseTour = tours[w.index]?.takeIf { it.world === w } ?: CourseTour(w).also { tours[w.index] = it; if (tours.size > 3) tours.keys.firstOrNull { k -> k != w.index }?.let { k -> tours.remove(k) } }
     private fun trial(against: Ghost?, dare: String?, k: Int) {
-        val s = sim; ownRaces(); applySelection(); trialOn = true; trialOf = against; trialDare = dare; trialResult = null
+        readying = false; val s = sim; s.trackId = CourseCatalog.norm(k); RaceTrack.select(s.trackId); ownRaces(); applySelection(); trialOn = true; trialOf = against; trialDare = dare; trialResult = null
         if (against != null) { s.difficulty = Difficulty.values()[against.difficulty.coerceIn(0, 2)]; CoursePick.index = against.track }
         ghost = against ?: trials?.best(CourseCatalog.norm(k), s.difficulty.ordinal)
         s.mode = GameMode.RACE; s.raceField = ghost?.let { g -> listOf(RivalSpec("ghost", if (dare != null) g.name else if (against != null) "Run of ${trialName(g.at).substringBefore(',')}" else "Your best", RivalKind.GHOST, 1, if (g.colour == myOrbColour) (g.colour + 1) % ORB_COLOURS else g.colour)) } ?: emptyList()
@@ -613,9 +724,9 @@ class GameEngine(
     /** Onto the card's course (a room's game has begun, the others are not there yet). */
     fun startPractice() { val k = cardCourse(); onCourse(k) { practise(k) } }
     private fun practise(k: Int) {
-        val s = sim; if (net?.playing != true || net?.pendingStart != null || netRace && s.phase == Phase.RUNNING && !s.race.finished) return
+        readying = false; val s = sim; if (net?.playing != true || net?.pendingStart != null || netRace && s.phase == Phase.RUNNING && !s.race.finished) return
         endReplay(); netRace = false; netColour = -1; trialOn = false; ghost = null; tour = null; tape = null; practice = true; s.pause = PauseState.NONE
-        s.mode = GameMode.RIDE; s.difficulty = settings.difficulty; s.raceField = emptyList(); s.raceSlot = 0; s.trackId = CourseCatalog.norm(k); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE
+        s.mode = GameMode.RIDE; s.difficulty = settings.difficulty; s.raceField = emptyList(); s.raceSlot = 0; s.trackId = CourseCatalog.norm(k); RaceTrack.select(s.trackId); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE
         beginRun(s); letGo(); publish(force = true)
     }
 
@@ -642,16 +753,17 @@ class GameEngine(
     private fun placeStart(next: Start, n: Int, show: Boolean) {
         startSet = n; val s = sim; s.start = next
         if ((s.phase == Phase.MENU || show && s.phase == Phase.FALLEN) && !s.mode.pod && !netRace && !Gallery.active) { s.reset(s.difficulty, s.mode, Phase.MENU, s.elapsed); keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU; publish(force = true) }
-        if (startWanted) { startWanted = false; if (!settings.mode.pod) start() }
+        if (startWanted) { startWanted = false; readying = false; if (!settings.mode.pod) start() }
     }
     /** Only while the menu is open: a run needs that thread for its own ground. */
     private fun fillShelf() {
-        if (!menuOpen || settings.mode.pod || !filling.compareAndSet(false, true)) return
+        if (films || !menuOpen || settings.mode.pod || !filling.compareAndSet(false, true)) return
         val at = settings.startPlace; scope.launch(Dispatchers.Default) { try { shelf.fill(at) { menuOpen } } finally { filling.set(false) } }
     }
 
     /** The card on show: its course (built already, so this thread does not wait) stands behind the menu, and its records are shown. */
     fun showCourse(index: Int) {
+        if (films) { post { if (settings.mode.pod && !inRun() && !netRace) { if (sim.phase == Phase.FALLEN && !watching && !Gallery.active && CourseCatalog.norm(index) != RaceTrack.standing) backToMenu(); if (sim.phase == Phase.MENU) notReady(); publish(force = true) } }; return }
         if (!sim.mode.pod || inRun()) return
         if (CourseCatalog.norm(index) != RaceTrack.index) { onCourse(index) { showHere(index) }; shownTurn = courseTurn }
         else if (shownTurn == courseTurn) courseTurn++   // (back on the card that is on show, before the other one was there)
@@ -682,7 +794,7 @@ class GameEngine(
 
     // ---- the multiplayer race ---------------------------------------------------------------
 
-    private val netLead = ((1.15 + RACE_COUNTDOWN + RACE_TOUR) * 1000).toLong()
+    private val netLead = ((1.15 + RACE_COUNTDOWN + RACE_TOUR_SHORT) * 1000).toLong()
     /** The moment of the go on this phone's steady clock (ns). */
     private var goNano = 0L
     /** A start from the network: the race begins so that its go (after the wake-up, the look at the course and the countdown) falls on the agreed moment. */
@@ -707,14 +819,15 @@ class GameEngine(
         s.pause = PauseState.NONE
         s.mode = GameMode.RACE
         s.trackId = CourseCatalog.norm(ss.rules.track)
+        RaceTrack.select(s.trackId)
         s.difficulty = Difficulty.values()[ss.rules.difficulty.coerceIn(0, 2)]
         s.raceField = ss.entries.filter { it.dev != mine.dev }.map { RivalSpec(it.dev, it.name, RivalKind.REMOTE, it.slot, colour = it.colour) }
         netColour = mine.colour
         s.raceSlot = mine.slot
         s.cell = ""; keyCx = Int.MIN_VALUE
-        beginRun(s); toGrid()
+        beginRun(s); toGrid(friends = true)
         val late = lateMs / 1000.0
-        if (late > 1.15) { s.phase = Phase.RUNNING; s.phaseTime = 0.0; s.race.countdown = max(0.0, RACE_COUNTDOWN + RACE_TOUR - (late - 1.15)) }
+        if (late > 1.15) { s.phase = Phase.RUNNING; s.phaseTime = 0.0; s.race.countdown = max(0.0, RACE_COUNTDOWN + RACE_TOUR_SHORT - (late - 1.15)) }
         else if (late > 0) s.phaseTime = late
         netRace = true
         letGo()
@@ -782,7 +895,7 @@ class GameEngine(
     private fun inRun() = (sim.phase == Phase.AWAKENING || sim.phase == Phase.RUNNING) && sim.pause == PauseState.NONE
 
     /** The menu, or a fully paused run: nothing on screen moves fast, so the renderer may hold 30 fps (see GameRenderer.onDrawFrame). */
-    val idleScreen: Boolean get() = replay == null && (look == null || filmTime > FILM_AWAKE) && (sim.phase == Phase.MENU && sim.pause == PauseState.NONE || sim.pause == PauseState.PAUSED)
+    val idleScreen: Boolean get() = menuClip != null || map == null && replay == null && (look == null || filmTime > FILM_AWAKE) && (sim.phase == Phase.MENU && sim.pause == PauseState.NONE || sim.pause == PauseState.PAUSED)
 
     private fun applySelection() {
         val s = sim
@@ -822,8 +935,9 @@ class GameEngine(
         while (command != null) { command(); command = commands.poll() }
         if (Gallery.active) { galleryFrame(real); return }
         val s = sim
-        courseComes()
-        flyTour(); runFilm(real)
+        courseComes(); pickClip(real)
+        if (menuClip != null) { filmFrame(real); return }
+        flyTour(); if (map != null) { mapFrame(real); if (map != null && !map!!.live) { s.elapsed += real; netBeforeStep(); if (s.phase != Phase.MENU) shutMap(); handleEvents(real); publish(force = false); return } } else runFilm(real)
         rebuildWorldIfNeeded()
         // In the menu and while paused a drag (or tilt) looks around; while running it steers.
         val lookMode = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
@@ -1056,7 +1170,7 @@ class GameEngine(
     // ---- UI event hooks -------------------------------------------------------------------
 
     private fun onPhase(next: Phase, score: Int) {
-        if (next == Phase.MENU) { applySelection(); audio.setMuffled(false) }
+        if (next == Phase.MENU) { selectInMenu(); audio.setMuffled(false) }
         if (next == Phase.FALLING) {
             audio.play(Sting.END)
             uiLast = score; uiBest = max(uiBest, score)
@@ -1123,7 +1237,7 @@ class GameEngine(
             audio.setOrb(0f, 0f); orbVoices(false); s.throttle = false; s.raceField = emptyList()
             activePower = null; leavingPower = null; lastRing = -1
             if (settings.mode.pod) { val k = if (CoursePick.index in 0 until CourseCatalog.count) CoursePick.index else lastRaceTrack; if (CourseWorlds.ready(k)) s.trackId = k }
-            Footing.low(); s.reset(s.difficulty, settings.mode, Phase.MENU)
+            Footing.low(); s.reset(s.difficulty, if (films && settings.mode.pod && RaceTrack.standing < 0) GameMode.CLASSIC else settings.mode, Phase.MENU)
             keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU
             publish(force = true)
             return@post
@@ -1789,9 +1903,10 @@ class GameEngine(
             gallery = if (Gallery.active) gWanted ?: Gallery.item?.id else null,
             replay = replay?.let { q -> ReplayUi(watched, q.scene.label, q.k + 1, q.scenes.size, !q.slow, max(0.0, q.t), q.pace < .8, replayTitle) },
             lesson = lesson,
-            race = if (!s.mode.pod) null else s.race.let { r ->
+            loading = readying, map = map != null, mapAgain = sim.phase == Phase.FALLEN && mapLast != null && settings.startPlace == StartPlace.CHOOSE, mapSays = mapSays, mapBusy = mapStart != null, mapReady = mapPaint != null,
+            race = if (menuClip != null) (if (settings.mode.pod) CourseCatalog.specs[cardCourse()].let { c -> RaceHud(laps = c.laps, recordTime = recordTime[c.id] ?: -1.0, recordLap = recordLap[c.id] ?: -1.0) } else null) else if (!s.mode.pod) null else s.race.let { r ->
                 RaceHud(
-                    quiet = lesson?.let { it.held && (!it.start || shoot || r.countdown <= .05) } ?: false, tour = flying, countdown = if (r.countdown <= 0 || r.countdown > RACE_COUNTDOWN || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(), grid = !flying && r.countdown > RACE_COUNTDOWN && s.phase == Phase.RUNNING,
+                    quiet = lesson?.let { it.held && (!it.start || shoot || r.countdown <= .05) } ?: false, tour = flying, sight = if (flying) tour?.now?.label ?: "" else "", countdown = if (r.countdown <= 0 || r.countdown > RACE_COUNTDOWN || flying) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(), grid = !flying && r.countdown > RACE_COUNTDOWN && s.phase == Phase.RUNNING,
                     time = if (r.finished) r.finishTime else r.time,
                     lap = min(RaceTrack.laps, r.lap + 1), laps = RaceTrack.laps, done = (if (r.finished) 100.0 else 100 * r.progress() / RaceTrack.total).toInt().coerceIn(0, 100), lastLap = r.lastLap, bestLap = r.bestLap,
                     kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0, energy = r.energy.toFloat(), ready = r.energy >= 1.0 && r.turbo <= 0 && r.ignite <= 0 && !r.finished, wrongWay = r.wrongWay,
@@ -1830,6 +1945,8 @@ private const val GALLERY_CLEAR = 18.0      // no trunk this near the element on
 /** Single player: this many computer pods race against you. */
 private const val AI_RIVALS = 3
 private const val FILM_AWAKE = 150.0       // so long (s) after the last touch the menu's film runs at the full rate; then the screen is a still one again (30 pictures a second)
+private val LANDS_FROM = StartPlace.CENTRE.ordinal   // (before it: "Random" and "Choose")
+private const val LAND_FILM = 10.0          // (s) so long the film of a land is (assets/film): then "Random" goes on to the next
 private const val LAMP_INTENSITY = 53.0   // the headlamp (was 65: about a fifth dimmer)
 private const val LAMP_SWAY = .40          // how far it swings sideways with the steering (m; was .55)
 private const val LAMP_STEP_SWAY = .06     // and with each stride (m; was .09)

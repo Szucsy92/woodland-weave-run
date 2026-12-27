@@ -62,8 +62,9 @@ class RunTrace(private val log: RunLog) {
         if (s.pause != PauseState.NONE) return
         runT += dt
         val follow = s.mode == GameMode.FOLLOW
-        if (s.hits > prevHits) { log.line(ev() + "HIT #${s.hits} at (${f1(s.x)}, ${f1(s.z)})" + (if (follow) " orb gap=${f1(gap(s))}" else "")); prevHits = s.hits }
+        if (s.hits > prevHits) { log.line(ev() + "HIT #${s.hits} at (${f1(s.x)}, ${f1(s.z)})" + (if (s.mode.pod) " " + onCourse(s) else "") + (if (follow) " orb gap=${f1(gap(s))}" else "")); prevHits = s.hits }
         if (follow) followEvents(s)
+        if (s.mode.pod) raceEvents(s)
         // the portals (5.1.0): into a hole, thrown on, out of it
         if (s.warp >= 0 && prevWarp < 0) log.line(ev() + "HOLE ${s.warpHole} at (${f1(s.x)}, ${f1(s.z)})")
         if (s.portalN > prevPortal) log.line(ev() + "PORTAL to ${s.portals[s.portalN - 1].sight.name} (${f1(s.x)}, ${f1(s.z)}) waited=${f1(s.portalWait)}")
@@ -83,7 +84,7 @@ class RunTrace(private val log: RunLog) {
     }
 
     private fun begin(s: Simulation) {
-        inRun = true; runT = 0.0; nextSample = 0.0; prevHits = 0; prevBeh = -1; prevPath = 0; prevGhost = 0.0; prevKick = -1.0; prevCatches = 0; prevWarp = -1.0; prevPortal = 0; prevSight = -1; prevReached = 0; prevIntro = false; closest = 1e9; prevH = s.heading; prevHT = 0.0; lastLineT = -1.0; trunk = "-"; nextCheck = 0.0
+        inRun = true; runT = 0.0; nextSample = 0.0; prevHits = 0; prevBeh = -1; prevPath = 0; prevGhost = 0.0; prevKick = -1.0; prevCatches = 0; prevWarp = -1.0; prevPortal = 0; prevSight = -1; prevReached = 0; prevIntro = false; closest = 1e9; prevSet = s.race.resets; prevLap = s.race.lap; prevDone = false; prevH = s.heading; prevHT = 0.0; lastLineT = -1.0; trunk = "-"; nextCheck = 0.0
         val lv = levelOf(s.difficulty)
         log.beginRun("mode=${s.mode} level=${s.difficulty} picture=${com.woodlandweave.run.gl.PerfStatus.text.removePrefix("Auto: ").replace(", ", "/").replace(' ', '_')} treeGap=${lv.treeGap} accel=${lv.accel} startSpeed=${lv.startSpeed} maxSpeed=${lv.maxSpeed}" + (if (s.mode.pod) "" else " start=${f1(s.x)},${f1(s.z)} land=${com.woodlandweave.run.world.Wilds.kind(s.x, s.z)}") +
             (if (s.mode == GameMode.FOLLOW) " plan=${s.foPlan} side=${f1(s.foLat0)}" else ""))
@@ -93,6 +94,8 @@ class RunTrace(private val log: RunLog) {
         inRun = false
         val why = when {
             s.mode == GameMode.FOLLOW && gap(s) > FOLLOW_FAIL - 1.0 -> "the orb was lost (gap ${f1(gap(s))} m)"
+            s.mode.pod && s.race.finished -> "the finish, ${f1(s.race.finishTime)} s"
+            s.mode.pod -> "left the race"
             s.hits >= MAX_IMPACTS -> "too many hits (${s.hits})"
             s.phase == Phase.MENU -> "left to the menu"
             else -> "phase ${s.phase}"
@@ -123,7 +126,21 @@ class RunTrace(private val log: RunLog) {
         if (q != null && q.number != prevSight) { log.line(ev() + "SIGHT it flees to ${q.name} (${f1(q.x)}, ${f1(q.z)})"); prevSight = q.number }
     }
 
-    private fun plainLine(s: Simulation) =
+    // ---- the Racer (7.8.0: until then its lines had the runner's speed in them, and a race that was over ended for "too many hits") ----
+    private var prevSet = 0; private var prevLap = 0; private var prevDone = false
+    private fun raceEvents(s: Simulation) {
+        val r = s.race
+        if (r.resets != prevSet) { log.line(ev() + "SET BACK to (${f1(s.x)}, ${f1(s.z)}) " + onCourse(s)); prevSet = r.resets }
+        if (r.lap != prevLap) { if (r.lap > prevLap) log.line(ev() + "LAP ${r.lap} in ${f1(r.lastLap)} s"); prevLap = r.lap }
+        if (r.finished && !prevDone) { prevDone = true; log.line(ev() + "FINISH in ${f1(r.finishTime)} s") }
+    }
+    /** Where on the course: the line, how far along it, how far to its right (of its half width), how high over it. */
+    private fun onCourse(s: Simulation): String { val o = s.race.orb; val l = RaceTrack.world.route.lines[o.spot.line]; val i = o.spot.i
+        return "${RaceTrack.world.spec.id}${if (o.spot.line > 0) "/" + o.spot.line else ""} arc=${l.s[i].roundToInt()} side=${f1(o.spot.side)}/${f1(l.half[i])} over=${f1(o.y - l.y[i])}" }
+    private fun raceLine(s: Simulation): String { val r = s.race
+        return "t=${f1(runT)} v=${f1(r.speed)} (${(r.speed * 3.6).roundToInt()} km/h) h=${deg(s.heading)} ${onCourse(s)}${if (r.orb.air > 0) " air=${f1(r.orb.air)}" else ""}${if (r.turbo > 0) " BOOST" else ""} hits=${s.hits}" }
+
+    private fun plainLine(s: Simulation) = if (s.mode.pod) raceLine(s) else
         "t=${f1(runT)} d=${s.distance.roundToInt()} v=${f1(runnerPace(s))} h=${deg(s.heading)} hits=${s.hits}"
 
     private fun followLine(s: Simulation): String {

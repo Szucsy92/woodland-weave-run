@@ -81,6 +81,10 @@ const val POD_HURT_TIME = 1.2       // (s) the pod that was rammed hurts for thi
 const val POD_HURT_TOP = 0.98       // ...this share
 /** Off the course: this far over the way's edge (m), or this deep under it, for this long (s), and the orb is set back onto it. */
 const val LOST_SIDE = 34.0
+/** Beside the way (this far over its edge, m) it may be for a moment too, thrown there or cutting a corner too finely; not longer than [LOST_TIME] (7.8.0: until then one could drive along out there for as long as one liked). */
+const val LOST_NEAR = 9.0
+/** So high (m) over the way, on the ground, it is on the hill over a cave or up on the rocks beside: back at once, almost (7.8.0). */
+const val LOST_HIGH = 9.0
 const val LOST_DEEP = 13.0
 const val LOST_TIME = 2.2
 /** In lava for this long (s) the orb is lost, and set back on to the way. */
@@ -93,7 +97,7 @@ const val RUN_START = 46.0
  * (see CameraRig). WOODLAND: the eye in the orb (it is not drawn then). NEAR: the orb just ahead. CHASE ("Far"): since 7.0.0 half way between the
  * close one and what it was before. ACTION: from where the far one used to be, and it makes a scene of every big leap and of every ram under a boost (sim/ActionScene.kt); the Racer's only.
  */
-enum class CameraView(val back: Double, val up: Double) { WOODLAND(0.0, 0.75), NEAR(3.6, 1.9), CHASE(4.8, 2.5), ACTION(6.0, 3.1) }
+enum class CameraView(val back: Double, val up: Double) { WOODLAND(0.0, 0.75), NEAR(3.6, 1.9), CHASE(4.8, 2.5), /** As far as Far (7.8.0); what is its own are its scenes. */ ACTION(4.8, 2.5) }
 
 /** The pod's top speed by difficulty (m/s): ~168, ~188 and ~208 km/h. Down a mountain it goes over it. */
 fun raceTop(d: Difficulty) = RACE_SPEED * when (d) { Difficulty.EASY -> 37.4; Difficulty.NORMAL -> 41.8; Difficulty.HARD -> 46.2 }
@@ -104,6 +108,8 @@ object RaceTrack {
     /** The built world of the course in play (the first course's, until one is chosen). */
     val world: CourseWorld get() = w ?: synchronized(this) { w ?: CourseWorlds.get(0).also { w = it } }
     val index get() = world.index
+    /** The course that stands, -1 while none does (it is not built for the asking). */
+    val standing get() = w?.index ?: -1
     val name: String get() = world.spec.name
     val line: Line get() = world.main
     val length get() = line.length
@@ -554,13 +560,15 @@ private fun backOnCourse(b: PodBody, dt: Double, pace: Double) {
     val drop = l.way[sp.i] == Way.AIR || l.way[sp.i] == Way.DECK
     val off = astray || abs(sp.side) > l.half[sp.i] + LOST_SIDE || sp.over < -LOST_DEEP && o.air <= 0.0 || sp.over < -LOST_DEEP * 2.2
     val deep = drop && sp.over < -6.0 && o.air <= 0.0
+    val high = !o.held && l.way[sp.i] != Way.PIPE && l.way[sp.i] != Way.RIBBON && o.air <= 0.4 && sp.over > LOST_HIGH && (l.roof[sp.i] > 0 && sp.over > l.roof[sp.i] || abs(sp.side) > l.half[sp.i] + 1.0)
+    val beside = !o.held && abs(sp.side) > l.half[sp.i] + LOST_NEAR
     if (o.burnt) { if (r.burnT <= 0.0) r.burntAt = r.time; r.burnT += dt } else r.burnT = 0.0
     if (r.burnT > BURN_TIME) r.lostT = LOST_TIME
-    else if (!off && !deep) {
+    else if (!off && !deep && !high && !beside) {
         r.arc = arc; r.index = w.main.at(arc)
-        r.lostT = 0.0
+        r.lostT = max(0.0, r.lostT - dt * 1.2)   // (a touch of the way does not wipe it out)
         if (o.air <= 0.0 && !drop && abs(sp.side) < l.half[sp.i]) { r.goodLine = sp.line; r.goodAt = sp.i }
-    } else r.lostT += dt * (if (deep || astray || sp.over < -LOST_DEEP * 2.2) 3.0 else 1.0)
+    } else r.lostT += dt * (if (deep || astray || high || off && abs(sp.side) > l.half[sp.i] + LOST_SIDE || sp.over < -LOST_DEEP * 2.2) 3.0 else 1.0)
     r.stuckT += dt
     if (abs(b.x - r.stuckX) + abs(b.z - r.stuckZ) + abs(o.y - r.stuckY) > 5.0) { r.stuckT = 0.0; r.stuckX = b.x; r.stuckZ = b.z; r.stuckY = o.y }
     if (r.lostT < LOST_TIME && r.stuckT < 1.3) return

@@ -8,6 +8,7 @@ import com.woodlandweave.run.diag.LoadLog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
@@ -128,7 +129,6 @@ class Actions(
     val setSound: (Boolean) -> Unit,
     val setMusic: (Boolean) -> Unit,
     val setHaptics: (Boolean) -> Unit,
-    val setRaceTimeOfDay: (Float) -> Unit,
     val setOrbColour: (Int) -> Unit,
     val setCameraView: (CameraView) -> Unit,
     val setRunView: (CameraView) -> Unit,
@@ -142,7 +142,6 @@ class Actions(
     val setMode: (GameMode) -> Unit,
     val setMood: (ForestMood) -> Unit,
     val setChristmas: (ChristmasMode) -> Unit,
-    val setTimeOfDay: (Float) -> Unit,
     val setFx: (String, Float) -> Unit,
     val setDev: (String, Float) -> Unit,
     val setRunLog: (Boolean) -> Unit,
@@ -182,6 +181,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
     BackHandler {
         when {
             ui.gallery != null -> engine.galleryOpen(null)
+            ui.map -> engine.closeMap()
             settingsOpen -> settingsOpen = false
             film -> engine.stopWatching()
             pickOpen -> pickOpen = false
@@ -278,7 +278,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             if (!inGallery && !settingsOpen && running && ui.pause == PauseState.NONE && ui.race?.net != true && room == null && ui.lesson?.ring != true) PauseButton(hits = ui.hits, onClick = engine::pause, race = ui.race)
             // (a race with friends: no pause; the back button leaves it)
             Soft(ui.takeIf { !inGallery && running && (ui.race?.net == true || room != null) }) { u -> LeaveButton(onClick = engine::exitToMenu, race = u.race) }
-            val panel = when { inGallery || film -> null; settingsOpen -> PanelKind.SETTINGS; pickOpen && room != null -> PanelKind.PICK; menu && multiOpen && net != null -> PanelKind.MULTI; menu && timesOpen -> PanelKind.TIMES; menu && room != null -> PanelKind.ROOM; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
+            val panel = when { inGallery || film || ui.map -> null; settingsOpen -> PanelKind.SETTINGS; pickOpen && room != null -> PanelKind.PICK; menu && multiOpen && net != null -> PanelKind.MULTI; menu && timesOpen -> PanelKind.TIMES; menu && room != null -> PanelKind.ROOM; menu && ui.loading -> null; menu -> PanelKind.MENU; paused -> PanelKind.PAUSE; else -> null }
             PanelHost(
                 panel, ui, actions, updates, fxDrag, { fxDrag = it },
                 onSettings = { settingsOpen = true }, onCloseSettings = { settingsOpen = false; multiOpen = false; pickOpen = false; if (sendRun != null) sendRun = null else timesOpen = false },
@@ -286,14 +286,17 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                 engine = engine, sendRun = sendRun, onTimes = { run -> sendRun = run; timesOpen = true }, onPick = { pickOpen = true },
                 onResume = engine::resume, onExit = { settingsOpen = false; engine.exitToMenu() },
             )
+            Soft(ui.takeIf { menu && it.loading && !inGallery }) { LoadingLine() }
             // The riddle in the bottom left corner: only while the menu is what the player sees (not in the settings, not in the gallery, and not beside the Racer's wide panel).
-            MenuRiddle(show = menu && !settingsOpen && !inGallery && !s.mode.pod && ui.race == null, starting = ui.phase == Phase.AWAKENING)
+            MenuRiddle(show = menu && !ui.map && !ui.loading && !settingsOpen && !inGallery && !s.mode.pod && ui.race == null, starting = ui.phase == Phase.AWAKENING)
             // in a room's game: who is there, whose turn it is, when it starts; a race seen again: its own few buttons
             if (net != null) Soft(room?.takeIf { !inGallery && !settingsOpen && running && ui.race?.ride == true && !pickOpen }) { RoomStrip(it, net, onPick = { pickOpen = true }) }
             Soft(ui.replay?.takeIf { film }) { ReplayOverlay(it, engine) }
             // what a new player has to know, once (sim/Lesson.kt); on the pause menu and the settings it is not there
             Soft(ui.lesson?.takeIf { !inGallery && !settingsOpen && running && ui.pause == PauseState.NONE }) { LessonOverlay(it, leave = ui.race?.net == true || room != null, onPause = engine::pause) }
             FxReadout(fxDrag)
+            // the map one picks a place on (sim/WorldMap.kt)
+            Soft(ui.takeIf { it.map }) { MapOverlay(it, engine) }
             Soft(ui.gallery) { GalleryOverlay(engine, it) { engine.galleryOpen(null) } }
         }
       }
@@ -437,6 +440,15 @@ private fun PanelHost(
                 }
             }
         }
+    }
+}
+
+/** While what he has tapped for is being loaded (the film behind the menu goes on): one quiet line. */
+@Composable
+private fun LoadingLine() {
+    val beat by rememberInfiniteTransition(label = "loading").animateFloat(.45f, 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "beat")
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 30.dp), contentAlignment = Alignment.BottomCenter) {
+        Text("LOADING", color = TextC, fontSize = 14.sp, fontWeight = FontWeight.Light, letterSpacing = 6.sp, style = TextStyle(shadow = Shadow(Color(0x99030306), Offset(0f, 2f), 24f)), modifier = Modifier.graphicsLayer { alpha = beat })
     }
 }
 
@@ -801,18 +813,19 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
         Spacer(Modifier.height(8.dp))
         Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 0.75f)
         Spacer(Modifier.height(6.dp))
-        StartRow(s.startPlace, a.setStartPlace)
+        StartRow(s.startPlace, a.setStartPlace, if (ui.mapAgain) ({ engine.toMap() }) else null)
     }
 }
 
-/** Where the run begins (sim/Starts.kt): the arrows go through the lands; the place stands behind the menu at once. */
+/** Where the run begins (sim/Starts.kt): the arrows go through the lands. After a run from a place on the map a tap begins there again, and [toMap] opens the map for another one. */
 @Composable
-private fun StartRow(at: StartPlace, onPick: (StartPlace) -> Unit) {
+private fun StartRow(at: StartPlace, onPick: (StartPlace) -> Unit, toMap: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(0.75f), verticalAlignment = Alignment.CenterVertically) {
         Pill("‹", false) { onPick(at.step(-1)) }
-        Text("Start: ${at.label}", color = TextC, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1,
+        Text(if (toMap != null) "Start: the same place" else if (at == StartPlace.CHOOSE) at.label else "Start: ${at.label}", color = TextC, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1,
             modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { onPick(at.step(1)) }.padding(vertical = 8.dp))
         Pill("›", false) { onPick(at.step(1)) }
+        if (toMap != null) { Spacer(Modifier.width(8.dp)); Pill("Map", true) { toMap() } }
     }
 }
 
@@ -873,7 +886,7 @@ private fun RacerContent(ui: UiState, a: Actions, updates: UpdateController, onS
                     if (onMulti != null) Pill(if (dares > 0) "Multiplayer  •$dares" else "Multiplayer  ›", on = true, onClick = onMulti)
                 }
             }
-            CourseCarousel(Modifier.weight(1.15f), onCourse)   // the courses as cards: the one on show is raced
+            CourseCarousel(Modifier.weight(1.15f), engine.films, onCourse)   // the courses as cards: the one on show is raced
         }
     }
 }
@@ -1099,11 +1112,14 @@ private fun RaceHudView(r: RaceHud, paused: Boolean = false) {
     val shadow = Shadow(Color(0x99030306), Offset(0f, density), 14f * density)
     val big = TextStyle(shadow = shadow, fontFeatureSettings = "tnum")
     val small = TextStyle(shadow = shadow)
-    if (r.tour) {   // the course is shown: only its name
+    if (r.tour) {   // the course is shown: its name, and what of it is in the picture
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 26.dp, end = 26.dp, bottom = 22.dp)) {
             Column(Modifier.align(Alignment.BottomStart)) {
                 Text(RaceTrack.name.uppercase(), color = TextC, fontSize = 30.sp, fontWeight = FontWeight.Light, letterSpacing = 5.sp, style = big)
-                Text(RaceTrack.world.spec.tags.joinToString("  ·  "), color = Muted, fontSize = 13.sp, letterSpacing = 1.sp, style = small)
+                val c = RaceTrack.world.spec; val far = String.format(java.util.Locale.ROOT, "%.1f km", (if (c.closed) RaceTrack.length else RaceTrack.world.goal) / 1000)
+                Crossfade(r.sight, animationSpec = tween(350), label = "sight") { q ->
+                    Text(q.ifEmpty { (listOf(far, if (c.laps > 1) "${c.laps} laps" else "one long run") + c.tags).joinToString("  ·  ") }, color = Muted, fontSize = 13.sp, letterSpacing = 1.sp, style = small)
+                }
             }
             Text("tap to skip", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomEnd), style = small)
         }
@@ -1211,14 +1227,14 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
         ) {
             // Rows that open or close (the graphics fine-tuning) glide the list's height like an accordion.
             Column(Modifier.fillMaxWidth().animateContentSize(tween(320, easing = FastOutSlowInEasing))) {
-                TimeOfDayRow(s, a)                  // Forest: the time-of-day slider and Auto
+                SettingRow("Time of day", "Own: every place at the hour that suits it. Auto: by the clock") { Seg(listOf(ForestMood.MANUAL to "Own", ForestMood.AUTO to "Auto"), s.mood, a.setMood) }
                 GraphicsBlock(s, a, onFxDrag)
                 SettingRow("Orb colour", "The app's icon, and your orb in the Racer") { OrbPicker(s.orbColour, a.setOrbColour) }
                 // the Racer's own, only on its tab
                 if (s.mode.pod) SettingRow("Camera", "Where the eye rides; Action can make scenes") { Seg(listOf(CameraView.WOODLAND to "Woodland", CameraView.NEAR to "Close", CameraView.CHASE to "Far", CameraView.ACTION to "Action"), s.cameraView, a.setCameraView) }
                 // the running modes' own (6.1.0): from behind his orb, or from within it, as it always was
                 else SettingRow("Camera", "See your orb, or run in it") { Seg(listOf(CameraView.WOODLAND to "Eyes", CameraView.NEAR to "Close", CameraView.CHASE to "Far"), s.runView, a.setRunView) }
-                if (s.mode.pod && s.cameraView == CameraView.ACTION) SettingRow("Slow motion + 360°", "The Action camera's scenes at big leaps and boost rams") { OnOff(s.scenes, a.setScenes) }
+                if (s.mode.pod && s.cameraView == CameraView.ACTION) SettingRow("Slow motion + 360°", "The Action camera's scenes: each course's great leap, and boost rams") { OnOff(s.scenes, a.setScenes) }
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
                 // Two switches (4.0.8): the sound effects and the forest music apart, so the game's sounds can stay while other music plays.
                 SettingRow("Audio") {
@@ -1431,44 +1447,6 @@ private fun FxSlider(label: String, value: Float, onDrag: (FxDrag?) -> Unit, onC
             )
         }
         Text(fxWord(v), color = Muted, fontSize = 10.sp, modifier = Modifier.width(50.dp), textAlign = TextAlign.End)
-    }
-}
-
-/** Time of day: a slider through night, dawn, day and dusk, with Auto (follow the clock) as a button beside it. */
-@Composable
-private fun TimeOfDayRow(s: Settings, a: Actions) {
-    val auto = s.mood == ForestMood.AUTO
-    var drag by remember { mutableStateOf<Float?>(null) }
-    var clockPos by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(auto) {
-        while (auto) {
-            val now = java.util.Calendar.getInstance()
-            clockPos = cyclePos(now.get(java.util.Calendar.HOUR_OF_DAY) + now.get(java.util.Calendar.MINUTE) / 60.0).toFloat()
-            kotlinx.coroutines.delay(1000L)
-        }
-    }
-    val racer = s.mode.pod   // (the Racer has an hour of its own)
-    val v = drag ?: if (auto) clockPos else if (racer) s.raceTimeOfDay else s.timeOfDay
-    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-        Spacer(Modifier.height(7.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (racer) "Courses" else "Forest", color = TextC, fontSize = 13.sp)
-            Pill("Auto", auto) { a.setMood(ForestMood.AUTO) }
-        }
-        Slider(
-            value = v,
-            onValueChange = {
-                drag = it
-                // Apply every pointer movement immediately so the rendered forest previews the exact position.
-                if (racer) a.setRaceTimeOfDay(it) else a.setTimeOfDay(it)
-            },
-            onValueChangeFinished = { drag = null },
-            valueRange = 0f..1f, modifier = Modifier.fillMaxWidth(),
-            colors = SliderDefaults.colors(thumbColor = Color(0xFFFFC477), activeTrackColor = Color(0xFFFFA64D), inactiveTrackColor = Edge),
-        )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (label in listOf("Night", "Dawn", "Day", "Dusk", "Night")) Text(label, color = Muted, fontSize = 10.sp)
-        }
     }
 }
 

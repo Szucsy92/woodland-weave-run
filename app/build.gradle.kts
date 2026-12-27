@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (project.findProperty("ciVersionCode") as String?)?.toInt() ?: 1
-        versionName = (project.findProperty("ciVersionName") as String?) ?: "7.7.3"
+        versionName = (project.findProperty("ciVersionName") as String?) ?: "7.9.0"
         // The phones' two ARM families (the Racer's multiplayer brings a native WebRTC library: ~5 MB each, packed)
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
         // Multiplayer signalling: public Nostr relays (replaceable), an optional TURN server for hard networks (as in OurPlace)
@@ -57,7 +57,7 @@ android {
         jniLibs.useLegacyPackaging = true   // the native libraries go in compressed (a smaller download)
     }
     // All the recorded sound is Ogg Vorbis and the textures are JPEG (already compressed: deflating them again only costs install time).
-    androidResources { noCompress += listOf("ogg", "jpg") }
+    androidResources { noCompress += listOf("ogg", "jpg", "mp4") }
 }
 
 dependencies {

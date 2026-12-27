@@ -2,8 +2,8 @@
  * Woodland Weave Run - ui/CourseCards.kt
  * The course cards on the start card of a race: swipe (or tap the arrows) to page through the courses; the card on show is the course that is
  * raced. Each card has a picture of the course (taken in the game itself, assets/courses), its name, a line about it, its laps and length, and
- * what is on it, all from the catalogue (world/CourseCatalog). While a card is on show its course is built in the background; once it stands
- * it takes its place behind the menu, and the race starts on it at once.
+ * what is on it, all from the catalogue (world/CourseCatalog). Behind the menu runs the film of the card on show; its course is built when the race is
+ * started (7.8.0). Only on a phone that cannot play the films ([films] false) it is built in the background while its card is on show, as it was before.
  */
 package com.woodlandweave.run.ui
 
@@ -72,12 +72,12 @@ private val building by lazy { CourseWorlds.builder.asCoroutineDispatcher() }
 
 /** The swipeable course cards. The shown one is the course of the next race ([CoursePick]); [onCourse] is told once it stands. */
 @Composable
-fun CourseCarousel(modifier: Modifier = Modifier, onCourse: (Int) -> Unit = {}) {
+fun CourseCarousel(modifier: Modifier = Modifier, films: Boolean = true, onCourse: (Int) -> Unit = {}) {
     val count = CourseCatalog.count
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableIntStateOf(if (CoursePick.index in 0 until count) CoursePick.index else 0) }
-    var length by remember { mutableIntStateOf(0) }           // of the course on show (m), 0 until it is built
+    var length by remember { mutableIntStateOf(0) }           // of the course on show (m)
     var width by remember { mutableIntStateOf(1) }
     val slide = remember { Animatable(0f) }                   // where the cards stand (px), 0: the card on show in the middle
     // the pictures: all of them stay decoded while the menu is up
@@ -89,11 +89,11 @@ fun CourseCarousel(modifier: Modifier = Modifier, onCourse: (Int) -> Unit = {}) 
         }
     }
     LaunchedEffect(page) {
-        CoursePick.index = page; length = 0
+        CoursePick.index = page; length = CourseCatalog.specs[page].metres
+        if (films) { onCourse(page); return@LaunchedEffect }
         if (!CourseWorlds.ready(page)) delay(BUILD_AFTER_MS)
         val k = page; val w = CourseWorlds.standing(k) ?: withContext(building) { CourseWorlds.build(k) { CoursePick.index == k } } ?: return@LaunchedEffect   // (he has gone on to another one)
-        length = (if (w.spec.closed) w.route.main.length else w.goal).toInt()
-        onCourse(page)
+        if (w.index == k) onCourse(page)
     }
     /** Lets the cards glide on by [d] (-1, 0, 1) and makes the one that comes the card on show. */
     fun go(d: Int) {

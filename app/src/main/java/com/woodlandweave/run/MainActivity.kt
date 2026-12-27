@@ -118,8 +118,6 @@ class MainActivity : ComponentActivity() {
             setMode = { v -> lifecycleScope.launch { repo.setMode(v) } },
             setMood = { v -> lifecycleScope.launch { repo.setMood(v) } },
             setChristmas = { v -> lifecycleScope.launch { repo.setChristmas(v) } },
-            setTimeOfDay = { v -> lifecycleScope.launch { repo.setTimeOfDay(v) } },
-            setRaceTimeOfDay = { v -> lifecycleScope.launch { repo.setRaceTimeOfDay(v) } },
             setOrbColour = { v -> lifecycleScope.launch { repo.setOrbColour(v) } },
             setStartPlace = { v -> lifecycleScope.launch { repo.setStartPlace(v) } },
             setCameraView = { v -> lifecycleScope.launch { repo.setCameraView(v) } },
@@ -223,6 +221,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         // Always: a destroyed (even if not finishing) activity gets a new ForestAudio in onCreate, so this one must not outlive it.
         audio.release()
+        gameView.end()
         net.shutdown()
         super.onDestroy()
     }

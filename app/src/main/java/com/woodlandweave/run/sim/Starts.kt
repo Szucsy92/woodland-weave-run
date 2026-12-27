@@ -21,7 +21,7 @@ import kotlin.random.Random
 
 /** What the menu offers: any land, the middle of the world as it always was, or one land ([land], as Wilds numbers them; -1: none in particular). */
 enum class StartPlace(val label: String, val land: Int) {
-    RANDOM("Random", -1), CENTRE("Old wood", Wilds.WOOD), DUNES("Dunes", Wilds.DUNES), GORGE("Red gorge", Wilds.GORGE), CANYON("Canyon", Wilds.CANYON),
+    RANDOM("Random", -1), /** He picks the place himself, on the map (sim/WorldMap.kt, 7.9.0). */ CHOOSE("Choose on the map", -1), CENTRE("Old wood", Wilds.WOOD), DUNES("Dunes", Wilds.DUNES), GORGE("Red gorge", Wilds.GORGE), CANYON("Canyon", Wilds.CANYON),
     MOUNTAIN("Mountain", Wilds.MOUNTAIN), HIGHLAND("Highland", Wilds.HIGHLAND), DUSK("Dusk land", Wilds.DUSK), VOLCANO("Volcano", Wilds.VOLCANIC);
     /** The next one in the menu's row, [by] 1 or -1, round and round. */
     fun step(by: Int): StartPlace = values()[(ordinal + by).mod(values().size)]
@@ -47,6 +47,30 @@ object Starts {
             return Start(x, z, facing(x, z, r) ?: continue, land)
         }
         return Start.MIDDLE
+    }
+
+    /** Why one cannot begin somewhere. */
+    enum class No(val says: String) { WATER("Too deep to stand there"), LAVA("That is lava"), ROCK("No room to stand there") }
+    /**
+     * A start where he has put his orb, or as near to it as one can stand ([AROUND] m at most), looking the way [heading] if it is free, else as little aside as it takes. If there is none, [why] is told.
+     */
+    fun by(x0: Double, z0: Double, heading: Double, why: (No) -> Unit = {}): Start? {
+        val x = Wilds.near(x0); val z = Wilds.near(z0); if (Wilds.deep(x, z) > 6.0) { why(No.WATER); return null }; if (Volcano.gap(x, z) < -2) { why(No.LAVA); return null }
+        val all = trunks(x, z)
+        fun stands(a: Double, b: Double): Boolean {
+            if (Wilds.deep(a, b) > -1.0 || Volcano.gap(a, b) < 6 || Wilds.caves.any { hypot(Wilds.near(a - it.x), Wilds.near(b - it.z)) < it.len / 2 + 26 }) return false
+            if (abs(Wilds.floor(a + 3, b) - Wilds.floor(a - 3, b)) > 6 || abs(Wilds.floor(a, b + 3) - Wilds.floor(a, b - 3)) > 6) return false
+            return all.none { hypot(it.x - a, it.z - b) < it.outline.first + 1.1 }
+        }
+        var r = 0.0; while (r <= AROUND) { val n = if (r == 0.0) 1 else 10; for (k in 0 until n) { val a = 2 * PI * k / n + r; val px = x + cos(a) * r; val pz = z + sin(a) * r; if (stands(px, pz)) return Start(px, pz, free(px, pz, heading, all), Wilds.kind(px, pz)) }; r += .8 }
+        why(No.ROCK); return null
+    }
+    private const val AROUND = 24.0
+    /** The way nearest to [heading] in which no trunk stands before him for the first dozen metres. */
+    private fun free(x: Double, z: Double, heading: Double, trees: List<Tree>): Double {
+        for (k in 0..24) { val h = heading + (if (k % 2 == 0) 1 else -1) * ((k + 1) / 2) * .13; val dx = -sin(h); val dz = -cos(h)
+            if (trees.none { t -> val a = (t.x - x) * dx + (t.z - z) * dz; a in 0.0..13.0 && abs(-(t.x - x) * dz + (t.z - z) * dx) < t.outline.first + .7 }) return atan2(sin(h), cos(h)) }
+        return heading
     }
 
     private fun fits(x: Double, z: Double, alone: Boolean): Boolean {

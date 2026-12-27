@@ -3042,6 +3042,6 @@ fun contrastingDay(c: Double): Double {
     }
 }
 
-/** Auto follows the clock; otherwise the slider's position (0..1) is the time of day. */
-fun timeOfDayFor(mood: ForestMood, manual: Double, hours: Double): Double =
-    if (mood == ForestMood.AUTO) cyclePos(hours) else manual.coerceIn(0.0, 1.0)
+/** Auto follows the clock; otherwise it is the place's own hour, [own] (world/CourseSpec, LookSpec.hour; 7.8.0: until then a slider's, the same everywhere). */
+fun timeOfDayFor(mood: ForestMood, own: Double, hours: Double): Double =
+    if (mood == ForestMood.AUTO) cyclePos(hours) else own.coerceIn(0.0, 1.0)

@@ -47,7 +47,7 @@ object Leaps {
         val o = b.race.orb; if (o.air > 0 || o.held) return NEVER
         val l = RaceTrack.world.route.lines[o.spot.line]; val i = o.spot.i; if (abs(o.spot.side) > l.half[i] || l.way[i] == Way.PIPE || l.way[i] == Way.RIBBON || l.ring[i]) return NEVER
         val v = pace(b, l); if (v < 8) return NEVER
-        val w = Ahead(l, i, o.spot.side); val s = past(b, l); var q = 0.0
+        val w = Ahead(l, i, o.spot.side); val s = past(b, l); var q = 0.0; if (abs(o.y - w.high(s)) > 3) return NEVER   // (on the hill over a cave: this is not the way he is on)
         while (q < within) {
             // the climb over the last metre and a half, and from here on the ground falls away: does it fly?
             val a = s + v * q; if (w.shut(a)) return NEVER

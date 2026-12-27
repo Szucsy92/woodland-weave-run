@@ -74,10 +74,8 @@ data class Settings(
     val mode: GameMode = GameMode.CLASSIC,
     val mood: ForestMood = ForestMood.MANUAL,
     val christmas: ChristmasMode = ChristmasMode.AUTO,
-    /** Time of day for the manual mode: 0 night, .25 dawn, .5 day, .75 dusk, 1 night. */
-    val timeOfDay: Float = 0f,
-    /** The Racer's own time of day (the courses are made for a bright morning; the running modes keep theirs). */
-    val raceTimeOfDay: Float = .42f,
+    /** The time of day in the running modes and in the Racer: -1, every land and course has its own (LookSpec.hour). Not kept and not to be set in the app: only what makes pictures of the game (tests, films) puts an hour here. */
+    val timeOfDay: Float = -1f, val raceTimeOfDay: Float = -1f,
     /** Always the full effect set; the renderer steps down by itself on a device that cannot run it. */
     val quality: Quality = Quality.HIGH,
     val fx: FxTuning = FxTuning(),
@@ -122,8 +120,6 @@ class SettingsRepo(private val context: Context) {
         val mode = stringPreferencesKey("mode")
         val mood = stringPreferencesKey("mood")
         val christmas = stringPreferencesKey("christmas")
-        val tod = floatPreferencesKey("time_of_day")
-        val raceTod = floatPreferencesKey("race_time_of_day")
         val best = intPreferencesKey("best")
         val last = intPreferencesKey("last")
         val bestSecrets = intPreferencesKey("best_secrets")
@@ -163,8 +159,6 @@ class SettingsRepo(private val context: Context) {
             // Older installs stored NIGHT / DAY / AUTO: NIGHT and DAY become a fixed time of day.
             mood = if (p[K.mood] == "AUTO") ForestMood.AUTO else ForestMood.MANUAL,
             christmas = p.enumOf(K.christmas, ChristmasMode.AUTO),
-            timeOfDay = p[K.tod] ?: (if (p[K.mood] == "DAY") .5f else 0f),
-            raceTimeOfDay = p[K.raceTod] ?: .42f,
             fx = FxTuning(
                 bloom = fxIn(p[fxKey("bloom")]), tone = fxIn(p[fxKey("tone")]), shadows = fxIn(p[fxKey("shadows")]),
                 ao = 0f, sharp = 0f, shafts = fxIn(p[fxKey("shafts")]), dof = fxIn(p[fxKey("dof")]), motion = fxIn(p[fxKey("motion")]),
@@ -206,10 +200,6 @@ class SettingsRepo(private val context: Context) {
     suspend fun setMode(v: GameMode) = context.store.edit { it[K.mode] = v.name }
     suspend fun setMood(v: ForestMood) = context.store.edit { it[K.mood] = v.name }
     suspend fun setChristmas(v: ChristmasMode) = context.store.edit { it[K.christmas] = v.name }
-    /** Dragging the slider takes over from Auto. */
-    suspend fun setTimeOfDay(v: Float) = context.store.edit { it[K.tod] = v.coerceIn(0f, 1f); it[K.mood] = ForestMood.MANUAL.name }
-    /** The same for the Racer, which has an hour of its own. */
-    suspend fun setRaceTimeOfDay(v: Float) = context.store.edit { it[K.raceTod] = v.coerceIn(0f, 1f); it[K.mood] = ForestMood.MANUAL.name }
     suspend fun setFx(name: String, v: Float) = context.store.edit { it[fxKey(name)] = min(v, FX_MAX) }   // no fine-tune goes above High (150%)
     suspend fun setDev(name: String, v: Float) = context.store.edit { it[devKey(name)] = v.coerceIn(0f, 2000f) }
     suspend fun setBestSecrets(v: Int) = context.store.edit { it[K.bestSecrets] = max(it[K.bestSecrets] ?: 0, v) }

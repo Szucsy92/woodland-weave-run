@@ -46,6 +46,15 @@ land it is another place each time: free ground (`Wilds.free`), 5 m clear of tru
 The place of the *next* run is looked for, and its ground made, while this one begins (`GameEngine.rollStart`, `Footing.ahead`), so nobody waits for it; the menu's film begins at it. The Racer has its grid and Elements its own spots.
 Since 5.9.2 a start in every land lies ready with its ground (`StartShelf`, filled while the menu is open, stopped by a run): picking a land shows it in the next frame. Only a second pick of the same land within moments, or the very first one after the app has opened, still waits for the ground.
 
+## The map (7.9.0)
+*Choose on the map* (`StartPlace.CHOOSE`) opens it at START instead of a run (`GameEngine.openMap`).
+- `world/MapPaint.kt` paints the world once, 1024 x 1024: heights, the lit colour of every land at its own hour, water, lava, how dense the wood is. One to three seconds on a workspace machine, not measured on a phone; it begins when the row is set to *Choose on the map*, so mostly it is there before START.
+- `sim/WorldMap.kt` is the eye and what fingers do to it, pure Kotlin. Far off it is the map (`gl/MapRenderer.kt`: squares of land, finer the nearer; the game's own trees by place and size, in a simpler shape, within 330 m, a pelt of crowns beyond; clouds, water, lava). Below 52 m (`DIVE`) it goes down by itself and hands over to the game's own picture (`live`), softly (`DISSOLVE_MAP`), as soon as that ground is made; zooming out lifts it to 95 m again. Nobody hangs between the crowns: neither picture is good there.
+- `input/TwoFingers.kt` finds out from the first real move whether two fingers tilt or pinch, and keeps to it until one is lifted.
+- `ui/MapUi.kt`: names of lands from afar, lakes, caves and falls nearer, the compass (north up again), away from the ground, and the orb that is put down (`mapHover`, `mapDrop`).
+- After a fall a tap begins at the same place again (`thereAgain`); *Map* beside it opens the map for another one.
+- `Starts.by` makes a start of the place: there, or the nearest free ground within 24 m, no trunk in front for 13 m; deep water, lava and rock are refused with a word.
+
 ## Rules it keeps
 * The simulation is flat (x, z) as it always was; heights are only looked up. Speed does not depend on the slope.
 * The land is nowhere steeper than about 45 degrees but on the banks of a cave's cutting.
@@ -55,7 +64,18 @@ Since 5.9.2 a start in every land lies ready with its ground (`StartShelf`, fill
 
 `WildsTest` checks all of this: the seam, the slopes, the start, the lands, the waters, every cave run through from end to end along its wall, every hill run over.
 
-## The menu's film
+## Every place at its own hour (7.8.0)
+`LookSpec.hour` (world/CourseCatalog.kt): the time of day that brings a place's colours out, the same for a course and for the land that is made of it: old wood / Forest Loop .30 (a misty morning), dunes .67 (late, warm light), red gorge .70 (sunset), canyon .56 (just past noon), mountain .47 (clear day), highland / Underground Ascent .27 (dawn), dusk land / Rollercoaster .82 (after sunset), volcano .86 (night coming, the fire lights it); 0 is night, .25 dawn, .5 noon, .75 dusk.
+`GameRenderer.ownHour` takes the course's, or that of the land he is in, once more than 62 % of what is round him is that land's; from one land into the next the sun goes on by itself, ten seconds or so (`HOUR_PACE`), and at a cut at once. A day gate leads to the hour that contrasts with it, and Survive has its night as ever. In the settings *Time of day* is *Own* or *Auto* (by the clock); there is no slider any more.
+
+## The menu's films
+Since 7.8.0 what runs behind the menu are films that were made beforehand (`assets/film`: one for each of the eight lands and the eight courses, H.264, 1280 x 576, 30 pictures a second, 11 to 13 s, the end going over into the beginning), not the game itself. They are there at once, and while one runs nothing of a world is looked for, built or drawn: that is done when he starts.
+- `gl/ClipPlayer.kt`: the phone's decoder plays one into a texture, that is copied into an ordinary one cut to the screen's shape, and `PostFx.film` shows it as the last pass shows the game: with the blurred glass panels, and going softly over from one to the next.
+- `GameEngine.menuClip` says which: the course on the card, the land of the row `Start`, for *Random* one land after the other. The time of day, Christmas and the effects' sliders do not change them.
+- At a start the ground or the course is made off the game's thread while the film runs on (`readying`, the line LOADING). Then the run begins under the film: it is drawn, but its time stands (`GameRenderer.covering`) until four pictures in a row were quick (3.5 s at most; 6 s on the very first run, in which the game finds out what the phone can do), and the film goes softly over into it. A race with friends does not wait: its clock is everybody's.
+- A phone that cannot play them has the looks below instead, as until 7.8.0. The films are made of the same looks: the game's own renderer draws every picture of them, and ffmpeg puts them together. Who changes how a land or a course looks should have them made anew.
+
+## The game's own looks
 
 `sim/Film.kt` (6.5.0). Behind the menu the eye goes slowly from one look to the next, some 6 to 10 s each, and the pictures go over into each other (`gl/Dissolve.kt`). In the running modes `WildFilm.plan` thinks the next look out off
 the game's thread, its ground made with it: first the place the run will begin at, then by turns a sight of the land that is picked (`Sights`) and the land itself, never the same twice running; every way is tried against the ground, trunks,

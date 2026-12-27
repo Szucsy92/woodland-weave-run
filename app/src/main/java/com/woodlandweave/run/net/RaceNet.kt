@@ -23,7 +23,7 @@ import android.os.SystemClock
 import com.woodlandweave.run.sim.Ghost
 import com.woodlandweave.run.sim.PodSample
 import com.woodlandweave.run.sim.RACE_COUNTDOWN
-import com.woodlandweave.run.sim.RACE_TOUR
+import com.woodlandweave.run.sim.RACE_TOUR_SHORT
 import com.woodlandweave.run.sim.RemoteTrack
 import com.woodlandweave.run.world.CourseCatalog
 import com.woodlandweave.run.world.CourseWorlds
@@ -215,7 +215,7 @@ class RaceNet(context: Context, private val relays: List<String>, private val tu
             val c = p.picked!!; val id = newCode(); val track = CourseCatalog.norm(c.pick); val order = p.players
             val entries = uniqueColours(order.take(8).mapIndexed { k, s -> val m = member(l, s.dev); Entry(s.dev, m.name, k, m.colour) })
             val soon = if (order.all { it.dev == me.dev || it.dev in l.room.direct }) START_SOON_MS else START_RELAY_MS
-            val st = Start(id, System.currentTimeMillis() + ((1.15 + RACE_TOUR + RACE_COUNTDOWN) * 1000).toLong() + soon, entries, RaceRules(CourseCatalog.specs[track].laps, c.diff, 1, track), p.round); val msg = encodeStart(st)
+            val st = Start(id, System.currentTimeMillis() + ((1.15 + RACE_TOUR_SHORT + RACE_COUNTDOWN) * 1000).toLong() + soon, entries, RaceRules(CourseCatalog.specs[track].laps, c.diff, 1, track), p.round); val msg = encodeStart(st)
             for (d in longArrayOf(0, 250, 800)) main.postDelayed({ if (l === at) l.room.send("start", msg) }, d)
             begin(l, st, st.goAtHostMs)
         }

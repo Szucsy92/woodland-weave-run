@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 7.7.3; the 7s are *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 7.9.0; the 7s are *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -176,6 +176,10 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `ReplayTest`, `TrialsTest` | The race again: every course, no eye in a wall; the log of the time trials; the unseen run in the menu changes nothing. |
 | `GhostPowerUpTest` | The Ghost power-up and the orbs' x-ray through the wood. |
 | `OrbDrawTest`, `OrbDroneTest` | The drawn orb's smoothing; the orb's drone. |
+| `WorldMapTest` | The map one picks a place on: what is under a finger stays there, tilt and turn, down to the ground and up again, what two fingers mean, the orb begins where it is put or right by it, the map shows the world as it is. |
+| `HoursTest` | Every land and course has its own hour, only Auto goes by the clock; the cards know how long the courses are. |
+| `NoShortcutTest` | Beside a course or over the hill of a cave nobody gets far; who stays on the way is never set back. |
+| `LeapsTest` | Every lip and every landing is known a moment before. |
 | `HarmTest` | Deep water and lava: the first touch, then every three seconds; in water only with the head under; the Ghost orb keeps it off; the Follow orb leads into neither. |
 | `DazeTest` | The dazed sound of a hit: the curves, the reverb, no click. |
 | `RunLogTest` | The run diary (lines, events, cap, build and date-time). |

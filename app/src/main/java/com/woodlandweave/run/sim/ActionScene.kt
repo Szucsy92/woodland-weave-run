@@ -1,8 +1,8 @@
 /*
  * Woodland Weave Run - sim/ActionScene.kt
- * The Action camera's scenes (7.0.0; one switch turns them off, 7.1.0), the Racer's third view from behind the orb. It rides where the far one always did; but
- *  - every big leap is a scene: it leaves the lip and flies at full speed as ever; about the middle of the flight the world sinks until it all but
- *    stands, the eye goes once all the way round the orb there, and out of it the world runs on again: it comes down at full speed with the view straight behind it (7.2.0);
+ * The Action camera's scenes (7.0.0; one switch turns them off, 7.1.0), the Racer's third view from behind the orb. It rides exactly where the Far one does (7.8.0); but
+ *  - the one great leap of the course (CourseSpec.greatLeap, 7.8.0; until then every big one) is a scene: it leaves the lip and flies at full speed as ever; about the middle of the flight the world sinks until it all but
+ *    stands, the eye goes once all the way round the orb there, nearer and nearer until it is as near as in the Close view half way round, and out again; out of it the world runs on again: it comes down at full speed with the view straight behind it (7.2.0);
  *  - so is a ram under the boost: slow motion, a look at the one that is hit, and off past him.
  * Meanwhile a finger may look anywhere it likes. Wherever the view is as the scene ends, it swings back straight by the shorter way, and the race goes on. The scene keeps the orb on its way and the
  * accelerator down, so letting go of the screen to look round costs nothing.
@@ -27,7 +27,7 @@ import kotlin.math.sqrt
 /** A flight at least this long (s of the game) is a big leap. */
 const val EPIC_AIR = 0.90
 /** So long (s, of the player's time) the round in the middle of it takes, and how much of the flight before and after its middle that is. */
-const val EPIC_LONG = 2.6
+const val EPIC_LONG = 1.95
 const val AROUND = .24
 /** The eye turns from so much before the middle to so much after it. */
 const val TURNING = .29
@@ -78,7 +78,7 @@ class ActionScene {
         val up = o.air > 0.08 && !wasOut; if (o.air <= 0.0) wasOut = false
         val rammed = r.ramAt != seenRam && r.ramAt > 0; seenRam = r.ramAt
         if (allow && (kind == Kind.NONE || kind == Kind.BACK)) {
-            if (up && o.air < .35) { val left = flightLeft(s); if (left >= EPIC_AIR && !o.held && leapt(r)) begin(Kind.LEAP, s, gas, left) }
+            if (up && o.air < .35) { val left = flightLeft(s); if (left >= EPIC_AIR && !o.held && great(r) && leapt(r)) begin(Kind.LEAP, s, gas, left) }
             if (rammed && !led && o.air < .25 && !o.held) s.rivals.firstOrNull { it.id == r.ramWho && !it.out }?.let { begin(Kind.RAM, s, gas, 0.0); other = it }
         }
         if (up) wasOut = true
@@ -100,7 +100,7 @@ class ActionScene {
                     pitch = when (kindOf) { 0 -> -.50 * arch; 1 -> .38 * sin(2 * PI * u); else -> -.36 * arch * arch + .12 * sin(2 * PI * u) }
                     tilt = side * .10 * arch
                 }
-                far = 1 + (when (kindOf) { 0 -> .10; 1 -> .55; else -> -.18 }) * arch; zoom = -7.0 * arch
+                far = 1 - (1 - CLOSE) * arch * arch; zoom = -7.0 * arch
                 if (p >= (if (live) .96 else .5 + TURNING) || o.air <= 0.0 && t > .1 || t > LONGEST) back()
             }
             Kind.RAM -> {
@@ -134,10 +134,10 @@ class ActionScene {
 
     private fun begin(k: Kind, s: Simulation, gas: Boolean, left: Double) {
         val sp = s.race.orb.spot; val l = RaceTrack.world.route.lines[sp.line]
-        lane = (sp.side / l.half[sp.i].coerceAtLeast(1.0) * .8).coerceIn(-.6, .6); this.gas = gas; count++; kindOf = count % 3; side = if (count % 2 == 0) 1.0 else -1.0
+        lane = (sp.side / l.half[sp.i].coerceAtLeast(1.0) * .8).coerceIn(-.6, .6); this.gas = gas; count++; kindOf = (count + RaceTrack.index) % 3; side = if (count % 2 == 0) 1.0 else -1.0
         kind = k; t = 0.0; p = if (k == Kind.LEAP) s.race.orb.air / (s.race.orb.air + left) else 0.0; hand = false; gone = 0.0; h0 = 0.0; there = 0.0; other = null; y0 = yaw; p0 = pitch; f0 = far; l0 = look; z0 = zoom   // (it may begin while the view is still on its way back: it goes on from there)
         // (a piece of D s that slows to L in its middle is seen for D / sqrt(L) s: so a short leap sinks deeper than a long one, and the round takes about as long in both)
-        span = max(s.race.orb.air + left, .5); least = (span * 2 * AROUND / EPIC_LONG).let { it * it }.coerceIn(.03, .30); sunk = false; joined = pace < 1.0
+        span = max(s.race.orb.air + left, .5); least = (span * 2 * AROUND / EPIC_LONG).let { it * it }.coerceIn(.05, .42); sunk = false; joined = pace < 1.0
     }
     private fun back() {
         pushOn = kind == Kind.RAM   // (off past him, at once)
@@ -163,6 +163,17 @@ class ActionScene {
         private fun seen(p: Double, l: Double): Double { val c = p.coerceIn(0.0, 1.0); return atan2(sqrt(l) * sin(PI * c), cos(PI * c)) / PI }
         /** 0..1, evenly in the middle, softly at both ends. */
         private fun sweep(x: Double): Double { val a = .16; val v = 1 / (1 - a); return if (x < a) v * x * x / (2 * a) else if (x > 1 - a) 1 - v * (1 - x) * (1 - x) / (2 * a) else v * (x - a / 2) }
+
+        /** How near the eye comes to the orb half way round it: from where the Far view rides to where the Close one does. */
+        val CLOSE = hypot(CameraView.NEAR.back, CameraView.NEAR.up) / hypot(CameraView.ACTION.back, CameraView.ACTION.up)
+
+        /** Is this the course's great leap? (Off a little before its lip counts too: a crest may throw it over the ramp.) */
+        private fun great(r: RaceState): Boolean {
+            val sp = r.orb.spot; if (sp.line != 0) return false; val l = RaceTrack.world.main; val k = RaceTrack.world.spec.greatLeap; if (k.isNaN()) return false
+            // (on the way itself: who has got onto the hill over a cave hops there with the way deep under him, and that was taken for a flight, 7.8.0)
+            if (r.orb.y - l.y[sp.i] - l.kick(l.s[sp.i], sp.side) !in -2.0..9.5) return false
+            var d = l.s[sp.i] - l.s[l.atKnot(k)]; if (l.closed) { if (d > l.length / 2) d -= l.length else if (d < -l.length / 2) d += l.length }; return d in -30.0..25.0
+        }
 
         /** Did it fly off a ramp (or a crest), and not out of a pipe, a loop or over the edge? */
         private fun leapt(r: RaceState): Boolean { val sp = r.orb.spot; val l = RaceTrack.world.route.lines[sp.line]; return abs(sp.side) < l.half[sp.i] + 1.0 && l.way[sp.i] != Way.PIPE && l.way[sp.i] != Way.RIBBON && !l.ring[sp.i] }

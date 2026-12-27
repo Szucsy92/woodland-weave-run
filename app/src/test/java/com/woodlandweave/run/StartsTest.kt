@@ -25,7 +25,7 @@ class StartsTest {
     @Test fun everyLandHasItsStarts() {
         val r = Random(5)
         for (p in StartPlace.values()) {
-            if (p == StartPlace.RANDOM) continue
+            if (p == StartPlace.RANDOM || p == StartPlace.CHOOSE) continue
             val all = List(40) { Starts.pick(p, -1, r) }
             for (a in all) { assertEquals(p.label, p.land, a.land); assertEquals(p.label, p.land, Wilds.kind(a.x, a.z)); assertTrue(p.label, Wilds.free(a.x, a.z)) }
             if (p == StartPlace.CENTRE) assertTrue(all.all { it.x == 0.0 && it.z == 0.0 && it.heading == 0.0 })

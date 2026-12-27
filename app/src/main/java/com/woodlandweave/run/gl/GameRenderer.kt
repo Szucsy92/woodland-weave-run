@@ -56,6 +56,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val RIVAL_SEE = 320.0        // beyond this the rival is not drawn (m): on an open mountainside he is seen far down the way
         /** Trees are drawn whole up to here (m), as far trees beyond (CourseRenderer). */
         const val TREES_WHOLE = 88.0
+        /** How fast the sun goes from one land's hour to the next one's (days a second). */
+        private const val HOUR_PACE = .028
+        // The film covers what is being loaded for at least so many pictures, till four in a row took less than this (ns), and at most so long (s; the longer one only on the very first run).
+        private const val COVER_LEAST = 10; private const val COVER_QUICK = 40_000_000L; private const val COVER_MOST = 3.5; private const val COVER_LEARN = 6.0
+        /** The game's step meanwhile (s): it stands. */
+        private const val COVERED_DT = 1e-4
         const val FAR_PLANE = 1500f
         /** How far one sees on a course with the Racer fog slider at its thickest (m). */
         const val RACE_FOG_DENSE = 60.0
@@ -326,7 +332,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var builtVersion = -1
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        warm.reset(); portal.release(); skyProg = -1; emptyVao = 0; horizonTex = 0; farMeshes.fill(null)
+        clips.lost(); atlas.lost(); mapping = false; landing = false; covering = false; warm.reset(); portal.release(); skyProg = -1; emptyVao = 0; horizonTex = 0; farMeshes.fill(null)
         GlUtil.binaryDir = java.io.File(context.cacheDir, "programs")   // linked programs kept: no shader-compile hitch from the second start on (4.0.9)
         // (sources change with every update, so old programs pile up: past 300 files the folder is emptied and refilled)
         GlUtil.binaryDir?.listFiles()?.let { if (it.size > 300) it.forEach { f -> f.delete() } }
@@ -402,6 +408,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glViewport(0, 0, w, h)
         aspectRatio = w.toFloat() / max(1, h)
         fovNow = 0f   // (made anew in draw, with the camera's own angle)
+        clips.size(w, h)
         val lite = tuner.auto.step.lite; pp.lite = lite; post.resize(w, h, tuner.scale); post.setMsaa(if (lite >= 4) 1 else 2); tuner.auto.pardon(2.5)
     }
 
@@ -410,7 +417,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // stood still for a moment, the frames are paced to 30 fps (the render thread waits out the rest of the interval); the moment anything
         // moves (a panel animates, the run starts) the full rate is back. A run is never held back.
         // (On the very first start the menu keeps the full rate for some seconds: in that time the game finds out what this phone can do, before the first run.)
-        val auto = tuner.auto; val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S && !auto.learning
+        val auto = tuner.auto; val filmed = engine.menuClip != null; val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S && (filmed || !auto.learning)
         LoadLog.x = engine.sim.x; LoadLog.z = engine.sim.z; LoadLog.v = engine.paceNow; LoadLog.scale = tuner.scale.toDouble(); LoadLog.lite = pp.lite
         // The time is that of the screen's beat, not of when this thread came to it: the steps are as even as the pictures (6.0.2).
         val begun = System.nanoTime(); val heard = tick; val now = if (heard > lastNs) heard else max(lastNs + 1_000_000L, begun)
@@ -431,11 +438,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         lastNs = now
         // did the picture before this one come on time? (not asked while the world is being made, or on a still screen held at 30)
         if (idle != wasIdle || engine.playing != wasPlaying) { wasIdle = idle; wasPlaying = engine.playing; auto.pardon(.6) }
-        if (auto.picture(real, dueNs / 1e9, engine.playing, !idle && (engine.playing || warm.done))) LoadLog.load(LoadLog.Load.TARGET) { pp.lite = auto.step.lite; post.setMsaa(if (pp.lite >= 4) 1 else 2); post.setScale(tuner.scale) }
+        if (auto.picture(real, dueNs / 1e9, engine.playing, !idle && !filmed && (engine.playing || warm.done))) LoadLog.load(LoadLog.Load.TARGET) { pp.lite = auto.step.lite; post.setMsaa(if (pp.lite >= 4) 1 else 2); post.setScale(tuner.scale) }
         dueNs = beat.stands; tuner.keep(real); PerfStatus.say(auto)
         val even = pace.step(real); val dt = if (heard != 0L) real else even   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)
-        engine.frame(dt); val mid = System.nanoTime()
-        draw(dt); val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid)
+        // (while the film still covers what is being loaded, the game's time waits: it begins with the first picture that is seen of it)
+        engine.frame(if (covering) COVERED_DT else dt); val mid = System.nanoTime()
+        if (!film(dt)) { draw(if (covering) COVERED_DT else dt); if (covering) cover(dt, System.nanoTime() - mid) else if (landing) land(dt, System.nanoTime() - mid) }
+        val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid)
         reportWork(end - begun, beat.stands)
     }
 
@@ -643,6 +652,67 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
 
     private val cuts = CutWatch(); private var cutSeen = 0; private var portalSeen = 0
+    // ---- the menu's films (gl/ClipPlayer.kt, 7.8.0) ----
+    val clips = ClipPlayer(context)
+    private var filmTime = 0.0
+    /** The film is still in front of a world that has just been asked for (a run, a race, a replay), until that is all there: so long (s) already, and so many quick pictures in a row. */
+    private var covering = false; private var coveredFor = 0.0; private var coveredN = 0; private var quick = 0
+    /** The menu's picture, if it is a film. False: the game is to be drawn. */
+    private fun film(dt: Double): Boolean {
+        if (clips.failed && engine.films) { engine.noFilms(); clips.want(null) }
+        val name = engine.menuClip
+        engine.map?.let { m -> if (!m.live) { covering = false; return mapped(m, dt) } }
+        if (name == null) {
+            // from the map down to the place itself: the map stays in front till the place is all there (as the film does before a run)
+            if (mapping) { mapping = false; if (engine.map != null) { landing = true; coveredFor = 0.0; coveredN = 0; quick = 0 } else unmap(DISSOLVE_MAP) }
+            if (landing && engine.map == null) unmap(DISSOLVE_MAP)
+            if (engine.map == null && !landing && atlas.tex != 0) atlas.rest()   // (the run has begun on the ground: the map's memory is wanted elsewhere)
+            if (covering) return false
+            // (with friends the clock runs on: nothing covers it then)
+            if (post.filming) { if (clips.showing && !engine.netRace && !clips.failed) { covering = true; coveredFor = 0.0; coveredN = 0; quick = 0 } else { post.keep(DISSOLVE_CALM); clips.want(null) } }
+            return false
+        }
+        if (covering) covering = false   // (he has gone back meanwhile)
+        if (mapping || landing || atlas.tex != 0) unmap(DISSOLVE_CALM)
+        // what the game needs in any case is made ready before the first film is there: no start has to wait for it
+        val wantQ = Quality.values()[minOf(engine.settings.quality.ordinal, qualityCap.ordinal)]; if (appliedQuality != wantQ) applyQuality(wantQ)
+        trackGlass(dt); filmTime += dt; if (clips.tex == 0) clips.size(post.screenW, post.screenH)
+        if (!post.filming) post.into(clips.fbo, clips.w, clips.h)
+        clips.want(name); if (clips.arrived()) { post.keep(DISSOLVE_CALM); engine.clipOn(name) }
+        clips.draw()
+        engine.aheadWorld?.let { w -> if (engine.courseUp !== w && course.ahead(w, 6_000_000L)) engine.courseUp = w }
+        course.soilsAhead(512)
+        if (!warm.done) { post.bind(); warm.step() }
+        val ok = post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime); if (!ok) engine.noFilms()
+        return ok
+    }
+    /** The world's map (gl/MapRenderer.kt), as long as the eye is over the land; the film before it stands till it is worked out. */
+    private val atlas = MapRenderer(); private var mapping = false; private var landing = false
+    private fun mapped(m: WorldMap, dt: Double): Boolean {
+        trackGlass(dt); filmTime += dt; val p = engine.mapPaint; m.aspect = aspectRatio.toDouble()
+        val wantQ = Quality.values()[minOf(engine.settings.quality.ordinal, qualityCap.ordinal)]; if (appliedQuality != wantQ) applyQuality(wantQ)
+        if (p == null) { if (clips.tex == 0) clips.size(post.screenW, post.screenH); if (!post.filming) post.into(clips.fbo, clips.w, clips.h); clips.draw(); return post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime) }
+        if (!mapping) { mapping = true; post.keep(DISSOLVE_MAP); clips.want(null) }
+        landing = false; if (!charted(m, p)) { engine.closeMap(); return false }
+        return post.film(atlas.tex, atlas.w, atlas.h, engine.glass, dt, filmTime)
+    }
+    /** Away with the map, softly. Its last picture is kept first: it is read once more for that. */
+    private fun unmap(seconds: Double) { mapping = false; landing = false; post.keep(seconds); atlas.rest() }
+    private fun charted(m: WorldMap, p: com.woodlandweave.run.world.MapPaint) = atlas.draw(m, p, post.screenW, post.screenH, levelOf(engine.sim.difficulty).treeGap, engine.mapMark, Palette.linear(com.woodlandweave.run.ui.OrbChoice.rgb(engine.settings.orbColour)))
+    /** The map once more over the place that was drawn just now ([took] ns), or softly over into it. */
+    private fun land(dt: Double, took: Long) {
+        val m = engine.map; val p = engine.mapPaint; coveredFor += dt; coveredN++; quick = if (took < COVER_QUICK) quick + 1 else 0
+        val shown = m != null && p != null && charted(m, p) && post.film(atlas.tex, atlas.w, atlas.h, engine.glass, dt, filmTime)
+        if (!shown || coveredN > 6 && quick >= 3 && gathering == null || coveredFor > 1.5) { landing = false; if (shown) post.keep(DISSOLVE_MAP) }
+    }
+    /** The film once more, over what was drawn just now ([took] ns); or, when all of it is there, softly over into the game. On the very first run it also finds out what the phone can do (gl/AutoTune.kt). */
+    private fun cover(dt: Double, took: Long) {
+        coveredFor += dt; coveredN++; quick = if (took < COVER_QUICK) quick + 1 else 0; filmTime += dt; trackGlass(dt)
+        val there = gathering == null && coveredN >= COVER_LEAST && quick >= 4 && !tuner.auto.learning
+        clips.draw(); post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime)
+        if (there || coveredFor > (if (tuner.auto.learning) COVER_LEARN else COVER_MOST)) { covering = false; post.keep(DISSOLVE_CALM); clips.want(null); tuner.auto.pardon(.6) }
+    }
+
     private fun draw(dt: Double) {
         frameDt = dt
         val e = engine; val s = e.sim; val cam = e.camera
@@ -683,7 +753,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val hours = clockHours()
         // Each pass through a day gate swaps the time of day for a strongly contrasting one (dark <-> bright, in Auto the opposite hour), and the
         // next pass swaps it back; it glides over about a second.
-        val baseCyc = timeOfDayFor(e.settings.mood, (if (onCourse) e.settings.raceTimeOfDay else e.settings.timeOfDay).toDouble(), hours)
+        val baseCyc = timeOfDayFor(e.settings.mood, ownHour(jumped), hours)
         var dd = (contrastingDay(baseCyc) - baseCyc) % 1.0
         if (dd > .5) dd -= 1.0 else if (dd <= -.5) dd += 1.0
         dayDelta = dd
@@ -694,11 +764,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val sideChanged = s.daySide != lastDaySide
         lastDaySide = s.daySide
         val target = baseCyc + dayMix * dayDelta
-        if (dayCyc < 0 || sideChanged) dayCyc = wrapCycle(target)
+        if (dayCyc < 0 || sideChanged || jumped) dayCyc = wrapCycle(target)
         else {
-            // Ease towards the target the short way round the cycle: a slider drag or a mode switch glides, Auto just follows the clock.
+            // Towards the target the short way round the cycle: from one land's hour into the next one's the sun goes by itself, some ten seconds long; Auto just follows the clock.
             var d = target - dayCyc; d -= Math.rint(d)
-            dayCyc = wrapCycle(dayCyc + d * min(1.0, dt * 14.0))
+            dayCyc = wrapCycle(dayCyc + (d * min(1.0, dt * 2.0)).coerceIn(-dt * HOUR_PACE, dt * HOUR_PACE))
         }
         // Survive starts at night (a day gate there can bring the day): the sun sets and the moon takes its place while the intro runs
         // (and back again on the way out), no cut.
@@ -2193,6 +2263,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * The air of a land (gl/Air.kt) laid over the hour's own. On a course wholly: its look, its reach. In the wilds only its hue, by how open the land is: the old wood keeps the glowing fog it
      * always had, the other lands' fog leans towards their own horizon, and their sky opens over it.
      */
+    /** Whose hour it is in the running modes: the land he is in, once most of what is round him is that land's (at a border it does not go to and fro). */
+    private var hourLand = 0
+    /** The hour of the place that is in the picture (LookSpec.hour); [jumped]: it is another place than in the last picture. */
+    private fun ownHour(jumped: Boolean): Double {
+        val set = if (onCourse) engine.settings.raceTimeOfDay else engine.settings.timeOfDay; if (set >= 0) return set.toDouble()   // (only the tools that make pictures of the game set one)
+        if (onCourse) return RaceTrack.world.spec.look.hour
+        val q = shareHere.indices.maxByOrNull { shareHere[it] } ?: 0; if (jumped || dayCyc < 0 || shareHere[q] > .62f) hourLand = q
+        return CourseCatalog.specs[hourLand].look.hour
+    }
+
     private fun landAir(k: Float, tw: Float) {
         pp.cave = 0f; cf.cave = 0f
         if (onCourse) { courseAir(k, tw); return }

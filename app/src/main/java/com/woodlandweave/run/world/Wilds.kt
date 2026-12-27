@@ -144,6 +144,7 @@ object Wilds {
 
     /** Of what would be a tree, how many stand there as a rock instead, by the land. */
     private val STONES = doubleArrayOf(.03, .22, .50, .46, .34, .50, .28, 1.0)
+    fun stones(land: Int) = STONES[land]
     /** Whether the wood's tree at (x, z) is a standing stone here (the wood of the start has nearly none). */
     fun stoneAt(x: Double, z: Double): Boolean {
         if (x * x + z * z < 110.0 * 110.0) return false
@@ -196,7 +197,7 @@ class WildCave(val number: Int, val x: Double, val z: Double, val a: Double, val
             val from = LEAD.toDouble(); val to = (LEAD + inner).toDouble()
             spec = CourseSpec("cave$number", "cave", "", closed = false, laps = 1, half = 9.0, knots = knots,
                 country = CountrySpec(0.0, 100.0, 0.0, 0.0, 16.0, seed),
-                look = LookSpec(look.soil, look.ground, look.growth, look.path, look.rock, look.rockDark, look.sky, look.horizon, 100.0, 600.0, crystal = look.crystal, trees = 0.0, boulders = 0.0),
+                look = LookSpec(look.soil, look.ground, look.growth, look.path, look.rock, look.rockDark, look.sky, look.horizon, 100.0, 600.0, crystal = look.crystal, hour = look.hour, trees = 0.0, boulders = 0.0),
                 caves = listOf(CaveSpec(from, to, 9.0, 11.0 + 3 * Noise.dice(number, 2, 5), 0.30, if (len > 120) listOf((from + to) / 2 + .6 * (Noise.dice(number, 3, 5) - .5)) else emptyList(), 12.0)),
                 // every other cave has water over one of its mouths
                 falls = if (!hot && number % 2 == 0) listOf(from - 0.22) else emptyList(), bank = 0.0,

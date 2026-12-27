@@ -91,6 +91,8 @@ class LookSpec(
     val sky: Int, val horizon: Int, val fogNear: Double, val fogFar: Double, val sun: Int = 0xfff0d8, val crystal: Int = 0x8f5bff,
     /** What the light finds in the leaves of its trees. */
     val leaf: Int = 0x5f8a3a,
+    /** The hour that brings its colours out (0 night, .25 dawn, .5 noon, .75 dusk): the course is raced at it, and in the running modes it is that of its land (7.8.0). Only "Auto" goes by the clock instead. */
+    val hour: Double,
     val trees: Double = 0.2, val treesOn: Double = 0.0, val snow: Double = 1e9, val boulders: Double = 0.5, val soilScale: Double = 5.0,
 )
 
@@ -111,4 +113,10 @@ class CourseSpec(
     val bank: Double = 0.7,
     /** What the card says is on it. */
     val tags: List<String> = emptyList(),
-)
+    /** Its one great leap (the knot of the lip), where the Action camera makes its scene; not said: the widest and deepest of its [jumps]. */
+    private val great: Double = Double.NaN,
+    /** How long it is (m; a lap, or from the start to the finish), so that its card can say it without building it (CourseWorldTest compares). */
+    val metres: Int = 0,
+) {
+    val greatLeap: Double get() = if (!great.isNaN()) great else jumps.maxByOrNull { it.gap + it.drop }?.at ?: Double.NaN
+}

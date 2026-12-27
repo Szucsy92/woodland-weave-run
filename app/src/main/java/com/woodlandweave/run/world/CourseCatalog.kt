@@ -33,31 +33,31 @@ object CourseCatalog {
         "forest", "Forest Loop", "Rolling woodland, a hollow hill and a high way over the ridge.", closed = true, laps = 3, half = 17.0,
         knots = ring(18, heights(0.0 to 10.0, 2.0 to 12.0, 4.0 to 34.0, 5.5 to 36.0, 7.0 to 14.0, 9.0 to 20.0, 11.0 to 42.0, 12.5 to 40.0, 14.0 to 16.0, 16.0 to 8.0, 18.0 to 10.0)) { a -> 330.0 * (1 + 0.17 * sin(2 * a + 0.6) + 0.10 * sin(3 * a + 2.1) + 0.045 * sin(5 * a + 4.0)) },
         country = CountrySpec(26.0, 150.0, 0.12, 60.0, 30.0, 11),
-        look = LookSpec("soil_forest", 0x4a4433, 0x3f5b2c, 0x5e5140, 0x6d6f68, 0x34382f, 0x7fb0cf, 0xa9c4b4, 110.0, 620.0, crystal = 0x6bffb0, leaf = 0x5c9440, trees = 0.42, treesOn = 0.05, boulders = 0.4),
+        look = LookSpec("soil_forest", 0x4a4433, 0x3f5b2c, 0x5e5140, 0x6d6f68, 0x34382f, 0x7fb0cf, 0xa9c4b4, 110.0, 620.0, crystal = 0x6bffb0, leaf = 0x5c9440, hour = 0.30, trees = 0.42, treesOn = 0.05, boulders = 0.4),
         caves = listOf(CaveSpec(9.7, 12.4, 15.0, 15.0, 0.30, listOf(11.1), 13.0)),
         kicks = listOf(KickSpec(2.6, 3.8, 23.0, -8.0, 6.5), KickSpec(6.2, 4.6, 25.0), KickSpec(13.6, 4.1, 23.0, 8.0, 6.5), KickSpec(15.6, 3.8, 23.0)),
         shoulders = listOf(ShoulderSpec(7.4, 9.2, 15.0)),
         branches = listOf(BranchSpec("The ridge", 3.2, 6.6, Level.HIGH, half = 8.0,
             knots = listOf(k(85.0, 262.0, 38.0), k(20.0, 238.0, 53.0), k(-55.0, 228.0, 58.0), k(-125.0, 214.0, 42.0)), kicks = listOf(KickSpec(2.6, 2.9, 17.6)))),
-        tags = listOf("hollow hill", "high way", "jumps"))
+        tags = listOf("hollow hill", "high way", "jumps"), great = 6.2, metres = 2119)
 
     // ───────── 2: the dunes ─────────
     private val waves = CourseSpec(
         "waves", "Wave Hopper", "Crest after crest of open ground: carry your speed and fly.", closed = true, laps = 3, half = 18.0,
         knots = ring(32, { u -> 24.0 + (if (u < 1.6 || u > 30.4) 0.0 else 1.0) * (8.5 * sin(u * PI + PI / 2) + 7.0 * sin(u * 2 * PI / 16)) }) { a -> 345.0 * (1 + 0.12 * sin(4 * a + 0.9) + 0.17 * sin(2 * a + 2.4)) },
         country = CountrySpec(17.0, 95.0, 0.0, 46.0, 42.0, 23),
-        look = LookSpec("soil_dune", 0xa8885a, 0x7e8a52, 0xb99a69, 0xa07a55, 0x5b4636, 0x5fb4d8, 0xe9d3a8, 170.0, 900.0, sun = 0xffe2b0, crystal = 0x5fe0ff, leaf = 0x8f9a48, trees = 0.07, treesOn = 0.0, boulders = 0.35, soilScale = 7.0),
+        look = LookSpec("soil_dune", 0xa8885a, 0x7e8a52, 0xb99a69, 0xa07a55, 0x5b4636, 0x5fb4d8, 0xe9d3a8, 170.0, 900.0, sun = 0xffe2b0, crystal = 0x5fe0ff, leaf = 0x8f9a48, hour = 0.67, trees = 0.07, treesOn = 0.0, boulders = 0.35, soilScale = 7.0),
         kicks = listOf(KickSpec(4.0, 4.3, 28.0), KickSpec(10.0, 4.9, 28.0, -7.0, 8.0), KickSpec(14.0, 4.3, 28.0), KickSpec(20.0, 4.9, 28.0, 7.0, 8.0), KickSpec(26.0, 4.6, 28.0)),
         jumps = listOf(JumpSpec(16.05, 42.0, 5.8, 30.0, 3.6, 26.0, 100.0)),
         branches = listOf(BranchSpec("The rock bridge", 15.0, 17.6, Level.HIGH, half = 6.5, knots = listOf(k(-372.0, 30.0, 25.0), k(-358.0, -2.0, 31.0), k(-352.0, -42.0, 33.0), k(-350.0, -82.0, 30.0)), stretches = listOf(Stretch(0.55, 2.55, Way.DECK)))),
-        bank = 0.9, tags = listOf("32 crests", "canyon leap", "rock bridge"))
+        bank = 0.9, tags = listOf("32 crests", "canyon leap", "rock bridge"), metres = 2317)
 
     // ───────── 3: the gorge ─────────
     private val gorge = CourseSpec(
         "gorge", "Gorge Run", "Down between red walls, through the cave and over the bridge.", closed = true, laps = 3, half = 14.0,
         knots = ring(20, heights(0.0 to 40.0, 2.0 to 38.0, 5.0 to 12.0, 8.0 to 4.0, 11.0 to 6.0, 13.0 to 20.0, 15.0 to 38.0, 17.0 to 46.0, 20.0 to 40.0)) { a -> 335.0 * (1 + 0.17 * sin(3 * a + 0.4) + 0.10 * sin(2 * a + 1.3)) },
         country = CountrySpec(34.0, 120.0, 0.55, 70.0, 26.0, 37),
-        look = LookSpec("soil_clay", 0x8a4a30, 0x7d6a3a, 0x9c5a3a, 0x9a5236, 0x4a241c, 0x6aa7d6, 0xe3b79a, 120.0, 700.0, sun = 0xffd8a8, crystal = 0xff8a4a, leaf = 0xa8803a, trees = 0.10, boulders = 0.75, soilScale = 6.0),
+        look = LookSpec("soil_clay", 0x8a4a30, 0x7d6a3a, 0x9c5a3a, 0x9a5236, 0x4a241c, 0x6aa7d6, 0xe3b79a, 120.0, 700.0, sun = 0xffd8a8, crystal = 0xff8a4a, leaf = 0xa8803a, hour = 0.70, trees = 0.10, boulders = 0.75, soilScale = 6.0),
         shoulders = listOf(ShoulderSpec(3.0, 7.6, 11.0), ShoulderSpec(10.6, 13.6, 10.0)),
         lands = listOf(LandSpec(-70.0, 330.0, 190.0, 46.0), LandSpec(-330.0, 40.0, 180.0, 44.0), LandSpec(-60.0, -300.0, 190.0, 40.0)),
         caves = listOf(CaveSpec(7.9, 10.3, 13.0, 16.0, 0.38, listOf(9.1), 14.0)),
@@ -66,7 +66,7 @@ object CourseCatalog {
         falls = listOf(7.74, 9.1),
         branches = listOf(BranchSpec("The upper ledge", 10.7, 15.1, Level.HIGH, half = 6.5,
             knots = listOf(k(-272.0, -92.0, 18.0), k(-234.0, -146.0, 34.0), k(-190.0, -202.0, 45.0), k(-134.0, -256.0, 51.0), k(-68.0, -302.0, 48.0)), kicks = listOf(KickSpec(3.4, 2.6, 15.4)))),
-        bank = 0.8, tags = listOf("red gorge", "cave", "bridge", "falls"))
+        bank = 0.8, tags = listOf("red gorge", "cave", "bridge", "falls"), great = 18.2, metres = 2179)
 
     // ───────── 4: the great canyon and the lake ─────────
     private val canyon = CourseSpec(
@@ -74,7 +74,7 @@ object CourseCatalog {
         knots = rounded(118.0, heights(0.0 to 22.0, 2.0 to 20.0, 5.0 to 8.0, 8.0 to 6.0, 10.0 to 22.0, 11.0 to 25.0, 12.0 to 13.0, 13.0 to -25.0, 14.0 to -26.0, 15.0 to -26.0, 16.0 to 17.0, 17.0 to 25.0, 20.0 to 40.0, 23.0 to 34.0, 25.0 to 24.0, 28.0 to 22.0),
             -640.0 to -180.0, -90.0 to -430.0, 640.0 to -330.0, 660.0 to 260.0, 20.0 to 330.0, -500.0 to 330.0),
         country = CountrySpec(36.0, 170.0, 0.42, 70.0, 28.0, 53),
-        look = LookSpec("soil_canyon", 0x93582f, 0x6d7440, 0xa86a3e, 0xb06a40, 0x552c1e, 0x4f9fe0, 0xf0cfa0, 150.0, 850.0, sun = 0xffe0b4, crystal = 0x4fd0ff, leaf = 0x7f9440, trees = 0.12, treesOn = 0.0, boulders = 0.6, soilScale = 6.5),
+        look = LookSpec("soil_canyon", 0x93582f, 0x6d7440, 0xa86a3e, 0xb06a40, 0x552c1e, 0x4f9fe0, 0xf0cfa0, 150.0, 850.0, sun = 0xffe0b4, crystal = 0x4fd0ff, leaf = 0x7f9440, hour = 0.56, trees = 0.12, treesOn = 0.0, boulders = 0.6, soilScale = 6.5),
         shoulders = listOf(ShoulderSpec(3.2, 7.4, 11.0), ShoulderSpec(20.6, 23.4, 14.0)),
         lands = listOf(LandSpec(-260.0, -300.0, 210.0, 40.0), LandSpec(180.0, -470.0, 210.0, 46.0), LandSpec(-250.0, 390.0, 220.0, 34.0)),
         lakes = listOf(LakeSpec(650.0, 45.0, 200.0, 9.0, 44.0)), stretches = listOf(Stretch(11.85, 16.05, Way.PIPE), Stretch(24.10, 24.75, Way.DECK)),
@@ -82,7 +82,7 @@ object CourseCatalog {
         caves = listOf(CaveSpec(7.2, 9.4, 15.0, 18.0, 0.36, listOf(8.35), 15.0)),
         kicks = listOf(KickSpec(2.4, 4.3, 25.0), KickSpec(21.8, 4.3, 25.0), KickSpec(26.2, 4.6, 25.0)),
         falls = listOf(7.06, 8.35),
-        bank = 0.8, tags = listOf("glass pipe", "cavern", "leaps", "bridge"))
+        bank = 0.8, tags = listOf("glass pipe", "cavern", "leaps", "bridge"), metres = 3463)
 
     // ───────── 5: from the summit down ─────────
     /** A spiral round the mountain: [turns] times, from r0 to r1, its radius wavering. */
@@ -96,7 +96,7 @@ object CourseCatalog {
         "mountains", "Mountains", "From the summit to the valley: ledges, leaps and long falls.", closed = false, laps = 1, half = 12.0,
         knots = spiral(47, 2.35, 125.0, 640.0, 0.05, 0.3, heights(0.0 to 430.0, 3.0 to 424.0, 6.0 to 392.0, 8.0 to 384.0, 10.0 to 352.0, 12.0 to 344.0, 15.0 to 300.0, 18.0 to 290.0, 20.0 to 252.0, 23.0 to 240.0, 26.0 to 196.0, 29.0 to 186.0, 31.0 to 150.0, 34.0 to 138.0, 37.0 to 92.0, 40.0 to 76.0, 43.0 to 34.0, 46.0 to 24.0)),
         country = CountrySpec(46.0, 130.0, 0.85, 30.0, 17.0, 71),
-        look = LookSpec("soil_alpine", 0x6b6a5e, 0x4d6436, 0x7a7466, 0x7f848a, 0x3a3f47, 0x3f86d6, 0xc4dbee, 260.0, 1250.0, sun = 0xfff6e8, crystal = 0x7fd8ff, leaf = 0x3f7048, trees = 0.30, snow = 262.0, boulders = 0.7, soilScale = 6.0),
+        look = LookSpec("soil_alpine", 0x6b6a5e, 0x4d6436, 0x7a7466, 0x7f848a, 0x3a3f47, 0x3f86d6, 0xc4dbee, 260.0, 1250.0, sun = 0xfff6e8, crystal = 0x7fd8ff, leaf = 0x3f7048, hour = 0.47, trees = 0.30, snow = 262.0, boulders = 0.7, soilScale = 6.0),
         lands = listOf(LandSpec(0.0, 0.0, 170.0, 120.0, 1.3)),
         caves = listOf(CaveSpec(13.2, 15.4, 12.0, 15.0, 0.30, listOf(14.4), 16.0), CaveSpec(32.0, 34.2, 12.5, 16.0, 0.34, emptyList(), 16.0)),
         jumps = listOf(JumpSpec(6.35, 50.0, 5.8, 32.0, 9.6, 60.0, 80.0), JumpSpec(20.60, 62.0, 6.7, 34.0, 14.4, 70.0, 110.0), JumpSpec(37.60, 67.0, 7.2, 37.0, 16.8, 66.0, 130.0), JumpSpec(41.70, 64.0, 7.2, 37.0, 12.0, 46.0, 130.0)),
@@ -105,7 +105,7 @@ object CourseCatalog {
         kicks = listOf(KickSpec(11.2, 4.1, 25.0), KickSpec(25.0, 4.3, 28.0), KickSpec(30.2, 4.3, 28.0)),
         shoulders = listOf(ShoulderSpec(0.0, 6.0, 12.0)),
         falls = listOf(14.4, 31.88),
-        bank = 0.9, tags = listOf("430 m down", "great leaps", "bridges", "snow"))
+        bank = 0.9, tags = listOf("430 m down", "great leaps", "bridges", "snow"), metres = 5604)
 
     // ───────── 6: out of the deep ─────────
     private val ascent = CourseSpec(
@@ -119,7 +119,7 @@ object CourseCatalog {
             p.mapIndexed { i, q -> k(q.first, q.second, y(i.toDouble())) }
         },
         country = CountrySpec(44.0, 140.0, 0.7, 70.0, 20.0, 89),
-        look = LookSpec("soil_cave", 0x575361, 0x4a5a44, 0x67616f, 0x6b6675, 0x2c2937, 0x6fa4e0, 0xcfd3ea, 200.0, 1050.0, sun = 0xffeed8, crystal = 0xb05bff, leaf = 0x4a8a68, trees = 0.16, snow = 250.0, boulders = 0.6, soilScale = 5.5),
+        look = LookSpec("soil_cave", 0x575361, 0x4a5a44, 0x67616f, 0x6b6675, 0x2c2937, 0x6fa4e0, 0xcfd3ea, 200.0, 1050.0, sun = 0xffeed8, crystal = 0xb05bff, leaf = 0x4a8a68, hour = 0.27, trees = 0.16, snow = 250.0, boulders = 0.6, soilScale = 5.5),
         caves = listOf(CaveSpec(1.7, 7.7, 29.0, 29.0, 0.12, listOf(4.3, 6.5), 22.0), CaveSpec(12.4, 16.6, 14.0, 18.0, 0.42, listOf(14.6), 20.0), CaveSpec(19.9, 23.3, 14.0, 17.0, 0.36, listOf(21.7), 18.0), CaveSpec(30.4, 34.6, 15.0, 19.0, 0.42, listOf(32.5), 20.0), CaveSpec(39.4, 41.0, 13.0, 17.0, 0.30, emptyList(), 16.0)),
         jumps = listOf(JumpSpec(10.35, 48.0, 7.2, 34.0, 4.8, 50.0, 110.0), JumpSpec(18.30, 50.0, 7.2, 34.0, 6.0, 60.0, 110.0), JumpSpec(28.75, 50.0, 7.5, 34.0, 6.0, 60.0, 110.0), JumpSpec(37.35, 53.0, 7.8, 34.0, 7.2, 70.0, 110.0)),
         ravines = listOf(RavineSpec(25.60, 26.50, 70.0, 130.0)),
@@ -128,7 +128,7 @@ object CourseCatalog {
         shoulders = listOf(ShoulderSpec(0.0, 1.8, 12.0)),
         falls = listOf(4.3, 14.6, 32.5),
         branches = listOf(BranchSpec("The upper gallery", 2.6, 6.6, Level.HIGH, half = 5.5, knots = listOf(k(-81.0, 306.0, 5.6), k(-24.0, 296.0, 11.0), k(33.0, 293.0, 19.0), k(90.0, 295.0, 23.0), k(147.0, 302.0, 24.5), k(202.0, 310.0, 24.0)), stretches = listOf(Stretch(-0.35, 5.3, Way.DECK)))),
-        bank = 0.8, tags = listOf("5 caverns", "300 m up", "chasm leaps", "two levels"))
+        bank = 0.8, tags = listOf("5 caverns", "300 m up", "chasm leaps", "two levels"), metres = 4706)
 
     // ───────── 7: the whole way round ─────────
     private val coaster = CourseSpec(
@@ -140,7 +140,7 @@ object CourseCatalog {
             k(195.0, 0.0, 24.0), k(205.0, -95.0, 22.0), k(205.0, -185.0, 22.0), k(205.0, -275.0, 22.0), k(185.0, -370.0, 26.0), k(110.0, -430.0, 32.0), k(10.0, -410.0, 28.0), k(-60.0, -330.0, 18.0), k(-90.0, -230.0, 10.0), k(-110.0, -125.0, 8.0),
             k(-165.0, -30.0, 8.0), k(-265.0, 25.0, 10.0), k(-370.0, 85.0, 12.0), k(-425.0, 180.0, 12.0), k(-395.0, 280.0, 12.0), k(-305.0, 302.0, 12.0)),
         country = CountrySpec(38.0, 120.0, 0.7, 60.0, 18.0, 97),
-        look = LookSpec("soil_neon", 0x4b4a66, 0x3f5a6a, 0x5a5878, 0x5d5a80, 0x25233c, 0x3a4fb4, 0xb79ad6, 200.0, 1000.0, sun = 0xffd2e6, crystal = 0xff4fd8, leaf = 0x4a7fa0, trees = 0.14, boulders = 0.6, soilScale = 6.0),
+        look = LookSpec("soil_neon", 0x4b4a66, 0x3f5a6a, 0x5a5878, 0x5d5a80, 0x25233c, 0x3a4fb4, 0xb79ad6, 200.0, 1000.0, sun = 0xffd2e6, crystal = 0xff4fd8, leaf = 0x4a7fa0, hour = 0.82, trees = 0.14, boulders = 0.6, soilScale = 6.0),
         loops = listOf(LoopSpec(10.0, 21.0), LoopSpec(32.0, 17.0)), rolls = listOf(RollSpec(20.35, 22.6)),
         caves = listOf(CaveSpec(13.1, 16.9, 12.5, 16.0, 0.32, listOf(15.2), 18.0), CaveSpec(36.1, 38.0, 12.0, 15.0, 0.30, emptyList(), 15.0)),
         jumps = listOf(JumpSpec(17.50, 73.0, 7.8, 37.0, 16.8, 66.0, 100.0)), ravines = listOf(RavineSpec(20.30, 22.60, 62.0, 90.0)),
@@ -148,7 +148,7 @@ object CourseCatalog {
         kicks = listOf(KickSpec(28.4, 4.6, 28.0), KickSpec(39.4, 4.6, 28.0), KickSpec(41.2, 4.1, 25.0)),
         falls = listOf(15.2),
         branches = listOf(BranchSpec("Over the cliff", 34.6, 39.7, Level.HIGH, half = 6.5, knots = listOf(k(90.0, -384.0, 42.0), k(47.0, -338.0, 57.0), k(12.0, -282.0, 63.0), k(-22.0, -224.0, 55.0), k(-62.0, -168.0, 36.0)), kicks = listOf(KickSpec(1.6, 3.1, 17.6)))),
-        bank = 1.0, tags = listOf("2 loops", "corkscrew", "cave launch", "3 levels"))
+        bank = 1.0, tags = listOf("2 loops", "corkscrew", "cave launch", "3 levels"), metres = 5027)
 
     // ───────── 8: the volcano ─────────
     /** A knot at [deg] degrees round the origin, [r] m out. */
@@ -165,7 +165,7 @@ object CourseCatalog {
                 listOf(p(56.0, 186.0, 160.0), p(42.0, 236.0, 146.0), p(34.0, 300.0, 126.0), p(33.0, 368.0, 104.0), p(41.0, 430.0, 82.0), p(54.0, 472.0, 60.0), p(67.0, 492.0, 38.0), p(79.0, 496.0, 24.0), p(90.0, 494.0, 18.0))
         },
         country = CountrySpec(30.0, 120.0, 0.75, 34.0, 16.0, 113),
-        look = LookSpec("soil_ash", 0x4a4341, 0x5a4e48, 0x5c5350, 0x655a57, 0x2a2321, 0x7d6d68, 0xa8836c, 100.0, 760.0, sun = 0xffc090, crystal = 0xff6a1e, leaf = 0x5a4a30, trees = 0.0, boulders = 0.9, soilScale = 6.0),
+        look = LookSpec("soil_ash", 0x4a4341, 0x5a4e48, 0x5c5350, 0x655a57, 0x2a2321, 0x7d6d68, 0xa8836c, 100.0, 760.0, sun = 0xffc090, crystal = 0xff6a1e, leaf = 0x5a4a30, hour = 0.86, trees = 0.0, boulders = 0.9, soilScale = 6.0),
         lands = listOf(LandSpec(0.0, 0.0, 250.0, 30.0, 1.2)),
         shoulders = listOf(ShoulderSpec(18.6, 27.4, 7.0)),
         caves = listOf(CaveSpec(14.6, 18.2, 9.6, 11.5, 0.30, listOf(16.6), 12.0), CaveSpec(28.0, 33.0, 18.0, 28.0, 0.16, listOf(30.35, 32.0), 20.0)),
@@ -177,7 +177,7 @@ object CourseCatalog {
             rivers = listOf(RiverSpec(listOf(at(250.0, 100.0), at(250.0, 130.0), at(251.0, 175.0), at(247.0, 240.0), at(252.0, 310.0), at(250.0, 372.0), at(250.0, 402.0)), 6.5, 120.0, 28.0),
                 RiverSpec(listOf(at(160.0, 100.0), at(160.0, 130.0), at(159.0, 175.0), at(163.0, 250.0), at(157.0, 330.0), at(160.0, 400.0), at(160.0, 445.0)), 6.5, 120.0, 0.0)),
             streams = listOf(StreamSpec(28.25, 28.95, 1), StreamSpec(29.8, 31.05, -1), StreamSpec(32.45, 33.45, 1)), 17.0),
-        bank = 0.8, tags = listOf("crater rim", "lava leaps", "fire caves", "narrow tunnel"))
+        bank = 0.8, tags = listOf("crater rim", "lava leaps", "fire caves", "narrow tunnel"), metres = 3575)
 
     val specs: List<CourseSpec> = listOf(forest, waves, gorge, canyon, mountains, ascent, coaster, volcano)
     val count get() = specs.size
