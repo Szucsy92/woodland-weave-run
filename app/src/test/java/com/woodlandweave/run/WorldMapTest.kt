@@ -51,6 +51,20 @@ class WorldMapTest {
         println("$n of 400 places can be begun at, $near of them right there, $no not"); assertTrue(n > 340 && near > n * .85)
         val p = Wilds.ponds.maxBy { it.reach }; var why: Starts.No? = null; Starts.by(Volcano.X, Volcano.Z, 0.0) { why = it }; assertEquals(Starts.No.LAVA, why); assertTrue(Wilds.deep(p.x, p.z) > -99)
     }
+    /** Whoever comes down by a cave stands on its hill or before it, never in the rock; on foot he goes in by its mouth and stays between the walls (8.0.1). */
+    @Test fun nobodyStandsInTheRock() {
+        var n = 0; var wrong = 0; var deep = 0
+        for (c in Wilds.caves.take(12)) { val p = Footing.bake(c.x, c.z); val near = treesAround(Math.floor(c.x / CELL).toInt(), Math.floor(c.z / CELL).toInt(), 1.2, 6); val foot = MapFoot({ p }) { _, _ -> near }; val l = c.built.line; val q = p.caves.first { it.cave === c }; val out = DoubleArray(1)
+            for (i in -6..6) for (j in -6..6) { val g = foot.land(c.x + i * 11.0, c.z + j * 11.0); val x = g[0]; val z = g[1]; val y = foot.height(x, z); n++
+                assertTrue("in a trunk", near.none { hypot(it.x - x, it.z - z) < it.outline.first + 1.0 }); if (y < p.terrain.height(x, z) - .01) wrong++
+                val k = c.place(x - q.sx, z - q.sz, WildCave.COVER, out); if (k >= 0 && c.roofed(k)) { deep++; if (y < c.top(k, out[0], x - q.sx, z - q.sz) - .01) wrong++ } }
+            // in by one mouth and out by the other, a few metres at a time, trying to go through the wall now and then
+            val a = c.built.first; val b = c.built.last; var x = l.x[a] - l.tx[a] * 14 + q.sx; var z = l.z[a] - l.tz[a] * 14 + q.sz; foot.land(x, z); var dark = 0.0; var inside = 0
+            for (k in a..b step 3) { val side = if (k % 7 == 0) 30.0 else 0.0; val g = foot.go(x, z, l.x[k] + q.sx + l.tz[k] * side, l.z[k] + q.sz - l.tx[k] * side); x = g[0]; z = g[1]; dark = maxOf(dark, foot.dark(x, z))
+                val o = c.place(x - q.sx, z - q.sz, WildCave.COVER, out); if (o >= 0 && c.roofed(o) && !foot.top) { inside++; assertTrue("cave ${c.number}: ${out[0]} m aside of ${l.half[o]}", abs(out[0]) < l.half[o] + .5); assertEquals(p.terrain.height(x, z), foot.height(x, z), .8) } }
+            assertTrue("cave ${c.number}: $inside in it, dark $dark", inside > 5 && dark > .3) }
+        println("$n places round 12 caves, $deep of them on a hill over a vault, $wrong in the rock"); assertEquals(0, wrong); assertTrue(deep > 100)
+    }
     @Test fun theNamesStayWithTheirPlaces() {
         val m = WorldMap(100.0, -200.0); rest(m, 5.0); val big = MapNames.all.filter { it.big }; println(big.joinToString { "${it.text} ${it.x.toInt()} ${it.z.toInt()}" })
         for (l in StartPlace.entries) if (l.land >= 0) assertTrue(l.label, big.any { it.text == l.label.uppercase() }); for (n in big) assertEquals(n.text, StartPlace.entries.first { it.label.uppercase() == n.text }.land, Wilds.kind(n.x, n.z))
@@ -69,5 +83,11 @@ class WorldMapTest {
         assertTrue("lava in the crater", at(p.shape, Volcano.X, Volcano.Z, 2) > 200); assertTrue("none in the wood", at(p.shape, 0.0, 0.0, 2) == 0); assertTrue("trees there", at(p.shape, 60.0, 60.0, 3) > 60)
         for (q in Wilds.ponds) if (Wilds.land(q.x, q.z) < q.level - 1) assertTrue("water at ${q.x} ${q.z}", at(p.colour, q.x, q.z, 3) > 150)
         val g = Sights.all.first { it.kind == SightKind.SUMMIT && it.land == Wilds.MOUNTAIN }; assertTrue("snow on the mountain", at(p.colour, g.x, g.z, 2) > 60)
+        // kept on the phone and read again it is the same; and a file that is broken does no harm
+        val f = java.io.File.createTempFile("map-", ".t"); f.delete()
+        try {
+            MapPaint.store = f; val a = MapPaint.get(true); assertTrue(f.exists()); val b = MapPaint.get(true); for ((u, v, w) in listOf(Triple(p.colour, a.colour, b.colour), Triple(p.shape, a.shape, b.shape), Triple(p.leaves, a.leaves, b.leaves))) { for (q in listOf(v, w)) assertTrue(u.duplicate().clear() == q.duplicate().clear()) }
+            assertTrue(p.height.contentEquals(b.height)); f.writeBytes(ByteArray(900)); assertTrue(p.height.contentEquals(MapPaint.get(true).height)); println("kept in ${f.length() / 1024} kB")
+        } finally { MapPaint.store = null; f.delete() }
     }
 }

@@ -59,6 +59,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         /** How fast the sun goes from one land's hour to the next one's (days a second). */
         private const val HOUR_PACE = .028
         // The film covers what is being loaded for at least so many pictures, till four in a row took less than this (ns), and at most so long (s; the longer one only on the very first run).
+        /** So long (s) at the most the first film waits on its first picture. */
+        private const val STILL = 1.5
         private const val COVER_LEAST = 10; private const val COVER_QUICK = 40_000_000L; private const val COVER_MOST = 3.5; private const val COVER_LEARN = 6.0
         /** The game's step meanwhile (s): it stands. */
         private const val COVERED_DT = 1e-4
@@ -655,7 +657,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val cuts = CutWatch(); private var cutSeen = 0; private var portalSeen = 0
     // ---- the menu's films (gl/ClipPlayer.kt, 7.8.0) ----
     val clips = ClipPlayer(context)
-    private var filmTime = 0.0
+    init { runCatching { com.woodlandweave.run.world.MapPaint.store = java.io.File(context.cacheDir, "map-" + context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime) } }
+    private var filmTime = 0.0; private var filmGoes = false; private var stillFor = 0.0; private var quietN = 0
     /** The film is still in front of a world that has just been asked for (a run, a race, a replay), until that is all there: so long (s) already, and so many quick pictures in a row. */
     private var covering = false; private var coveredFor = 0.0; private var coveredN = 0; private var quick = 0
     /** The menu's picture, if it is a film. False: the game is to be drawn. */
@@ -680,10 +683,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         trackGlass(dt); filmTime += dt; if (clips.tex == 0) clips.size(post.screenW, post.screenH)
         if (!post.filming) post.into(clips.fbo, clips.w, clips.h)
         clips.want(name); if (clips.arrived()) { post.keep(DISSOLVE_CALM); engine.clipOn(name) }
-        clips.draw()
-        engine.aheadWorld?.let { w -> if (engine.courseUp !== w && course.ahead(w, 6_000_000L)) engine.courseUp = w }
-        course.soilsAhead(512)
-        if (!warm.done) { post.bind(); warm.step() }
+        // Right after the app has opened the film stands still on its first picture, a second and a half at the most: in that time the heavy things are done that would make it jump (a program's first draw takes a
+        // tenth of a second on some phones; the soils are a megabyte each). What is left after that comes in small pieces (8.0.1).
+        val still = !filmGoes && clips.showing; if (still) stillFor += dt; if (still && (warm.done && course.soilsThere || stillFor > STILL)) filmGoes = true
+        clips.draw(if (filmGoes) dt else 0.0); val from = System.nanoTime(); quietN++
+        fun left() = System.nanoTime() - from < (if (filmGoes) 2_000_000L else 24_000_000L)
+        if (!warm.done && (!filmGoes || quietN % 24 == 0)) { post.bind(); do warm.step() while (!filmGoes && !warm.done && left()) }
+        if (left()) course.soilsAhead(if (filmGoes) 48 else 512)
+        if (left()) engine.aheadWorld?.let { w -> if (engine.courseUp !== w && course.ahead(w, if (filmGoes) 2_000_000L else 6_000_000L)) engine.courseUp = w }
         val ok = post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime); if (!ok) engine.noFilms()
         return ok
     }
@@ -692,7 +699,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun mapped(m: WorldMap, dt: Double): Boolean {
         trackGlass(dt); filmTime += dt; val p = engine.mapPaint; m.aspect = aspectRatio.toDouble()
         val wantQ = Quality.values()[minOf(engine.settings.quality.ordinal, qualityCap.ordinal)]; if (appliedQuality != wantQ) applyQuality(wantQ)
-        if (p == null) { if (clips.tex == 0) clips.size(post.screenW, post.screenH); if (!post.filming) post.into(clips.fbo, clips.w, clips.h); clips.draw(); return post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime) }
+        if (p == null) { if (clips.tex == 0) clips.size(post.screenW, post.screenH); if (!post.filming) post.into(clips.fbo, clips.w, clips.h); clips.draw(dt); return post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime) }
         if (!mapping) { mapping = true; post.keep(DISSOLVE_MAP); clips.want(null) }
         landing = false; if (!charted(m, p)) { engine.closeMap(); return false }
         return post.film(atlas.tex, atlas.w, atlas.h, engine.glass, dt, filmTime)
@@ -710,7 +717,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun cover(dt: Double, took: Long) {
         coveredFor += dt; coveredN++; quick = if (took < COVER_QUICK) quick + 1 else 0; filmTime += dt; trackGlass(dt)
         val there = gathering == null && coveredN >= COVER_LEAST && quick >= 4 && !tuner.auto.learning
-        clips.draw(); post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime)
+        clips.draw(dt); post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime)
         if (there || coveredFor > (if (tuner.auto.learning) COVER_LEARN else COVER_MOST)) { covering = false; post.keep(DISSOLVE_CALM); clips.want(null); tuner.auto.pardon(.6) }
     }
 

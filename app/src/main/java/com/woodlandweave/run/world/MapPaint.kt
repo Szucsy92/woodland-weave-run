@@ -15,9 +15,17 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-class MapPaint {
+/** [quiet]: on one thread only, so that it takes nothing from what is on the screen meanwhile. [stored]: not worked out, but read ([write]). */
+class MapPaint(private val quiet: Boolean = false, stored: java.io.InputStream? = null) {
     companion object {
         const val N = 1024
+        /** Where it is kept (GameRenderer says so: a file of this very version of the app); null: nowhere. */
+        @Volatile var store: java.io.File? = null
+        /** The one that is kept, or a new one, which is kept then. Takes a while: not on the game's thread. */
+        fun get(quiet: Boolean): MapPaint {
+            val f = store; if (f != null && f.exists()) runCatching { return MapPaint(stored = f.inputStream()) }
+            return MapPaint(quiet).also { p -> if (f != null) runCatching { f.parentFile?.listFiles { q -> q.name.startsWith("map-") }?.forEach { it.delete() }; val t = java.io.File(f.path + (if (quiet) ".a" else ".b")); p.write(t.outputStream()); t.renameTo(f) } }
+        }
         private const val SOFT = 5
         /** Where the map's sun stands (to it): every land's own hour is in its colours, not in where the light comes from. */
         val SUN = floatArrayOf(-.52f, .66f, -.54f)
@@ -41,7 +49,7 @@ class MapPaint {
     /** Wilds.N / 2 squared: the lit colour of the leaves (sRGB), and how dark it is there (what glows, glows more). */
     val leaves: ByteBuffer = ByteBuffer.allocateDirect((Wilds.N / 2) * (Wilds.N / 2) * 4)
 
-    init {
+    init { if (stored != null) read(stored) else {
         val n = Wilds.N; val cell = Wilds.CELL; val land = FloatArray(n * n); val wet = FloatArray(n * n)
         fun at(i: Int) = (i - n / 2) * cell
         rows(n) { j -> for (i in 0 until n) { val k = j * n + i; val y = Wilds.land(at(i), at(j)); land[k] = y.toFloat(); val p = Wilds.pondAt(at(i), at(j))
@@ -77,9 +85,13 @@ class MapPaint {
             shape.put(at + 3, ((thick * (1 - ramp(.8, 1.3, steep.toDouble()).toFloat()) * (1 - ramp(.25, .5, w.toDouble()).toFloat()) * (if (Volcano.near(x, z)) ramp(5.0, 14.0, Volcano.gap(x, z)).toFloat() else 1f)).coerceIn(0f, 1f) * 255).toInt().toByte())
             if (i and 3 == 0 && j and 3 == 0) { val t = (j / 4 * m + i / 4) * 4; for (c in 0..2) { var l = 0f; for (q in 0 until Wilds.LANDS) l += s[q] * leaf[q * 3 + c]; l = l * .85f; l += (.55f - l) * snow * .30f; leaves.put(t + c, srgb(l * (glow[e + c] * .92f + glow[e + 3 + c])).toByte()) }; leaves.put(t + 3, (glow[e + 6].coerceIn(0f, 1f) * 255).toInt().toByte()) }
         } }
-    }
+    } }
+    /** As it is kept on the phone, so that it is worked out once only (about 3 MB). */
+    fun write(o: java.io.OutputStream) { val z = java.io.DataOutputStream(java.io.BufferedOutputStream(object : java.util.zip.GZIPOutputStream(o, 65536) { init { def.setLevel(1) } }, 65536)); for (v in height) z.writeFloat(v); for (b in arrayOf(colour, shape, leaves)) { val a = ByteArray(b.capacity()); val d = b.duplicate(); d.clear(); d.get(a); z.write(a) }; z.close() }
+    private fun read(i: java.io.InputStream) { val z = java.io.DataInputStream(java.io.BufferedInputStream(java.util.zip.GZIPInputStream(i, 65536), 65536)); val h = ByteArray(height.size * 4); z.readFully(h); ByteBuffer.wrap(h).asFloatBuffer().get(height); for (b in arrayOf(colour, shape, leaves)) { val a = ByteArray(b.capacity()); z.readFully(a); val d = b.duplicate(); d.clear(); d.put(a) }; z.close() }
     /** Row by row, on as many threads as the phone has to spare. */
-    private fun rows(n: Int, f: (Int) -> Unit) { java.util.stream.IntStream.range(0, n).parallel().forEach { f(it) } }
+    private fun rows(n: Int, f: (Int) -> Unit) { if (quiet) { for (k in 0 until n) f(k); return }; if (n > 0) spread(n, f) }
+    private fun spread(n: Int, f: (Int) -> Unit) { java.util.stream.IntStream.range(0, n).parallel().forEach { f(it) } }
 
     /** The lit colour of the leaves at (x, z), linear. */
     fun leafAt(x: Double, z: Double, out: FloatArray) { val m = Wilds.N / 2; val i = Math.floorMod(Math.floor(x / Wilds.CELL / 2 + m / 2).toInt(), m); val j = Math.floorMod(Math.floor(z / Wilds.CELL / 2 + m / 2).toInt(), m); val t = (j * m + i) * 4; for (c in 0..2) { val v = (leaves.get(t + c).toInt() and 255) / 255f; out[c] = v * v } }

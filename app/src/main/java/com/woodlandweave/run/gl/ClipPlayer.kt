@@ -3,20 +3,27 @@
  * The menu's films (7.8.0): behind the menu runs a film that was made beforehand (assets/film, one for every land and every course; see docs/world.md), not the game itself. It is there
  * at once, and nothing of a world is worked out or drawn for it. The phone's own video decoder plays it into a texture; that is copied into an ordinary one ([tex], cut to the screen's shape, with its
  * smaller copies), and the last pass shows it as it shows the game (PostFx.film): with the glass panels, and going softly over from one to the next.
- * The player lives on a thread of its own; everything else here is the GL thread's. If a phone cannot play them ([failed]), the menu shows the game's own looks as before 7.8.0 (sim/Film.kt).
+ * It is decoded here, not by a MediaPlayer (since 8.0.1): that one kept its own time, thirty pictures a second beside a screen with a beat of its own, so again and again a picture stood twice or was left out; and at
+ * the end of the film it stopped for a moment. Now every picture is let out by the clock of the pictures that are drawn ([draw]), and the film goes into its beginning without the decoder noticing: it is one long film to it.
+ * The decoder lives on a thread of its own; everything else here is the GL thread's. If a phone cannot play them ([failed]), the menu shows the game's own looks as before 7.8.0 (sim/Film.kt).
  */
 package com.woodlandweave.run.gl
 
 import android.content.Context
 import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.opengl.GLES11Ext
 import android.opengl.GLES30 as GL
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 class ClipPlayer(private val context: Context) {
     /** This phone does not play them. */
@@ -29,18 +36,22 @@ class ClipPlayer(private val context: Context) {
 
     private val thread = HandlerThread("films").also { it.start() }
     private val on = Handler(thread.looper)
-    @Volatile private var held = false
     private var now: Slot? = null; private var next: Slot? = null
     /** The newest picture has not been copied yet. */
     private var fresh = false
     private var prog = 0; private val m = FloatArray(16)
 
-    /** One film: its player, and the texture it plays into. */
+    /** One film: its decoder, and the texture it goes into. */
     private inner class Slot(val name: String) {
         val id = IntArray(1); val came = AtomicBoolean(false); private var shut = false
-        private val st: SurfaceTexture; private var player: MediaPlayer? = null; private val surface: Surface
-        /** The player may be told to go (before that it answers with an error); it has been told to. */
-        private var ready = false; private var goes = false; private var trouble = 0
+        private val st: SurfaceTexture; private val surface: Surface
+        /** How far it is to be (us); and how far it is by the clock of the drawn pictures (s, the GL thread's). */
+        @Volatile private var want = 0L; private var time = 0.0
+        private val pump = Runnable { show() }
+        // (all of these are the decoder thread's)
+        private var film: MediaExtractor? = null; private var codec: MediaCodec? = null; private var trouble = 0
+        private var round = 0L; private var last = 0L
+        private val done = IntArray(64); private val at = LongArray(64); private var n = 0
         init {
             GL.glGenTextures(1, id, 0); GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, id[0])
             for ((k, v) in intArrayOf(GL.GL_TEXTURE_MIN_FILTER, GL.GL_TEXTURE_MAG_FILTER).map { it to GL.GL_LINEAR } + intArrayOf(GL.GL_TEXTURE_WRAP_S, GL.GL_TEXTURE_WRAP_T).map { it to GL.GL_CLAMP_TO_EDGE }) GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, k, v)
@@ -50,30 +61,56 @@ class ClipPlayer(private val context: Context) {
         private fun open() {
             if (shut) return
             try {
-                val p = MediaPlayer(); player = p
-                context.assets.openFd("film/$name.mp4").use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
-                p.setSurface(surface); p.setVolume(0f, 0f); p.isLooping = true
-                p.setOnErrorListener { _, _, _ -> again(); true }
-                p.setOnPreparedListener { if (!shut && it === player) { ready = true; run(!held) } }
-                p.prepareAsync()
+                val x = MediaExtractor(); film = x
+                context.assets.openFd("film/$name.mp4").use { x.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                val k = (0 until x.trackCount).first { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }; x.selectTrack(k); val f = x.getTrackFormat(k)
+                // (it begins where the clock is: after some trouble in the middle too)
+                round = want; last = 0; n = 0
+                val c = MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!); codec = c
+                c.setCallback(Ear(), on); c.configure(f, surface, null, 0); c.start()
             } catch (_: Exception) { again() }
         }
-        /** Something was wrong (the phone's media service may have been started anew): once more, and after the third time not at all. */
-        private fun again() {
-            if (shut) return; try { player?.release() } catch (_: Exception) { }; player = null; ready = false; goes = false
-            if (++trouble >= 3) failed = true else on.postDelayed({ open() }, 300)
+        private inner class Ear : MediaCodec.Callback() {
+            override fun onInputBufferAvailable(c: MediaCodec, index: Int) {
+                val x = film; if (shut || c !== codec || x == null) return
+                try {
+                    val b = c.getInputBuffer(index) ?: return; var size = x.readSampleData(b, 0)
+                    if (size < 0) { round += last + PICTURE; last = 0; x.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); b.clear(); size = x.readSampleData(b, 0) }   // (its end: on with its beginning)
+                    if (size < 0) { again(); return }
+                    val t = x.sampleTime; last = max(last, t); c.queueInputBuffer(index, 0, size, round + t, 0); x.advance()
+                } catch (_: Exception) { again() }
+            }
+            override fun onOutputBufferAvailable(c: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+                if (shut || c !== codec) return
+                try { if (n == done.size) { c.releaseOutputBuffer(index, false); return }; done[n] = index; at[n++] = info.presentationTimeUs; show() } catch (_: Exception) { again() }
+            }
+            override fun onError(c: MediaCodec, e: MediaCodec.CodecException) { if (!shut && c === codec) again() }
+            override fun onOutputFormatChanged(c: MediaCodec, format: MediaFormat) {}
         }
-        /** (on the player's thread) */
-        fun run(go: Boolean) { val p = player; if (p == null || !ready || go == goes) return; goes = go; if (go) p.start() else p.pause() }   // (not ready yet: it starts by itself when it is)
+        /** The picture whose time has come goes to the texture; those that are late are left out. */
+        private fun show() {
+            val c = codec ?: return; if (shut) return
+            try {
+                val now = want + EARLY; var k = -1; while (k + 1 < n && at[k + 1] <= now) k++
+                if (k < 0) return; for (i in 0..k) c.releaseOutputBuffer(done[i], i == k)
+                n -= k + 1; System.arraycopy(done, k + 1, done, 0, n); System.arraycopy(at, k + 1, at, 0, n)
+            } catch (_: Exception) { again() }
+        }
+        private fun drop() { val c = codec; codec = null; try { c?.release() } catch (_: Exception) { }; try { film?.release() } catch (_: Exception) { }; film = null; n = 0 }
+        /** Something was wrong (the phone may have wanted its decoder for something else): once more, and after the third time not at all. */
+        private fun again() { if (shut) return; drop(); if (++trouble >= 3) failed = true else on.postDelayed({ open() }, 300) }
+
+        /** [dt] s further. The screen's beat is even, what is measured of it nearly: a whole number of sixtieths is taken for one. */
+        fun go(dt: Double) {
+            val k = dt * 60; val r = k.roundToInt(); time += if (r in 1..3 && abs(k - r) < .22) r / 60.0 else min(dt, .05)
+            want = (time * 1e6).toLong(); on.removeCallbacks(pump); on.post(pump)
+        }
         /** The newest picture into the texture. True: there was one. */
         fun take(): Boolean { if (!came.getAndSet(false)) return false; GL.glActiveTexture(GL.GL_TEXTURE0); st.updateTexImage(); return true }
         fun matrix(out: FloatArray) = st.getTransformMatrix(out)
         /** [gl]: its texture still belongs to this context. */
-        fun close(gl: Boolean) {
-            if (gl) GL.glDeleteTextures(1, id, 0)
-            on.post { quit() }
-        }
-        fun quit() { if (shut) return; shut = true; try { player?.release() } catch (_: Exception) { }; player = null; surface.release(); st.release() }
+        fun close(gl: Boolean) { if (gl) GL.glDeleteTextures(1, id, 0); on.post { quit() } }
+        fun quit() { if (shut) return; shut = true; drop(); surface.release(); st.release() }
     }
 
     /** A new GL context: what was on the old one is gone. */
@@ -103,9 +140,9 @@ class ClipPlayer(private val context: Context) {
     fun arrived(): Boolean { val n = next ?: return false; if (!n.take()) return false; now?.close(true); now = n; next = null; fresh = true; return true }
     val showing get() = now != null
 
-    /** The newest picture into [tex]. */
-    fun draw() {
-        val s = now ?: return; if (!s.take() && !fresh) return; fresh = false
+    /** The newest picture into [tex]; and [dt] s on from there (0: it stands still). */
+    fun draw(dt: Double) {
+        val s = now ?: return; if (dt > 0) s.go(dt); if (!s.take() && !fresh) return; fresh = false
         if (prog == 0) { prog = GlUtil.programOrNull(Shaders.POST_VS, FILM_FS); if (prog == 0) { failed = true; return } }
         s.matrix(m); GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, fbo); GL.glViewport(0, 0, w, h)
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND); GL.glDisable(GL.GL_SCISSOR_TEST); GL.glColorMask(true, true, true, true)
@@ -118,15 +155,14 @@ class ClipPlayer(private val context: Context) {
         GL.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0); GL.glBindTexture(GL.GL_TEXTURE_2D, tex); GL.glGenerateMipmap(GL.GL_TEXTURE_2D); GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0); GL.glEnable(GL.GL_DEPTH_TEST)
     }
 
-    /** The app goes to the back ([away]) or comes again (any thread). */
-    fun hold(away: Boolean) { held = away; val a = now; val b = next; on.post { a?.run(!away); b?.run(!away) } }
-
     /** The activity is gone (any thread): nothing of the GL is touched any more. */
     fun end() { val a = now; val b = next; on.post { a?.quit(); b?.quit(); thread.quitSafely() } }
 
     private companion object {
         /** How large the films are. */
         const val WIDE = 1280; const val HIGH = 576
+        /** A picture's time (us), and so much early it may be let out. */
+        const val PICTURE = 33_333L; const val EARLY = 3_000L
         const val FILM_FS = """#version 300 es
 #extension GL_OES_EGL_image_external_essl3 : require
 precision highp float;

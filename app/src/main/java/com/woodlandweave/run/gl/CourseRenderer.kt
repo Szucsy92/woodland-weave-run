@@ -397,6 +397,7 @@ class CourseRenderer(private val context: Context) {
      * The soils of all the lands, unpacked on the other thread and brought up a strip of [rows] a frame. (Until 6.0.0 each was unpacked and sent up, 1 MB and its smaller sizes, in the very frame in which
      * a runner came near its land for the first time: 6.0.1.)
      */
+    val soilsThere get() = soils.size >= SOILS.size
     fun soilsAhead(rows: Int) {
         if (soils.size >= SOILS.size) return
         val name = SOILS.first { it !in soils }; val s = coming(name)

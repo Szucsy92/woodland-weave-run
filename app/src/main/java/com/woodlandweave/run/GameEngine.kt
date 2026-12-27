@@ -408,6 +408,15 @@ class GameEngine(
     val mapFar: Boolean get() = map?.live == false
     /** The place it is over is the game's own picture ([MapLook]). */
     private object MapLook : Look { override val name = "map"; override val secs = 1e9; override fun at(t: Double, eye: V3, target: V3) {} }
+    /** What he stands on down there, and the place it was last asked for. */
+    private val mapFoot = MapFoot({ if (look === MapLook) Footing.patch ?: mapGround else mapGround }) { x, z -> if (look === MapLook) sim.trees else treesAround(floor(x / CELL).toInt(), floor(z / CELL).toInt(), levelOf(sim.difficulty).treeGap, 2) }
+    private var footX = Double.NaN; private var footZ = Double.NaN
+    /** He comes down, or walks: to where one can stand. */
+    private fun mapStand(m: WorldMap) {
+        if (!m.diving || mapGround == null || !m.ready && !m.live) { footX = Double.NaN; if (!m.diving && !m.live) m.real = null; return }
+        if (m.toX == footX && m.toZ == footZ) return
+        val p = if (footX.isNaN()) mapFoot.land(m.toX, m.toZ) else mapFoot.go(m.x, m.z, m.toX, m.toZ); footX = p[0]; footZ = p[1]; m.stand(footX, footZ); m.real = mapFoot::height
+    }
     private fun openMap() {
         if (map != null) return; endReplay(); endFilm(); val s = sim; if (s.phase == Phase.FALLEN) backToMenu()
         if (s.mode.pod) otherWorld()   // (while the menu shows films the last world stays: after a race that was the course, and who came down to the ground stood in an empty sky over it, 7.9.1)
@@ -415,9 +424,15 @@ class GameEngine(
         paintMap()
         publish(force = true)
     }
-    private var painting = false
-    /** Works out what the map is drawn of, off this thread: as soon as "Map" is set in the menu, so that it is there when he taps. */
-    private fun paintMap() { if (mapPaint != null || painting) return; painting = true; scope.launch(Dispatchers.Default) { val p = runCatching { com.woodlandweave.run.world.MapPaint() }.getOrNull(); post { painting = false; if (map != null || settings.startPlace == StartPlace.MAP) mapPaint = p } } }
+    private var painting = 0
+    /**
+     * Works out what the map is drawn of, off this thread: as soon as "Map" is set in the menu, so that it is there when he taps. On the first start only, then it is read (8.0.1): and quietly, on one thread that everything
+     * else goes before, or the film behind the menu jumps. If he opens the map before that is done, all threads help.
+     */
+    private fun paintMap() {
+        val loud = map != null; if (mapPaint != null || painting == 2 || painting == 1 && !loud) return; painting = if (loud) 2 else 1
+        Thread({ if (!loud) android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); val p = runCatching { com.woodlandweave.run.world.MapPaint.get(!loud) }.getOrNull(); post { painting = 0; if (mapPaint == null && (map != null || settings.startPlace == StartPlace.MAP)) mapPaint = p } }, "paint").start()
+    }
     /** After a fall a tap begins at the place on the map he chose before; the map itself is one touch away ([toMap]). */
     private fun thereAgain(at: Start) { readying = true; publish(force = true); scope.launch(Dispatchers.Default) { val g = Footing.make(at.x, at.z); post { if (readying && sim.phase == Phase.FALLEN) { sim.start = at; startSet = ++startRoll; startDue = false; Footing.ahead(g); startHere() } } } }
     fun toMap() = post { if (!readying && !settings.mode.pod && !inRun() && !netRace) openMap() }
@@ -441,7 +456,7 @@ class GameEngine(
     private fun mapSay(t: String) { mapSays = t; mapSaid = 2.6; publish(force = true) }
     /** A frame of it. The simulation stands where the eye is, as in the menu's own looks, so all that belongs to a place is there. */
     private fun mapFrame(raw: Double) {
-        val m = map ?: return; val s = sim; val dt = min(raw, .05); m.step(if (mapPaint == null) 0.0 else dt)
+        val m = map ?: return; val s = sim; val dt = min(raw, .05); mapStand(m); m.step(if (mapPaint == null) 0.0 else dt)
         if (mapSaid > 0) { mapSaid -= raw; if (mapSaid <= 0) { mapSays = ""; publish(force = true) } }
         if (mapStart == null) {
             // the ground of the place one is coming near to, made off this thread
@@ -453,7 +468,7 @@ class GameEngine(
         val g = mapGround
         if (m.live && g != null) {
             if (look !== MapLook) { look = MapLook; lookT = 0.0; Footing.film = g; Footing.low(); keyCx = Int.MIN_VALUE }
-            filmEye.set(m.eye); filmAim.set(m.target); s.x = Wilds.near(m.eye.x - m.x) + m.x; s.z = m.eye.z; s.heading = m.turn; Gallery.fogPush = max(0.0, m.dist * (1 - m.stands) * 2).toFloat()
+            filmEye.set(m.eye); filmAim.set(m.target); filmDark = mapFoot.dark(m.x, m.z) * m.stands; s.x = Wilds.near(m.eye.x - m.x) + m.x; s.z = m.eye.z; s.heading = m.turn; Gallery.fogPush = max(0.0, m.dist * (1 - m.stands) * 2).toFloat()
         } else if (look != null) { look = null; Gallery.fogPush = 0f }
         val q = mapStart
         if (q != null && m.landed) { shutMap(); s.start = q; startSet = ++startRoll; startDue = false; Footing.ahead(g ?: Footing.make(q.x, q.z)); s.reset(s.difficulty, if (s.mode.pod) settings.mode else s.mode, Phase.MENU, s.elapsed); keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU; startHere() }
@@ -1951,7 +1966,7 @@ private const val GALLERY_CLEAR = 18.0      // no trunk this near the element on
 private const val AI_RIVALS = 3
 private const val FILM_AWAKE = 150.0       // so long (s) after the last touch the menu's film runs at the full rate; then the screen is a still one again (30 pictures a second)
 private val LANDS_FROM = StartPlace.CENTRE.ordinal   // (before it: the map)
-private const val LAND_FILM = 10.0          // (s) so long the film of a land is (assets/film): then "Random" goes on to the next
+private const val LAND_FILM = 5.6          // (s) so long the film of a land is (assets/film): then "Map" goes on to the next
 private const val LAMP_INTENSITY = 53.0   // the headlamp (was 65: about a fifth dimmer)
 private const val LAMP_SWAY = .40          // how far it swings sideways with the steering (m; was .55)
 private const val LAMP_STEP_SWAY = .06     // and with each stride (m; was .09)

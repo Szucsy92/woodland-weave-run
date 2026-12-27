@@ -50,6 +50,12 @@ class WorldMap(x0: Double, z0: Double, private val ground: (Double, Double) -> D
     var turn = 0.0; private set
     var tilt = .16; private set
     private var gx = x0; private var gz = z0; private var gd = AFAR; private var gt = 0.0; private var gl = .50
+    /** The ground as it is drawn where he comes down (sim/MapFoot.kt), as soon as it is made: it counts the more the nearer he is. */
+    var real: ((Double, Double) -> Double)? = null
+    private fun land(a: Double, b: Double): Double { val r = real; if (r == null || dist > DIVE) return ground(a, b); val k = 1 - ramp(18.0, DIVE, dist); val g = ground(a, b); return g + (r(a, b) - g) * k }
+    /** He is on his way down, or stands there; where to; and that place put right ([stand]). */
+    val diving get() = !flying && gd < DIVE; val toX get() = gx; val toZ get() = gz
+    fun stand(a: Double, b: Double) { gx = a; gz = b }
     private var y = ground(x0, z0); private var slow = 1.5
     /** The game's own picture is wanted (its ground has to be there: [ready]). */
     var live = false; private set
@@ -95,7 +101,7 @@ class WorldMap(x0: Double, z0: Double, private val ground: (Double, Double) -> D
             x += (gx - x) * k; z += (gz - z) * k; dist = exp(ln(dist) + (ln(d) - ln(dist)) * kd); turn += (gt - turn) * k; gl = gl.coerceIn(0.0, highest(d)); tilt += (gl - tilt) * kd
         }
         if (!live && dist < LAND && ready) live = true else if (live && dist > LIFT) live = false
-        val h = ground(x, z); y += (h - y) * (if (dt == 0.0) 1.0 else 1 - exp(-dt * 9)); place()
+        val h = land(x, z); y += (h - y) * (if (dt == 0.0) 1.0 else 1 - exp(-dt * 9)); place()
     }
     private fun place() {
         val s = sin(tilt); f.set(-sin(turn) * s, -cos(tilt), -cos(turn) * s)
@@ -103,7 +109,7 @@ class WorldMap(x0: Double, z0: Double, private val ground: (Double, Double) -> D
         // standing there the eye is at the place itself; hanging over it, so far off
         val d = dist * (1 - stands)
         eye.set(x - f.x * d, up - f.y * d, z - f.z * d)
-        val low = ground(eye.x, eye.z) + 1.3; if (eye.y < low) eye.y = low
+        val low = land(eye.x, eye.z) + (if (d < .5) .6 else 1.3); if (eye.y < low) eye.y = low
         target.set(eye.x + f.x * 20, eye.y + f.y * 20, eye.z + f.z * 20)
         r.set(cos(turn), 0.0, -sin(turn)); u.set(r.y * f.z - r.z * f.y, r.z * f.x - r.x * f.z, r.x * f.y - r.y * f.x)
     }
@@ -146,8 +152,8 @@ class WorldMap(x0: Double, z0: Double, private val ground: (Double, Double) -> D
     fun pick(u0: Double, v0: Double): V3? {
         val t = tan(FOV / 2) * 2; val dx = f.x + (r.x * u0 + u.x * v0) * t; val dy = f.y + (r.y * u0 + u.y * v0) * t; val dz = f.z + (r.z * u0 + u.z * v0) * t; val l = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
         val ex = dx / l; val ey = dy / l; val ez = dz / l; var a = 0.0; val most = 2600.0 + dist; val step = max(.25, dist * .012); var q = step; var was = 0.0
-        while (a < most) { a += q; val h = eye.y + ey * a - ground(eye.x + ex * a, eye.z + ez * a)
-            if (h < 0) { var lo = was; var hi = a; repeat(14) { val m = (lo + hi) / 2; if (eye.y + ey * m > ground(eye.x + ex * m, eye.z + ez * m)) lo = m else hi = m }; return V3(eye.x + ex * hi, ground(eye.x + ex * hi, eye.z + ez * hi), eye.z + ez * hi) }
+        while (a < most) { a += q; val h = eye.y + ey * a - land(eye.x + ex * a, eye.z + ez * a)
+            if (h < 0) { var lo = was; var hi = a; repeat(14) { val m = (lo + hi) / 2; if (eye.y + ey * m > land(eye.x + ex * m, eye.z + ez * m)) lo = m else hi = m }; return V3(eye.x + ex * hi, land(eye.x + ex * hi, eye.z + ez * hi), eye.z + ez * hi) }
             was = a; if (ey > 0 && eye.y + ey * a > 420) return null; q = max(step, h * .35) }
         return null
     }

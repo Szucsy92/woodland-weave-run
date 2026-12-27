@@ -57,13 +57,13 @@ class GameView(context: Context, engine: GameEngine) : GLSurfaceView(context) {
     }
     private var ears: Ear? = null
     override fun onResume() {
-        super.onResume(); renderer.clips.hold(false); if (ear != null) return
+        super.onResume(); if (ear != null) return
         val h = HandlerThread("beat", Process.THREAD_PRIORITY_DISPLAY).also { it.start() }; ear = h
         renderMode = RENDERMODE_WHEN_DIRTY; ears = Ear(Handler(h.looper)).also { it.start() }
     }
     /** The activity is gone. */
     fun end() = renderer.clips.end()
-    override fun onPause() { renderer.clips.hold(true); ears?.open = false; ears = null; ear?.quitSafely(); ear = null; super.onPause() }
+    override fun onPause() { ears?.open = false; ears = null; ear?.quitSafely(); ear = null; super.onPause() }
 
     override fun surfaceCreated(h: SurfaceHolder) {
         super.surfaceCreated(h)
