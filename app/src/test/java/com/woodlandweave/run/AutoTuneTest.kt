@@ -50,6 +50,15 @@ class AutoTuneTest {
         }
     }
 
+    @Test fun takingOverGivesBackWhatCleanRunningHasEarned() {
+        val m = AutoTune.Memory(at60 = 5); val a = AutoTune(1.5f, false, m)
+        val before = AutoTune.cost(a.step)
+        repeat(60 * 60) { a.picture(1 / 60.0, 1 / 60.0, true) }
+        assertEquals("nothing is given back during a run", before, AutoTune.cost(a.step), 1e-9)
+        a.enter()
+        assertTrue(AutoTune.cost(a.step) > before)
+    }
+
     @Test fun theNextStartBeginsWhereItWas() {
         val m = AutoTune.Memory(); play(Phone(.045), AutoTune(1.5f, false, m), 10); assertTrue(m.at60 > 3); val a = AutoTune(1.5f, false, m); val o = play(Phone(.045), a, 3); assertTrue("${late(o, 0, 1)}", late(o, 0, 1) < .02)
         val n = AutoTune.Memory(); play(Phone(.09), AutoTune(1.5f, false, n), 10); assertTrue(n.held30); assertEquals(30, AutoTune(1.5f, false, n).rate)

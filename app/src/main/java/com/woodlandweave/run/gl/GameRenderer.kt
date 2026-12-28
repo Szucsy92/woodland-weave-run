@@ -430,6 +430,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // stood still for a moment, the frames are paced to 30 fps (the render thread waits out the rest of the interval); the moment anything
         // moves (a panel animates, the run starts) the full rate is back. A run is never held back.
         // (On the very first start the menu keeps the full rate for some seconds: in that time the game finds out what this phone can do, before the first run.)
+        if (tuner.choose(onCourse)) LoadLog.load(LoadLog.Load.TARGET) { pp.lite = tuner.auto.step.lite; post.setMsaa(if (pp.lite >= 4) 1 else 2); post.setScale(tuner.scale) }
         val auto = tuner.auto; val filmed = engine.menuClip != null; val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S && (filmed || !auto.learning)
         LoadLog.x = engine.sim.x; LoadLog.z = engine.sim.z; LoadLog.v = engine.paceNow; LoadLog.scale = tuner.scale.toDouble(); LoadLog.lite = pp.lite
         // The time is that of the screen's beat, not of when this thread came to it: the steps are as even as the pictures (6.0.2).
@@ -3147,14 +3148,30 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             it.isLowRamDevice || (Runtime.getRuntime().availableProcessors() <= 4 && it.memoryClass <= 192)
         } ?: false
         private val prefs = context.getSharedPreferences("perf", Context.MODE_PRIVATE)
-        private val memory = AutoTune.Memory(prefs.getInt("at60", -1), prefs.getInt("at30", -1), prefs.getBoolean("held30", false), prefs.getFloat("wait", AutoTune.WAIT.toFloat()).toDouble(), prefs.getFloat("waitRate", AutoTune.WAIT_RATE.toFloat()).toDouble())
-        val auto = AutoTune(minOf(START_DENSITY, surfaceDensity), weak, memory)
+        /** The woods and the course cost differently: each keeps what was found for it. The course begins, the first time, where the woods are. */
+        private inner class Own(val key: String, from: AutoTune.Memory?) {
+            val memory = AutoTune.Memory(prefs.getInt(key + "at60", from?.at60 ?: -1), prefs.getInt(key + "at30", from?.at30 ?: -1), prefs.getBoolean(key + "held30", from?.held30 ?: false),
+                prefs.getFloat(key + "wait", AutoTune.WAIT.toFloat()).toDouble(), prefs.getFloat(key + "waitRate", AutoTune.WAIT_RATE.toFloat()).toDouble())
+            val auto = AutoTune(minOf(START_DENSITY, surfaceDensity), weak, memory)
+        }
+        private val woods = Own("", null)
+        private val course by lazy { Own("race_", woods.memory) }
+        private var own = woods
+        val auto get() = own.auto
         private var saveIn = 4.0
+        /** True when the other one has just taken over. */
+        fun choose(onCourse: Boolean): Boolean {
+            val to = if (onCourse) course else woods
+            if (to === own) return false
+            if (auto.dirty) save()
+            own = to; auto.enter(); saveIn = 4.0
+            return true
+        }
         /** What part of the surface's pixels the scene is drawn with. */
         val scale get() = auto.step.density / surfaceDensity
         /** Kept once it has stood for some seconds, and as the app goes away. */
         fun keep(dt: Double) { if (!auto.dirty) return; saveIn -= dt; if (saveIn < 0) save() }
-        fun save() { auto.dirty = false; saveIn = 4.0
-            prefs.edit().putInt("at60", memory.at60).putInt("at30", memory.at30).putBoolean("held30", memory.held30).putFloat("wait", memory.wait.toFloat()).putFloat("waitRate", memory.waitRate.toFloat()).apply() }
+        fun save() { auto.dirty = false; saveIn = 4.0; val memory = own.memory; val key = own.key
+            prefs.edit().putInt(key + "at60", memory.at60).putInt(key + "at30", memory.at30).putBoolean(key + "held30", memory.held30).putFloat(key + "wait", memory.wait.toFloat()).putFloat(key + "waitRate", memory.waitRate.toFloat()).apply() }
     }
 }

@@ -130,6 +130,9 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
         } else deaf = 120.0
     }
 
+    /** This one is in use from now on (the woods and the course each have their own): it takes what it has earned, and the first moments say nothing. */
+    fun enter() { giveBack(); pardon(.6) }
+
     /** Between two runs: a step back towards the full picture, if it has earned it. */
     private fun giveBack() {
         if (trial > 0 || rate == 120) return
