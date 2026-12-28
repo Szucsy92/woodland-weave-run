@@ -1532,7 +1532,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val left = (1.0 - max(0.0, now - q.clearedAt) / SHOCKWAVE_DISSOLVE).coerceIn(0.0, 1.0)
             val o = signPlace[j] * 4; val c = (q.m[3].toInt() - 1) * 4; val snow = .8f - .55f * snowHere   // (snow throws much of it back)
             localLightPositions[o] = signX[j].toFloat(); localLightPositions[o + 1] = (groundHeight(signX[j], signZ[j]) + 1.5).toFloat(); localLightPositions[o + 2] = signZ[j].toFloat()
-            localLightPositions[o + 3] = (4.5 * Signs.light(Signs.far(q.x, q.z, e.lampX, e.lampZ)) * signSlots.k[j] * left * (.9 + .1 * sin(now * 2.1))).toFloat()
+            localLightPositions[o + 3] = (5.5 * Signs.light(Signs.far(q.x, q.z, e.lampX, e.lampZ)) * signSlots.k[j] * left * (.9 + .1 * sin(now * 2.1))).toFloat()
             for (k in 0..2) localLightColors[o + k] = Signs.table[c + k] * snow; localLightColors[o + 3] = 9f
         }
     }
