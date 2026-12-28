@@ -1509,9 +1509,35 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             localLightColors[offset + 3] = lightRadius
             pickOccluders(index + slot0, s.elapsed, px, pz, cam.ex, cam.ez)
         }
-        if (onCourse) { val from = System.nanoTime(); crystalLights(cam); if (engine.settings.runLog && engine.playing) lightsNs += System.nanoTime() - from } else caveLights(cam, slot0 + picked, slot0 + lightCount)
+        if (onCourse) { val from = System.nanoTime(); crystalLights(cam); if (engine.settings.runLog && engine.playing) lightsNs += System.nanoTime() - from } else { caveLights(cam, slot0 + picked, slot0 + lightCount); signLights(e, slot0 + picked, slot0 + lightCount) }
         pickOccluders(4, s.elapsed, e.lampX, e.lampZ, cam.ex, cam.ez)
     }
+
+    /**
+     * The awake stones (gl/Signs.kt) light what is round them: a real light for each of the nearest two, if places are left. The light is set down on the
+     * side of the stone he is on when the stone gets it, and stays there; the places change hands softly (LightSlots).
+     */
+    private fun signLights(e: GameEngine, from: Int, until: Int) {
+        var free = 0; for (i in from until until) if (localLightPositions[i * 4 + 3] <= 0f && free < signPlace.size) signPlace[free++] = i
+        signSlots.start(frameDt, free); if (free == 0) return
+        val now = e.sim.elapsed
+        for (i in props.indices) { val q = props[i]; if (q.m[3] == 0f || now - q.clearedAt >= SHOCKWAVE_DISSOLVE) continue
+            val d = Signs.far(q.x, q.z, e.lampX, e.lampZ); if (d < Signs.WAKES) signSlots.offer(q.id.hashCode() and 0x7fffffff, d * d) }
+        signSlots.choose()
+        for (j in 0 until signSlots.n) {
+            val id = signSlots.id[j]; if (id < 0) { signHeld[j] = -1; continue }
+            val q = props.firstOrNull { it.id.hashCode() and 0x7fffffff == id } ?: continue
+            if (signHeld[j] != id) { signHeld[j] = id; val d = max(.1, Signs.far(q.x, q.z, e.lampX, e.lampZ)); val out = q.girth + 1.3
+                signX[j] = q.x + (e.lampX - q.x) / d * out; signZ[j] = q.z + (e.lampZ - q.z) / d * out }
+            val left = (1.0 - max(0.0, now - q.clearedAt) / SHOCKWAVE_DISSOLVE).coerceIn(0.0, 1.0)
+            val o = signPlace[j] * 4; val c = (q.m[3].toInt() - 1) * 4; val snow = .8f - .55f * snowHere   // (snow throws much of it back)
+            localLightPositions[o] = signX[j].toFloat(); localLightPositions[o + 1] = (groundHeight(signX[j], signZ[j]) + 1.5).toFloat(); localLightPositions[o + 2] = signZ[j].toFloat()
+            localLightPositions[o + 3] = (3.4 * Signs.light(Signs.far(q.x, q.z, e.lampX, e.lampZ)) * signSlots.k[j] * left * (.9 + .1 * sin(now * 2.1))).toFloat()
+            for (k in 0..2) localLightColors[o + k] = Signs.table[c + k] * snow; localLightColors[o + 3] = 9f
+        }
+    }
+    private val signSlots = LightSlots()
+    private val signPlace = IntArray(2); private val signHeld = IntArray(4) { -1 }; private val signX = DoubleArray(4); private val signZ = DoubleArray(4)
 
     // ---- the wilds ----
     private var crownCol = Palette.crown; private var leafCol = floatArrayOf(.14f, .308f, .098f); private var stoneCol = floatArrayOf(.10f, .10f, .10f)
@@ -2322,7 +2348,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (Visuals.ForestLights.ON && Gallery.shows("lights")) buildForestLights(s, e, t)
         // Christmas: the falling snow is part of the air, the bulbs belong to the pines (so a single pine in the element viewer has them too)
         if (Gallery.shows("atmos")) { if (xmas) buildSnow(s, t) else if (Visuals.Pollen.ON) buildPollen(s, e, t) }
-        if (!onCourse) signSpots(s)   // (before the Christmas ones: a full batch drops what comes last)
         if (xmas && Gallery.shows("trees")) buildXmasLights(s, t)
         if (Visuals.OrbHalo.ON && Gallery.shows("orbs")) buildOrbHalos(e)
         if (onVolcano()) { val v = com.woodlandweave.run.world.Volcano; lavaAir(v.built.field.pools, v.shiftX(s.x), v.shiftZ(s.z), 150.0, caveHere, e.camera, t) }
@@ -2859,25 +2884,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun snowSpot(x: Double, z: Double, size: Double, a: Double, c: FloatArray) {
         bSnowGlow.add(x, groundHeight(x, z) + .1, z, size, size, c, a)
     }
-
-    /**
-     * The awake stones' glow on the ground (gl/Signs.kt): patches painted round each stone's own foot, no light. They stay where the stone is,
-     * only their strength goes with how near he is; a stone the shockwave takes lets its glow go out with it.
-     */
-    private fun signSpots(s: Simulation) {
-        for (i in props.indices) { val q = props[i]; if (q.m[3] == 0f) continue
-            val d = Signs.far(q.x, q.z, engine.lampX, engine.lampZ); if (d >= Signs.WAKES) continue
-            val left = 1.0 - max(0.0, s.elapsed - q.clearedAt) / SHOCKWAVE_DISSOLVE; if (left <= 0.0) continue
-            val a = SIGN_SPOT_ALPHA * Signs.light(d) * left * (.9 + .1 * sin(s.elapsed * 2.1)) * (1.0 - dayLevel * .2)
-            val c = (q.m[3].toInt() - 1) * 4; val top = max(1f, max(Signs.table[c], max(Signs.table[c + 1], Signs.table[c + 2])))
-            for (k in 0..2) signCol[k] = Signs.table[c + k] / top
-            // (six small ones round it, each at its own height: one wide flat patch would cut into the bumps of the ground)
-            val r = q.girth + 1.6
-            for (n in 0 until 6) { val w = n * PI / 3; snowSpot(q.x + cos(w) * r, q.z + sin(w) * r, SIGN_SPOT_SIZE, a, signCol) }
-        }
-    }
-    private val signCol = FloatArray(3)
-    private val SIGN_SPOT_ALPHA = .22; private val SIGN_SPOT_SIZE = 4.2
 
     /**
      * Two strings of coloured bulbs on every pine (species 1), twinkling: one spiralling up the crown and one hanging in swags under it,
