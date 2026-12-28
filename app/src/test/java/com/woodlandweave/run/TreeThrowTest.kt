@@ -60,7 +60,7 @@ class TreeThrowTest {
         assertEquals(900, n)
     }
 
-    /** By a cave: from outside what stands on its hill goes too, over the hill; and in it a pillar goes no farther than the wall. */
+    /** By a cave: from outside what stands on its hill goes too, over the hill; and in it the pillars stand fast. */
     @Test fun byACaveAndInIt() {
         val ground = Footing::class.java.getDeclaredField("coming").also { it.isAccessible = true }; var over = 0; var pillars = 0
         for (c in Wilds.caves.take(6)) { Footing.none(); val s = Simulation(); s.reset(Difficulty.HARD, GameMode.CLASSIC, Phase.MENU); beginRun(s); s.phase = Phase.RUNNING; s.powerUp = PowerUpType.SHOCKWAVE; val l = c.built.line
@@ -69,7 +69,7 @@ class TreeThrowTest {
             val a = c.built.first; at(l.x[a] - l.tx[a] * 14, l.z[a] - l.tz[a] * 14, kotlin.math.atan2(-l.tx[a], -l.tz[a]))
             if (Footing.inside == null) for (t in s.treesOver) s.thrown[t.id]?.let { w -> over++; assertTrue("into the hill: ${depth(w, t.x, t.z, 12.0) { x, z -> treeGround(x, z, false) }}", depth(w, t.x, t.z, 12.0) { x, z -> treeGround(x, z, false) } < 3) }
             val i = (c.built.first + c.built.last) / 2; at(l.x[i], l.z[i], kotlin.math.atan2(-l.tx[i], -l.tz[i])); assertTrue(Footing.inside != null); for (t in s.treesOver) assertTrue(t.id !in s.cleared)
-            val side = DoubleArray(1); for (t in s.trees) if (t.id[0] == 'p') s.thrown[t.id]?.let { w -> pillars++; val o = DoubleArray(5); for (k in 0..20) { w.at(k / 20.0, o); val j = c.place(t.x + o[0] - c.shiftX(t.x), t.z + o[2] - c.shiftZ(t.z), 60.0, side); if (j >= 0 && c.roofed(j)) assertTrue("through the wall", kotlin.math.abs(side[0]) < l.half[j] + .5) else break } } }
-        println("thrown from the hills: $over, pillars: $pillars"); assertTrue(over > 10); assertTrue(pillars > 3)
+            for (t in s.trees) if (t.id[0] == 'p') { pillars++; assertTrue("a pillar was thrown", t.id !in s.cleared) } }
+        println("thrown from the hills: $over, pillars standing: $pillars"); assertTrue(over > 10); assertTrue(pillars > 3)
     }
 }

@@ -1223,7 +1223,7 @@ fun sweepShockwave(s: Simulation) {
     val now = if (s.powerUp == PowerUpType.SHOCKWAVE) s.powerUpTime else 0.0
     // (out of doors what stands on the hill over a cave too: until 8.0.4 it stood there as if nothing were)
     for (list in 0..1) for (o in (if (list == 0) s.trees else if (Footing.inside == null) s.treesOver else emptyList())) {
-        if (s.cleared.contains(o.id) || !inShockwave(s, o.x, o.z)) continue
+        if (o.id[0] == 'p' || s.cleared.contains(o.id) || !inShockwave(s, o.x, o.z)) continue   // (a cave's pillar stands fast)
         val along = -(o.x - s.x) * sin(s.heading) - (o.z - s.z) * cos(s.heading)
         val hit = shockwaveHit(s, along) ?: continue
         if (hit.at - now > SHOCKWAVE_COMMIT) continue
