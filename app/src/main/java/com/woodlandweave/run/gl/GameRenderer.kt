@@ -16,6 +16,7 @@ import com.woodlandweave.run.gallery.Gallery
 import android.content.Context
 import android.os.Build
 import android.opengl.GLES30 as GL
+import com.woodlandweave.run.diag.FrameReport
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.woodlandweave.run.CameraPose
@@ -347,6 +348,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (sources change with every update, so old programs pile up: past 300 files the folder is emptied and refilled)
         GlUtil.binaryDir?.listFiles()?.let { if (it.size > 300) it.forEach { f -> f.delete() } }
         startHint()
+        gpu.create(); post.timer = gpu; gpuReport.clear(); cpuDrawNs = 0; lightsNs = 0; cpuFrames = 0
+        if (!gpu.supported && engine.settings.runLog) engine.runLog.line("  GPU: ez a telefon nem ad menetenkénti időt (nincs GL_EXT_disjoint_timer_query)")
         // The lit shader needs the tier defines (LOCAL_LIGHT_COUNT, Q_ENV, Q_SHADOW); start on the LOW tier.
         feat = Features(Quality.LOW); appliedQuality = null
         val startDefs = feat.litDefines()
@@ -454,7 +457,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (while the film still covers what is being loaded, the game's time waits: it begins with the first picture that is seen of it)
         engine.frame(if (covering) COVERED_DT else dt, dt, covering || landing); post.haze = engine.haze.now.toFloat(); val mid = System.nanoTime()
         if (!filmed) engine.stageAhead?.let { course.ahead(it, 700_000L) }
-        if (!film(dt)) { draw(if (covering) COVERED_DT else dt); if (covering) cover(dt, System.nanoTime() - mid) else if (landing) land(dt, System.nanoTime() - mid) }
+        if (film(dt)) measureEnd(0) else { val drawFrom = System.nanoTime(); if (!covering && !landing) measureBegin(); draw(if (covering) COVERED_DT else dt); measureEnd(System.nanoTime() - drawFrom); if (covering) cover(dt, System.nanoTime() - mid) else if (landing) land(dt, System.nanoTime() - mid) }
         val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid)
         reportWork(end - begun, beat.stands)
     }
@@ -465,6 +468,34 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var hint: Any? = null   // (PerformanceHintManager.Session, kept as Any: the class exists from Android 12 only)
 
     private val pace = FramePace()
+
+    // ---- what the passes cost (only while the run log is on) ------------------------------------
+    private val gpu = GpuTimer(); private val gpuReport = FrameReport(); private var gpuLabel = ""
+    private var cpuDrawNs = 0L; private var lightsNs = 0L; private var cpuFrames = 0
+
+    private fun measureBegin() {
+        if (!engine.settings.runLog || !engine.playing || !gpu.supported) return
+        val label = (if (onCourse) "VERSENY" else "ERDŐ") + " " + appliedQuality
+        if (label != gpuLabel) { measureTell(); gpuLabel = label }
+        gpu.begin(beat.target / 1e6, tuner.scale.toDouble(), pp.lite); gpu.mark(FrameReport.Pass.SCENE)
+    }
+
+    private fun measureEnd(drawNs: Long) {
+        gpu.end()
+        if (engine.settings.runLog && engine.playing && gpu.supported) { cpuDrawNs += drawNs; cpuFrames++ }
+        gpu.collect(gpuReport)
+        // at the end (or a pause) of a run, and every half minute or so in a long one
+        if (!engine.playing && cpuFrames > 0 || gpuReport.frames >= 1800) measureTell()
+    }
+
+    private fun measureTell() {
+        if (gpuReport.frames > 0) {
+            val n = max(cpuFrames, 1)
+            for (line in gpuReport.lines(gpuLabel, cpuDrawNs / 1e6 / n, lightsNs / 1e6 / n)) engine.runLog.line(line)
+            engine.runLog.flush()
+        }
+        gpuReport.clear(); gpu.forget(); cpuDrawNs = 0; lightsNs = 0; cpuFrames = 0
+    }
 
     private fun startHint() {
         if (Build.VERSION.SDK_INT < 31) return
@@ -892,8 +923,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val smap = shadow; val cmap = crownMap
         if (smap != null && cmap != null && shadowActive) {
             if (solidDue || crownDue) {
+                gpu.mark(FrameReport.Pass.SHADOW)
                 shadowPass(if (solidDue) smap else null, if (crownDue) cmap else null, cam, midX, midZ, farX, farZ)
                 post.bind()
+                gpu.mark(FrameReport.Pass.SCENE)
                 GL.glEnable(GL.GL_DEPTH_TEST)
             }
             val my = if (onCourse) cam.ey.toFloat() else pp.base + 1f
@@ -1474,7 +1507,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             localLightColors[offset + 3] = lightRadius
             pickOccluders(index + slot0, s.elapsed, px, pz, cam.ex, cam.ez)
         }
-        if (onCourse) crystalLights(cam) else { caveLights(cam, slot0 + picked, slot0 + lightCount); signLight(e, slot0 + picked, slot0 + lightCount) }
+        if (onCourse) { val from = System.nanoTime(); crystalLights(cam); if (engine.settings.runLog && engine.playing) lightsNs += System.nanoTime() - from } else { caveLights(cam, slot0 + picked, slot0 + lightCount); signLight(e, slot0 + picked, slot0 + lightCount) }
         pickOccluders(4, s.elapsed, e.lampX, e.lampZ, cam.ex, cam.ez)
     }
 

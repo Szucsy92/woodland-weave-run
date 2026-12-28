@@ -7,6 +7,7 @@ package com.woodlandweave.run.gl
 
 import com.woodlandweave.run.gallery.Gallery
 import android.opengl.GLES30 as GL
+import com.woodlandweave.run.diag.FrameReport
 import com.woodlandweave.run.sim.SHOCKWAVE_GAP
 import com.woodlandweave.run.sim.SHOCKWAVE_RINGS
 import com.woodlandweave.run.sim.SHOCKWAVE_SPEED
@@ -727,8 +728,12 @@ class PostFx {
         return n
     }
 
+    /** Set by the renderer: it is told where each pass begins. */
+    var timer: GpuTimer? = null
+
     fun present(e: EffectState, glass: GlassState?, pp: PostParams) {
         val f = effective; filmTex = 0; kept = false
+        timer?.mark(FrameReport.Pass.FINAL)
         GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, msaaFbo)
         GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, resolveFbo)
         if (blitChecks > 0) { while (GL.glGetError() != GL.GL_NO_ERROR) { /* attribute errors to the blit only */ } }
@@ -742,10 +747,12 @@ class PostFx {
 
         val skip = idleSkip(pp)
         val t = pp.tune
-        if (bloomDownProg != 0 && bloomTex.isNotEmpty() && t.bloom > 0.01f) bloomPass(pp.bloomThreshold)
+        if (bloomDownProg != 0 && bloomTex.isNotEmpty() && t.bloom > 0.01f) { timer?.mark(FrameReport.Pass.BLOOM); bloomPass(pp.bloomThreshold); timer?.mark(FrameReport.Pass.FINAL) }
         val useAo = ssaoProg != 0 && aoTex[0] != 0 && depthTex != 0 && t.ao > 0.01f
         if (useAo && !skip) ssaoPass(pp)
+        timer?.mark(FrameReport.Pass.SHAFTS)
         val prepassed = depthPrepass(pp, skip)
+        timer?.mark(FrameReport.Pass.FINAL)
 
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
         GL.glViewport(0, 0, sw, sh); anew()
