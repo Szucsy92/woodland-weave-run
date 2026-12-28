@@ -47,8 +47,9 @@ class FrameReport {
 
     private fun verdict(total: Double, budget: Double): String {
         val share = over.toDouble() / frames
-        if (total < budget * ROOM && share < .05) return "a GPU belefér a keretbe, grafikai átalakítás most nem indokolt" +
-            (if (scales / frames < .99 || lites > 0) " (de a felbontásszorzót és a lite értéket is nézd meg)" else "")
+        val eased = scales / frames < .99 || lites > 0 || budget > 20
+        if (total < budget * ROOM && share < .05) return if (eased) "csak visszavett képpel (kisebb felbontás, kevesebb effekt vagy 30 fps) fér bele a keretbe: itt van mit optimalizálni"
+            else "a GPU belefér a keretbe, grafikai átalakítás most nem indokolt"
         val p = Pass.values().maxByOrNull { sum[it.ordinal] }!!
         return "a legdrágább menet: ${p.label}. Következő próba: ${p.hint}"
     }

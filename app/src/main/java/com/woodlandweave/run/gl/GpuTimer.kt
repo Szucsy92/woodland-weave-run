@@ -26,6 +26,8 @@ class GpuTimer {
     /** Results still under way belong to what was measured before: they are thrown away. */
     fun forget() { epoch++ }
 
+    val measuring get() = now != null
+
     fun begin(budgetMs: Double, scale: Double, lite: Int) {
         if (!supported) return
         val s = slots[next]

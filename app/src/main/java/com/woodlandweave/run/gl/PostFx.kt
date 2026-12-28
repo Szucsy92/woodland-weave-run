@@ -733,13 +733,13 @@ class PostFx {
 
     fun present(e: EffectState, glass: GlassState?, pp: PostParams) {
         val f = effective; filmTex = 0; kept = false
-        timer?.mark(FrameReport.Pass.FINAL)
         GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, msaaFbo)
         GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, resolveFbo)
         if (blitChecks > 0) { while (GL.glGetError() != GL.GL_NO_ERROR) { /* attribute errors to the blit only */ } }
         val mask = GL.GL_COLOR_BUFFER_BIT or (if (depthTex != 0) GL.GL_DEPTH_BUFFER_BIT else 0)
         GL.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, mask, GL.GL_NEAREST)
         if (letGo) GL.glInvalidateFramebuffer(GL.GL_READ_FRAMEBUFFER, 2, sceneParts, 0)
+        timer?.let { if (it.measuring) GL.glFlush(); it.mark(FrameReport.Pass.FINAL) }   // (a tiled GPU does the scene's pixels only when they are asked for: that is the scene's time)
         if (blitChecks > 0) { blitChecks--; if (depthTex != 0 && GL.glGetError() != GL.GL_NO_ERROR) depthFailed = true }
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND)
         GL.glDisable(GL.GL_SCISSOR_TEST); GL.glColorMask(true, true, true, true); GL.glClearColor(0f, 0f, 0f, 1f)
