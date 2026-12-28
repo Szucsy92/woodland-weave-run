@@ -34,6 +34,15 @@ class InfinityTest {
             for ((w, a, on) in listOf(Triple(p, m, 118.0), Triple(p, m, -118.0), Triple(q, c, 118.0))) { val i = w.main.at(a); val j = w.main.at(a + on); val y = w.main.y[i] + 2.5; assertTrue("the mouth of $k at $on is seen", w.collision.sweep(w.main.x[i], y, w.main.z[i], w.main.x[j], w.main.y[j] + 4, w.main.z[j], .2, hit, work) < .98) } }
     }
 
+    /** The light goes over from the one land into the other once, evenly, and is all of the new one's when he comes out (8.2.0 went the wrong way from the middle on and leapt back at the end); and a colour hangs on its place, the same in both worlds. */
+    @Test fun theLightGoesOverOnceAndHangsOnItsPlace() {
+        fun off(a: Int, b: Int) = (0..2).sumOf { abs((a shr it * 8 and 255) - (b shr it * 8 and 255)) }
+        for (k in 0 until 7) { val p = world(k); val q = world(k + 1); val m = p.goal; val c = q.main.arcOf(q.spec.into!!.mid); val x = p.spec.look; val y = q.spec.look; var was = x; var hour = x.hour; val all = off(x.crystal, y.crystal) + off(x.rock, y.rock)
+            for (d in -110..110) { val l = if (d < 0) p.look(m + d) else q.look(c + d); val step = off(l.crystal, was.crystal) + off(l.rock, was.rock); assertTrue("$k at $d: a step of $step of $all", step <= all * .09 + 6); assertTrue("$k at $d: back", off(l.crystal, y.crystal) + off(l.rock, y.rock) <= off(was.crystal, y.crystal) + off(was.rock, y.rock) + 6); assertTrue("$k at $d: the hour", abs(l.hour - hour) < .05); was = l; hour = l.hour }
+            assertEquals(0, off(was.crystal, y.crystal) + off(was.rock, y.rock)); assertEquals(0, off(p.look(m - 110).rock, x.rock))
+            val a = p.passBy(m)!!; val b = q.passBy(c)!!; for (d in -100..100 step 5) { val i = p.main.at(m + d); val u = a.other(p.main.x[i], p.main.z[i]); assertEquals("$k at $d", 1 - u, b.other(p.main.x[i], p.main.z[i]), .06); if (d < -80) assertTrue("$k at $d: $u", u < .1) else if (d > 80 && d < 100) assertTrue("$k at $d: $u", u > .9) } }
+    }
+
     @Test fun itIsOneRaceFromTheStartToTheFinish() {
         val s = race(3); val r = s.race; assertEquals(CourseCatalog.INFINITY, RaceTrack.index); assertEquals("Infinity", RaceTrack.name); assertEquals(8, RaceTrack.laps); var t = 0.0; var p = r.progress(); var leg = 0; var v = 0.0; val seen = ArrayList<String>().also { it += RaceTrack.world.spec.id }; val far = DoubleArray(3) { -1e9 }
         var x = s.x; var y = s.race.y; var z = s.z; val back = r.resets; var here = 0

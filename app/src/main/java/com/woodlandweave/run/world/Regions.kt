@@ -62,7 +62,7 @@ class Regions(val list: List<RegionSpec>, private val line: Line, t: Terrain) {
         const val CELL = 16.0; const val BORDER = 150.0
         /** The snow line (m) of a land without snow: over everything, but not so far that a border would be all snow or none. */
         const val NO_SNOW = 420.0
-        /** How it looks between two lands: [w] of [a], the rest [b]. */
+        /** How it looks between two lands: [w] of [b], the rest [a]. */
         private fun hue(a: Int, b: Int, w: Double): Int { var o = 0; for (c in 0..2) { val i = c * 8; o = o or (mix((a shr i and 255).toDouble(), (b shr i and 255).toDouble(), w) + .5).toInt().shl(i) }; return o }
         fun mixed(a: LookSpec, b: LookSpec, w: Double, hour: Double) = LookSpec(a.soil, hue(a.ground, b.ground, w), hue(a.growth, b.growth, w), hue(a.path, b.path, w), hue(a.rock, b.rock, w), hue(a.rockDark, b.rockDark, w),
         hue(a.sky, b.sky, w), hue(a.horizon, b.horizon, w), mix(a.fogNear, b.fogNear, w), mix(a.fogFar, b.fogFar, w), hue(a.sun, b.sun, w), hue(a.crystal, b.crystal, w), hue(a.leaf, b.leaf, w), hour,

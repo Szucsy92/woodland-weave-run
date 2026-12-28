@@ -189,8 +189,14 @@ class CourseRenderer(private val context: Context) {
     }
     /** Once a frame: the eye is [arc] m along the way; the leaves, the rock in the air's dust and the soils at hand are those of the land there. */
     fun feel(w: CourseWorld, arc: Double) {
-        if (!w.changes) return; w.regions?.let { r -> landHere = r.of(arc); landBy = r.beside(arc) }; val l = w.look(arc); if (l !== felt) { felt = l; wear(l) }
+        // (a stage of Infinity: its passages have both lands' colours in them, each at its place)
+        w.passBy(arc).let { q -> if (q !== passing) { passing = q; if (q != null) { val o = q.with; for ((c, h) in intArrayOf(o.ground, o.growth, o.path, o.rock, o.rockDark, 0, o.crystal).withIndex()) System.arraycopy(hex(h), 0, passC, c * 3, 3); caveGlow(hex(o.crystal), hex(o.rock)).copyInto(passC, 15) } } }
+        w.regions?.let { r -> landHere = r.of(arc); landBy = r.beside(arc); val l = w.look(arc); if (l !== felt) { felt = l; wear(l) } }
     }
+    private var passing: CourseWorld.Pass? = null; private val passC = FloatArray(21)
+    private fun caveGlow(crystal: FloatArray, rock: FloatArray) = FloatArray(3) { .15f + .17f * crystal[it] + .10f * rock[it] }
+    /** The colour [c] (0..2) of the crystals' light at (x, z). */
+    fun crystalAt(x: Double, z: Double, c: Int): Float { val q = passing ?: return crystal[c]; val k = q.other(x, z).toFloat(); return crystal[c] + (passC[18 + c] - crystal[c]) * k }
     private var felt: com.woodlandweave.run.world.LookSpec? = null
     /** The colours of a land for all that is drawn in one colour. */
     private fun wear(q: com.woodlandweave.run.world.LookSpec) {
@@ -356,6 +362,7 @@ class CourseRenderer(private val context: Context) {
         p.f("uFogNear", f.fogNear); p.f("uFogFar", f.fogFar); p.f("uHemi", f.hemi); p.f("uTime", f.time); p.f("uEncode", f.encode); p.f("uSnow", f.snow)
         p.v3("uZenith", f.zenith); p.v4("uAir", f.air[0], f.air[1], f.air[2], f.air[3]); GL.glUniform3fv(p.loc("uRidge[0]"), 3, f.ridge, 0); p.i("uHorizon", Light.HORIZON_UNIT)
         p.f("uCave", f.cave); p.v4("uDeep", f.deep[0], f.deep[1], f.deep[2], min(300f, f.fogFar)); if (w == null) p.f("uRoofs", 0f)
+        passing.let { q -> if (w != null && q != null) p.v4("uPass", q.x.toFloat(), q.z.toFloat(), q.tx.toFloat(), q.tz.toFloat()) else p.v4("uPass", 0f, 0f, 0f, 0f) }
         val l = if (w == null) null else if (w.waters.size == 1) w.waters[0] else w.waterBy(f.camX.toDouble(), f.camZ.toDouble(), 900.0); if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
     }
     // ---- the hills' shadow (world/HillShade.kt) ----
@@ -470,7 +477,7 @@ class CourseRenderer(private val context: Context) {
             p.i("uSoil", 0); p.i("uRock", 1); p.i("uShadow0", 5); p.i("uCrownMap", Light.CROWN_UNIT); hill(p.loc("uHillAt"), p.loc("uHill"), p.loc("uHillK"))
             p.v3("uCSoil", cSoil); p.v3("uCGrow", cGrow); p.v3("uCPath", cPath); p.v3("uCRock", cRock); p.v3("uCDark", cDark); p.v3("uEdge", edge); if (many) lay(p, w)
             p.f("uPulse", f.pulse); p.f("uFire", fire)
-            p.v3("uVein", crystal); p.v3("uCaveGlow", FloatArray(3) { .15f + .17f * crystal[it] + .10f * cRock[it] })
+            p.v3("uVein", crystal); p.v3("uCaveGlow", caveGlow(crystal, cRock)); if (!many) GL.glUniform3fv(p.loc("uPassC[0]"), 7, passC, 0)
             GL.glUniform4fv(p.loc("uLocalPos[0]"), 4, f.localPos, 0); GL.glUniform4fv(p.loc("uLocalColor[0]"), 4, f.localColor, 0)
             val sv = f.shadowVp
             if (sv != null) { p.m("uLightVP0", sv); p.f("uShadowTexel", f.shadowTexel); p.v3("uShadowMid", f.shadowMid); p.v3("uCrownMid", f.crownMid); p.v3("uCrownScale", f.crownScale); p.v3("uCrownShift", f.crownShift); p.f("uShadowOn", 1f); p.f("uShadowK", f.shadowK) } else { p.f("uShadowOn", 0f); p.f("uShadowK", 0f) }
@@ -482,8 +489,8 @@ class CourseRenderer(private val context: Context) {
         }
         if (lava.isNotEmpty()) { use(lavaP, f, w); lavaP.i("uRock", 1); lavaP.f("uShine", .35f); tex(1, rockTex); roofs(lavaP, w); for (q in lava) if (near(f, q, 0f, 0f, LAVA_SHINES)) q.draw() }
         if (parts.any { it.stuff == Stuff.RIM && near(f, it) }) { use(rimP, f, w); rimP.v3("uEdge", Palette.raceEdge); for (q in parts) if (q.stuff == Stuff.RIM && near(f, q)) q.draw() }
-        crystals?.let { if (near(f, it)) { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", crystal); it.draw() } }
-        posts?.let { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", POST); it.draw() }
+        crystals?.let { if (near(f, it)) { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", crystal); GL.glUniform3f(crystalP.loc("uCrystalB"), passC[18], passC[19], passC[20]); it.draw() } }
+        posts?.let { use(crystalP, f, w); roofs(crystalP, w); crystalP.v3("uCrystal", POST); crystalP.v3("uCrystalB", POST); it.draw() }
         // the sky, where nothing stands
         drawSky(f, w)
     }

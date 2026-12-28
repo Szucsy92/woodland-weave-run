@@ -7,6 +7,24 @@
 package com.woodlandweave.run.gl
 
 object CourseShaders {
+    /**
+     * A passage of Infinity (world/Infinity.kt): how much of the land on its other side there is at a place (0..1). It hangs on the PLACE, not on where the eye is: every crystal and every stone keeps its colour
+     * while one rides by. uPass: the passage's middle (x, z) and the way out of this land (all 0: there is none near). The same sum on the CPU: CourseRenderer.passed.
+     */
+    private const val PASS = """
+uniform highp vec4 uPass;
+float passed(vec2 w) { if (dot(uPass.zw, uPass.zw) < 0.5) return 0.0; vec2 d = w - uPass.xy; return smoothstep(-70.0, 70.0, dot(d, uPass.zw)) * (1.0 - smoothstep(118.0, 150.0, length(d))); }
+"""
+    /**
+     * The veins of light in a cave's rock, looked for from three sides (w3: how much of each), so none is drawn out into streaks; and never thinner than the picture can show, so none glitters as one goes by.
+     * x: the vein itself, y: its soft glow.
+     */
+    const val VEINS = """
+vec2 veins(sampler2D t, vec3 w, vec3 w3, float l) {
+  vec3 p = w * 0.021; float q = texture(t, p.zy, 1.5).b * w3.x + texture(t, p.xz + 0.31, 1.5).b * w3.y + texture(t, p.xy + 0.67, 1.5).b * w3.z + (l - 0.5) * 0.04;
+  float f = min(fwidth(q), 0.2), a = abs(q - 0.50); return vec2((1.0 - smoothstep(0.002, 0.013 + 1.5 * f, a)) * 0.013 / (0.013 + f), 1.0 - smoothstep(0.0, 0.11, a));
+}
+"""
     /** The ground's vertices: a chunk of the grid per instance, its heights fetched from the grid. A skirt hangs from its edges, so neighbours of another detail never gape. */
     const val CHUNK_HEAD = """#version 300 es
 precision highp float; precision highp sampler2D;
@@ -19,7 +37,7 @@ uniform vec2 uNodes;                 // how many nodes there are
 float hAt(ivec2 p) { return texelFetch(uHeight, clamp(p, ivec2(0), ivec2(uNodes) - 1), 0).r; }
 """
     val TERRAIN_VS = CHUNK_HEAD + """
-${Light.HILL_VS}centroid out float vHill;
+${Light.HILL_VS}${PASS}centroid out float vHill; centroid out float vPass;
 centroid out vec3 vN; centroid out vec3 vW; centroid out vec4 vLook; centroid out float vAlong;
 void main() {
   ivec2 p = ivec2(iChunk.xy + aNode.xy * iChunk.z + 0.5); int d = int(iChunk.z);
@@ -27,7 +45,7 @@ void main() {
   vN = normalize(vec3(hAt(p - ivec2(d, 0)) - hAt(p + ivec2(d, 0)), 2.0 * uGrid.z * iChunk.z, hAt(p - ivec2(0, d)) - hAt(p + ivec2(0, d))));
   vW = vec3(uGrid.x + float(p.x) * uGrid.z, h - aNode.z * 4.0 * iChunk.z, uGrid.y + float(p.y) * uGrid.z);
   vLook = texelFetch(uLook, clamp(p, ivec2(0), ivec2(uNodes) - 1), 0); vLook.x *= 2.0; vAlong = 0.0;
-  vHill = hillAt(vec3(vW.x, h, vW.z));
+  vHill = hillAt(vec3(vW.x, h, vW.z)); vPass = passed(vW.xz);
   gl_Position = uVP * vec4(vW, 1.0);
 }
 """
@@ -86,11 +104,11 @@ layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
 layout(location=2) in vec3 aData;   // across the way (1 = its edge), along it (m), how dark
 uniform mat4 uVP; uniform float uFire; uniform highp sampler2D uLook, uHeight; uniform vec4 uGrid; uniform vec2 uNodes;
-${Light.HILL_VS}centroid out float vHill;
+${Light.HILL_VS}${PASS}centroid out float vHill; centroid out float vPass;
 centroid out vec3 vN; centroid out vec3 vW; centroid out vec4 vLook; centroid out float vAlong;
 void main() {
   vN = aNor; vW = aPos; vLook = vec4(aData.x, aData.z, 1.0 - smoothstep(0.55, 1.25, aData.x), 0.35); vAlong = aData.y;
-  vHill = hillAt(aPos);
+  vHill = hillAt(aPos); vPass = passed(aPos.xz);
   if (uFire > 0.5) { ivec2 q = clamp(ivec2((aPos.xz - uGrid.xy) / uGrid.z + 0.5), ivec2(0), ivec2(uNodes) - 1); vLook.w = texelFetch(uLook, q, 0).a * exp(-max(aPos.y - texelFetch(uHeight, q, 0).r - 4.0, 0.0) / 24.0); }   // (how warm it is over the ground there)
   gl_Position = uVP * vec4(aPos, 1.0);
 }
@@ -138,6 +156,7 @@ centroid in vec3 vN; centroid in vec3 vW; centroid in vec4 vLook; centroid in fl
 $COMMON
 uniform sampler2D uSoil, uRock;   // rg: the bumps' slope, b: how light
 uniform vec3 uEdge;
+uniform vec3 uCaveGlow, uVein;   // the light a cave has of itself: the crystals', the stone's
 #ifdef LANDS
 // A course through several lands (world/Regions.kt): how much of each there is here comes from a coarse map; the two there is most of are mixed. Of their soils two are at hand, those of the lands
 // round the eye (uHave: which); what lies in another one, far off, takes the first one's grain in its own colours.
@@ -157,6 +176,19 @@ vec3 grain(vec2 p) { return mix(texture(uSoil, p).rgb, texture(uSoilB, p).rgb, l
 #define TRODDEN 0.0   // (Nomad's way is no road: its ground is the ground round about, 8.2.0)
 #else
 uniform vec3 uCSoil, uCGrow, uCPath, uCRock, uCDark;
+centroid in float vPass; uniform vec3 uPassC[7];   // (the other side of a passage: the same colours of the land there)
+vec3 kSoil, kGrow, kPath, kRock, kDark, kGlow, kVein;
+void lands() {
+  kSoil = uCSoil; kGrow = uCGrow; kPath = uCPath; kRock = uCRock; kDark = uCDark; kGlow = uCaveGlow; kVein = uVein; if (vPass < 0.002) return;
+  kSoil = mix(kSoil, uPassC[0], vPass); kGrow = mix(kGrow, uPassC[1], vPass); kPath = mix(kPath, uPassC[2], vPass); kRock = mix(kRock, uPassC[3], vPass); kDark = mix(kDark, uPassC[4], vPass); kGlow = mix(kGlow, uPassC[5], vPass); kVein = mix(kVein, uPassC[6], vPass);
+}
+#define uCSoil kSoil
+#define uCGrow kGrow
+#define uCPath kPath
+#define uCRock kRock
+#define uCDark kDark
+#define uCaveGlow kGlow
+#define uVein kVein
 vec3 grain(vec2 p) { return texture(uSoil, p).rgb; }
 #define SNOW_AT uKind.z
 #define ASH uFire
@@ -165,7 +197,6 @@ vec3 grain(vec2 p) { return texture(uSoil, p).rgb; }
 uniform vec4 uKind;               // x: 0 ground, 1 rock, 2 ribbon; y: the soil's scale (1/m), z: the snow line (m), w: how strata show
 uniform vec4 uLocalPos[4], uLocalColor[4];
 uniform float uFire; uniform float uLampSoft, uSnow, uPulse;   // (uFire 1: there is lava here, and vLook.w says how near)
- uniform vec3 uCaveGlow, uVein;   // the light a cave has of itself: the crystals', the stone's
 ${Light.SHADOW}${Light.HILL_FS}const float CROWN_LEFT = 0.14;   // of the sun, in the shade of a crown: leaves let a little through
 
 out vec4 o;
@@ -181,16 +212,14 @@ bool inBore(vec3 w) {
   return false;
 }
 #endif
-float onWay(float lat) { return 1.0 - smoothstep(0.95, 1.12, abs(lat)); }
+${VEINS}float onWay(float lat) { return 1.0 - smoothstep(0.95, 1.12, abs(lat)); }
 void main() {
 #ifdef BORE
   if (inBore(vW)) discard;
 #endif
   vec3 toCam = uCam - vW; float dist = length(toCam); vec3 v = toCam / max(dist, 1e-3);
   if (mist(dist) * (1.0 - vLook.y * uCave) > 0.997) { o = show(air(vec3(0.0), vW, vLook.y), 1.0); return; }   // (it is air already: no rock, no soil, no light is worked out)
-#ifdef LANDS
   lands();
-#endif
   vec3 g = normalize(vN);
 #ifdef SOLID
   if (dot(g, v) < 0.0 && uKind.x < 1.5) g = -g * step(0.5, uKind.x) + g * (1.0 - step(0.5, uKind.x));
@@ -279,10 +308,9 @@ void main() {
   col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 0.80);   // (the film curve deepens every hue: stone and soil stay stone and soil)
   // in the dark, veins in the rock glow with the crystals' light
   if (dark > 0.05 && r > 0.02) {
-    float q = texture(uRock, vec2(vW.x + vW.z, vW.y * 1.3 + vW.x * 0.35) * 0.021).b + (lum - 0.5) * 0.16;
-    float vein = 1.0 - smoothstep(0.003, 0.022, abs(q - 0.50)); float soft = 1.0 - smoothstep(0.0, 0.11, abs(q - 0.50));
+    vec2 ve = veins(uRock, vW, w3, lum);
     float where = smoothstep(0.50, 0.68, texture(uRock, vec2(vW.x - vW.z, vW.y) * 0.0047 + 0.13).b);
-    glowing += uVein * (vein * 0.24 + soft * 0.13) * where * r * smoothstep(0.05, 0.6, dark) * (0.8 + 0.2 * sin(uTime * 0.9 + vW.x * 0.11 + vW.z * 0.07)) * (1.0 - onWay(vLook.x));
+    glowing += uVein * (ve.x * 0.24 + ve.y * 0.13) * where * r * smoothstep(0.05, 0.6, dark) * (0.8 + 0.2 * sin(uTime * 0.9 + vW.x * 0.11 + vW.z * 0.07)) * (1.0 - onWay(vLook.x));
   }
   // ---- the edge of the way, electric violet
   float lat = vLook.x; float fw = clamp(fwidth(lat), 0.0005, 0.25);
@@ -331,8 +359,8 @@ layout(location=1) in vec3 aNor;
 layout(location=2) in vec3 aData;
 uniform mat4 uVP; uniform vec3 uShift;   // (uShift: a cave of the wilds, seen from another round of the world)
 uniform highp sampler2D uLook; uniform vec4 uGrid; uniform vec2 uNodes; uniform float uRoofs;   // (uRoofs 1: how dark it is there is asked of the ground)
-out vec3 vW; out vec3 vN; out vec3 vD; flat out int vKind; out float vDark;
-void main() { vW = aPos + uShift; vDark = uRoofs > 0.5 ? texelFetch(uLook, clamp(ivec2((vW.xz - uGrid.xy) / uGrid.z + 0.5), ivec2(0), ivec2(uNodes) - 1), 0).g : 0.0; vN = aNor; vD = aData; vKind = int(aData.z + 0.5); gl_Position = uVP * vec4(vW, 1.0); }
+${PASS}out vec3 vW; out vec3 vN; out vec3 vD; flat out int vKind; out float vDark; out float vPass;
+void main() { vW = aPos + uShift; vPass = passed(vW.xz); vDark = uRoofs > 0.5 ? texelFetch(uLook, clamp(ivec2((vW.xz - uGrid.xy) / uGrid.z + 0.5), ivec2(0), ivec2(uNodes) - 1), 0).g : 0.0; vN = aNor; vD = aData; vKind = int(aData.z + 0.5); gl_Position = uVP * vec4(vW, 1.0); }
 """
     val WATER_FS = """#version 300 es
 precision highp float; precision highp sampler2D;
@@ -494,14 +522,14 @@ void main() {
     /** Crystals: facets lit from within. */
     val CRYSTAL_FS = """#version 300 es
 precision highp float;
-in vec3 vW; in vec3 vD; in vec3 vN; in float vDark;
+in vec3 vW; in vec3 vD; in vec3 vN; in float vDark; in float vPass;
 $COMMON
-uniform vec3 uCrystal;
+uniform vec3 uCrystal, uCrystalB;
 out vec4 o;
 void main() {
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); vec3 v = normalize(uCam - vW);
   float f = abs(dot(n, v)); float beat = 0.85 + 0.15 * sin(uTime * 1.3 + vD.y * 0.7);
-  vec3 col = uCrystal * (0.30 + 0.75 * pow(1.0 - f, 2.0) + 0.55 * pow(f, 6.0)) * beat + vec3(0.6) * pow(max(dot(reflect(-v, n), normalize(uLampPos - vW)), 0.0), 24.0);
+  vec3 col = mix(uCrystal, uCrystalB, vPass) * (0.30 + 0.75 * pow(1.0 - f, 2.0) + 0.55 * pow(f, 6.0)) * beat + vec3(0.6) * pow(max(dot(reflect(-v, n), normalize(uLampPos - vW)), 0.0), 24.0);
   o = show(air(col, vW, vDark), 1.0);
 }
 """

@@ -36,14 +36,20 @@ class CourseWorld(val index: Int, val spec: CourseSpec) {
     val regions: Regions? get() = ground.regions
     /** How it looks [arc] m along the way. */
     fun look(arc: Double): LookSpec = regions?.look(arc) ?: passing(arc) ?: spec.look
-    /** It looks different on its way: it goes through several lands, or it is a stage of a longer race and goes over into the next. */
-    val changes get() = regions != null || spec.into != null || spec.out != null
     private val inAt = spec.into?.let { route.main.arcOf(it.mid) } ?: -1e9; private val outAt = spec.out?.let { route.main.arcOf(it.mid) } ?: 1e9
     private var mixedAt = Double.NaN; private var mixed: LookSpec? = null
+    /** The passages of a stage as they are seen: the middle (x, z), the way out of its own land, and the look of the other. */
+    class Pass(val x: Double, val z: Double, val tx: Double, val tz: Double, val at: Double, val with: LookSpec) {
+        /** How much of the other land there is at (x, z): it hangs on the place alone, so no light and no stone changes its colour while one rides by (the same sum as CourseShaders.PASS). */
+        fun other(px: Double, pz: Double): Double { val a = px - x; val b = pz - z; return ramp(-70.0, 70.0, a * tx + b * tz) * (1 - ramp(118.0, 150.0, hypot(a, b))) }
+    }
+    val passes: List<Pass> = listOf(spec.into to -1.0, spec.out to 1.0).mapNotNull { (p, s) -> p?.let { val l = route.main; val i = l.atKnot(it.mid); val h = hypot(l.tx[i], l.tz[i]); Pass(l.x[i], l.z[i], s * l.tx[i] / h, s * l.tz[i] / h, l.s[i], it.with) } }
+    /** The one that is nearer to [arc] m along the way. */
+    fun passBy(arc: Double): Pass? = passes.minByOrNull { kotlin.math.abs(it.at - arc) }
     /** In a passage the one land goes over into the other round its middle, and there it is half of each, from whichever side one comes. */
     private fun passing(arc: Double): LookSpec? {
         val a = arc - inAt; val b = outAt - arc; val by = min(a, b); if (by >= PASS_SOFT) return null; val q = kotlin.math.floor(by / 3) * 3; mixed?.let { if (mixedAt == q + (if (a < b) 0.0 else 1e4)) return it }
-        val o = (if (a < b) spec.into else spec.out)!!.with; val w = ramp(-PASS_SOFT, PASS_SOFT, q); return Regions.mixed(spec.look, o, w, mix(o.hour, spec.look.hour, w)).also { mixed = it; mixedAt = q + (if (a < b) 0.0 else 1e4) }
+        val o = (if (a < b) spec.into else spec.out)!!.with; val w = ramp(-PASS_SOFT, PASS_SOFT, q); return Regions.mixed(spec.look, o, 1 - w, mix(o.hour, spec.look.hour, w)).also { mixed = it; mixedAt = q + (if (a < b) 0.0 else 1e4) }
     }
     /** The water nearest to (x, z) on the map, if there is any within [reach] m of its shore. */
     fun waterBy(x: Double, z: Double, reach: Double): LakeSpec? { var best: LakeSpec? = null; var d = reach; for (l in waters) { val q = hypot(l.x - x, l.z - z) - l.radius - 26; if (q < d) { d = q; best = l } }; return best }

@@ -1538,7 +1538,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val i = slots.id[k]; if (i < 0 || i >= glows.size) continue
             val g = glows[i]; val dx = g.x - ax; val dy = g.y - cam.ey; val dz = g.z - az; val fade = (1.0 - sqrt(dx * dx + dy * dy + dz * dz) / 62.0).coerceIn(0.0, 1.0)
             localLightPositions[k * 4] = g.x.toFloat(); localLightPositions[k * 4 + 1] = g.y.toFloat(); localLightPositions[k * 4 + 2] = g.z.toFloat(); localLightPositions[k * 4 + 3] = (2.6 * min(1.0, fade * 3.0) * slots.k[k]).toFloat()
-            for (c in 0..2) localLightColors[k * 4 + c] = course.crystal[c]; localLightColors[k * 4 + 3] = g.reach.toFloat() * 1.5f
+            for (c in 0..2) localLightColors[k * 4 + c] = course.crystalAt(g.x, g.z, c); localLightColors[k * 4 + 3] = g.reach.toFloat() * 1.5f
         }
     }
 

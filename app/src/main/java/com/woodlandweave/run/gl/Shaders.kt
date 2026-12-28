@@ -131,7 +131,7 @@ uniform sampler2D uSoilB, uSoilC, uRockT;       // rg: the bumps' slope, b: how 
 uniform vec3 uWB[3], uWC[3], uWRock[2], uVein;  // a land: its soil, what grows on it, (its scale, -, -); the rock: lit, dark; the crystals' light
 uniform highp float uHot;                             // 1: the volcano is near, and vWild.b is no snow but how warm it is by the lava
 uniform vec4 uWater; uniform float uRockAll;    // the water nearby: middle x, z, reach, level (reach 0: none); 1: this is a vault, rock all over
-void soilOf(sampler2D t, vec3 k[3], float patches, vec3 g, float near, out vec3 col, out vec3 n) {
+${CourseShaders.VEINS}void soilOf(sampler2D t, vec3 k[3], float patches, vec3 g, float near, out vec3 col, out vec3 n) {
   vec3 a = texture(t, vW.xz * k[2].x).rgb, b = texture(t, vW.zx * k[2].x * 0.29 + 0.21).rgb;
   float l = mix(a.b, b.b, 0.38); float grow = smoothstep(0.34, 0.70, patches * 0.62 + b.b * 0.42 - (1.0 - g.y) * 1.4 + 0.10);
   col = mix(k[0], k[1], grow * 0.88) * (0.40 + 1.05 * l) * (0.80 + 0.40 * patches);
@@ -360,9 +360,9 @@ void main() {
       a = mix(a, rk, r); m = mix(m, normalize(g + t * (1.9 * near + 0.5)), r); ro = mix(ro, 0.78, r);
       // in the dark, veins in the rock glow with the crystals' light
       if (wildDark > 0.05) {
-        float q = texture(uRockT, vec2(vW.x + vW.z, vW.y * 1.3 + vW.x * 0.35) * 0.021).b + (l - 0.5) * 0.16; float vein = 1.0 - smoothstep(0.003, 0.022, abs(q - 0.50)); float soft = 1.0 - smoothstep(0.0, 0.11, abs(q - 0.50));
+        vec2 ve = veins(uRockT, vW, w3, l);
         float where = smoothstep(0.50, 0.68, texture(uRockT, vec2(vW.x - vW.z, vW.y) * 0.0047 + 0.13).b);
-        emissive += uVein * (vein * 0.16 + soft * 0.07) * where * r * smoothstep(0.05, 0.6, wildDark) * (0.8 + 0.2 * sin(uTime * 0.9 + vW.x * 0.11 + vW.z * 0.07));
+        emissive += uVein * (ve.x * 0.16 + ve.y * 0.07) * where * r * smoothstep(0.05, 0.6, wildDark) * (0.8 + 0.2 * sin(uTime * 0.9 + vW.x * 0.11 + vW.z * 0.07));
       }
     }
     n = normalize(m); 
