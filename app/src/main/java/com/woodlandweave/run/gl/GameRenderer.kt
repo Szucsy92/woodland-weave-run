@@ -1509,19 +1509,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             localLightColors[offset + 3] = lightRadius
             pickOccluders(index + slot0, s.elapsed, px, pz, cam.ex, cam.ez)
         }
-        if (onCourse) { val from = System.nanoTime(); crystalLights(cam); if (engine.settings.runLog && engine.playing) lightsNs += System.nanoTime() - from } else { caveLights(cam, slot0 + picked, slot0 + lightCount); signLight(e, slot0 + picked, slot0 + lightCount) }
+        if (onCourse) { val from = System.nanoTime(); crystalLights(cam); if (engine.settings.runLog && engine.playing) lightsNs += System.nanoTime() - from } else caveLights(cam, slot0 + picked, slot0 + lightCount)
         pickOccluders(4, s.elapsed, e.lampX, e.lampZ, cam.ex, cam.ez)
-    }
-
-    /** The stones round him whose signs are awake (gl/Signs.kt) light the ground before them a little, on his side of them: one light for all, if a slot is left. */
-    private fun signLight(e: GameEngine, from: Int, until: Int) {
-        var slot = from; while (slot < until && localLightPositions[slot * 4 + 3] > 0f) slot++; if (slot >= until) return
-        var x = 0.0; var z = 0.0; var r = 0.0; var g = 0.0; var b = 0.0; var all = 0.0; var near = Signs.WAKES
-        for (i in props.indices) { val q = props[i]; if (q.m[3] == 0f || e.sim.elapsed >= q.clearedAt) continue; val d = Signs.far(q.x, q.z, e.lampX, e.lampZ); if (d >= Signs.WAKES) continue; if (d < near) near = d
-            val k = Signs.weight(d); val out = min(q.girth + 1.3, d) / max(d, .1); x += (q.x + (e.lampX - q.x) * out) * k; z += (q.z + (e.lampZ - q.z) * out) * k; val c = (q.m[3].toInt() - 1) * 4; r += Signs.table[c] * k; g += Signs.table[c + 1] * k; b += Signs.table[c + 2] * k; all += k }
-        if (all <= 1e-9) return; x /= all; z /= all; val o = slot * 4; val snow = .8f - .55f * snowHere   // (snow throws much of it back)
-        localLightPositions[o] = x.toFloat(); localLightPositions[o + 1] = (groundHeight(x, z) + 1.5).toFloat(); localLightPositions[o + 2] = z.toFloat(); localLightPositions[o + 3] = (3.4 * Signs.light(near) * (.9 + .1 * sin(e.sim.elapsed * 2.1))).toFloat()
-        localLightColors[o] = (r / all).toFloat() * snow; localLightColors[o + 1] = (g / all).toFloat() * snow; localLightColors[o + 2] = (b / all).toFloat() * snow; localLightColors[o + 3] = 9f
     }
 
     // ---- the wilds ----
