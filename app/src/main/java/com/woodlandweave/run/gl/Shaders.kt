@@ -842,23 +842,38 @@ precision highp sampler2DShadow;
 in vec2 vUv;
 uniform sampler2D tDiffuse;
 uniform sampler2D uBackdrop;
-uniform vec3 waveAt;   // the runner's own orb on the screen (from the middle, in screen heights), and how plainly it is seen
-uniform float blur, glitch, frost, lens, wave, waveT, warp, flash, hue, time;
-uniform float uBoostFx;   // the Boost orb's effect, 0..1: a sharp circle in the middle, a gently glitching edge (see below)
+uniform float time;
 uniform float uSrcSrgb;
+// Q_PLAIN (PostFx.present): the run with nothing over the picture. What is off is a constant here, so the compiler leaves its code out; the picture is the same.
+#ifdef Q_PLAIN
+const vec3 waveAt = vec3(0.0);
+const float blur = 0.0, glitch = 0.0, frost = 0.0, lens = 0.0, wave = 0.0, waveT = -1.0, warp = 0.0, flash = 0.0;
+const float uBoostFx = 0.0, uHaze = 0.0, uSharpen = 0.0, gateSx = 1.0;
+const vec4 hole = vec4(0.0), holeOwn = vec4(0.0), gate = vec4(0.0);
+uniform float uVig;
+uniform float hue;   // (on all the time in the other universes)
+#else
+uniform vec3 waveAt;   // the runner's own orb on the screen (from the middle, in screen heights), and how plainly it is seen
+uniform float blur, glitch, frost, lens, wave, waveT, warp, flash, hue;
+uniform float uBoostFx;   // the Boost orb's effect, 0..1: a sharp circle in the middle, a gently glitching edge (see below)
 uniform float uHaze;    // the haze he comes round out of (gl/Haze.kt), 0..1
 uniform float uSharpen, uVig;   // uVig: how bright the picture's corners stay
 uniform vec4 hole;
 uniform vec4 holeOwn;  // his own orb before a black hole: its place (from the middle, in screen heights), how far round it the pull lets go of the picture, and how much
 uniform vec4 gate;     // the survive gate: screen centre, radius, strength
 uniform float gateSx;  // horizontal squash of the ring seen at an angle
+#endif
 uniform float reach[RINGS];
 uniform vec2 resolution;
 // Glass panels, in dp with the origin at the bottom left of the screen.
 uniform vec2 uRootDp;
 uniform vec4 uGlassRect[2];
 uniform vec4 uGlassParam[2];   // x blur sigma (dp), y saturate, z shadow (0/1), w opacity
+#ifdef Q_PLAIN
+const float uGlassCount = 0.0;
+#else
 uniform float uGlassCount;
+#endif
 #ifdef Q_FULL
 uniform sampler2D uBloom;
 uniform float uTone, uExposure, uBloomK, uGrain, uChroma;
@@ -868,7 +883,12 @@ uniform sampler2D uDepth, uAO;
 uniform vec2 uNF, uTanAspect;
 uniform mat4 uInvVP, uVP;
 uniform vec3 uCamPos, uMoonDir, uMoonCol;
-uniform float uShaftCave; uniform float uAoK, uShaftSteps, uShaftMax, uFogDens, uDofK, uFocus, uMotion;
+uniform float uShaftCave, uShaftMax, uFogDens, uFocus;
+#ifdef Q_PLAIN
+const float uAoK = 0.0, uShaftSteps = 0.0, uDofK = 0.0, uMotion = 0.0;
+#else
+uniform float uAoK, uShaftSteps, uDofK, uMotion;
+#endif
 // The beams are marched into a small target (a quarter of the pixels), filtered, and composited from it: uShaftTex holds the
 // in-scattered light in rgb and the transmittance in a; uShaftLow is 1 when it holds this frame's beams.
 uniform sampler2D uShaftTex;

@@ -11,6 +11,8 @@ import com.woodlandweave.run.diag.FrameReport
 import com.woodlandweave.run.sim.SHOCKWAVE_GAP
 import com.woodlandweave.run.sim.SHOCKWAVE_RINGS
 import com.woodlandweave.run.sim.SHOCKWAVE_SPEED
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
@@ -66,6 +68,9 @@ class PostFx {
     var depthSupported = true; private set
 
     private var program = 0
+    private var plainProg = 0   // the last pass without the effects that are mostly off (Shaders.postFs, Q_PLAIN); 0: there is none, the whole one does it
+    private var drawn = 0; private var drawnPanels = 0   // what the screen's picture was last drawn with (keep() draws it once more)
+    private var drawnW = 1f; private var drawnH = 1f
     private var prepassProg = 0
     private var prepassFbo = 0; private var prepassTex = 0
     // The beams are marched and filtered at a quarter of the scene's pixels: [0] = the march, [1] = its depth-weighted 4x4 average.
@@ -111,7 +116,7 @@ class PostFx {
 
     fun create() {
         locs.clear()
-        program = 0; prepassProg = 0; prepassFbo = 0; prepassTex = 0
+        program = 0; plainProg = 0; drawn = 0; prepassProg = 0; prepassFbo = 0; prepassTex = 0
         shaftProg = 0; shaftBlurProg = 0; shaftFbo = IntArray(2); shaftTex = IntArray(2); shaftZTex = 0; shaftLowBroken = false
         histFbo = IntArray(2); histTex = IntArray(2); histZ = IntArray(2); histCur = 0; histValid = false
         ssaoProg = 0; aoBlurProg = 0; bloomDownProg = 0; bloomUpProg = 0
@@ -152,7 +157,9 @@ class PostFx {
             feat = Features(Quality.values()[feat.quality.ordinal - 1], feat.depthOk)
         }
         if (p == 0) throw IllegalStateException("Effect shader failed to compile")
-        program = p
+        program = p; drawn = p; drawnPanels = 0
+        if (plainProg != 0) GL.glDeleteProgram(plainProg)
+        plainProg = GlUtil.programOrNull(Shaders.POST_VS, Shaders.postFs(SHOCKWAVE_RINGS, SHOCKWAVE_GAP, SHOCKWAVE_SPEED, feat.postDefines() + "#define Q_PLAIN\n"))
         if (prepassProg != 0) GL.glDeleteProgram(prepassProg)
         prepassProg = if (feat.needsDepth) GlUtil.programOrNull(Shaders.POST_VS, Shaders.postFs(
             SHOCKWAVE_RINGS, SHOCKWAVE_GAP, SHOCKWAVE_SPEED, feat.postDefines() + "#define Q_PREPASS\n"
@@ -673,13 +680,35 @@ class PostFx {
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_SCISSOR_TEST); GL.glColorMask(true, true, true, true)
         if (fading.on) { GL.glEnable(GL.GL_BLEND); GL.glBlendColor(0f, 0f, 0f, 1f - fading.share); GL.glBlendFunc(GL.GL_CONSTANT_ALPHA, GL.GL_ONE_MINUS_CONSTANT_ALPHA) }
         else { GL.glDisable(GL.GL_BLEND); GL.glClearColor(0f, 0f, 0f, 1f); anew() }
-        if (filmTex != 0) { GL.glUseProgram(filmProg); tex(5, filmTex); tex(0, filmTex) } else { GL.glUseProgram(program)
+        if (filmTex != 0) { GL.glUseProgram(filmProg); tex(5, filmTex); tex(0, filmTex) } else { GL.glUseProgram(drawn)
         tex(5, resolveTex); if (bloomTex.isNotEmpty()) tex(3, bloomTex[0]); if (depthTex != 0) { tex(1, depthTex); tex(2, inAo) }; if (inShadow != 0) tex(4, inShadow); tex(0, inPicture) }
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        if (filmTex == 0 && drawnPanels > 0) panelsOver()
         GL.glDisable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glEnable(GL.GL_DEPTH_TEST)
         fading.begin(seconds); kept = true
     }
     private var kept = false
+
+    /** After the plain pass: the glass panels, with the whole program, each in its own rectangle only. */
+    private fun panelsOver() {
+        GL.glUseProgram(program); GL.glEnable(GL.GL_SCISSOR_TEST)
+        val px = sw / drawnW; val py = sh / drawnH
+        for (i in 0 until drawnPanels) {
+            // (2 dp more all round: the panel's soft edge; the two programs draw the same outside the panel)
+            val x = floor((glassRect[i * 4] - 2f) * px).toInt(); val y = floor((glassRect[i * 4 + 1] - 2f) * py).toInt()
+            val r = ceil((glassRect[i * 4 + 2] + 2f) * px).toInt(); val t = ceil((glassRect[i * 4 + 3] + 2f) * py).toInt()
+            GL.glScissor(x, y, max(0, r - x), max(0, t - y)); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        }
+        GL.glDisable(GL.GL_SCISSOR_TEST)
+    }
+
+    /** Is there nothing over the picture that only the whole program draws? A panel with a shadow reaches far out of its rectangle: then the whole one. */
+    private fun plain(e: EffectState, pp: PostParams, panels: Int): Boolean {
+        for (i in 0 until panels) if (glassParam[i * 4 + 2] > .5f) return false
+        return e.blur < .001 && e.glitch < .001 && e.boostFx <= .001 && abs(e.lens) < .0005 && e.wave <= .001 && e.warp <= .001 &&
+            e.flash <= .001 && e.frost <= .001 && e.hole[3] <= .001f && abs(e.gate[3]) <= .001f &&
+            haze <= .001f && pp.sharpen <= .001f
+    }
 
     /** What is left of the old picture, over the new one. */
     private fun over(dt: Double) {
@@ -769,63 +798,74 @@ class PostFx {
         }
         if (haze > .001f && (inPicture != resolveTex || glassCount == 0 || skip)) { GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GL.GL_TEXTURE_2D, inPicture); GL.glGenerateMipmap(GL.GL_TEXTURE_2D) }
         GL.glActiveTexture(GL.GL_TEXTURE0)
-        GL.glUseProgram(program)
-        GL.glUniform1i(loc("tDiffuse"), 0)
-        GL.glUniform1i(loc("uBackdrop"), 5)
-        // Same rule as in the lit shader: the shadow sampler must never sit on unit 0 beside a sampler2D.
-        GL.glUniform1i(loc("uShadowC0"), 4)
-        val full = f.rank >= 1
-        if (full && bloomTex.isNotEmpty()) { tex(3, bloomTex[0]); GL.glUniform1i(loc("uBloom"), 3) }
-        val depthFx = f.needsDepth && depthTex != 0
-        if (depthFx) {
-            tex(1, depthTex); GL.glUniform1i(loc("uDepth"), 1)
-            tex(2, inAo); GL.glUniform1i(loc("uAO"), 2)
+        fun uniforms(p: Int) {
+            fun loc(n: String): Int = loc(p, n)
+            GL.glUseProgram(p)
+            GL.glUniform1i(loc("tDiffuse"), 0)
+            GL.glUniform1i(loc("uBackdrop"), 5)
+            // Same rule as in the lit shader: the shadow sampler must never sit on unit 0 beside a sampler2D.
+            GL.glUniform1i(loc("uShadowC0"), 4)
+            val full = f.rank >= 1
+            if (full && bloomTex.isNotEmpty()) { tex(3, bloomTex[0]); GL.glUniform1i(loc("uBloom"), 3) }
+            val depthFx = f.needsDepth && depthTex != 0
+            if (depthFx) {
+                tex(1, depthTex); GL.glUniform1i(loc("uDepth"), 1)
+                tex(2, inAo); GL.glUniform1i(loc("uAO"), 2)
+            }
+            if (depthFx && f.shadows && pp.shadowTex0 != 0) {
+                tex(4, pp.shadowTex0); GL.glUniform1i(loc("uShadowC0"), 4)
+                GL.glUniformMatrix4fv(loc("uLightVP0"), 1, false, pp.lightVp0, 0)
+            }
+            GL.glActiveTexture(GL.GL_TEXTURE0)
+            GL.glUniform1f(loc("uSrcSrgb"), if (prepassed || linear) 0f else 1f)
+            GL.glUniform1f(loc("uHaze"), haze); GL.glUniform1f(loc("uSharpen"), pp.sharpen); GL.glUniform1f(loc("uVig"), pp.corners)
+            GL.glUniform1f(loc("blur"), e.blur.toFloat()); GL.glUniform1f(loc("glitch"), e.glitch.toFloat()); GL.glUniform1f(loc("uBoostFx"), e.boostFx.toFloat())
+            GL.glUniform1f(loc("frost"), e.frost.toFloat()); GL.glUniform1f(loc("lens"), e.lens.toFloat())
+            GL.glUniform1f(loc("wave"), e.wave.toFloat()); GL.glUniform1f(loc("waveT"), e.waveT.toFloat()); GL.glUniform3f(loc("waveAt"), e.waveAt[0], e.waveAt[1], e.waveAt[2])
+            GL.glUniform1f(loc("warp"), e.warp.toFloat()); GL.glUniform1f(loc("flash"), e.flash.toFloat())
+            GL.glUniform1f(loc("hue"), e.hue.toFloat()); GL.glUniform1f(loc("time"), e.time.toFloat())
+            GL.glUniform4f(loc("hole"), e.hole[0], e.hole[1], e.hole[2], e.hole[3]); GL.glUniform4f(loc("holeOwn"), e.holeOwn[0], e.holeOwn[1], e.holeOwn[2], e.holeOwn[3])
+            GL.glUniform4f(loc("gate"), e.gate[0], e.gate[1], e.gate[2], e.gate[3]); GL.glUniform1f(loc("gateSx"), e.gateSx)
+            GL.glUniform1fv(loc("reach"), e.reach.size, e.reach, 0)
+            GL.glUniform2f(loc("resolution"), w.toFloat(), h.toFloat())
+            GL.glUniform2f(loc("uRootDp"), rootW, rootH)
+            GL.glUniform1f(loc("uGlassCount"), glassCount.toFloat())
+            GL.glUniform4fv(loc("uGlassRect"), 2, glassRect, 0)
+            GL.glUniform4fv(loc("uGlassParam"), 2, glassParam, 0)
+            if (full) {
+                GL.glUniform1f(loc("uTone"), if (f.tonemap) t.tone.coerceIn(0f, 1f) else 0f)
+                GL.glUniform1f(loc("uExposure"), f.exposure * pp.exposureScale)
+                GL.glUniform1f(loc("uBloomK"), if (bloomTex.isNotEmpty() && t.bloom > 0.01f) f.bloomStrength * t.bloom * pp.bloomScale else 0f)
+                GL.glUniform1f(loc("uGrain"), f.grain)
+                GL.glUniform1f(loc("uChroma"), f.chroma)
+            }
+            if (depthFx) {
+                GL.glUniform2f(loc("uNF"), pp.near, pp.far)
+                GL.glUniform2f(loc("uTanAspect"), pp.tanHalf * pp.aspect, pp.tanHalf)
+                GL.glUniformMatrix4fv(loc("uInvVP"), 1, false, pp.invVp, 0)
+                GL.glUniformMatrix4fv(loc("uVP"), 1, false, pp.vp, 0)
+                GL.glUniform3f(loc("uCamPos"), pp.camX, pp.camY, pp.camZ)
+                GL.glUniform1f(loc("uBase"), pp.base)
+                GL.glUniform3f(loc("uMoonDir"), pp.moonDir[0], pp.moonDir[1], pp.moonDir[2])
+                GL.glUniform3f(loc("uMoonCol"), pp.moonCol[0], pp.moonCol[1], pp.moonCol[2])
+                GL.glUniform1f(loc("uAoK"), if (useAo) (f.ssaoStrength * t.ao).coerceAtMost(1f) else 0f)
+                GL.glUniform1f(loc("uShaftSteps"), if (!prepassed && f.shafts && (!f.shadows || pp.shadowTex0 != 0) && t.shafts > 0.01f) minOf(f.shaftSteps, 20).toFloat() else 0f)
+                GL.glUniform1f(loc("uShaftMax"), f.shaftMax)
+                GL.glUniform1f(loc("uFogDens"), f.fogDensity * t.shafts * pp.shaftScale); GL.glUniform1f(loc("uShaftCave"), pp.cave)
+                GL.glUniform1f(loc("uDofK"), if (!prepassed && f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * t.dof * pp.dofScale else 0f)
+                GL.glUniform1f(loc("uFocus"), f.focus)
+                GL.glUniform1f(loc("uMotion"), if (f.motionBlur && pp.lite < 2 && !Gallery.active) pp.motion else 0f)
+            }
         }
-        if (depthFx && f.shadows && pp.shadowTex0 != 0) {
-            tex(4, pp.shadowTex0); GL.glUniform1i(loc("uShadowC0"), 4)
-            GL.glUniformMatrix4fv(loc("uLightVP0"), 1, false, pp.lightVp0, 0)
-        }
-        GL.glActiveTexture(GL.GL_TEXTURE0)
-        GL.glUniform1f(loc("uSrcSrgb"), if (prepassed || linear) 0f else 1f)
-        GL.glUniform1f(loc("uHaze"), haze); GL.glUniform1f(loc("uSharpen"), pp.sharpen); GL.glUniform1f(loc("uVig"), pp.corners)
-        GL.glUniform1f(loc("blur"), e.blur.toFloat()); GL.glUniform1f(loc("glitch"), e.glitch.toFloat()); GL.glUniform1f(loc("uBoostFx"), e.boostFx.toFloat())
-        GL.glUniform1f(loc("frost"), e.frost.toFloat()); GL.glUniform1f(loc("lens"), e.lens.toFloat())
-        GL.glUniform1f(loc("wave"), e.wave.toFloat()); GL.glUniform1f(loc("waveT"), e.waveT.toFloat()); GL.glUniform3f(loc("waveAt"), e.waveAt[0], e.waveAt[1], e.waveAt[2])
-        GL.glUniform1f(loc("warp"), e.warp.toFloat()); GL.glUniform1f(loc("flash"), e.flash.toFloat())
-        GL.glUniform1f(loc("hue"), e.hue.toFloat()); GL.glUniform1f(loc("time"), e.time.toFloat())
-        GL.glUniform4f(loc("hole"), e.hole[0], e.hole[1], e.hole[2], e.hole[3]); GL.glUniform4f(loc("holeOwn"), e.holeOwn[0], e.holeOwn[1], e.holeOwn[2], e.holeOwn[3])
-        GL.glUniform4f(loc("gate"), e.gate[0], e.gate[1], e.gate[2], e.gate[3]); GL.glUniform1f(loc("gateSx"), e.gateSx)
-        GL.glUniform1fv(loc("reach"), e.reach.size, e.reach, 0)
-        GL.glUniform2f(loc("resolution"), w.toFloat(), h.toFloat())
-        GL.glUniform2f(loc("uRootDp"), rootW, rootH)
-        GL.glUniform1f(loc("uGlassCount"), glassCount.toFloat())
-        GL.glUniform4fv(loc("uGlassRect"), 2, glassRect, 0)
-        GL.glUniform4fv(loc("uGlassParam"), 2, glassParam, 0)
-        if (full) {
-            GL.glUniform1f(loc("uTone"), if (f.tonemap) t.tone.coerceIn(0f, 1f) else 0f)
-            GL.glUniform1f(loc("uExposure"), f.exposure * pp.exposureScale)
-            GL.glUniform1f(loc("uBloomK"), if (bloomTex.isNotEmpty() && t.bloom > 0.01f) f.bloomStrength * t.bloom * pp.bloomScale else 0f)
-            GL.glUniform1f(loc("uGrain"), f.grain)
-            GL.glUniform1f(loc("uChroma"), f.chroma)
-        }
-        if (depthFx) {
-            GL.glUniform2f(loc("uNF"), pp.near, pp.far)
-            GL.glUniform2f(loc("uTanAspect"), pp.tanHalf * pp.aspect, pp.tanHalf)
-            GL.glUniformMatrix4fv(loc("uInvVP"), 1, false, pp.invVp, 0)
-            GL.glUniformMatrix4fv(loc("uVP"), 1, false, pp.vp, 0)
-            GL.glUniform3f(loc("uCamPos"), pp.camX, pp.camY, pp.camZ)
-            GL.glUniform1f(loc("uBase"), pp.base)
-            GL.glUniform3f(loc("uMoonDir"), pp.moonDir[0], pp.moonDir[1], pp.moonDir[2])
-            GL.glUniform3f(loc("uMoonCol"), pp.moonCol[0], pp.moonCol[1], pp.moonCol[2])
-            GL.glUniform1f(loc("uAoK"), if (useAo) (f.ssaoStrength * t.ao).coerceAtMost(1f) else 0f)
-            GL.glUniform1f(loc("uShaftSteps"), if (!prepassed && f.shafts && (!f.shadows || pp.shadowTex0 != 0) && t.shafts > 0.01f) minOf(f.shaftSteps, 20).toFloat() else 0f)
-            GL.glUniform1f(loc("uShaftMax"), f.shaftMax)
-            GL.glUniform1f(loc("uFogDens"), f.fogDensity * t.shafts * pp.shaftScale); GL.glUniform1f(loc("uShaftCave"), pp.cave)
-            GL.glUniform1f(loc("uDofK"), if (!prepassed && f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * t.dof * pp.dofScale else 0f)
-            GL.glUniform1f(loc("uFocus"), f.focus)
-            GL.glUniform1f(loc("uMotion"), if (f.motionBlur && pp.lite < 2 && !Gallery.active) pp.motion else 0f)
-        }
+        val dofHere = !prepassed && f.dof && pp.lite < 2 && !Gallery.active && f.dofStrength * t.dof * pp.dofScale > 0f
+        val beamsHere = !prepassed && f.shafts && t.shafts > .01f
+        val moving = f.motionBlur && pp.lite < 2 && !Gallery.active && pp.motion > .001f
+        val simple = plainProg != 0 && !useAo && !dofHere && !beamsHere && !moving && plain(e, pp, glassCount)
+        drawn = if (simple) plainProg else program; drawnPanels = if (simple) glassCount else 0; drawnW = rootW; drawnH = rootH
+        if (drawnPanels > 0) uniforms(program)   // (for the panels, afterwards)
+        uniforms(drawn)
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        if (drawnPanels > 0) panelsOver()
         whole = true; over(pp.dt)
         GL.glEnable(GL.GL_DEPTH_TEST)
     }
