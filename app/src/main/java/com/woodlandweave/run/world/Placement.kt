@@ -33,8 +33,6 @@ object Placer {
     /** How far a crown of size 1 spreads from its stem (m), and how far beside the way an orb may still fly. */
     private const val CROWN = 7.2
     private const val FLY_ASIDE = 3.0
-    /** In the wild (Nomad): so much of the lattice has a tree on the way at the least, and a little more where the land has more of them. */
-    private const val WILD_ON = 0.022
 
     /** [touch] what is solid so far (the caves, the decks): nothing is put into it. */
     fun place(spec: CourseSpec, route: Route, ground: Ground, touch: Collision, base: List<Solid>, waters: List<LakeSpec> = spec.lakes): Placement {
@@ -42,10 +40,15 @@ object Placer {
         val t = ground.terrain; val look = spec.look
         val plants = ArrayList<Plant>(); val solids = ArrayList<Solid>(); val glows = ArrayList<Glow>()
         val n = V3(); val w = Collision.Work(); val hit = Touch()
+        // ---- where there is no road: the stones and pillars that show the way (world/Waymarks.kt); the trees stand round them
+        val marks = if (spec.wild) Waymarks(route, ground, spec, waters).build() else null; val taken = HashMap<Long, ArrayList<Waymarks.Stone>>()
+        fun cell(x: Double, z: Double) = (floor(x / 24).toLong() shl 32) xor (floor(z / 24).toLong() and 0xffffffffL)
+        marks?.let { m -> for (q in m.stones + m.feet) for (a in -1..1) for (b in -1..1) taken.getOrPut(cell(q.x + a * 24, q.z + b * 24)) { ArrayList() } += q }
+        fun kept(x: Double, z: Double, r: Double) = taken[cell(x, z)]?.any { hypot(it.x - x, it.z - z) < it.r + r } == true
         // ---- the trees: a jittered lattice, thinned to groves and glades; none on steep rock, in water, under rock, over the snow line or in the racing lane
         val nx = ((t.x1 - t.x0) / LATTICE).toInt(); val nz = ((t.z1 - t.z0) / LATTICE).toInt()
         fun edgeOf(trees: Double) = max(1.0, min(1.7, 0.36 / max(trees, 0.01)))
-        val lands = ground.regions; val share = DoubleArray(max(1, spec.regions.size)); val dense = if (lands == null) look.trees else spec.regions.maxOf { it.look.trees }; val most = dense * (if (lands == null) edgeOf(dense) else 1.7)
+        val lands = ground.regions; val share = DoubleArray(max(1, spec.regions.size)); val dense = if (lands == null) look.trees else spec.regions.maxOf { it.look.trees }; val most = dense * (if (lands == null) edgeOf(dense) else 3.4)
         for (j in 2 until nz - 2) for (i in 2 until nx - 2) {
             val d = Noise.dice(i, j, seed + 3)
             if (d > max(most, look.treesOn)) continue
@@ -53,7 +56,7 @@ object Placer {
             val grove = 0.25 + 0.75 * ramp(-0.35, 0.35, Noise.fbm(x / 85, z / 85, seed + 11, 2))
             val h = t.height(x, z); val land = if (lands == null) look else spec.regions[lands.most(x, z, share)].look; var trees = look.trees; if (lands != null) { trees = 0.0; for (q in share.indices) trees += share[q] * spec.regions[q].look.trees }; val edge = edgeOf(trees)
             if (h > land.snow + 12 * Noise.value(x / 30, z / 30, seed + 13)) continue
-            var lat = 9.0; var gap = 1e9; var blocked = false; val scale = 0.72 + 0.62 * Noise.dice(i, j, seed + 17)
+            var lat = 9.0; var gap = 1e9; var blocked = false; val scale = if (spec.wild) 0.62 + 0.88 * Noise.dice(i, j, seed + 17).let { it * (.45 + .55 * it) } else 0.72 + 0.62 * Noise.dice(i, j, seed + 17)
             route.near(x, z, 60.0) { l, k ->
                 val dl = hypot(l.tx[k], l.tz[k]).coerceAtLeast(0.2); val ox = x - l.x[k]; val oz = z - l.z[k]
                 val along = (ox * l.tx[k] + oz * l.tz[k]) / dl; val side = (-ox * l.tz[k] + oz * l.tx[k]) / dl
@@ -66,6 +69,8 @@ object Placer {
                     gap = min(gap, abs(side) - l.half[k])
                     // never in a cave, by a pipe or a loop, in a drop, or where a jump takes off and lands
                     if (abs(side) < l.half[k] + 6 && (l.roof[k] > 0 || l.way[k] != Way.GROUND)) blocked = true
+                    // (in the wild: a lane is free between them, wherever they stand, and it swings from side to side)
+                    if (spec.wild && abs(side - Waymarks.lane(l.s[k], l.half[k], seed)) < Waymarks.wide(l.s[k], seed)) blocked = true
                     if (l.half[k] < 11 && abs(side) < l.half[k] + 1.5) blocked = true
                     if (l.ring[k] && abs(side) < l.half[k] + 12) blocked = true
                     if (q < 1.05) for (c in l.kicks) { var g = l.s[k] - c.s; if (l.closed) { if (g > l.length / 2) g -= l.length else if (g < -l.length / 2) g += l.length }; if (spec.wild && c.lee > 0) { if (g > -c.run - 6 && g < 62 && (c.half <= 0 || abs(side - c.lane) < c.half + 4)) blocked = true } else if (g > -c.run - (if (spec.wild) 24 else 45) && g < 75) blocked = true }
@@ -73,8 +78,9 @@ object Placer {
                 }
             }
             if (blocked) continue
-            // on the way itself only towards its sides, sparse; just outside its edge a clear verge. In the wild the way is no road (8.2.0): trees stand on it as well, fewer the nearer to its middle, and nothing shows where it ends
-            val share = if (spec.wild) { if (trees < .005) 0.0 else mix(WILD_ON + .12 * trees, trees * grove, ramp(-8.0, 46.0, gap)) } else if (lat < 1.0) (if (lat > 0.50) look.treesOn else 0.0) else if (gap < 3.0) 0.0 else trees * (if (gap < 18.0) edge * (0.45 + 0.55 * grove) else grove)   // (a denser edge: trunks that go by close are half of the speed)
+            // on the way itself only towards its sides, sparse; just outside its edge a clear verge. In the wild the way is no road: the wood does not know of it (8.3.0). Trees stand in clumps, small ones and
+            // whole groves, with glades between them, on the way as beside it; a clump thins out towards its edge, where the young ones are
+            val share = if (spec.wild) { if (trees < .005 || kept(x, z, 2.6 + scale)) 0.0 else trees * (0.10 + 3.3 * ramp(0.02, 0.34, Noise.fbm(x / 34, z / 34, seed + 19, 2)) * (0.30 + 0.70 * grove)) } else if (lat < 1.0) (if (lat > 0.50) look.treesOn else 0.0) else if (gap < 3.0) 0.0 else trees * (if (gap < 18.0) edge * (0.45 + 0.55 * grove) else grove)   // (a denser edge: trunks that go by close are half of the speed)
             if (d > share) continue
             if (ground.lava != null && ground.lava.warm(x, z) > .12) continue
             if (waters.any { hypot(x - it.x, z - it.z) < it.radius + 26 && h < it.level + 0.8 }) continue
@@ -85,6 +91,7 @@ object Placer {
             plants += Plant(x, z, scale, low)
         }
         val stones = ArrayList<Rock>()
+        marks?.let { m -> solids += m.solids; for (q in m.stones + m.feet) stones += Rock(q.x, q.y, q.z, q.r * 1.15, false, false); for (q in m.stones) if (q.signed) glows += Glow(q.x, q.y + 2.6, q.z, 15.0) }
         // ---- the boulders: broken rock by the way and on the slopes, and here and there on the way a smooth, low one to roll over
         val rocks = HashMap<Long, MeshMaker>()
         fun maker(x: Double, z: Double) = rocks.getOrPut((floor(x / 128).toLong() shl 32) xor (floor(z / 128).toLong() and 0xffffffffL)) { MeshMaker(Stuff.ROCK) }
@@ -100,7 +107,7 @@ object Placer {
                     val r = 1.2 + 3.6 * Noise.dice(k, li, seed + 31).let { it * it }
                     val side = sideSign * (l.half[i] + r + 1.0 + (if (spec.wild) 30 else 9) * Noise.dice(k, li, seed + 37))
                     l.point(i, side, 0.0, p)
-                    if (!clash(route, p.x, p.z, r + 0.5) && (ground.lava == null || ground.lava.at(p.x, p.z) < LavaField.NONE + 1)) set(maker(p.x, p.z), t, p.x, p.z, r, r * 0.8, 0.30, seed + k, false, l.dark[i], n).also { stones += Rock(p.x, t.height(p.x, p.z), p.z, r * 1.12, false, false) }
+                    if (!clash(route, p.x, p.z, r + 0.5) && !kept(p.x, p.z, r + 1.0) && (ground.lava == null || ground.lava.at(p.x, p.z) < LavaField.NONE + 1)) set(maker(p.x, p.z), t, p.x, p.z, r, r * 0.8, 0.30, seed + k, false, l.dark[i], n).also { stones += Rock(p.x, t.height(p.x, p.z), p.z, r * 1.12, false, false) }
                 } else if (open && dice > 0.90 && l.half[i] > 13 && s > 150 && (l.closed || s < l.length - 150) && l.kicks.none { abs(it.s - s) < 70 } && l.roof[i] == 0.0 && spec.loops.isEmpty()) {
                     // a rideable one: broad, low and round
                     val r = 5.0 + 2.5 * Noise.dice(k, li, seed + 41); val side = sideSign * l.half[i] * (0.45 + 0.3 * Noise.dice(k, li, seed + 43))

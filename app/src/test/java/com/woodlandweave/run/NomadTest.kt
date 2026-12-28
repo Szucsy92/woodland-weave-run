@@ -6,6 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
@@ -39,12 +40,29 @@ class NomadTest {
         assertTrue("trees ${w.placed.plants.size}", w.placed.plants.size in 1500..6000)
     }
 
-    /** The way is no road (8.2.0): trees stand on it too, thinly and in every land that has any, but not where one takes off or comes down, and beside it they do not stand in rows. */
-    @Test fun treesStandOnTheWay() {
-        val l = w.main; val on = ArrayList<Double>(); var by = 0; var out = 0
-        for (p in w.placed.plants) { val s = w.route.find(p.x, p.y, p.z, Spot(), false); val g = abs(s.side) - l.half[s.i]; if (g < 0) { on += l.s[s.i]; assertTrue("a tree at a leap: ${l.s[s.i]}", l.kicks.none { val d = l.s[s.i] - it.s; if (it.lee > 0) d > -it.run && d < 56 && (it.half <= 0 || abs(s.side - it.lane) < it.half) else d > -it.run - 18 && d < 70 }) } else if (g < 20) by++ else if (g < 60) out++ }
-        val per = (0 until 8).map { k -> val a = w.regions!!.begins(k); val b = if (k == 7) w.goal else w.regions!!.begins(k + 1); on.count { it in a..b } }
-        println("trees on the way ${on.size}, by the land $per; within 20 m $by, 20 to 60 m $out"); assertTrue("${on.size}", on.size in 60..220); assertTrue("$per", per.take(7).all { it > 0 })
+    /** The way is no road: the trees stand in clumps and groves, on it as beside it (8.3.0), but a lane is free between them that swings gently, and where one takes off or comes down there is none. */
+    @Test fun aFreeLaneWindsThroughTheTrees() {
+        val l = w.main; val seed = w.spec.country.seed; val on = ArrayList<Double>(); var by = 0
+        for (p in w.placed.plants) { val s = w.route.find(p.x, p.y, p.z, Spot(), false); val g = abs(s.side) - l.half[s.i]
+            if (g < 0 && l.s[s.i] in 130.0..l.length - 90) { on += l.s[s.i]; assertTrue("a tree in the lane at ${l.s[s.i]}, ${s.side}", abs(s.side - Waymarks.lane(l.s[s.i], l.half[s.i], seed)) > 7.0)
+                assertTrue("a tree at a leap: ${l.s[s.i]}", l.kicks.none { val d = l.s[s.i] - it.s; if (it.lee > 0) d > -it.run && d < 56 && (it.half <= 0 || abs(s.side - it.lane) < it.half) else d > -it.run - 18 && d < 70 }) } else if (g < 40) by++ }
+        // as thick on it as beside it, but for the lane and the leaps
+        println("trees on the way ${on.size}, within 40 m of it $by, in all ${w.placed.plants.size}"); assertTrue("${on.size}", on.size in 90..260); assertTrue("$by", by in 400..1600)
+        // in clumps: many have a neighbour close by, and there are wide glades
+        val gaps = on.sorted().zipWithNext { a, b -> b - a }; println("close ${gaps.count { it < 12 }}, glades ${gaps.count { it > 80 }}"); assertTrue(gaps.count { it < 12 } > on.size / 4); assertTrue(gaps.count { it > 80 } > 12)
+        // the lane is easy to follow at the pace of a race
+        var most = 0.0; val a = { q: Int -> Waymarks.lane(q * 10.0, 20.0, seed) }; for (k in 1 until (l.length / 10).toInt() - 1) { most = maxOf(most, abs(a(k - 1) - 2 * a(k) + a(k + 1)) / 100) }; assertTrue("its sharpest bend: ${1 / most} m", 1 / most > 110)
+    }
+
+    /** Stones and pillars show the way: there is always one ahead, the leaps are between two, and none stands where the lane is; the arches leave room to fly. */
+    @Test fun stonesShowTheWay() {
+        val m = Waymarks(w.route, w.ground, w.spec, w.waters).build(); val l = w.main; val seed = w.spec.country.seed; val tall = m.stones.filter { it.signed }.sortedBy { it.s }
+        assertTrue("${m.stones.size}", m.stones.size in 250..600); assertTrue(tall.all { it.high > 5 }); assertTrue("the widest gap ${tall.zipWithNext { a, b -> b.s - a.s }.max()}", tall.zipWithNext { a, b -> b.s - a.s }.all { it < 150 })
+        for (q in m.stones + m.feet) { val s = w.route.find(q.x, q.y, q.z, Spot(), false); assertNull(w.waterAt(q.x, q.z)); assertTrue("one floats", q.y < w.terrain.height(q.x, q.z)  + .1 || q in m.feet); assertTrue("one in the lane at ${l.s[s.i]}: ${s.side}", abs(s.side - Waymarks.lane(l.s[s.i], l.half[s.i], seed)) > q.r + 8)
+            assertTrue("a tree in one", w.placed.plants.none { hypot(it.x - q.x, it.z - q.z) < q.r + 1.5 }) }
+        for (j in w.spec.jumps) { val lip = l.s[l.atKnot(j.at)]; assertTrue("at ${j.at}", tall.any { it.side < 0 && it.s in lip - 45..lip + j.gap + 60 } && tall.any { it.side > 0 && it.s in lip - 45..lip + j.gap + 60 }) }
+        println("stones ${m.stones.size}, arches at ${m.arches.map { it.s.toInt() }}"); assertTrue(m.arches.size in 4..10)
+        val hit = Touch(); val work = Collision.Work(); for (a in m.arches) for (d in -12..12 step 3) for (off in listOf(-7.0, 0.0, 7.0)) { val i = l.at(a.s + d); val side = Waymarks.lane(l.s[i], l.half[i], seed) + off; val p = V3(); l.point(i, side, 0.0, p); val y = w.terrain.height(p.x, p.z) + 1.5; assertTrue("under the arch at ${a.s}", w.collision.sweep(p.x, y, p.z, p.x, y + 9.0, p.z, .3, hit, work) > .99) }
     }
 
     @Test fun itIsRiddenAtEveryLevel() {

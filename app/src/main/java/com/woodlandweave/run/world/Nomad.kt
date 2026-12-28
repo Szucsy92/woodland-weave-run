@@ -1,7 +1,7 @@
 /*
  * Woodland Weave Run - world/Nomad.kt
  * Nomad (8.1.0): one long way through all the lands, from a forest at dawn to a volcano at nightfall. Nothing on it is made by hand: no caves, no bridges, no pipe, no lights and no signs; only land, hills
- * to fly from, and ravines to leap over, dry ones, rivers, an arm of a lake, and lava at the end. Few trees, and none near the way: it is ridden fast. Only data (see CourseSpec); NomadTest rides it.
+ * to fly from, and ravines to leap over, dry ones, rivers, an arm of a lake, and lava at the end. Its trees leave a free lane, and standing stones show the way (Waymarks.kt): it is ridden fast. Only data (see CourseSpec); NomadTest rides it.
  */
 package com.woodlandweave.run.world
 
@@ -75,7 +75,7 @@ object Nomad {
                 RiverSpec(listOf(-560.0 to -960.0, -590.0 to -910.0, -640.0 to -868.0, -668.0 to -826.0), 3.6, 90.0, 38.0),
                 RiverSpec(listOf(-40.0 to -950.0, -110.0 to -905.0, -190.0 to -850.0, -262.0 to -800.0, -300.0 to -752.0), 3.6, 110.0, 53.0),
                 RiverSpec(listOf(560.0 to -960.0, 500.0 to -905.0, 440.0 to -870.0, 384.0 to -828.0), 3.6, 90.0, 10.0)), fill = 0.0, everywhere = false),
-            bank = .8, tags = listOf("all eight lands", "18 ravines", "from dawn to night", "no signs"), great = 112.2, metres = 11868, lee = 8.0,
+            bank = .8, tags = listOf("all eight lands", "18 ravines", "from dawn to night", "standing stones"), great = 112.2, metres = 11868, lee = 8.0,
             show = listOf(11.2 to "Over the morning river", 53.0 to "Over the lake", 112.2 to "Over the fire"))
     }
 }

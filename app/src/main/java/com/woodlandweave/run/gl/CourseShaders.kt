@@ -186,14 +186,17 @@ uniform vec3 uCaveGlow, uVein;   // the light a cave has of itself: the crystals
 // A course through several lands (world/Regions.kt): how much of each there is here comes from a coarse map; the two there is most of are mixed. Of their soils two are at hand, those of the lands
 // round the eye (uHave: which); what lies in another one, far off, takes the first one's grain in its own colours.
 uniform sampler2D uSoilB, uLands0, uLands1; uniform vec3 uLandC[40]; uniform vec4 uLandK[8]; uniform vec4 uLandAt; uniform vec2 uHave;
-vec3 uCSoil, uCGrow, uCPath, uCRock, uCDark; vec4 landK; float landB2;
+vec3 uCSoil, uCGrow, uCPath, uCRock, uCDark; vec4 landK; float landB2; int landM;
+#ifdef SOLID
+uniform sampler2D uSigns; uniform vec4 uSignC[8];   // the stones beside the way carry the signs of their land (gl/Signs.kt; world/Waymarks.kt): the pattern; its colour, and which of the three it is
+#endif
 void lands() {
   vec2 q = (vW.xz - uLandAt.xy) * uLandAt.zw; vec4 a = texture(uLands0, q), b = texture(uLands1, q); float s[8]; s[0] = a.x; s[1] = a.y; s[2] = a.z; s[3] = a.w; s[4] = b.x; s[5] = b.y; s[6] = b.z; s[7] = b.w;
   int m = 0, n = 1; if (s[1] > s[0]) { m = 1; n = 0; }
   for (int i = 2; i < 8; i++) { if (s[i] > s[m]) { n = m; m = i; } else if (s[i] > s[n]) n = i; }
   float w = s[n] / max(s[m] + s[n], 0.001); int i = m * 5, j = n * 5;
   uCSoil = mix(uLandC[i], uLandC[j], w); uCGrow = mix(uLandC[i + 1], uLandC[j + 1], w); uCPath = mix(uLandC[i + 2], uLandC[j + 2], w); uCRock = mix(uLandC[i + 3], uLandC[j + 3], w); uCDark = mix(uLandC[i + 4], uLandC[j + 4], w);
-  landK = mix(uLandK[m], uLandK[n], w); landB2 = float(m) == uHave.y ? 1.0 - w : float(n) == uHave.y ? w : 0.0;
+  landM = m; landK = mix(uLandK[m], uLandK[n], w); landB2 = float(m) == uHave.y ? 1.0 - w : float(n) == uHave.y ? w : 0.0;
 }
 vec3 grain(vec2 p) { return mix(texture(uSoil, p).rgb, texture(uSoilB, p).rgb, landB2); }
 #define SNOW_AT landK.x
@@ -290,6 +293,16 @@ void main() {
   if (uWater.z > 0.0 && distance(vW.xz, uWater.xy) < uWater.z) cold *= smoothstep(-0.2, 0.8, vW.y - uWater.w);   // (none lies under water)
   albedo = mix(albedo, vec3(0.50, 0.56, 0.66), cold); gloss = mix(gloss, 0.12, cold);
   vec3 glowing = vec3(0.0);
+#if defined(LANDS) && defined(SOLID)
+  if (vLook.x > 9.5) {   // cut into the rock, dark until he comes; then awake from the foot up, early enough to show him the way
+    vec4 sign = uSignC[landM]; vec2 sq = vec2((vLook.x - 10.0) / 4.2, vAlong / 4.2); float px = max(length(dFdx(sq)), length(dFdy(sq)));
+    vec3 pick = sign.w < 0.5 ? vec3(1.0, 0.0, 0.0) : sign.w < 1.5 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+    float sd = (dot(textureLod(uSigns, sq, log2(max(px * 512.0, 1.0))).rgb, pick) - 0.5) * 0.10, fine = smoothstep(0.030, 0.10, px);
+    float there = smoothstep(0.9, 1.7, vAlong) * smoothstep(0.16, 0.36, lum + 0.10) * smoothstep(0.9, 0.6, abs(g.y)), cut = smoothstep(0.002 - px * 0.4, 0.010 + px * 0.4, sd) * there; albedo *= 1.0 - 0.75 * cut * (1.0 - fine);
+    float come = 1.0 - smoothstep(30.0, 170.0, distance(uLampPos.xz, vW.xz)), wake = smoothstep(0.0, 0.30, come * 2.0 - vAlong * 0.070);
+    glowing += sign.rgb * (mix(cut * 1.6 * (1.0 - 0.75 * smoothstep(0.010, 0.045, px)) + 0.10 * exp(min(sd - 0.004, 0.0) * 90.0) * (1.0 - cut) * there, 0.15 * there, fine)) * wake * (0.35 + 0.65 * come) * (0.86 + 0.14 * sin(uTime * 2.1 - vAlong * 1.6));
+  }
+#endif
   if (uKind.x > 1.5) {   // the ribbon: dark, smooth, with light running along it
     albedo = mix(vec3(0.035, 0.032, 0.055), uCDark * 0.6, 0.35) * (0.7 + 0.6 * sl); gloss = 0.55; n = normalize(g + (n - g) * 0.15);
     float mid = 1.0 - smoothstep(0.0, 0.05 + fwidth(vLook.x), abs(vLook.x));

@@ -179,26 +179,32 @@ class CourseRenderer(private val context: Context) {
     /** The ground's shaders with all the lands in them; made when such a course is shown for the first time. */
     private fun landShaders() { if (landGround != null) return
         landGround = Prog(GlUtil.program(CourseShaders.TERRAIN_VS, CourseShaders.groundFs(made + "#define LANDS\n"))); landSolid = Prog(GlUtil.program(CourseShaders.SOLID_VS, CourseShaders.groundFs(made + "#define LANDS\n#define SOLID\n"))) }
+    /** The patterns of the signs in the stones (GameRenderer loads them), and by land their colour. */
+    var signs = 0; private val signC = FloatArray(32)
     private val landC = FloatArray(120); private val landK = FloatArray(32); private var landsOf: CourseWorld? = null; private var landHere = 0; private var landBy = 1
     /** What a program of [landShaders] has to know: every land's colours and snow line, the map of their shares, and the two soils round the eye. */
     private fun lay(p: Prog, w: CourseWorld) {
         val r = w.regions ?: return; val k = kit ?: return
         if (landsOf !== w) { landsOf = w; for (q in 0 until r.n) { val l = r.list[q].look; for ((c, h) in intArrayOf(l.ground, l.growth, l.path, l.rock, l.rockDark).withIndex()) System.arraycopy(hex(h), 0, landC, (q * 5 + c) * 3, 3)
+            System.arraycopy(Signs.table, com.woodlandweave.run.world.Waymarks.land(l) * 4, signC, q * 4, 4)
             landK[q * 4] = min(l.snow, com.woodlandweave.run.world.Regions.NO_SNOW).toFloat(); landK[q * 4 + 1] = if (l.soil == "soil_ash") 1f else 0f; landK[q * 4 + 2] = if (l.soil == "soil_neon") 1f else 0f } }
         GL.glUniform3fv(p.loc("uLandC[0]"), 40, landC, 0); GL.glUniform4fv(p.loc("uLandK[0]"), 8, landK, 0); val e = com.woodlandweave.run.world.Regions.CELL
         p.v4("uLandAt", (r.x0 - e / 2).toFloat(), (r.z0 - e / 2).toFloat(), (1 / (r.nx * e)).toFloat(), (1 / (r.nz * e)).toFloat()); p.v2("uHave", landHere.toFloat(), landBy.toFloat())
+        p.i("uSigns", 2); if (signs != 0) tex(2, signs); GL.glUniform4fv(p.loc("uSignC[0]"), 8, signC, 0)
         p.i("uSoilB", 7); p.i("uLands0", 8); p.i("uLands1", 9); tex(8, k.lands[0]); tex(9, k.lands[1]); tex(7, soils[r.list[landBy].look.soil] ?: 0); tex(0, soils[r.list[landHere].look.soil] ?: 0)
     }
     /** Once a frame: the eye is [arc] m along the way; the leaves, the rock in the air's dust and the soils at hand are those of the land there. */
     fun feel(w: CourseWorld, arc: Double) {
         // (a stage of Infinity: its passages have both lands' colours in them, each at its place)
         w.passBy(arc).let { q -> if (q !== passing) { passing = q; if (q != null) { val o = q.with; for ((c, h) in intArrayOf(o.ground, o.growth, o.path, o.rock, o.rockDark, 0, o.crystal).withIndex()) System.arraycopy(hex(h), 0, passC, c * 3, 3); caveGlow(hex(o.crystal), hex(o.rock)).copyInto(passC, 15) } } }
+        regioned = w.regions
         w.regions?.let { r -> landHere = r.of(arc); landBy = r.beside(arc); val l = w.look(arc); if (l !== felt) { felt = l; wear(l) } }
     }
+    private var regioned: com.woodlandweave.run.world.Regions? = null; private val shareAt = DoubleArray(8)
     private var passing: CourseWorld.Pass? = null; private val passC = FloatArray(21)
     private fun caveGlow(crystal: FloatArray, rock: FloatArray) = FloatArray(3) { .15f + .17f * crystal[it] + .10f * rock[it] }
     /** The colour [c] (0..2) of the crystals' light at (x, z). */
-    fun crystalAt(x: Double, z: Double, c: Int): Float { val q = passing ?: return crystal[c]; val k = q.other(x, z).toFloat(); return crystal[c] + (passC[18 + c] - crystal[c]) * k }
+    fun crystalAt(x: Double, z: Double, c: Int): Float { regioned?.let { r -> return Signs.table[com.woodlandweave.run.world.Waymarks.land(r.list[r.most(x, z, shareAt)].look) * 4 + c] * .55f }; val q = passing ?: return crystal[c]; val k = q.other(x, z).toFloat(); return crystal[c] + (passC[18 + c] - crystal[c]) * k }
     private var felt: com.woodlandweave.run.world.LookSpec? = null
     /** The colours of a land for all that is drawn in one colour. */
     private fun wear(q: com.woodlandweave.run.world.LookSpec) {

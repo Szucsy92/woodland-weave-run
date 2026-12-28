@@ -380,7 +380,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         // One compact three-species atlas: the same three texture units and one material batch as before.
         // Each species occupies a padded 256x512 tile; no per-tree texture binds or extra draw calls.
-        signsTex = GlUtil.assetTexture(context, "signs.png"); leafTex = GlUtil.assetTexture(context, "leaves.jpg"); needleTex = GlUtil.assetTexture(context, "needles.jpg")
+        signsTex = GlUtil.assetTexture(context, "signs.png"); course.signs = signsTex; leafTex = GlUtil.assetTexture(context, "leaves.jpg"); needleTex = GlUtil.assetTexture(context, "needles.jpg")
         barkTex = GlUtil.assetTexture(context, "tree-bark-atlas.jpg", srgb = true)
         barkN = GlUtil.assetTexture(context, "tree-bark-normal-atlas.jpg")
         barkR = GlUtil.assetTexture(context, "tree-bark-rough-atlas.jpg", gray = true)
