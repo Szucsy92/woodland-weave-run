@@ -34,10 +34,6 @@ class Regions(val list: List<RegionSpec>, private val line: Line, t: Terrain) {
         val hour = if (h >= n - 1) list[n - 1].look.hour else mix(list[h].look.hour, list[h + 1].look.hour, ((q - mid[h]) / (mid[h + 1] - mid[h])).coerceIn(0.0, 1.0))
         return mixed(a, b, w, hour).also { kept[0] = it; keptAt = q }
     }
-    private fun hue(a: Int, b: Int, w: Double): Int { var o = 0; for (c in 0..2) { val i = c * 8; o = o or (mix((a shr i and 255).toDouble(), (b shr i and 255).toDouble(), w) + .5).toInt().shl(i) }; return o }
-    private fun mixed(a: LookSpec, b: LookSpec, w: Double, hour: Double) = LookSpec(a.soil, hue(a.ground, b.ground, w), hue(a.growth, b.growth, w), hue(a.path, b.path, w), hue(a.rock, b.rock, w), hue(a.rockDark, b.rockDark, w),
-        hue(a.sky, b.sky, w), hue(a.horizon, b.horizon, w), mix(a.fogNear, b.fogNear, w), mix(a.fogFar, b.fogFar, w), hue(a.sun, b.sun, w), hue(a.crystal, b.crystal, w), hue(a.leaf, b.leaf, w), hour,
-        mix(a.trees, b.trees, w), mix(a.treesOn, b.treesOn, w), mix(min(a.snow, NO_SNOW), min(b.snow, NO_SNOW), w), mix(a.boulders, b.boulders, w), a.soilScale)
 
     // ---- the map: every [CELL] m the shares of all lands, eight at the most, as bytes ----
     val x0 = t.x0; val z0 = t.z0; val nx = ((t.nx - 1) * Terrain.STEP / CELL).toInt() + 1; val nz = ((t.nz - 1) * Terrain.STEP / CELL).toInt() + 1
@@ -66,5 +62,10 @@ class Regions(val list: List<RegionSpec>, private val line: Line, t: Terrain) {
         const val CELL = 16.0; const val BORDER = 150.0
         /** The snow line (m) of a land without snow: over everything, but not so far that a border would be all snow or none. */
         const val NO_SNOW = 420.0
+        /** How it looks between two lands: [w] of [a], the rest [b]. */
+        private fun hue(a: Int, b: Int, w: Double): Int { var o = 0; for (c in 0..2) { val i = c * 8; o = o or (mix((a shr i and 255).toDouble(), (b shr i and 255).toDouble(), w) + .5).toInt().shl(i) }; return o }
+        fun mixed(a: LookSpec, b: LookSpec, w: Double, hour: Double) = LookSpec(a.soil, hue(a.ground, b.ground, w), hue(a.growth, b.growth, w), hue(a.path, b.path, w), hue(a.rock, b.rock, w), hue(a.rockDark, b.rockDark, w),
+        hue(a.sky, b.sky, w), hue(a.horizon, b.horizon, w), mix(a.fogNear, b.fogNear, w), mix(a.fogFar, b.fogFar, w), hue(a.sun, b.sun, w), hue(a.crystal, b.crystal, w), hue(a.leaf, b.leaf, w), hour,
+        mix(a.trees, b.trees, w), mix(a.treesOn, b.treesOn, w), mix(min(a.snow, NO_SNOW), min(b.snow, NO_SNOW), w), mix(a.boulders, b.boulders, w), a.soilScale)
     }
 }

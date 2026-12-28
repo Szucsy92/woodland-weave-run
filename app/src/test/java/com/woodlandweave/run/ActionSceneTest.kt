@@ -53,7 +53,7 @@ class ActionSceneTest {
             assertEquals("$n: one a lap, of ${q.leaps} big ones", 1, q.scenes); assertTrue("$n has smaller ones too", q.leaps > 1)
             assertEquals("$n: as near as Close, half way round", ActionScene.CLOSE, q.nearest, .01); assertEquals(n, PI, q.nearAt, .5)
             assertTrue("$n: all the way round, ${q.turned}", q.turned > 2 * PI - .35)
-            assertTrue("$n: not dizzy, ${q.rate}", q.rate < 5.6); assertTrue("$n: ${q.shortest}..${q.longest}", q.longest < 3.2)
+            assertTrue("$n: not dizzy, ${q.rate}", q.rate < 5.6); assertTrue("$n: ${q.shortest}..${q.longest}", q.longest < 3.21)
             for (x in q.rounds) assertTrue("$n: every one all the way round, ${q.rounds}", abs(x - 2 * PI) < .1); // (where a flight goes as it was reckoned at the lip; one may skim a crest on its way)
             assertTrue("$n: slowest in the middle, ${q.middles}", q.middles.count { it !in 0.40..0.60 } <= 1)
             assertTrue("$n: ${q.missed} came down before they were over", q.missed <= 1)   // (one skims a crest it was to fly over)

@@ -16,6 +16,7 @@ class CourseWorld(val index: Int, val spec: CourseSpec) {
     /** All the open water: the lakes, and what stands in the ravines one leaps over (the radius is counted as a lake's: 26 m less than it reaches). */
     val waters: List<LakeSpec> = spec.lakes + spec.jumps.filter { it.flood == Flood.WATER }.map { j -> val m = route.main; val a = m.atKnot(j.at); val b = m.at(m.s[a] + j.gap); LakeSpec((m.x[a] + m.x[b]) / 2, (m.z[a] + m.z[b]) / 2, j.reach - 26, min(m.y[a], m.y[b]) - j.depth + j.deep, 0.0) }
     val placed: Placement
+    private companion object { const val PASS_SOFT = 75.0 }
     /** Everything that is drawn as rock, land, ribbon or glass. */
     val solids: List<Solid>
     val collision: Collision
@@ -29,12 +30,21 @@ class CourseWorld(val index: Int, val spec: CourseSpec) {
     /** The lava of a volcano (null: none). */
     val lava: LavaField? get() = ground.lava
     /** Where the race ends along the main line: the line itself for laps, the finish for a run. */
-    val goal: Double get() = if (spec.closed) main.length else main.length - Placer.FINISH_RUN
+    val goal: Double get() = if (spec.closed) main.length else if (spec.out != null) outAt else main.length - Placer.FINISH_RUN
     val lake: LakeSpec? get() = spec.lakes.firstOrNull()
     /** The lands it goes through (null: it is one land). */
     val regions: Regions? get() = ground.regions
     /** How it looks [arc] m along the way. */
-    fun look(arc: Double): LookSpec = regions?.look(arc) ?: spec.look
+    fun look(arc: Double): LookSpec = regions?.look(arc) ?: passing(arc) ?: spec.look
+    /** It looks different on its way: it goes through several lands, or it is a stage of a longer race and goes over into the next. */
+    val changes get() = regions != null || spec.into != null || spec.out != null
+    private val inAt = spec.into?.let { route.main.arcOf(it.mid) } ?: -1e9; private val outAt = spec.out?.let { route.main.arcOf(it.mid) } ?: 1e9
+    private var mixedAt = Double.NaN; private var mixed: LookSpec? = null
+    /** In a passage the one land goes over into the other round its middle, and there it is half of each, from whichever side one comes. */
+    private fun passing(arc: Double): LookSpec? {
+        val a = arc - inAt; val b = outAt - arc; val by = min(a, b); if (by >= PASS_SOFT) return null; val q = kotlin.math.floor(by / 3) * 3; mixed?.let { if (mixedAt == q + (if (a < b) 0.0 else 1e4)) return it }
+        val o = (if (a < b) spec.into else spec.out)!!.with; val w = ramp(-PASS_SOFT, PASS_SOFT, q); return Regions.mixed(spec.look, o, w, mix(o.hour, spec.look.hour, w)).also { mixed = it; mixedAt = q + (if (a < b) 0.0 else 1e4) }
+    }
     /** The water nearest to (x, z) on the map, if there is any within [reach] m of its shore. */
     fun waterBy(x: Double, z: Double, reach: Double): LakeSpec? { var best: LakeSpec? = null; var d = reach; for (l in waters) { val q = hypot(l.x - x, l.z - z) - l.radius - 26; if (q < d) { d = q; best = l } }; return best }
     /** Where the lake's surface is open (not inside a pipe through it). */
@@ -52,7 +62,7 @@ class CourseWorld(val index: Int, val spec: CourseSpec) {
 object CourseWorlds {
     private const val KEEP = 3
     /** The course whose ground is wanted for course [i]: itself, or the first stage of one that is made of others (it has none of its own). */
-    fun real(i: Int): Int { val k = CourseCatalog.norm(i); return CourseCatalog.specs[k].legs.firstOrNull() ?: k }
+    fun real(i: Int): Int { if (i >= CourseCatalog.STAGE) return i; val k = CourseCatalog.norm(i); return CourseCatalog.specs[k].legs.firstOrNull() ?: k }
     private val kept = LinkedHashMap<Int, CourseWorld>()
     @Volatile private var standing: Map<Int, CourseWorld> = emptyMap()
     private val building = Any()
@@ -70,7 +80,7 @@ object CourseWorlds {
         synchronized(building) {
             standing(i)?.let { return it }
             if (!still()) return null
-            val k = real(i); val t = System.nanoTime(); return CourseWorld(k, CourseCatalog.specs[k]).also { LoadLog.aside("course", System.nanoTime() - t); put(it) }
+            val k = real(i); val t = System.nanoTime(); return CourseWorld(k, CourseCatalog.spec(k)).also { LoadLog.aside("course", System.nanoTime() - t); put(it) }
         }
     }
     private fun put(w: CourseWorld) = synchronized(kept) {

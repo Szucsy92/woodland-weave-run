@@ -104,6 +104,15 @@ class LookSpec(
     val trees: Double = 0.2, val treesOn: Double = 0.0, val snow: Double = 1e9, val boulders: Double = 0.5, val soilScale: Double = 5.0,
 )
 
+/**
+ * A passage in the rock from one stage of a race into the next (8.2.0, world/Infinity.kt): number [no], a cave from knot [from] to knot [to], in the middle of which ([mid]) the one stage is left and the next is entered.
+ * It is there in both worlds, at the same place in space and the same to the stone; [with]: how it looks on the other side of its middle.
+ */
+class PassSpec(val no: Int, val from: Double, val mid: Double, val to: Double, val with: LookSpec)
+
+/** A black hole that hangs beside the way at knot [at], [side] m right of it and [up] m over it, [radius] m big (a sight: nobody goes through it). */
+class HoleSpec(val at: Double, val side: Double, val up: Double, val radius: Double)
+
 class CourseSpec(
     val id: String, val name: String, val line: String,
     /** A ring raced in laps, or a run from a start to a finish. */
@@ -135,6 +144,11 @@ class CourseSpec(
     val legs: List<Int> = emptyList(),
     /** The leaps (their knots) the look before the race shows, and what is written under each; none said: the finest three things of the course (sim/CourseTour.kt). */
     val show: List<Pair<Double, String>> = emptyList(),
+    /** It is a stage of a longer race: the passages it is come into and left by (none: it begins at the start line, it ends at the finish), and how far along its line (m) it begins to count. */
+    val into: PassSpec? = null, val out: PassSpec? = null, val counts: Double = 0.0,
+    val hole: HoleSpec? = null,
+    /** Under what its best times are written down: another name when the way has become another one. */
+    val book: String = id,
 ) {
     /** How it is raced, in words. */
     val goes: String get() = if (legs.isNotEmpty()) "${legs.size} stages" else if (laps > 1) "$laps laps" else "one long run"

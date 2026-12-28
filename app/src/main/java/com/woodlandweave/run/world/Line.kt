@@ -53,6 +53,8 @@ class Line(val closed: Boolean, val branch: BranchSpec?, val n: Int) {
     val s = DoubleArray(n); val u = DoubleArray(n)
     /** The same place on the main line (m along it): for the main line [s] itself. */
     val main = DoubleArray(n)
+    /** The metres its chance is thrown by: [s]; in a passage of Infinity they are counted from its middle, so that it comes out the same on both sides (world/Infinity.kt). */
+    val dice = DoubleArray(n)
     /** The height of the cave's roof over the floor (m; 0 in the open), and how dark it is there (0 at a mouth or an opening, 1 well inside). */
     val roof = DoubleArray(n); val dark = DoubleArray(n)
     /** How high over the way an orb can fly there (m; see [reckonFlights]): so much room is kept free over it. 0: it stays on the ground. And 0..1 how upright a cave's walls stand for that. */
@@ -81,6 +83,20 @@ class Line(val closed: Boolean, val branch: BranchSpec?, val n: Int) {
         return if (lo < n - 1 && a - s[lo] > s[lo + 1] - a) lo + 1 else lo
     }
     fun atKnot(k: Double): Int { var lo = 0; var hi = n - 1; while (lo < hi) { val m = (lo + hi) / 2; if (u[m] < k) lo = m + 1 else hi = m }; return lo }
+    /** Metres along it at knot [k], between its samples too. */
+    fun arcOf(k: Double): Double { val i = atKnot(k); if (i == 0) return s[0]; val f = ((k - u[i - 1]) / (u[i] - u[i - 1]).coerceAtLeast(1e-9)).coerceIn(0.0, 1.0); return mix(s[i - 1], s[i], f) }
+    /**
+     * Places every [step] m from [from] on, up to [to]: the metres and a number of its own for each. In a passage they are counted from its middle.
+     */
+    fun every(step: Double, from: Double, to: Double, f: (Double, Int) -> Unit) {
+        var a = from; var k = 0
+        while (a < to) {
+            k++; val i = at(a); val off = dice[i] - s[i]
+            if (off == 0.0) { f(a, k); a += step; continue }
+            // (into the passage's own steps, and out of them again)
+            val q = kotlin.math.ceil((a + off) / step - 1e-6); val b = q * step - off; if (b >= to) return; f(b, q.toInt()); a = b + step - 1e-3
+        }
+    }
     /** The unit vector to the right of the way at sample [i]. */
     fun right(i: Int, out: V3): V3 = out.set(ty[i] * uz[i] - tz[i] * uy[i], tz[i] * ux[i] - tx[i] * uz[i], tx[i] * uy[i] - ty[i] * ux[i])
     /** How high the kickers raise the floor at arc [a], [l] m right of the line. */
@@ -339,6 +355,8 @@ object LineBuilder {
             v.set(line.x[b] - line.x[a], line.y[b] - line.y[a], line.z[b] - line.z[a]).unit()
             line.tx[i] = v.x; line.ty[i] = v.y; line.tz[i] = v.z
         }
+        for (i in 0 until n) line.dice[i] = line.s[i]
+        if (branch == null) for (q in listOfNotNull(spec.into, spec.out)) { val m = line.arcOf(q.mid); for (i in 0 until n) if (line.u[i] > q.from - 1.5 && line.u[i] < q.to + 1.5) line.dice[i] = line.s[i] - m + 1000.0 * (q.no + 20) }
         // the corners: how sharp, and so how banked (none near a loop)
         val bank = DoubleArray(n)
         for (i in 0 until n) {
@@ -373,10 +391,10 @@ object LineBuilder {
         // the caves: they breathe (halls and narrows), and are open to the sky at their holes
         for ((ci, c) in caves.withIndex()) {
             val i0 = line.atKnot(c.from); val i1 = line.atKnot(c.to)
-            val open = c.holes.map { line.atKnot(it) }
+            val open = c.holes.map { line.atKnot(it) }; val pass = branch == null && line.dice[i0] != line.s[i0]; val no = if (pass) 77 else ci
             for (i in i0..min(i1, n - 1)) {
                 val a = line.s[i]; val e = min(ramp(0.0, 30.0, a - line.s[i0]), ramp(0.0, 30.0, line.s[i1] - a))
-                val w = Noise.value(a / 58.0, ci * 7.3 + 0.5, spec.country.seed + 41); val h = Noise.value(a / 47.0, ci * 5.1 + 2.5, spec.country.seed + 43)
+                val w = Noise.value(line.dice[i] / 58.0, no * 7.3 + 0.5, spec.country.seed + 41); val h = Noise.value(line.dice[i] / 47.0, no * 5.1 + 2.5, spec.country.seed + 43)
                 line.half[i] = c.half * (1 + c.vary * w * e); line.roof[i] = c.high * (1 + c.vary * h * e)
                 line.shoulder[i] = 9.0
                 val hole = open.any { abs(i - it) * LINE_STEP < 13.0 }

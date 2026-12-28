@@ -111,6 +111,7 @@ class RemoteTrack(private val keep: Int = 64) {
     }
 
     private fun along(l: PodSample, far: Double): V3? {
+        if (RaceTrack.grand != null && l.lap != RaceTrack.leg) return null   // (its place on the line is one of another world)
         val lines = RaceTrack.world.route.lines; val g = lines.getOrNull(l.line) ?: return null; if (l.spot !in 0 until g.n || l.held || l.air > .3) return null
         // (only the way it goes: one that turns round is carried by its speed alone)
         if (l.vx * g.tx[l.spot] + l.vy * g.ty[l.spot] + l.vz * g.tz[l.spot] < .5 * l.speed) return null
@@ -133,12 +134,14 @@ fun blend(a: PodSample, b: PodSample, f: Double, t: Double = a.t + (b.t - a.t) *
 
 /** Puts orb [b] where [p] says it is, with all that is seen of it. */
 fun place(b: PodBody, p: PodSample) {
-    // (in a race in stages: on another one than ours)
-    if (b is Rival && RaceTrack.grand != null) { val r = b.race; if (p.lap != RaceTrack.leg && !(p.lap >= RaceTrack.laps && RaceTrack.leg == RaceTrack.laps - 1)) { hide(b, p.index * com.woodlandweave.run.world.LINE_STEP); r.lap = p.lap; r.crossed = p.crossed; return }; r.away = -1.0 }
+    // (in a race in stages: where our world does not reach to; where it does, the place in space is the same for all, and his place on the line is looked for in ours)
+    val grand = RaceTrack.grand != null; val far = if (grand) RaceTrack.raced(min(p.lap, RaceTrack.laps - 1), p.index * com.woodlandweave.run.world.LINE_STEP) else 0.0
+    if (b is Rival && grand) { val r = b.race; if (!reaches(far) && !(p.lap == 0 && RaceTrack.leg == 0)) { hide(b, far); r.lap = p.lap; r.crossed = p.crossed; return }; r.away = -1.0 }
     val r = b.race; val o = r.orb; b.x = p.x; b.z = p.z; b.heading = p.heading; o.y = p.y; o.v.set(p.vx, p.vy, p.vz)
     o.up.set(p.ux, p.uy, p.uz); if (o.up.len() < .1) o.up.set(0.0, 1.0, 0.0); o.up.unit()
     o.nose.set(p.nx, p.ny, p.nz).flatten(o.up); if (o.nose.len() < .1) o.nose.set(-kotlin.math.sin(p.heading), 0.0, -kotlin.math.cos(p.heading)); o.nose.unit()
     o.air = p.air; r.turbo = p.turboLeft; r.ignite = p.ignite; r.shotT = if (p.shotT < 2.0) p.shotT else -1.0; r.energy = p.energy
+    if (grand) { val w = RaceTrack.world; w.route.find(p.x, p.y + ORB_R, p.z, o.spot, o.placed && o.spot.dist < 30); o.spot.dist = kotlin.math.hypot(w.route.lines[o.spot.line].x[o.spot.i] - p.x, w.route.lines[o.spot.line].z[o.spot.i] - p.z); o.placed = true; r.arc = w.route.arc(o.spot); r.index = w.main.at(r.arc); r.lap = p.lap; r.crossed = p.crossed; return }
     val lines = RaceTrack.world.route.lines; val g = lines[p.line.coerceIn(0, lines.size - 1)]
     o.spot.line = p.line.coerceIn(0, lines.size - 1); o.spot.i = p.spot.coerceIn(0, g.n - 1); o.spot.side = p.side; o.placed = true
     r.index = p.index.coerceIn(0, RaceTrack.size - 1); r.arc = RaceTrack.line.s[r.index]; r.lap = p.lap; r.crossed = p.crossed
@@ -157,7 +160,9 @@ fun applyRemote(rv: Rival, track: RemoteTrack, now: Double, time: Double) {
 /** An orb as a state: the player's to send, and any orb's for the tape (sim/Tape.kt). */
 fun sampleOf(b: PodBody, t: Double = b.race.time, caught: Double = -1.0): PodSample {
     val r = b.race; val o = r.orb; val sp = o.spot
-    return PodSample(t, b.x, b.z, b.heading, r.vx + r.shoveX, r.vz + r.shoveZ, r.lap, r.index, r.crossed, r.turbo > 0, if (r.finished) r.finishTime else -1.0, r.y, r.vy,
+    // (in a race in stages: counted along the stage it is on, whichever world it is just in)
+    val index = if (RaceTrack.grand == null) r.index else { val k = min(r.lap, RaceTrack.laps - 1); max(0, (RaceTrack.arcOf(k, if (r.away >= 0) r.away else RaceTrack.raced(RaceTrack.leg, r.arc)) / com.woodlandweave.run.world.LINE_STEP).toInt()) }
+    return PodSample(t, b.x, b.z, b.heading, r.vx + r.shoveX, r.vz + r.shoveZ, r.lap, index, r.crossed, r.turbo > 0, if (r.finished) r.finishTime else -1.0, r.y, r.vy,
         o.nose.x, o.nose.y, o.nose.z, o.up.x, o.up.y, o.up.z, o.air, r.turbo, r.ignite, r.shotT, caught, r.energy, sp.line, sp.i, sp.side, o.held, r.resets)
 }
 fun sampleOf(s: Simulation) = sampleOf(s, s.race.time + s.race.coast, s.foCaughtT)

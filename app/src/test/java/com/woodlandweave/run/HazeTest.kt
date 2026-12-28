@@ -25,11 +25,6 @@ class HazeTest {
         // not wanted any more before it was all there: it goes back at once
         val b = Haze(); repeat(8) { b.step(1.0 / 60, true) }; val k = b.now; b.step(1.0 / 60, false); assertTrue(b.now < k)
     }
-    /** From one stage of Infinity into the next: there and gone in less than a second. */
-    @Test fun theShortOneIsShort() {
-        val h = Haze(); h.swift = true; var n = 0; while (!h.full && n < 200) { h.step(1.0 / 60, true); n++ }; assertTrue("$n", n in 15..22); n = 0; while (h.now > 0 && n < 200) { h.step(1.0 / 60, false); n++ }
-        assertTrue("$n", n in 28..38); assertFalse("the next start has the long one again", h.swift)
-    }
     @Test fun heIsOnHisWayWhileItClears() {
         for (m in listOf(GameMode.CLASSIC, GameMode.SURVIVE, GameMode.FREEROAM, GameMode.FOLLOW)) {
             val s = Simulation(); s.mode = m; beginRun(s); var before = -1.0; var d = 0.0; var last = 0.0

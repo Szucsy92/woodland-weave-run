@@ -366,10 +366,8 @@ class GameEngine(
     /** The haze a picture later ([real], s); [covered]: the film (or the map) is still in front of what is being loaded. */
     private fun dim(real: Double, covered: Boolean) {
         val s0 = sim
-        val r = s0.race; val rift = RaceTrack.grand != null && s0.mode.pod && s0.phase == Phase.RUNNING && s0.pause == PauseState.NONE && !r.finished && r.countdown <= 0 && r.away < 0 && RaceTrack.leg < RaceTrack.laps - 1 && RaceTrack.legLeft(r.arc) < max(r.speed, 20.0) * com.woodlandweave.run.gl.Haze.SWIFT_RISE
-        if (rift) haze.swift = true
         val m = map; val down = m != null && mapStart != null && (m.ready || m.live) && m.left < HAZE_LANDING
-        haze.step(real, readying || down || rift || covered && wakes || net?.pendingStart?.let { it.goAtLocalMs - netLead - System.currentTimeMillis() < 500 } == true)
+        haze.step(real, readying || down || covered && wakes || net?.pendingStart?.let { it.goAtLocalMs - netLead - System.currentTimeMillis() < 500 } == true)
         if (waking && haze.full) { waking = false; startHere() }
         sim.haze = haze.now
     }
@@ -405,11 +403,12 @@ class GameEngine(
 
     // ---- a race in stages (Infinity, 8.1.0) ----
     private var stageAsked = -1
-    /** While he is on one stage the next is built, behind everything else, and brought to the GPU in small pieces (GameRenderer): when he comes to its rift all of it is there. */
+    /** While he is on one stage the next is built, behind everything else, and brought to the GPU in small pieces (GameRenderer): when he comes to the passage all of it is there. */
     private fun nextStage() {
         val g = RaceTrack.grand; val k = RaceTrack.leg + 1; if (g == null || !sim.mode.pod || !inTour || k >= g.legs.size) { if (g == null || !inTour) stageAsked = -1; return }
         if (stageAsked != k) { stageAsked = k; val c = g.legs[k]; CourseWorlds.builder.execute { runCatching { CourseWorlds.get(c) } } }
         if (aheadWorld?.index != g.legs[k]) CourseWorlds.standing(g.legs[k])?.let { aheadWorld = it }
+        RaceTrack.nextUp = aheadWorld?.index == g.legs[k] && courseUp === aheadWorld
     }
     /** The ground of the next stage, while it is raced on the one before. */
     val stageAhead: com.woodlandweave.run.world.CourseWorld? get() = if (RaceTrack.grand != null && inTour && sim.mode.pod) aheadWorld?.takeIf { it !== RaceTrack.world } else null
@@ -1862,7 +1861,7 @@ class GameEngine(
                 raceDone = true
                 audio.play(Sting.END); buzz(50, 40, 80, 40, 120)
                 val total = r.finishTime; val lap = r.bestLap
-                val id = RaceTrack.spec.id
+                val id = RaceTrack.spec.book
                 recordTime[id] = minOf(recordTime[id] ?: 1e9, total)
                 if (lap > 0) recordLap[id] = minOf(recordLap[id] ?: 1e9, lap)
                 scope.launch { repo.recordRace(id, (total * 1000).toInt(), (lap * 1000).toInt()) }
@@ -1972,14 +1971,14 @@ class GameEngine(
             replay = replay?.let { q -> ReplayUi(watched, q.scene.label, q.k + 1, q.scenes.size, !q.slow, max(0.0, q.t), q.pace < .8, replayTitle) },
             lesson = lesson,
             loading = readying && !waking, waking = waking, map = map != null, mapAgain = sim.phase == Phase.FALLEN && mapLast != null && settings.startPlace == StartPlace.MAP, mapSays = mapSays, mapBusy = mapStart != null, mapReady = mapPaint != null,
-            race = if (menuClip != null && !inTour) (if (settings.mode.pod) CourseCatalog.specs[cardCourse()].let { c -> RaceHud(laps = c.laps, stage = if (c.legs.isNotEmpty()) c.name else "", recordTime = recordTime[c.id] ?: -1.0, recordLap = recordLap[c.id] ?: -1.0) } else null) else if (!s.mode.pod) null else s.race.let { r ->
+            race = if (menuClip != null && !inTour) (if (settings.mode.pod) CourseCatalog.specs[cardCourse()].let { c -> RaceHud(laps = c.laps, stage = if (c.legs.isNotEmpty()) c.name else "", recordTime = recordTime[c.book] ?: -1.0, recordLap = recordLap[c.book] ?: -1.0) } else null) else if (!s.mode.pod) null else s.race.let { r ->
                 RaceHud(
                     quiet = lesson?.let { it.held && (!it.start || shoot || r.countdown <= .05) } ?: false, tour = flying, sight = if (flying) tour?.now?.label ?: "" else "", go = inTour && !flying && r.countdown <= 0 && r.goT in 0.0..GO_SAID, countdown = if (r.countdown <= 0 || r.countdown > RACE_COUNTDOWN || flying || tour == null || !inTour) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(), grid = !flying && r.countdown > RACE_COUNTDOWN && s.phase == Phase.RUNNING,
                     time = if (r.finished) r.finishTime else r.time,
                     lap = min(RaceTrack.laps, r.lap + 1), laps = RaceTrack.laps, stage = if (RaceTrack.grand != null) RaceTrack.world.spec.name.uppercase() else "", done = (if (r.finished) 100.0 else 100 * r.progress() / RaceTrack.total).toInt().coerceIn(0, 100), lastLap = r.lastLap, bestLap = r.bestLap,
                     kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0, energy = r.energy.toFloat(), ready = r.energy >= 1.0 && r.turbo <= 0 && r.ignite <= 0 && !r.finished, wrongWay = r.wrongWay,
                     finished = r.finished, finishTime = r.finishTime,
-                    recordTime = recordTime[RaceTrack.spec.id] ?: -1.0, recordLap = recordLap[RaceTrack.spec.id] ?: -1.0, crashes = r.crashes,
+                    recordTime = recordTime[RaceTrack.spec.book] ?: -1.0, recordLap = recordLap[RaceTrack.spec.book] ?: -1.0, crashes = r.crashes,
                     board = standings(s, net?.me?.name?.let { "$it (you)" } ?: "You", myOrbColour).also { b -> myPlace = b.firstOrNull { it.me }?.place ?: 1 },
                     place = myPlace, net = netRace, ride = s.mode == GameMode.RIDE, trial = trialOn, result = trialResult.takeIf { trialOn && s.phase == Phase.FALLEN },
                     scenes = if (s.phase == Phase.FALLEN) shown.first else 0, tapeLaps = if (s.phase == Phase.FALLEN) shown.second else 0,

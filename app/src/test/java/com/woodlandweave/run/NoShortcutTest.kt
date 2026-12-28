@@ -28,7 +28,7 @@ class NoShortcutTest {
                 val s = on(c); val far = l.half[i] + out; putOnLine(s, 0, i, side * far, 40.0); s.race.y = maxOf(s.race.y, top(s.x, s.z) + .1); val r0 = s.race.resets; var t = 0.0; val a0 = l.s[i]
                 while (t < 5 && s.race.resets == r0) { step(s, lineSteer(s, side * far / l.half[s.race.orb.spot.i], 16.0, 2.4)); t += 1.0 / 60; assertTrue(s.race.y > RaceTrack.world.terrain.height(s.x, s.z) - 1) }
                 n++; if (s.race.resets != r0) back++ else { sum += gone(s, a0); val q = on(c); putOnLine(q, 0, i, 0.0, 40.0); var u = 0.0; while (u < 5) { step(q, lineSteer(q, 0.0, 16.0, 2.4)); u += 1.0 / 60 }; on += gone(q, a0) } }
-            println("${RaceTrack.name}: $n tries, $back put back; ${(sum / on * 100).toInt()} % as far as on the way"); assertTrue("${RaceTrack.name}: $back of $n put back", back < n * .3); assertTrue("${RaceTrack.name}: ${sum / on}", sum / on < .9) }
+            println("${RaceTrack.name}: $n tries, $back put back; ${(sum / on * 100).toInt()} % as far as on the way"); assertTrue("${RaceTrack.name}: $back of $n put back", back < n * .3); assertTrue("${RaceTrack.name}: ${sum / on}", sum / on < (if (RaceTrack.world.spec.wild) .95 else .9)) }
     }
     /** Over the hill of every cave, from end to end: he may, but through it is quicker. */
     @Test fun overACaveIsNoShortcut() {

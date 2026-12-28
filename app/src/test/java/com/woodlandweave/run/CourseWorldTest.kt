@@ -66,7 +66,7 @@ class CourseWorldTest {
                 assertTrue("${w.spec.id}: a tree floats ${p.y - g} m", p.y - g < 0.05); assertTrue("${w.spec.id}: a tree is buried ${g - p.y} m", g - p.y < 2.5)
                 w.terrain.normal(p.x, p.z, nn); assertTrue("${w.spec.id}: a tree on a wall (${nn.y})", nn.y > 0.5)
             }
-            if (w.spec.look.treesOn == 0.0) for (p in w.placed.plants) { w.route.find(p.x, p.y, p.z, sp, false); val l = w.route.lines[sp.line]; if (abs(sp.over) < 6) assertTrue("${w.spec.id}: a tree on the way at u ${l.u[sp.i]}", abs(sp.side) > l.half[sp.i] || hypot(p.x - l.x[sp.i], p.z - l.z[sp.i]) > l.half[sp.i]) }
+            if (w.spec.look.treesOn == 0.0 && !w.spec.wild) for (p in w.placed.plants) { w.route.find(p.x, p.y, p.z, sp, false); val l = w.route.lines[sp.line]; if (abs(sp.over) < 6) assertTrue("${w.spec.id}: a tree on the way at u ${l.u[sp.i]}", abs(sp.side) > l.half[sp.i] || hypot(p.x - l.x[sp.i], p.z - l.z[sp.i]) > l.half[sp.i]) }
         }
     }
 

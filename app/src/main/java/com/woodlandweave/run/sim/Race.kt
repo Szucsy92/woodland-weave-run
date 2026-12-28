@@ -50,12 +50,12 @@ const val RACE_IGNITE = 0.34         // (s) the orb gathers its light before it 
 const val RACE_SHOT = 0.45           // ...and for so long (s) it is pushed twice as hard
 /** The go (6.5.0): everybody is shot off the grid: for so long (s) at the most, with this push (m/s2), until this share of the top speed; the picture springs with it (gl/Effects.kt). */
 const val RACE_LAUNCH_TIME = 0.7; const val RACE_LAUNCH_PUSH = 72.0; const val RACE_LAUNCH = 0.80
-const val RACE_ENERGY_TIME = 13.0   // (s) the boost's energy fills in this time at full speed (twice as long at a crawl)...
+const val RACE_ENERGY_TIME = 20.0   // (s) on the ground the boost's energy fills in this time at full speed (twice as long at a crawl)...
 /**
- * In the air it fills faster and faster, the longer the flight (8.0.5: his idea): after t seconds in the air 1 + RACE_ENERGY_AIR * t times as fast. A hop of 1 s brings some 17 % of a full ring, 1.5 s 33 %, 2 s 54 %, 2.5 s 79 %. (Until then
- * it was 1.8 times as fast from .25 s on, however long it flew: 1 s 12 %, 2 s 26 %.) What was gathered while falling off the course is gone when the orb is set back.
+ * ...and in the air by the time spent there, and by nothing else (8.2.0: his idea; until then how fast the orb went counted as well, so a long leap was worth more than a high one of the same time). After t seconds in the air it fills
+ * by [RACE_AIR_BASE] + [RACE_AIR_GROWS] x t a second: a flight of 1 s brings 20 % of the ring, 1.5 s 40 %, 2 s 66 %, 2.5 s all of it. What was gathered while falling off the course is gone when the orb is set back.
  */
-const val RACE_ENERGY_AIR = 2.5
+const val RACE_AIR_BASE = 0.07; const val RACE_AIR_GROWS = 0.26
 const val RACE_ENERGY_START = 0.35  // what is in it at the go
 const val RACE_FINISH_COAST = 3.0   // (s) after the line the pod coasts, then the result
 const val POD_CONTACT = 1.9         // (m) two pods touch when their orbs are this near (an orb is 0.85 m in radius, plus its glass)
@@ -96,6 +96,8 @@ private const val STUCK_TIME = 1.3; private const val STUCK_ROAM = 3.0
 const val BACK_SWELL = 0.35; const val BACK_FADE = 0.55
 /** Beside the way (this far over its edge, m) a computer's orb may be for a moment too, thrown there; not longer than [LOST_TIME]. For the player the rough ground begins there. */
 const val LOST_NEAR = 9.0
+/** ...and where nothing shows an edge (Nomad) only this far out. */
+private const val WILD_NEAR = 30.0
 /** So high (m) over the way, on the ground, it is on the hill over a cave or up on the rocks beside: a computer's orb is back at once, almost. */
 const val LOST_HIGH = 9.0
 const val LOST_DEEP = 13.0
@@ -125,20 +127,24 @@ object RaceTrack {
     val standing get() = if (grand != null) (if (leg == 0 && w != null) CourseCatalog.INFINITY else -2) else w?.index ?: -1
     val name: String get() = spec.name
 
-    // ---- a race in stages over other courses (Infinity, 8.1.0) ----
-    /** The course that is made of others, while one is played: then [world] is the ground of its stage [leg], the one the player is on. An orb's laps done ([RaceState.lap]) are its stages done. */
+    // ---- a race in stages (Infinity, 8.1.0; one way through eight worlds since 8.2.0, world/Infinity.kt) ----
+    /** The course that is made of stages, while it is played: then [world] is the ground of its stage [leg], the one the player is on. An orb's laps done ([RaceState.lap]) are its stages done. */
     @Volatile var grand: com.woodlandweave.run.world.CourseSpec? = null; private set
     @Volatile var leg = 0; private set
     /** What is raced: the stages together, or the one course. */
     val spec get() = grand ?: world.spec
     /** How long stage [k] is (m), and how much lies before it. */
-    fun legMetres(k: Int): Double { val g = grand ?: return length; return CourseCatalog.specs[g.legs[k.coerceIn(0, g.legs.size - 1)]].metres.toDouble() }
+    fun legMetres(k: Int): Double { val g = grand ?: return length; return CourseCatalog.spec(g.legs[k.coerceIn(0, g.legs.size - 1)]).metres.toDouble() }
     fun legsBefore(k: Int): Double { var a = 0.0; for (q in 0 until min(k, laps)) a += legMetres(q); return a }
     /** On to stage [k] with the player. */
-    fun goLeg(k: Int) { val g = grand ?: return; w = CourseWorlds.get(g.legs[k]); leg = k; epoch++ }
-    /** Where on the main line (m) a stage is entered, and how far it is from [arc] to its end. */
-    val legIn get() = if (closed) 5.0 else 20.0
-    fun legLeft(arc: Double) = (if (closed) length - 4.0 else goal) - arc
+    fun goLeg(k: Int) { val g = grand ?: return; nextUp = true; w = CourseWorlds.get(g.legs[k]); leg = k; epoch++ }
+    /** How far into the whole race (m) one is who is [arc] m along the line of stage [k]; and the other way round. The middle of a passage belongs to both sides, so the worlds agree on it. */
+    fun raced(k: Int, arc: Double) = legsBefore(k) + arc - CourseCatalog.spec(grand!!.legs[k.coerceIn(0, laps - 1)]).counts
+    fun arcOf(k: Int, raced: Double) = raced - legsBefore(k) + CourseCatalog.spec(grand!!.legs[k]).counts
+    /** The stage one is on who has raced so far (m). */
+    fun legAt(raced: Double): Int { var k = 0; while (k < laps - 1 && raced >= legsBefore(k + 1)) k++; return k }
+    /** The next stage stands ready to be shown (the engine says so); until then the player rides on on this side of the passage, there is room for some seconds. */
+    @Volatile var nextUp = true
     val line: Line get() = world.main
     val length get() = line.length
     val size get() = line.n
@@ -161,7 +167,7 @@ object RaceTrack {
         grand = g; leg = 0; if (w?.index != r) w = CourseWorlds.get(r); epoch++
     }
     /** The start line and the finish line along the main line (m): the same place on a ring. */
-    val start get() = if (closed) 0.0 else RUN_START
+    val start get() = if (closed) 0.0 else if (world.spec.into != null) world.spec.counts else RUN_START
     val goal get() = world.goal
     /** The whole way of a race (m). */
     val total get() = if (grand != null) legsBefore(laps) else if (closed) length * laps else goal - start
@@ -183,7 +189,7 @@ class RaceState {
     var countdown = RACE_COUNTDOWN         // > 0 before the start (the player's; the rivals start with it)
     var time = 0.0                         // (s) since the start
     var lap = 0                            // laps done
-    /** In a race in stages: how far (m) along its stage it is while that is not the one the player is on (then it is not to be seen, see [hide]); less than 0: it is here. */
+    /** In a race in stages: how far (m) into the race it is while the world the player is in does not reach there (then it is not to be seen, see [hide]); less than 0: it is here. */
     var away = -1.0
     var lapStart = 0.0                     // time at the start of this lap
     var lastLap = -1.0; var bestLap = -1.0
@@ -257,8 +263,7 @@ class RaceState {
     fun progress(): Double {
         val t = RaceTrack
         if (t.grand != null) {
-            if (lap >= t.laps) return t.total; if (away >= 0) return t.legsBefore(lap) + away; val m = t.legMetres(lap)
-            return t.legsBefore(lap) + (if (!t.closed) (arc - t.start) / (t.goal - t.start) else if (!crossed && arc > t.length / 2) arc / t.length - 1 else arc / t.length) * m
+            return if (lap >= t.laps) t.total else if (away >= 0) away else t.raced(t.leg, arc)
         }
         if (!t.closed) return arc - t.start
         return if (!crossed) (if (arc > t.length / 2) arc - t.length else arc) else lap * t.length + arc
@@ -566,10 +571,11 @@ private fun tick(r: RaceState, dt: Double) {
     r.hurt = max(0.0, r.hurt - dt)
 }
 
-/** The boost's energy fills, by how fast the orb goes and whether it flies. */
+/** The boost's energy fills: in the air by the time spent there and nothing else, on the ground slowly. */
 private fun charge(r: RaceState, dt: Double, top: Double) {
     if (r.turbo > 0 || r.ignite > 0 || r.finished) return
-    r.energy = min(1.0, r.energy + dt / RACE_ENERGY_TIME * (0.5 + 0.5 * (r.speed / top).coerceIn(0.0, 1.0)) * (1 + RACE_ENERGY_AIR * r.orb.air).also { r.airborne = r.orb.air > 0.25 })
+    val t = r.orb.air; r.airborne = t > 0.25
+    r.energy = min(1.0, r.energy + dt * (if (t > 0) RACE_AIR_BASE + RACE_AIR_GROWS * t else (0.5 + 0.5 * (r.speed / top).coerceIn(0.0, 1.0)) / RACE_ENERGY_TIME))
     if (!r.airborne) r.energySafe = r.energy
     if (r.energy >= 1.0) r.fullT += dt
 }
@@ -612,7 +618,7 @@ private fun backOnCourse(b: PodBody, dt: Double, pace: Double, roams: Boolean = 
     val off = astray || abs(sp.side) > wide || sp.over < -LOST_DEEP && o.air <= 0.0 || sp.over < -LOST_DEEP * 2.2
     val deep = drop && sp.over < -6.0 && o.air <= 0.0
     val high = !o.held && l.way[sp.i] != Way.PIPE && l.way[sp.i] != Way.RIBBON && o.air <= 0.4 && sp.over > LOST_HIGH && (l.roof[sp.i] > 0 && sp.over > l.roof[sp.i] || abs(sp.side) > l.half[sp.i] + 1.0)
-    val beside = !o.held && abs(sp.side) > l.half[sp.i] + LOST_NEAR
+    val beside = !o.held && abs(sp.side) > l.half[sp.i] + (if (roams && w.spec.wild) WILD_NEAR else LOST_NEAR)
     val rough = roams && (high || beside) && !r.finished; if (roams) r.rough = (r.rough + (if (rough) dt * 1.6 else -dt * 2.5)).coerceIn(0.0, 1.0)
     if (o.burnt) { if (r.burnT <= 0.0) r.burntAt = r.time; r.burnT += dt } else r.burnT = 0.0
     var fast = 0.0
@@ -1007,39 +1013,43 @@ private fun podCrash(s: Simulation, sub: Double) {
     }
 }
 
-/** An orb that is on another stage than the player: far out of the picture, of every sound and of every touch; it is only counted how far along its stage it has come ([metres]). */
+/** An orb that is where the player's world does not reach: far out of the picture, of every sound and of every touch; it is only counted how far into the race it has come ([metres]). */
 fun hide(rv: Rival, metres: Double) {
     val r = rv.race; r.away = max(0.0, metres); rv.x = 1e7 + 5000.0 * rv.spec.slot; rv.z = 1e7; r.orb.y = -1e4; r.orb.v.set(0.0, 0.0, 0.0); r.orb.air = 0.0; r.orb.on = null; r.orb.spot.line = 0; r.orb.spot.i = 0; r.orb.spot.side = 0.0; r.arc = 0.0; r.lastArc = 0.0; r.index = 0
 }
-/** Out there it keeps a computer orb's usual pace; when its stage is the player's it is on the way again, where it has come to. */
-private const val ELSEWHERE_PACE = 0.95
+/** Out there it keeps a computer orb's usual pace. A world goes on some 180 m behind the middle of its passages, round a bend from there: so far the orbs are really there, before and behind him. */
+private const val ELSEWHERE_PACE = 0.95; private const val WORLD_END = 34.0
+/** Does the player's world reach to where one is who has raced so far (m)? */
+fun reaches(raced: Double): Boolean { val t = RaceTrack; val a = t.arcOf(t.leg, raced); return a > 12 && (a < t.length - WORLD_END || t.leg == t.laps - 1) }
 private fun elsewhere(rv: Rival, top: Double, dt: Double) {
     val r = rv.race; val t = RaceTrack; if (r.finished) return
-    if (r.lap != t.leg) { r.away += top * ELSEWHERE_PACE * dt; if (r.away < t.legMetres(r.lap)) return; lapDone(r, t.laps); r.away = 0.0; if (r.finished) return }
-    if (r.lap == t.leg) appear(rv, top)
+    r.away += top * ELSEWHERE_PACE * dt; staged(r, r.away); if (r.finished) return
+    if (reaches(r.away)) appear(rv, top)
 }
+/** Its stage by how far it has come: a stage done is a lap done. */
+private fun staged(r: RaceState, far: Double) { val t = RaceTrack; while (!r.finished && r.lap < (if (far >= t.total) t.laps else t.legAt(far))) lapDone(r, t.laps) }
 private fun appear(rv: Rival, top: Double) {
-    val r = rv.race; val t = RaceTrack; val u = r.away / t.legMetres(r.lap); val a = max(t.legIn, if (t.closed) u * t.length else t.start + u * (t.goal - t.start)); var i = t.line.at(a)
+    val r = rv.race; val t = RaceTrack; var i = t.line.at(t.arcOf(t.leg, r.away))
     // (not in the middle of a flight or a loop)
     var k = 0; while (k++ < 80 && (t.line.way[i] == Way.AIR || t.line.ring[i])) i = t.line.wrap(i + 1)
-    r.away = -1.0; putOnLine(rv, 0, i, rv.lane * t.line.half[i] * .6 + (rv.spec.slot % 3 - 1) * 2.2, top * .9); r.resets++; r.crossed = true; r.halfway = r.arc > t.length * .5; r.lastArc = r.arc
+    r.away = -1.0; putOnLine(rv, 0, i, rv.lane * t.line.half[i] * .6 + (rv.spec.slot % 3 - 1) * 2.2, top * .9); r.resets++; r.crossed = true; r.lastArc = r.arc
 }
-/** The end of a stage: the next one lies behind the rift. The player takes the picture with him; whoever is on that stage already is there, whoever is still on the last one is not to be seen any more. */
+/** The middle of a passage: the next stage's world takes this one's place. Nothing moves: the same rock stands there in the one and in the other, and everybody stays where he is in space; only his place on the line is another one. */
 private fun nextLeg(s: Simulation) {
-    val r = s.race; val t = RaceTrack; val v = max(r.speed, 24.0); val was = t.leg; val m = t.legMetres(was); val side = r.orb.spot.side / t.line.half[r.orb.spot.i.coerceIn(0, t.size - 1)]
-    for (rv in s.rivals) if (rv.race.away < 0) hide(rv, if (rv.race.lap == was) (rv.race.progress() - t.legsBefore(was)) else 0.0)
-    t.goLeg(r.lap); Footing.course(); s.trees = emptyList(); val i = t.line.at(t.legIn); putOnLine(s, 0, i, side.coerceIn(-.7, .7) * t.line.half[i], v)
-    r.resets++; r.crossed = true; r.halfway = false; r.lastArc = r.arc; r.orb.air = 0.0; r.airborne = false; s.gateKick = 0.0
-    for (rv in s.rivals) if (rv.spec.kind == RivalKind.AI && rv.race.lap == t.leg && !rv.race.finished) appear(rv, raceTop(s.difficulty))
+    val t = RaceTrack; val was = t.leg; val old = t.world.terrain; val far = s.rivals.map { it.race.progress() }
+    t.goLeg(was + 1); Footing.course(); s.trees = emptyList(); moved(s, old)
+    for ((k, rv) in s.rivals.withIndex()) if (rv.race.away < 0) { if (reaches(far[k])) moved(rv, old) else hide(rv, far[k]) } else if (rv.spec.kind == RivalKind.AI && !rv.race.finished && reaches(rv.race.away)) appear(rv, raceTop(s.difficulty))
+}
+private fun moved(b: PodBody, old: com.woodlandweave.run.world.Terrain) {
+    val w = RaceTrack.world; val r = b.race; val o = r.orb
+    (w.terrain.height(b.x, b.z) - old.height(b.x, b.z)).let { if (abs(it) < 1.5) o.y += it }
+    w.route.find(b.x, o.y + ORB_R, b.z, o.spot, false); o.on = null; r.arc = w.route.arc(o.spot); r.lastArc = r.arc; r.index = w.main.at(r.arc); r.goodLine = o.spot.line; r.goodAt = o.spot.i; r.lostT = 0.0
 }
 /** [progress] in a race in stages. */
 private fun legProgress(b: PodBody, s: Simulation?) {
-    val r = b.race; val t = RaceTrack; val at = r.arc
-    if (t.closed) { val len = t.length; if (at > len * .4 && at < len * .6) r.halfway = true; if (!r.crossed && r.lastArc > len * .9 && at < len * .1) r.crossed = true } else if (!r.crossed && at >= t.start) r.crossed = true
-    val over = r.crossed && !r.finished && r.lap == t.leg && (if (t.closed) r.halfway && (at >= t.length - 4 || r.lastArc > t.length * .9 && at < t.length * .1) else at >= t.goal)
-    r.lastArc = at; if (!over) return
-    lapDone(r, t.laps); if (r.finished) return
-    if (s != null) nextLeg(s) else if (b is Rival) hide(b, 0.0)
+    val r = b.race; val t = RaceTrack; if (!r.crossed && r.progress() >= 0) r.crossed = true; r.lastArc = r.arc; if (r.finished) return
+    staged(r, r.progress()); if (r.finished) return
+    if (s != null) { if (t.leg < t.laps - 1 && r.arc >= t.goal && (t.nextUp || r.arc > t.length - WORLD_END)) nextLeg(s) } else if (b is Rival && !reaches(r.progress())) hide(b, r.progress())
 }
 
 /** Where on the course a pod is: laps, the line, the finish; for the player ([s] given) the result after the coast. */

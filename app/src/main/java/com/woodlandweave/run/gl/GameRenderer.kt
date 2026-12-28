@@ -61,8 +61,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // The film covers what is being loaded for at least so many pictures, till four in a row took less than this (ns), and at most so long (s; the longer one only on the very first run).
         /** So long (s) at the most the first film waits on its first picture. */
         private const val STILL = 1.5
-        /** From so far (m) the rift at the end of a stage is seen. */
-        private const val RIFT_SEE = 520.0
+        /** From so far (m) the black hole beside a course is seen; from so far on it bends the picture, wholly from so far. */
+        private const val SIGHT_SEE = 900.0; private const val SIGHT_BENDS = 760.0; private const val SIGHT_WHOLE = 420.0
+        /** How strongly it bends it, against those in the wood. */
+        private const val SIGHT_LENS = .72
+        /** The lens's own size against the black body's: the light bent round it lies right on the rim of what one sees of it. */
+        private const val SIGHT_REACH = 3.0
         private const val COVER_LEAST = 10; private const val COVER_QUICK = 40_000_000L; private const val COVER_MOST = 3.5; private const val COVER_LEARN = 6.0
         /** The game's step meanwhile (s): it stands. */
         private const val COVERED_DT = 1e-4
@@ -1314,23 +1318,23 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         o[0] = qx.toFloat(); o[1] = qy.toFloat(); o[2] = (2.6 * hypot(sx - dx, sy - dy) + .8 * RUNNER_ORB_R / max(.6, e.runner.gap) / tan(Math.toRadians(FOV / 2.0))).toFloat(); o[3] = .9f * k
     }
 
-    /** The rift at the end of a stage (sim/Race.kt, RaceTrack.grand): x, y, z of its middle and its radius; null when there is none before him. */
-    private val riftAt = DoubleArray(4); private var riftOf = -1
-    private fun rift(s: Simulation): DoubleArray? {
-        val t = RaceTrack; if (!onCourse || t.grand == null || t.leg >= t.laps - 1 || engine.flying || t.closed && !s.race.halfway) return null   // (on a ring it hangs where he started: it is not there before he comes round)
-        if (riftOf != t.epoch) { riftOf = t.epoch; val l = t.line; val i = if (t.closed) l.at(l.length - 6) else l.at(t.goal); val j = l.wrap(i + 6); val r = l.half[i] * .95; riftAt[0] = l.x[j]; riftAt[1] = l.y[j] + r * .72; riftAt[2] = l.z[j]; riftAt[3] = r }
-        return if (hypot(riftAt[0] - s.x, riftAt[2] - s.z) < RIFT_SEE) riftAt else null
+    /** The black hole that hangs beside a course (CourseSpec.hole: Infinity has one): x, y, z of its middle and its radius; null when there is none near. Nobody goes through it, one only rides past. */
+    private val sightAt = DoubleArray(4); private var sightOf = -1
+    private fun sight(s: Simulation): DoubleArray? {
+        val t = RaceTrack; if (!onCourse) return null; val h = t.world.spec.hole ?: return null
+        if (sightOf != t.epoch) { sightOf = t.epoch; val l = t.line; val i = l.atKnot(h.at); val f = hypot(l.tx[i], l.tz[i]).coerceAtLeast(.2); sightAt[0] = l.x[i] - l.tz[i] / f * h.side; sightAt[1] = l.y[i] + h.up; sightAt[2] = l.z[i] + l.tx[i] / f * h.side; sightAt[3] = h.radius }
+        return if (hypot(sightAt[0] - s.x, sightAt[2] - s.z) < SIGHT_SEE) sightAt else null
     }
-    private fun holeAt(x: Double, y: Double, z: Double, r: Double, cam: CameraPose, far: Double, over: Double): FloatArray? {
+    private fun holeAt(x: Double, y: Double, z: Double, r: Double, cam: CameraPose, far: Double, over: Double, most: Double): FloatArray? {
         val d = max(.5, sqrt((x - cam.ex).pow(2) + (y - cam.ey).pow(2) + (z - cam.ez).pow(2))); val px = vp[0] * x + vp[4] * y + vp[8] * z + vp[12]; val py = vp[1] * x + vp[5] * y + vp[9] * z + vp[13]; val pw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15]
         if (pw <= 0f) return null
-        return floatArrayOf((px / pw * .5 + .5).toFloat(), (py / pw * .5 + .5).toFloat(), (.5 * r / d / tan(Math.toRadians(max(30.0, engine.camera.fov) / 2.0))).coerceAtMost(.42).toFloat(), ((far - d) / over).coerceIn(0.0, .8).toFloat())
+        return floatArrayOf((px / pw * .5 + .5).toFloat(), (py / pw * .5 + .5).toFloat(), (.5 * r / d / tan(Math.toRadians(max(30.0, engine.camera.fov) / 2.0))).coerceAtMost(.6).toFloat(), ((far - d) / over).coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) * most }.toFloat())
     }
 
     /** Where the nearest black hole sits on screen, for the lens effect. */
     private fun holeScreen(s: Simulation, cam: CameraPose): FloatArray? {
         // (the element viewer leaves out a hole that is not the element on show: then its pull on the picture too, else it bends whatever stands by it, 5.9.2)
-        rift(s)?.let { r -> return holeAt(r[0], r[1], r[2], r[3], cam, 260.0, 170.0) }
+        sight(s)?.let { r -> return holeAt(r[0], r[1], r[2], r[3] * SIGHT_REACH, cam, SIGHT_BENDS, SIGHT_BENDS - SIGHT_WHOLE, SIGHT_LENS) }
         if (s.mode != GameMode.FREEROAM || s.warp >= 0 || !Gallery.shows("holes")) return null
         var best: BlackHole? = null; var bestD = 90.0
         for (h in holesAround(s.x, s.z)) {   // (the lens pull only round an entry; an exit pulls nothing)
@@ -1999,7 +2003,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** The black holes: a plain black body and a tilted accretion veil (three faint glows turning slowly), exactly as before. */
     private fun drawBlackHoles(s: Simulation) {
-        rift(s)?.let { r -> blackHole(r[0], r[1], r[2], r[3] / HOLE_RADIUS, s.elapsed, 0); return }
+        sight(s)?.let { r -> blackHole(r[0], r[1], r[2], r[3] / HOLE_RADIUS, s.elapsed, 0); return }
         if (s.mode != GameMode.FREEROAM || s.warp >= 0 || !Gallery.shows("holes")) return   // (in the hole: none drawn, as before 4.1.0)
         val t = s.elapsed
         var i = 0
@@ -3037,7 +3041,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** A dim violet halo around each black hole that carries through the fog, and a few orbiting sparks. */
     private fun buildBlackHoleGlow(s: Simulation, t: Double) {
-        rift(s)?.let { r -> bHoleGlow.add(r[0], r[1], r[2], r[3] * 5.0, r[3] * 5.0, Palette.purple, .42)
+        sight(s)?.let { r -> bHoleGlow.add(r[0], r[1], r[2], r[3] * 5.0, r[3] * 5.0, Palette.purple, .42)
             for (k in 0 until 16) { val a = t * (1.6 - k * .06) + k * 1.7; val rad = r[3] * (1.15 + (k % 4) * .16); bHoleGlow.add(r[0] + cos(a) * rad, r[1] + sin(a * .9 + k) * r[3] * .3, r[2] + sin(a) * rad, 1.5, 1.5, Palette.lavender, .8) }; return }
         if (s.mode != GameMode.FREEROAM) return
         var hi = 0

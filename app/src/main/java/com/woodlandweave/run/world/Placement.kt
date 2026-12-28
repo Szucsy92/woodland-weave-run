@@ -33,6 +33,8 @@ object Placer {
     /** How far a crown of size 1 spreads from its stem (m), and how far beside the way an orb may still fly. */
     private const val CROWN = 7.2
     private const val FLY_ASIDE = 3.0
+    /** In the wild (Nomad): so much of the lattice has a tree on the way at the least, and a little more where the land has more of them. */
+    private const val WILD_ON = 0.022
 
     /** [touch] what is solid so far (the caves, the decks): nothing is put into it. */
     fun place(spec: CourseSpec, route: Route, ground: Ground, touch: Collision, base: List<Solid>, waters: List<LakeSpec> = spec.lakes): Placement {
@@ -57,7 +59,7 @@ object Placer {
                 val along = (ox * l.tx[k] + oz * l.tz[k]) / dl; val side = (-ox * l.tz[k] + oz * l.tx[k]) / dl
                 if (!l.closed && (k == 0 || k == l.n - 1) && hypot(ox, oz) < l.half[k] + 14) blocked = true   // (nor in front of the first metre or behind the last)
                 // (nor where the orb flies: neither its stem nor the spread of its crown, 6.4.2)
-                if (l.fly[k] > 2.5 && abs(along) < CROWN * scale && abs(side) < l.half[k] + FLY_ASIDE + CROWN * scale && h + 3.4 * scale < l.y[k] + l.fly[k] + 3.6) blocked = true
+                if (!spec.wild && l.fly[k] > 2.5 && abs(along) < CROWN * scale && abs(side) < l.half[k] + FLY_ASIDE + CROWN * scale && h + 3.4 * scale < l.y[k] + l.fly[k] + 3.6) blocked = true
                 if (abs(along) < 3) {
                     val q = abs(side) / l.half[k]
                     if (q < lat) lat = q
@@ -66,13 +68,13 @@ object Placer {
                     if (abs(side) < l.half[k] + 6 && (l.roof[k] > 0 || l.way[k] != Way.GROUND)) blocked = true
                     if (l.half[k] < 11 && abs(side) < l.half[k] + 1.5) blocked = true
                     if (l.ring[k] && abs(side) < l.half[k] + 12) blocked = true
-                    if (q < 1.05) for (c in l.kicks) { var g = l.s[k] - c.s; if (l.closed) { if (g > l.length / 2) g -= l.length else if (g < -l.length / 2) g += l.length }; if (g > -c.run - 45 && g < 75) blocked = true }
+                    if (q < 1.05) for (c in l.kicks) { var g = l.s[k] - c.s; if (l.closed) { if (g > l.length / 2) g -= l.length else if (g < -l.length / 2) g += l.length }; if (spec.wild && c.lee > 0) { if (g > -c.run - 6 && g < 62 && (c.half <= 0 || abs(side - c.lane) < c.half + 4)) blocked = true } else if (g > -c.run - (if (spec.wild) 24 else 45) && g < 75) blocked = true }
                     if (q < 1.05 && l.closed && (l.s[k] < 110 || l.s[k] > l.length - 40) || !l.closed && q < 1.05 && (l.s[k] < 130 || l.s[k] > l.length - 80)) blocked = true
                 }
             }
             if (blocked) continue
-            // on the way itself only towards its sides, sparse; just outside its edge a clear verge
-            val share = if (lat < 1.0) (if (lat > 0.50) look.treesOn else 0.0) else if (gap < (if (spec.wild) 7.0 else 3.0)) 0.0 else trees * (if (gap < 18.0) edge * (0.45 + 0.55 * grove) else grove)   // (a denser edge: trunks that go by close are half of the speed)
+            // on the way itself only towards its sides, sparse; just outside its edge a clear verge. In the wild the way is no road (8.2.0): trees stand on it as well, fewer the nearer to its middle, and nothing shows where it ends
+            val share = if (spec.wild) { if (trees < .005) 0.0 else mix(WILD_ON + .12 * trees, trees * grove, ramp(-8.0, 46.0, gap)) } else if (lat < 1.0) (if (lat > 0.50) look.treesOn else 0.0) else if (gap < 3.0) 0.0 else trees * (if (gap < 18.0) edge * (0.45 + 0.55 * grove) else grove)   // (a denser edge: trunks that go by close are half of the speed)
             if (d > share) continue
             if (ground.lava != null && ground.lava.warm(x, z) > .12) continue
             if (waters.any { hypot(x - it.x, z - it.z) < it.radius + 26 && h < it.level + 0.8 }) continue
@@ -96,7 +98,7 @@ object Placer {
                 val open = l.way[i] == Way.GROUND && !l.ring[i]; val some = ground.regions?.look(l.s[i])?.boulders ?: look.boulders
                 if (open && dice < some) {
                     val r = 1.2 + 3.6 * Noise.dice(k, li, seed + 31).let { it * it }
-                    val side = sideSign * (l.half[i] + r + 1.0 + 9 * Noise.dice(k, li, seed + 37))
+                    val side = sideSign * (l.half[i] + r + 1.0 + (if (spec.wild) 30 else 9) * Noise.dice(k, li, seed + 37))
                     l.point(i, side, 0.0, p)
                     if (!clash(route, p.x, p.z, r + 0.5) && (ground.lava == null || ground.lava.at(p.x, p.z) < LavaField.NONE + 1)) set(maker(p.x, p.z), t, p.x, p.z, r, r * 0.8, 0.30, seed + k, false, l.dark[i], n).also { stones += Rock(p.x, t.height(p.x, p.z), p.z, r * 1.12, false, false) }
                 } else if (open && dice > 0.90 && l.half[i] > 13 && s > 150 && (l.closed || s < l.length - 150) && l.kicks.none { abs(it.s - s) < 70 } && l.roof[i] == 0.0 && spec.loops.isEmpty()) {
@@ -112,9 +114,8 @@ object Placer {
         // ---- the crystals along the caves' walls, the stalactites under their roofs
         val glass = MeshMaker(Stuff.ROCK); val drips = MeshMaker(Stuff.ROCK)
         for ((li, l) in route.lines.withIndex()) {
-            var s = 8.0; var k = 0
-            while (s < l.length - 6) {
-                val i = l.at(s); k++
+            l.every(7.0, 8.0, l.length - 6) { s, k ->
+                val i = l.at(s)
                 if (l.roof[i] > 0 && l.way[i] == Way.CAVE) {
                     val run = if (li == 0) spec.lava?.streams?.firstOrNull { l.u[i] in it.from - .15..it.to + .05 } else null
                     if (k % 2 == 0 && run?.side != (if (k % 4 == 0) -1 else 1)) {
@@ -139,7 +140,6 @@ object Placer {
                     val keep = max(7.5, (-3..3).maxOf { e -> l.fly[l.wrap(i + e)] } + 3.6)   // (so much is free under it, for whoever flies there too)
                     if (f < 0.98 && room > keep + 1.5) spike(drips, p.x, ceil + 1.2, p.z, 0.0, 0.0, .5 + .7 * Noise.dice(k, li, seed + 61), -(min(1.2 + 3.4 * Noise.dice(k, li, seed + 67), room - keep) + 1.2), 6, l.s[i])
                 }
-                s += 7.0
             }
         }
         if (drips.size > 0) solids += drips.done(false)
@@ -179,15 +179,13 @@ object Placer {
     private fun posts(route: Route, t: Terrain): Solid? {
         val m = MeshMaker(Stuff.ROCK); val p = V3()
         for (l in route.lines) {
-            var s = POST_EVERY; var k = 0
-            while (s < l.length - 2) {
-                val i = l.at(s); k++
+            l.every(POST_EVERY, POST_EVERY, l.length - 2) { s, k ->
+                val i = l.at(s)
                 if (!l.ring[i] && (l.way[i] == Way.GROUND || l.way[i] == Way.CAVE)) for (side in -1..1 step 2) {
                     l.point(i, side * (l.half[i] + 1.3), 0.0, p); val y = t.height(p.x, p.z)
                     if (abs(y - p.y) > 2.5 || route.lines.any { o -> o !== l && close(o, p.x, p.z, 12.0) }) continue
                     spike(m, p.x, y - .15, p.z, (Noise.dice(k, side, 5) - .5) * .25, (Noise.dice(k, side, 6) - .5) * .25, .13, .95 + .35 * Noise.dice(k, side, 7), 4, l.s[i])
                 }
-                s += POST_EVERY
             }
         }
         return if (m.size > 0) m.done(false) else null
@@ -215,8 +213,8 @@ object Placer {
             m.sheet(first, rows, cols, true)
         }
         val main = route.main
-        patch(main, 0.0, 3.5, 0.0, main.half[0] * 0.98, MarkKind.START)
-        if (!main.closed) patch(main, main.length - FINISH_RUN, 3.5, 0.0, main.half[main.at(main.length - FINISH_RUN)] * 0.98, MarkKind.FINISH)
+        if (spec.into == null) patch(main, 0.0, 3.5, 0.0, main.half[0] * 0.98, MarkKind.START)
+        if (!main.closed && spec.out == null) patch(main, main.length - FINISH_RUN, 3.5, 0.0, main.half[main.at(main.length - FINISH_RUN)] * 0.98, MarkKind.FINISH)
         if (spec.wild) return m.done(false)
         for (l in route.lines) for (k in l.kicks) if (k.lee <= 0) patch(l, k.s - 4.6, 1.5, k.lane, (if (k.half > 0) k.half - 1.5 else l.half[l.at(k.s)] - .8), MarkKind.LIP)
         // the forks: arrows well before the way parts, on the side it parts to, in the colour of where it goes; and on along its first metres

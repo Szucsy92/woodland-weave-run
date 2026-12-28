@@ -189,7 +189,7 @@ class CourseRenderer(private val context: Context) {
     }
     /** Once a frame: the eye is [arc] m along the way; the leaves, the rock in the air's dust and the soils at hand are those of the land there. */
     fun feel(w: CourseWorld, arc: Double) {
-        val r = w.regions ?: return; val here = r.of(arc); landHere = here; landBy = r.beside(arc); val l = r.look(arc); if (l !== felt) { felt = l; wear(l) }
+        if (!w.changes) return; w.regions?.let { r -> landHere = r.of(arc); landBy = r.beside(arc) }; val l = w.look(arc); if (l !== felt) { felt = l; wear(l) }
     }
     private var felt: com.woodlandweave.run.world.LookSpec? = null
     /** The colours of a land for all that is drawn in one colour. */

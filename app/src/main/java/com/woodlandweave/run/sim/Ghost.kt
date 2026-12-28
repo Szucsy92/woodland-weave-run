@@ -5,6 +5,7 @@
  */
 package com.woodlandweave.run.sim
 
+import com.woodlandweave.run.world.CourseCatalog
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -60,7 +61,7 @@ class Ghost(val track: Int, val difficulty: Int, val timeMs: Int, val bestLapMs:
 
     fun pack(): ByteArray {
         val raw = ByteArrayOutputStream(); val o = DataOutputStream(raw)
-        o.writeInt(MAGIC); o.writeByte(track); o.writeByte(difficulty); o.writeInt(timeMs); o.writeInt(bestLapMs); o.writeUTF(name.take(20)); o.writeByte(colour); o.writeLong(at); o.writeShort(n)
+        o.writeInt(MAGIC); o.writeByte(track + 32 * rev(track)); o.writeByte(difficulty); o.writeInt(timeMs); o.writeInt(bestLapMs); o.writeUTF(name.take(20)); o.writeByte(colour); o.writeLong(at); o.writeShort(n)
         val z = DataOutputStream(DeflaterOutputStream(raw)); val was = IntArray(F)
         // field by field, as the change of the change: a steady flight is mostly zeros
         for (k in 0 until F) { var a = 0; var d = 0; for (i in 0 until n) { val e = p[i * F + k] - a; val c = if (k < 6 || k > 7) e - d else e; d = e; a = p[i * F + k]; var u = (c shl 1) xor (c shr 31); while (u and 127.inv() != 0) { z.writeByte((u and 127) or 128); u = u ushr 7 }; z.writeByte(u) }; was[k] = a }
@@ -72,6 +73,8 @@ class Ghost(val track: Int, val difficulty: Int, val timeMs: Int, val bestLapMs:
         const val F = 10
         /** So often (s) a mark; from so long before the go. */
         const val STEP = 0.1; const val FROM = -0.5
+        /** Which way of that course it was ridden on: a run on an older one leads through the rocks (Infinity is another way since 8.2.0). */
+        private fun rev(track: Int) = if (track == CourseCatalog.INFINITY) 1 else 0
         private const val MAGIC = 0x57574731; private const val MOST = 9100
 
         /** The player's run on [t], finished at [time]. Null: there is none on it. */
@@ -90,7 +93,7 @@ class Ghost(val track: Int, val difficulty: Int, val timeMs: Int, val bestLapMs:
         fun unpack(b: ByteArray, tracks: Int): Ghost? = runCatching {
             if (b.size > 200_000) return null
             val i = DataInputStream(b.inputStream()); if (i.readInt() != MAGIC) return null
-            val track = i.readUnsignedByte(); val diff = i.readUnsignedByte(); val ms = i.readInt(); val lap = i.readInt(); val name = i.readUTF(); val col = i.readUnsignedByte(); val at = i.readLong(); val n = i.readUnsignedShort()
+            val kind = i.readUnsignedByte(); val track = kind % 32; if (kind / 32 != rev(track)) return null; val diff = i.readUnsignedByte(); val ms = i.readInt(); val lap = i.readInt(); val name = i.readUTF(); val col = i.readUnsignedByte(); val at = i.readLong(); val n = i.readUnsignedShort()
             if (track >= tracks || diff > 2 || ms !in 1000..900_000 || lap !in 0..ms || name.length > 40 || n !in 10..MOST) return null
             val z = InflaterInputStream(i).buffered(); val p = IntArray(n * F)
             for (k in 0 until F) { var a = 0; var d = 0; for (q in 0 until n) { var u = 0; var sh = 0; while (true) { val c = z.read(); if (c < 0 || sh > 28) return null; u = u or ((c and 127) shl sh); if (c < 128) break; sh += 7 }
@@ -104,8 +107,12 @@ class Ghost(val track: Int, val difficulty: Int, val timeMs: Int, val bestLapMs:
 /** Puts [b] where the ghost was at [t] s of its race, and finds its place on the course. */
 fun ghostAt(b: PodBody, g: Ghost, t: Double) {
     val p = g.sample(t); val r = b.race; val sp = r.orb.spot; val far = abs(p.x - b.x) + abs(p.z - b.z) > 25
-    if (RaceTrack.grand != null && b is Rival && p.lap != RaceTrack.leg && !(p.lap >= RaceTrack.laps && RaceTrack.leg == RaceTrack.laps - 1)) {   // (it is on another stage: how far on, roughly, at its own pace)
-        hide(b, 0.0); r.lap = p.lap; r.away = RaceTrack.legMetres(p.lap) * .5; r.time = max(0.0, t); r.finished = t >= g.time; r.finishTime = if (r.finished) g.time else -1.0; return
+    if (RaceTrack.grand != null) {   // (on another stage: only if it is just before or behind the passage it is in our world too)
+        val q = RaceTrack; val on = min(p.lap, q.laps - 1); val by = on - q.leg; val w = q.world; w.route.find(p.x, p.y + ORB_R, p.z, sp, false); val a = w.route.arc(sp); val near = kotlin.math.hypot(w.main.x[w.main.at(a)] - p.x, w.main.z[w.main.at(a)] - p.z) < 60
+        val here = by == 0 || near && (by == 1 && a > q.goal - 30 && reaches(q.raced(q.leg, a)) || by == -1 && a < q.start + 30 && a > 12)
+        r.time = max(0.0, t); r.finished = t >= g.time; r.finishTime = if (r.finished) g.time else -1.0; val raced = if (here) q.raced(q.leg, a) else q.legsBefore(on) + q.legMetres(on) * .5
+        if (!here && b is Rival) { hide(b, raced); r.lap = p.lap; return }
+        place(b, p.copy(index = (q.arcOf(on, raced).coerceAtLeast(0.0) / com.woodlandweave.run.world.LINE_STEP).toInt(), turboLeft = if (p.turbo) 1.0 else 0.0)); if (r.finished) r.lap = max(r.lap, q.laps); return
     }
     RaceTrack.world.route.find(p.x, p.y + ORB_R, p.z, sp, r.orb.placed && !far)
     val arc = RaceTrack.world.route.arc(sp)

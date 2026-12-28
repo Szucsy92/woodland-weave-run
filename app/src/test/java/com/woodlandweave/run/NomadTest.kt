@@ -31,12 +31,20 @@ class NomadTest {
         val o = DoubleArray(8); for (k in 0 until r.n) { val m = (r.begins(k) + (if (k == r.n - 1) w.goal else r.begins(k + 1))) / 2; val i = w.main.at(m); assertEquals(k, r.most(w.main.x[i], w.main.z[i], o)); assertTrue(o[k] > .9) }
     }
 
-    /** Water stands under some of its leaps, wide enough, and nowhere does it end in the open at the edge of its sheet; no tree stands in it or near the way. */
+    /** Water stands under some of its leaps, wide enough, and nowhere does it end in the open at the edge of its sheet; no tree stands in it. */
     @Test fun theWaterLiesInItsBed() {
         assertTrue(w.waters.size >= 8); val t = w.terrain
         for (l in w.waters) { val n = (0 until 200).count { val a = it * PI / 100; t.height(l.x + (l.radius + 24) * cos(a), l.z + (l.radius + 24) * sin(a)) < l.level }; assertTrue("${l.x} ${l.z}: $n of 200 at the rim", n <= 6); assertTrue(l.level - t.height(l.x, l.z) > 3) }
-        for (p in w.placed.plants) { assertNull(w.waterAt(p.x, p.z)); val s = w.route.find(p.x, p.y, p.z, Spot(), false); assertTrue("a tree ${abs(s.side)} m from the line", abs(s.side) > w.main.half[s.i] + 3 || s.i < 4 || s.i > w.main.n - 5) }
+        for (p in w.placed.plants) assertNull(w.waterAt(p.x, p.z))
         assertTrue("trees ${w.placed.plants.size}", w.placed.plants.size in 1500..6000)
+    }
+
+    /** The way is no road (8.2.0): trees stand on it too, thinly and in every land that has any, but not where one takes off or comes down, and beside it they do not stand in rows. */
+    @Test fun treesStandOnTheWay() {
+        val l = w.main; val on = ArrayList<Double>(); var by = 0; var out = 0
+        for (p in w.placed.plants) { val s = w.route.find(p.x, p.y, p.z, Spot(), false); val g = abs(s.side) - l.half[s.i]; if (g < 0) { on += l.s[s.i]; assertTrue("a tree at a leap: ${l.s[s.i]}", l.kicks.none { val d = l.s[s.i] - it.s; if (it.lee > 0) d > -it.run && d < 56 && (it.half <= 0 || abs(s.side - it.lane) < it.half) else d > -it.run - 18 && d < 70 }) } else if (g < 20) by++ else if (g < 60) out++ }
+        val per = (0 until 8).map { k -> val a = w.regions!!.begins(k); val b = if (k == 7) w.goal else w.regions!!.begins(k + 1); on.count { it in a..b } }
+        println("trees on the way ${on.size}, by the land $per; within 20 m $by, 20 to 60 m $out"); assertTrue("${on.size}", on.size in 60..220); assertTrue("$per", per.take(7).all { it > 0 })
     }
 
     @Test fun itIsRiddenAtEveryLevel() {
@@ -45,6 +53,16 @@ class NomadTest {
             while (!r.finished && t < 400) { stepRace(s, lineSteer(s, lane, 16.0, 2.4), 1.0 / 60); s.elapsed += 1.0 / 60; t += 1.0 / 60; if (r.air > .1) air += 1.0 / 60 }
             println("nomad $d lane $lane ${raceClock(r.finishTime)} in the air %.0f s, crashes ${r.crashes}".format(air)); assertTrue("$d $lane", r.finished); assertEquals("$d $lane: set back", had, r.resets); assertTrue(air > 45)
         }
+    }
+
+    /** The trees near [s], as the engine gives them to the game. */
+    private fun treesBy(s: Simulation, cells: Map<Long, List<Tree>>): List<Tree> { val a = kotlin.math.floor(s.x / 48).toLong(); val b = kotlin.math.floor(s.z / 48).toLong(); return (-3..3).flatMap { i -> (-3..3).flatMap { j -> cells[(a + i) * 100000 + b + j] ?: emptyList() } } }
+    /** With all the trees there: the computer's orbs find their way between them, and who rides straight on is not held up for long. */
+    @Test fun theTreesOnTheWayStopNobody() {
+        val cells = w.placed.plants.map { Tree(it.x, it.z, it.scale, "n${it.x},${it.z}") }.groupBy { kotlin.math.floor(it.x / 48).toLong() * 100000 + kotlin.math.floor(it.z / 48).toLong() }
+        val s = Simulation(); s.trackId = CourseCatalog.NOMAD; s.raceField = aiField(3, Difficulty.NORMAL); s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.RUNNING); s.race.countdown = 0.0; s.throttle = true; var t = 0.0; val had = s.race.resets; var k = 0
+        while (!s.race.finished && t < 420) { if (k++ % 20 == 0) s.trees = treesBy(s, cells); stepRace(s, lineSteer(s, 0.0, 16.0, 2.4), 1.0 / 60); s.elapsed += 1.0 / 60; t += 1.0 / 60 }
+        println("nomad among the trees ${raceClock(s.race.finishTime)}, crashes ${s.race.crashes}, set back ${s.race.resets - had}; rivals at ${s.rivals.map { it.race.progress().toInt() }}"); assertTrue(s.race.finished); assertTrue(s.race.resets - had <= 2); assertTrue(s.race.finishTime < 255); assertTrue(s.rivals.all { it.race.progress() > RaceTrack.total - 1800 })
     }
 
     @Test fun theComputersOrbsComeThroughToo() {

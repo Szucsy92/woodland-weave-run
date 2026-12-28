@@ -174,7 +174,7 @@ class SettingsRepo(private val context: Context) {
             bestSecrets = p[K.bestSecrets] ?: 0,
             totalCatches = p[K.totalCatches] ?: 0,
             taught = p[K.taught] ?: 0,
-            raceBest = CourseCatalog.specs.mapNotNull { c -> p[K.raceBest(c.id)]?.let { c.id to it } }.toMap(), raceBestLap = CourseCatalog.specs.mapNotNull { c -> p[K.raceLap(c.id)]?.let { c.id to it } }.toMap(), raceLastMs = p[K.raceLast] ?: 0,
+            raceBest = CourseCatalog.specs.mapNotNull { c -> p[K.raceBest(c.book)]?.let { c.book to it } }.toMap(), raceBestLap = CourseCatalog.specs.mapNotNull { c -> p[K.raceLap(c.book)]?.let { c.book to it } }.toMap(), raceLastMs = p[K.raceLast] ?: 0,
             orbColour = (p[K.orbColour] ?: com.woodlandweave.run.ui.OrbChoice.DEFAULT).coerceIn(0, com.woodlandweave.run.ui.OrbChoice.COUNT - 1),
             scenes = p[K.scenes] ?: true,
             cameraView = p.enumOf(K.cameraView, p.enumOf(K.cameraBefore, CameraView.CHASE).let { if (it == CameraView.CHASE) CameraView.ACTION else it }),

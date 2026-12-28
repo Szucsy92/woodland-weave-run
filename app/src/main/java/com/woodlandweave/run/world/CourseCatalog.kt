@@ -182,12 +182,16 @@ object CourseCatalog {
     /** The eight courses, each of one land (the running modes have the same eight: world/Wilds.kt), and Nomad, that goes through all of them. */
     private val nomad = Nomad.spec(forest.look, waves.look, gorge.look, canyon.look, mountains.look, ascent.look, coaster.look, volcano.look)
     /**
-     * Infinity (8.1.0): the eight courses as one race, each ridden once, from the old wood by way of the deep and the summit to the last loops. It has no ground of its own: a stage ends in a rift that hangs
-     * over the way, and behind it lies the next (sim/Race.kt, RaceTrack.grand).
+     * Infinity (8.1.0): the eight courses as one race, each ridden once, from the old wood by way of the deep and the summit to the last loops. It has no ground of its own but that of its [stages], one after the other
+     * (world/Infinity.kt; until 8.2.0 they were the courses themselves, and a black hole led from one to the next).
      */
-    private val infinity = listOf(0, 1, 2, 3, 5, 4, 7, 6).let { o -> val all = listOf(forest, waves, gorge, canyon, mountains, ascent, coaster, volcano)
-        CourseSpec("infinity", "Infinity", "All eight courses in one race, one after the other, without a stop.", closed = false, laps = o.size, half = 16.0, knots = emptyList(), country = forest.country, look = coaster.look,
-            tags = listOf("8 stages", "every course", "from start to finish"), metres = o.sumOf { all[it].metres }, legs = o) }
+    val stages: List<CourseSpec> by lazy { Infinity.stages(forest, waves, gorge, canyon, ascent, mountains, volcano, coaster) }
+    private val infinity = CourseSpec("infinity", "Infinity", "All eight courses in one race, one after the other, without a stop.", closed = false, laps = 8, half = 16.0, knots = emptyList(), country = forest.country, look = coaster.look,
+        tags = listOf("8 stages", "every course", "from start to finish"), metres = 32272, legs = List(8) { STAGE + it }, book = "infinity-2")
+    /** The stages have numbers of their own, from this one on, behind those of the courses. */
+    const val STAGE = 100
+    /** The course or the stage of that number. */
+    fun spec(i: Int): CourseSpec = if (i >= STAGE) stages[i - STAGE] else specs[norm(i)]
     val specs: List<CourseSpec> = listOf(forest, waves, gorge, canyon, mountains, ascent, coaster, volcano, nomad, infinity)
     const val NOMAD = 8; const val INFINITY = 9
     /** How many of them are one land each (the rest go through all). */

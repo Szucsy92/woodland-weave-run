@@ -154,13 +154,13 @@ void lands() {
 vec3 grain(vec2 p) { return mix(texture(uSoil, p).rgb, texture(uSoilB, p).rgb, landB2); }
 #define SNOW_AT landK.x
 #define ASH landK.y
-// What marks the sides of a way nobody has made: tufts of what grows there, in the dusk moss with a light of its own, in the volcano's land cracks with the fire in them.
-float verge(float lat, float n) { return exp(-abs(lat - 1.03) * 8.0) * smoothstep(0.40, 0.60, n) * (1.0 - smoothstep(1.35, 1.6, lat)); }
+#define TRODDEN 0.0   // (Nomad's way is no road: its ground is the ground round about, 8.2.0)
 #else
 uniform vec3 uCSoil, uCGrow, uCPath, uCRock, uCDark;
 vec3 grain(vec2 p) { return texture(uSoil, p).rgb; }
 #define SNOW_AT uKind.z
 #define ASH uFire
+#define TRODDEN 1.0
 #endif
 uniform vec4 uKind;               // x: 0 ground, 1 rock, 2 ribbon; y: the soil's scale (1/m), z: the snow line (m), w: how strata show
 uniform vec4 uLocalPos[4], uLocalColor[4];
@@ -216,7 +216,7 @@ void main() {
     lum = l;
   }
   // ---- the soil: what grows on it, what is worn bare
-  float worn = vLook.z, damp = mix(vLook.w, 0.30, uFire), hot = uFire * vLook.w;
+  float worn = vLook.z * TRODDEN, damp = mix(vLook.w, 0.30, uFire), hot = uFire * vLook.w;
   vec3 s1 = grain(vW.xz * uKind.y); vec3 s2 = grain(vW.zx * uKind.y * 0.29 + 0.21);
   float sl = mix(s1.b, s2.b, 0.38);
   float grow = smoothstep(0.32, 0.72, big.b * 0.62 + s2.b * 0.42 + damp * 0.22 - worn * 0.62 - steep * 1.0 + 0.06);
@@ -233,13 +233,6 @@ void main() {
   if (uWater.z > 0.0 && distance(vW.xz, uWater.xy) < uWater.z) cold *= smoothstep(-0.2, 0.8, vW.y - uWater.w);   // (none lies under water)
   albedo = mix(albedo, vec3(0.50, 0.56, 0.66), cold); gloss = mix(gloss, 0.12, cold);
   vec3 glowing = vec3(0.0);
-#ifdef LANDS
-  if (uKind.x < 0.5 && vLook.x > 0.6 && vLook.x < 1.6) {
-    float tn = texture(uRock, vW.xz * 0.037).b, side = verge(vLook.x, tn * 0.6 + s2.b * 0.4); albedo = mix(albedo, uCGrow * (0.35 + 0.5 * sl), side * 0.8 * (1.0 - cold) * (1.0 - max(landK.y, landK.z)));
-    float cr = 1.0 - smoothstep(0.0, 0.045, abs(texture(uRock, vW.xz * 0.061 + 0.4).b - 0.5)); float by = exp(-abs(vLook.x - 1.03) * 7.0) * (1.0 - smoothstep(0.55 * uFogFar, uFogFar, dist));
-    glowing += vec3(1.9, 0.42, 0.05) * cr * by * landK.y * (0.85 + 0.15 * sin(uTime * 1.3 + vW.x * 0.2)); glowing += vec3(0.05, 0.42, 0.52) * side * by * landK.z * 0.9;
-  }
-#endif
   if (uKind.x > 1.5) {   // the ribbon: dark, smooth, with light running along it
     albedo = mix(vec3(0.035, 0.032, 0.055), uCDark * 0.6, 0.35) * (0.7 + 0.6 * sl); gloss = 0.55; n = normalize(g + (n - g) * 0.15);
     float mid = 1.0 - smoothstep(0.0, 0.05 + fwidth(vLook.x), abs(vLook.x));

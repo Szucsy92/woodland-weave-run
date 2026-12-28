@@ -104,8 +104,8 @@ object SolidBuilder {
         fun ring(i: Int, k: Int, o: V3, push: Double): V3 {
             val t = -1.0 + 2.0 * k / (VAULT - 1); val th = t * 1.92
             l.right(i, rt); val rl = hypot(rt.x, rt.z); val rx = rt.x / rl; val rz = rt.z / rl
-            val rough = 1 + 0.10 * Noise.fbm(l.s[i] / 15.0, t * 2.6 + 9, seed + 71, 3) + 0.05 * Noise.value(l.s[i] / 4.5, t * 6.0, seed + 73)
-            val w = (l.half[i] + 5.0) * rough; val spring = 3.4; val up = (l.roof[i] - spring) * (1 + 0.14 * Noise.fbm(l.s[i] / 11.0, t * 2 + 40, seed + 77, 2))
+            val rough = 1 + 0.10 * Noise.fbm(l.dice[i] / 15.0, t * 2.6 + 9, seed + 71, 3) + 0.05 * Noise.value(l.dice[i] / 4.5, t * 6.0, seed + 73)
+            val w = (l.half[i] + 5.0) * rough; val spring = 3.4; val up = (l.roof[i] - spring) * (1 + 0.14 * Noise.fbm(l.dice[i] / 11.0, t * 2 + 40, seed + 77, 2))
             val side = w * sin(th) / 1.0; val c = cos(th); val hi = spring + up * (if (c > 0) c.pow(1 - .62 * l.tall[i]) else c) - (if (abs(t) > 0.82) 3.0 * (abs(t) - 0.82) / 0.18 else 0.0)
             return o.set(l.x[i] + rx * side - l.tx[i] * push, l.y[i] + hi, l.z[i] + rz * side - l.tz[i] * push)
         }
@@ -118,7 +118,7 @@ object SolidBuilder {
         }
         pieces(r) { a, b, first, last ->
             val vault = MeshMaker(Stuff.ROCK)
-            for (i in a..b) { val j = l.wrap(i); for (k in 0 until VAULT) vault.v(ring(j, k, q, 0.0), 3.0, l.s[j], max(0.35, l.dark[j])) }
+            for (i in a..b) { val j = l.wrap(i); for (k in 0 until VAULT) vault.v(ring(j, k, q, 0.0), 3.0, l.dice[j], max(0.35, l.dark[j])) }
             vault.sheet(0, b - a + 1, VAULT, false)
             out += vault.done()
             val land = MeshMaker(Stuff.LAND)
