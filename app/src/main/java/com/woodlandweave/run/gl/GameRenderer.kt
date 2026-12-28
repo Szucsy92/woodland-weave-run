@@ -477,7 +477,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (!engine.settings.runLog || !engine.playing || !gpu.supported) return
         val label = (if (onCourse) "VERSENY" else "ERDŐ") + " " + appliedQuality
         if (label != gpuLabel) { measureTell(); gpuLabel = label }
-        gpu.begin(beat.target / 1e6, tuner.scale.toDouble(), pp.lite); gpu.mark(FrameReport.Pass.SCENE)
+        gpu.begin(beat.target / 1e6, (tuner.auto.step.density / tuner.auto.steps[0].density).toDouble(), pp.lite)   // (1: the full picture); gpu.mark(FrameReport.Pass.SCENE)
     }
 
     private fun measureEnd(drawNs: Long) {
