@@ -844,6 +844,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         red = e.redMix.toFloat(); lights = 1f - e.dieRef.toFloat()
         // A course has its own air, light and reach (its LookSpec), under the same sun and the same hour.
         landAir(k, tw); panorama(cam, dt)
+        hourColours(k, tw, if (e.settings.richColours) (1f - e.eyeDark.toFloat()) * (1f - red) else 0f)
         if (onCourse) pp.base = 0f
         else { caveHere += (Footing.dark(cam.ex, cam.ez) - caveHere) * min(1.0, dt * 5); pp.shaftScale *= (1.0 - caveHere).toFloat() }   // (no beams in a cave)
 
@@ -984,6 +985,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // least over the last 3 m.
             val fadeEnd = if (onCourse) TREES_WHOLE.toFloat() else (fogReach() + 8).toFloat() + Gallery.fogPush
             GL.glUniform2f(loc(p, "uTreeFade"), if (onCourse) fadeEnd - 9f else min(fogFar, fadeEnd - 3f), fadeEnd)
+            GL.glUniform1f(loc(p, "uRich"), if (engine.settings.richColours) 1f else 0f)
             if (onCourse) { val lf = course.leaf; GL.glUniform4f(loc(p, "uLeaf"), lf[0], lf[1], lf[2], .22f) } else GL.glUniform4f(loc(p, "uLeaf"), leafCol[0], leafCol[1], leafCol[2], 1f)
             course.hill(loc(p, "uHillAt"), loc(p, "uHill"), loc(p, "uHillK"))
             u3(p, "uSky", sky); u3(p, "uGroundC", groundC); u1(p, "uHemi", hemi)
@@ -2371,6 +2373,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val q = shareHere.indices.maxByOrNull { shareHere[it] } ?: 0; if (jumped || dayCyc < 0 || shareHere[q] > .62f) hourLand = q
         return CourseCatalog.specs[hourLand].look.hour
     }
+
+    /** Night cool and blue, dawn and dusk gold over blue shade, day a touch warm ([k]: how much day, [tw]: twilight; none in a cave or in Survive's red). */
+    private fun hourColours(k: Float, tw: Float, amount: Float) {
+        val night = (1f - k * 2.2f).coerceIn(0f, 1f); val day = ((k - .55f) / .45f).coerceIn(0f, 1f)
+        for (c in 0..2) {
+            pp.gradeLow[c] = amount * (night * NIGHT_LOW[c] + tw * DUSK_LOW[c] + day * DAY_LOW[c])
+            pp.gradeHigh[c] = amount * (night * NIGHT_HIGH[c] + tw * DUSK_HIGH[c] + day * DAY_HIGH[c])
+        }
+        pp.gradeSat = amount * (.04f * day + .05f * tw - .03f * night)
+    }
+    private val NIGHT_LOW = floatArrayOf(-.07f, -.01f, .08f); private val NIGHT_HIGH = floatArrayOf(-.03f, 0f, .035f)
+    private val DUSK_LOW = floatArrayOf(-.035f, -.005f, .06f); private val DUSK_HIGH = floatArrayOf(.08f, .015f, -.08f)
+    private val DAY_LOW = floatArrayOf(-.02f, .005f, .02f); private val DAY_HIGH = floatArrayOf(.025f, .012f, -.02f)
 
     private fun landAir(k: Float, tw: Float) {
         pp.cave = 0f; cf.cave = 0f

@@ -42,6 +42,8 @@ class PostParams {
     var sharpen = 0.3f
     /** Day/night adjustments, 1 = night. */
     var exposureScale = 1f; var bloomScale = 1f; var shaftScale = 1f
+    /** The hour's colours (SettingsData.richColours): added to the dark and to the light of the picture, and to its saturation. */
+    val gradeLow = FloatArray(3); val gradeHigh = FloatArray(3); var gradeSat = 0f
     /** How deep the eye is in a cave (0..1): beyond the shadow map's reach there is rock, not a mean of light and shade. */
     var cave = 0f
     /** 0 = every effect as designed. 1 = a shorter beam march. 2 = also no depth of field or motion blur. Raised by the adaptive scaler only on a device that cannot hold 60 fps at the lowest resolution. */
@@ -836,6 +838,9 @@ class PostFx {
                 GL.glUniform1f(loc("uTone"), if (f.tonemap) t.tone.coerceIn(0f, 1f) else 0f)
                 GL.glUniform1f(loc("uExposure"), f.exposure * pp.exposureScale)
                 GL.glUniform1f(loc("uBloomK"), if (bloomTex.isNotEmpty() && t.bloom > 0.01f) f.bloomStrength * t.bloom * pp.bloomScale else 0f)
+                GL.glUniform3f(loc("uGradeLow"), pp.gradeLow[0], pp.gradeLow[1], pp.gradeLow[2])
+                GL.glUniform3f(loc("uGradeHigh"), pp.gradeHigh[0], pp.gradeHigh[1], pp.gradeHigh[2])
+                GL.glUniform1f(loc("uGradeSat"), pp.gradeSat)
                 GL.glUniform1f(loc("uGrain"), f.grain)
                 GL.glUniform1f(loc("uChroma"), f.chroma)
             }

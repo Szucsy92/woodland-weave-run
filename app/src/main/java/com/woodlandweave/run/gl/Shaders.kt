@@ -112,6 +112,7 @@ uniform int uMode;
 uniform vec2 uUvScale;
 uniform float uDim;   // how much of the sky's light does not get there (a pillar in a cave)
 uniform vec4 uLeaf;   // what the light finds in the leaves (rgb), and how much of the wood's purple-green shimmer they have (a)
+uniform float uRich;   // 1: what shines through a leaf is warmer and brighter
 #ifdef FAR
 // A tree goes over from its whole shape to the one with fewer faces (5.2.2): between uSwap.x and .y metres both are drawn, and each fills exactly the dots the other leaves. z: 1 the whole one, -1 the other.
 flat in float vStand; uniform vec3 uSwap;
@@ -537,7 +538,7 @@ void main() {
     float knl = dot(n, keyL);
     float wrapD = clamp((knl + 0.45) / 1.45, 0.0, 1.0);
     float back = pow(clamp(dot(-v, keyL), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0);
-    col += leaf / PI * uMoon * sh * (wrapD * 0.9 + back * 1.6);
+    col += leaf / PI * uMoon * sh * (vec3(wrapD * 0.9) + back * mix(vec3(1.6), vec3(2.3, 2.7, 1.1), uRich));
   } else {
     // A modest ground-only irradiance lift makes sun/moon pools visible on the forest floor
     // without raising exposure or bleaching trunks and leaves.
@@ -877,6 +878,7 @@ uniform float uGlassCount;
 #ifdef Q_FULL
 uniform sampler2D uBloom;
 uniform float uTone, uExposure, uBloomK, uGrain, uChroma;
+uniform vec3 uGradeLow, uGradeHigh; uniform float uGradeSat;   // the hour's colours, for dark and light (all 0: none)
 #endif
 #ifdef Q_DEPTH
 uniform sampler2D uDepth, uAO;
@@ -1383,8 +1385,9 @@ void main() {
   c *= vec3(1.0 - 0.008 * shadowGrade + 0.012 * highlightGrade,
             1.0 + 0.002 * shadowGrade + 0.004 * highlightGrade,
             1.0 + 0.012 * shadowGrade - 0.010 * highlightGrade);
+  c *= 1.0 + mix(uGradeLow, uGradeHigh, smoothstep(0.05, 0.7, gradeLum));
   float gradedLum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(gradedLum), c, 1.075);
+  c = max(mix(vec3(gradedLum), c, 1.075 + uGradeSat), 0.0);
   c = (c - 0.18) * 1.045 + 0.18;
 #endif
   // OutputPass: linear -> sRGB. From here on the picture is gamma encoded, like the browser's compositor.

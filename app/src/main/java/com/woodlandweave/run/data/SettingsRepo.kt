@@ -66,6 +66,8 @@ data class Settings(
     val treeSway: Boolean = true,
     /** 120 pictures a second on a screen that can show them (else an even 60). */
     val fast: Boolean = false,
+    /** A colour mood for each hour, and leaves that glow against the sun (8.4.0). Off: the picture as it was. */
+    val richColours: Boolean = true,
     /** The run log (a diary of every run, for tuning): off unless it is switched on in the developer settings. */
     val runLog: Boolean = false,
     val touch: Boolean = false,
@@ -113,6 +115,7 @@ class SettingsRepo(private val context: Context) {
         val haptics = booleanPreferencesKey("haptics")
         val treeSway = booleanPreferencesKey("treeSway")
         val fast = booleanPreferencesKey("fast")
+        val richColours = booleanPreferencesKey("rich_colours")
         val runLog = booleanPreferencesKey("run_log")
         val touch = booleanPreferencesKey("touch")
         val orient = booleanPreferencesKey("any_orientation")
@@ -151,6 +154,7 @@ class SettingsRepo(private val context: Context) {
             haptics = p[K.haptics] ?: true,
             treeSway = p[K.treeSway] ?: true,
             fast = p[K.fast] ?: false,
+            richColours = p[K.richColours] ?: true,
             runLog = p[K.runLog] ?: false,
             touch = p[K.touch] ?: false,
             anyOrientation = p[K.orient] ?: false,
@@ -193,6 +197,7 @@ class SettingsRepo(private val context: Context) {
     suspend fun setTreeSway(v: Boolean) = context.store.edit { it[K.treeSway] = v }
     suspend fun setScenes(v: Boolean) = context.store.edit { it[K.scenes] = v }
     suspend fun setFast(v: Boolean) = context.store.edit { it[K.fast] = v }
+    suspend fun setRichColours(v: Boolean) = context.store.edit { it[K.richColours] = v }
     suspend fun setRunLog(v: Boolean) = context.store.edit { it[K.runLog] = v }
     suspend fun setTouch(v: Boolean) = context.store.edit { it[K.touch] = v }
     suspend fun setAnyOrientation(v: Boolean) = context.store.edit { it[K.orient] = v }
