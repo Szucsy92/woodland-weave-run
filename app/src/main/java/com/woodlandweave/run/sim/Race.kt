@@ -137,7 +137,7 @@ object RaceTrack {
     fun legMetres(k: Int): Double { val g = grand ?: return length; return CourseCatalog.spec(g.legs[k.coerceIn(0, g.legs.size - 1)]).metres.toDouble() }
     fun legsBefore(k: Int): Double { var a = 0.0; for (q in 0 until min(k, laps)) a += legMetres(q); return a }
     /** On to stage [k] with the player. */
-    fun goLeg(k: Int) { val g = grand ?: return; nextUp = true; w = CourseWorlds.get(g.legs[k]); leg = k; epoch++ }
+    fun goLeg(k: Int) { val g = grand ?: return; nextUp = true; early = 0.0; w = CourseWorlds.get(g.legs[k]); leg = k; epoch++ }
     /** How far into the whole race (m) one is who is [arc] m along the line of stage [k]; and the other way round. The middle of a passage belongs to both sides, so the worlds agree on it. */
     fun raced(k: Int, arc: Double) = legsBefore(k) + arc - CourseCatalog.spec(grand!!.legs[k.coerceIn(0, laps - 1)]).counts
     fun arcOf(k: Int, raced: Double) = raced - legsBefore(k) + CourseCatalog.spec(grand!!.legs[k]).counts
@@ -145,6 +145,10 @@ object RaceTrack {
     fun legAt(raced: Double): Int { var k = 0; while (k < laps - 1 && raced >= legsBefore(k + 1)) k++; return k }
     /** The next stage stands ready to be shown (the engine says so); until then the player rides on on this side of the passage, there is room for some seconds. */
     @Volatile var nextUp = true
+    /** So far (m) before the middle of the passage it may be changed (StageGlitch); on both sides of it the two worlds are the same. */
+    @Volatile var early = 0.0
+    /** Another number whenever another picture begins; from stage to stage it stays, that is one way (no dissolve: StageGlitch). */
+    val scene get() = epoch - leg
     val line: Line get() = world.main
     val length get() = line.length
     val size get() = line.n
@@ -1049,7 +1053,7 @@ private fun moved(b: PodBody, old: com.woodlandweave.run.world.Terrain) {
 private fun legProgress(b: PodBody, s: Simulation?) {
     val r = b.race; val t = RaceTrack; if (!r.crossed && r.progress() >= 0) r.crossed = true; r.lastArc = r.arc; if (r.finished) return
     staged(r, r.progress()); if (r.finished) return
-    if (s != null) { if (t.leg < t.laps - 1 && r.arc >= t.goal && (t.nextUp || r.arc > t.length - WORLD_END)) nextLeg(s) } else if (b is Rival && !reaches(r.progress())) hide(b, r.progress())
+    if (s != null) { if (t.leg < t.laps - 1 && r.arc >= t.goal - t.early && (t.nextUp || r.arc > t.length - WORLD_END)) nextLeg(s) } else if (b is Rival && !reaches(r.progress())) hide(b, r.progress())
 }
 
 /** Where on the course a pod is: laps, the line, the finish; for the player ([s] given) the result after the coast. */

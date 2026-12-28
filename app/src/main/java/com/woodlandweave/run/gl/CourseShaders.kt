@@ -148,6 +148,31 @@ vec3 dry(vec3 col, vec3 w) { return mix(col, uFog, mist(distance(w, uCam))); }
 vec4 show(vec3 col, float a) { return vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : clamp(col, vec3(0.0), vec3(200.0)), a); }
 """
 
+    /**
+     * The cave comes apart and is put together again (sim/StageGlitch.kt). uMorph: how far the colours are shifted, how far it is apart, the time. The blocks are cut out of space itself, by the side a place
+     * faces, so they are the same in both worlds; the farther ones go first and come last. Of a block: gone (0/1), its turn of the hue, how far it has slid, its rim, and the light of the lattice that is left.
+     */
+    private const val MORPH = """
+uniform vec4 uMorph;
+float mGone, mHue, mRim, mGoing; vec3 mOff, mVoid;
+float mHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+vec3 mTurn(vec3 c, float a) { float s = sin(a), k = cos(a); vec3 e = vec3(0.57735); return max(c * k + cross(e, c) * s + e * dot(e, c) * (1.0 - k), vec3(0.0)); }
+void morph(vec3 w, vec3 g, float dist, vec3 glowA, vec3 glowB) {
+  vec3 a = abs(g); float side = a.y > max(a.x, a.z) ? 0.0 : a.x > a.z ? 1.0 : 2.0; vec2 p = side < 0.5 ? w.xz : side < 1.5 ? w.zy : w.xy;
+  // rows of many heights, each cut into pieces of its own length: slabs, bars and thin strips, no brickwork
+  float base = floor(p.y / 2.2), cuts = 1.0 + floor(pow(mHash(vec3(base, side, 1.0)), 1.5) * 8.0), tall = 2.2 / cuts, row = floor(p.y / tall) + cuts * 1000.0;
+  float len = mix(0.7, 7.0, pow(mHash(vec3(row, side, 3.0)), 2.0)), x = p.x / len + mHash(vec3(row, side, 9.0)) * 7.0; vec3 cell = vec3(floor(x), row, side);
+  float h = mHash(cell), h2 = mHash(cell + 17.0), tick = floor(uMorph.z * 15.0);
+  float s = clamp((uMorph.y * 1.35 - (0.62 * h + 0.38 * (1.0 - clamp(dist / 75.0, 0.0, 1.0)))) / 0.35, 0.0, 1.0);
+  mGone = s >= 1.0 ? 1.0 : step(mHash(cell + vec3(0.0, 0.0, 5.0 + mod(tick, 97.0))), s * s * (3.0 - 2.0 * s) * 0.98 - 0.01); mGoing = 4.0 * s * (1.0 - s);
+  mHue = -uMorph.x * (0.7 + 2.0 * h2);   // (brown and red go over violet to blue)
+  float slide = (h2 - 0.5) * (0.25 * uMorph.x + 3.2 * s); mOff = side < 1.5 && side > 0.5 ? vec3(0.0, 0.0, slide) : vec3(slide, 0.0, 0.0);
+  vec2 f = vec2(fract(x) * len, fract(p.y / tall) * tall); float rim = min(min(f.x, len - f.x), min(f.y, tall - f.y)), fine = 0.02 + dist * 0.0022;
+  mRim = (1.0 - smoothstep(fine * 0.6, fine * 1.8, rim)) * min(1.0, 0.05 / fine) * exp(-dist * 0.018);
+  vec3 c = mix(glowA, glowB, h2); float bit = step(0.90, mHash(vec3(floor(p / 0.47), side + 3.0 * mod(floor(tick * 0.5), 41.0)))) * exp(-dist * 0.03);
+  mVoid = vec3(0.010, 0.007, 0.020) + c * (mRim * (0.05 + 0.60 * step(0.70, mHash(cell + 31.0))) + bit * 0.22 + 0.030 * h2 * h2);
+}
+"""
     /** Ground and solids. DEFINES: Q_SHADOW, Q_ENV, LOCAL_LIGHT_COUNT (as Shaders.litFs), SOLID. */
     fun groundFs(defines: String) = """#version 300 es
 precision highp float; precision highp sampler2D; precision highp sampler2DShadow;
@@ -212,15 +237,18 @@ bool inBore(vec3 w) {
   return false;
 }
 #endif
-${VEINS}float onWay(float lat) { return 1.0 - smoothstep(0.95, 1.12, abs(lat)); }
+${VEINS}${MORPH}float onWay(float lat) { return 1.0 - smoothstep(0.95, 1.12, abs(lat)); }
+vec3 wP;   // (the place whose stone is seen here: where a block has slid it is another one)
 void main() {
 #ifdef BORE
   if (inBore(vW)) discard;
 #endif
-  vec3 toCam = uCam - vW; float dist = length(toCam); vec3 v = toCam / max(dist, 1e-3);
+  vec3 toCam = uCam - vW; float dist = length(toCam); vec3 v = toCam / max(dist, 1e-3); wP = vW;
   if (mist(dist) * (1.0 - vLook.y * uCave) > 0.997) { o = show(air(vec3(0.0), vW, vLook.y), 1.0); return; }   // (it is air already: no rock, no soil, no light is worked out)
   lands();
   vec3 g = normalize(vN);
+  if (uMorph.x > 0.0) { morph(vW, g, dist, uEdge, uVein); wP += mOff; }
+#define vW wP
 #ifdef SOLID
   if (dot(g, v) < 0.0 && uKind.x < 1.5) g = -g * step(0.5, uKind.x) + g * (1.0 - step(0.5, uKind.x));
 #endif
@@ -318,7 +346,10 @@ void main() {
   float halo = exp(-abs(lat - 0.965) * 13.0) * (1.0 - smoothstep(1.35, 1.6, lat));
   glowing += uEdge * (line * (1.9 + 0.5 * uPulse) + halo * (0.16 + 0.16 * dark)) * (1.0 - smoothstep(uFogFar * 0.55, uFogFar, dist));
   col = mix(col, uEdge * 0.55, line * 0.85);   // (on snow and sand it is a painted line as well as a light)
-  o = show(air(col + glowing, vW, dark), 1.0);
+#undef vW
+  col += glowing;
+  if (uMorph.x > 0.0) { col = mTurn(col, mHue) + uEdge * mRim * mGoing * 0.7; tl = uLampPos - vW; col = mix(col, mVoid + uLampCol * (0.0045 * uLampI / (1.0 + 0.03 * dot(tl, tl))) + uEdge * (line * 1.9 + halo * 0.25), mGone); }
+  o = show(air(col, vW, dark), 1.0);
 }
 """
 
@@ -526,10 +557,11 @@ in vec3 vW; in vec3 vD; in vec3 vN; in float vDark; in float vPass;
 $COMMON
 uniform vec3 uCrystal, uCrystalB;
 out vec4 o;
-void main() {
+${MORPH}void main() {
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); vec3 v = normalize(uCam - vW);
   float f = abs(dot(n, v)); float beat = 0.85 + 0.15 * sin(uTime * 1.3 + vD.y * 0.7);
   vec3 col = mix(uCrystal, uCrystalB, vPass) * (0.30 + 0.75 * pow(1.0 - f, 2.0) + 0.55 * pow(f, 6.0)) * beat + vec3(0.6) * pow(max(dot(reflect(-v, n), normalize(uLampPos - vW)), 0.0), 24.0);
+  if (uMorph.x > 0.0) { morph(floor(vW / 1.5) * 1.5, vec3(0.0, 1.0, 0.0), distance(vW, uCam), uCrystal, uCrystal); col = mix(mTurn(col, mHue), mix(uCrystal, uCrystalB, vPass) * (0.28 + 0.6 * pow(1.0 - f, 2.0)), mGone); }
   o = show(air(col, vW, vDark), 1.0);
 }
 """

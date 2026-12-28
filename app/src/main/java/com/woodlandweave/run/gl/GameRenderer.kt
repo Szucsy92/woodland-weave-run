@@ -61,6 +61,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // The film covers what is being loaded for at least so many pictures, till four in a row took less than this (ns), and at most so long (s; the longer one only on the very first run).
         /** So long (s) at the most the first film waits on its first picture. */
         private const val STILL = 1.5
+        /** The colours' split over the whole picture while a stage goes over into the next (a hit on a tree: 1.8). */
+        private const val STAGE_SPLIT = .24
         /** From so far (m) the black hole beside a course is seen; from so far on it bends the picture, wholly from so far. */
         private const val SIGHT_SEE = 900.0; private const val SIGHT_BENDS = 760.0; private const val SIGHT_WHOLE = 420.0
         /** How strongly it bends it, against those in the wood. */
@@ -734,7 +736,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         trackGlass(dt)
         pp.idle = idleCap && !e.showing; pp.dt = dt
         // (before anything of this frame is drawn: the last picture goes softly over into it where the eye was put somewhere else)
-        val jumped = cuts.seen(cam.ex, cam.ey, cam.ez, cam.tx, cam.ty, cam.tz, if (onCourse) 1 + RaceTrack.epoch else 0, dt); val ownWay = s.warp >= 0 || s.warpOut >= 0 || s.holeIn >= 0 || s.dive >= 0 || s.portalN != portalSeen
+        val jumped = cuts.seen(cam.ex, cam.ey, cam.ez, cam.tx, cam.ty, cam.tz, if (onCourse) 1 + RaceTrack.scene else 0, dt); val ownWay = s.warp >= 0 || s.warpOut >= 0 || s.holeIn >= 0 || s.dive >= 0 || s.portalN != portalSeen
         portalSeen = s.portalN
         // (in the gallery only another element is another place: however fast a finger turns the camera, it is one look round, 6.7.0)
         if (jumped && !ownWay && !Gallery.active || e.cutAsked != cutSeen) { post.keep(e.dissolve); if (e.showing) tuner.auto.pardon(.6) }
@@ -826,6 +828,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
         effectState.aspect = aspectRatio.toDouble()
         effects.update(s, dt, effectState, { holeScreen(it, cam) }, { gateScreen(it, cam) }, if (e.showing) 3 else e.replayShown)
+        cf.morphHue = e.stageGlitch.colour.toFloat(); cf.morphApart = e.stageGlitch.apart.toFloat(); effectState.glitch += e.stageGlitch.colour * STAGE_SPLIT
         waveFrom(e, effectState.waveAt); holeRoundOwn(e, effectState)
         hueNow = effectState.hue   // (keepHue: the orbs are drawn with this taken out)
 

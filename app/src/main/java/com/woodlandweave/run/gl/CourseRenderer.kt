@@ -42,6 +42,8 @@ class CourseFrame {
     val lamp = FloatArray(3); var lampCol = Palette.lamp; var lampI = 0f; var lampSoft = 0f
     var localPos = FloatArray(16); var localColor = FloatArray(16)
     var shadowTex = 0; var crownTex = 0; var shadowVp: FloatArray? = null; var shadowTexel = 0f; var shadowMid = FloatArray(3); var crownMid = FloatArray(3); var crownScale = FloatArray(3); var crownShift = FloatArray(3); var shadowK = 0f
+    /** The cave coming apart between two stages (sim/StageGlitch.kt): the colours' shift, how far it is apart. */
+    var morphHue = 0f; var morphApart = 0f
     /** Between these distances the far trees stand (the near ones thin out where they begin). */
     var treeNear = 78f; var treeFar = 420f
     /** How near the ground's coarser levels of detail begin (1: as designed; less on a device that is eased). */
@@ -363,6 +365,7 @@ class CourseRenderer(private val context: Context) {
         p.v3("uZenith", f.zenith); p.v4("uAir", f.air[0], f.air[1], f.air[2], f.air[3]); GL.glUniform3fv(p.loc("uRidge[0]"), 3, f.ridge, 0); p.i("uHorizon", Light.HORIZON_UNIT)
         p.f("uCave", f.cave); p.v4("uDeep", f.deep[0], f.deep[1], f.deep[2], min(300f, f.fogFar)); if (w == null) p.f("uRoofs", 0f)
         passing.let { q -> if (w != null && q != null) p.v4("uPass", q.x.toFloat(), q.z.toFloat(), q.tx.toFloat(), q.tz.toFloat()) else p.v4("uPass", 0f, 0f, 0f, 0f) }
+        if (w != null) p.v4("uMorph", f.morphHue, f.morphApart, f.time, 0f) else p.v4("uMorph", 0f, 0f, 0f, 0f)
         val l = if (w == null) null else if (w.waters.size == 1) w.waters[0] else w.waterBy(f.camX.toDouble(), f.camZ.toDouble(), 900.0); if (l != null) p.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat()) else p.v4("uWater", 0f, 0f, 0f, 0f)
     }
     // ---- the hills' shadow (world/HillShade.kt) ----

@@ -404,12 +404,20 @@ class GameEngine(
     // ---- a race in stages (Infinity, 8.1.0) ----
     private var stageAsked = -1
     /** While he is on one stage the next is built, behind everything else, and brought to the GPU in small pieces (GameRenderer): when he comes to the passage all of it is there. */
-    private fun nextStage() {
-        val g = RaceTrack.grand; val k = RaceTrack.leg + 1; if (g == null || !sim.mode.pod || !inTour || k >= g.legs.size) { if (g == null || !inTour) stageAsked = -1; return }
-        if (stageAsked != k) { stageAsked = k; val c = g.legs[k]; CourseWorlds.builder.execute { runCatching { CourseWorlds.get(c) } } }
+    private fun nextStage(real: Double) {
+        if (glitchLeg != RaceTrack.leg) { if (RaceTrack.leg == glitchLeg + 1 && inTour && sim.phase == Phase.RUNNING) stageGlitch.changed() else stageGlitch.stop(); glitchLeg = RaceTrack.leg }
+        if (stageGlitch.on && (RaceTrack.grand == null || !inTour || sim.phase != Phase.RUNNING)) stageGlitch.stop()
+        val moves = if (sim.pause == PauseState.NONE) min(real, .1) else 0.0
+        val g = RaceTrack.grand; val k = RaceTrack.leg + 1; if (g == null || k >= g.legs.size) { if (stageGlitch.on) stageGlitch.step(moves, false, 9.0) }; if (g == null || !sim.mode.pod || !inTour || k >= g.legs.size) { if (g == null || !inTour) stageAsked = -1; return }
+        if (stageAsked != k && !stageGlitch.on) { stageAsked = k; val c = g.legs[k]; CourseWorlds.builder.execute { runCatching { val w = CourseWorlds.get(c); val at = RaceTrack.index; groveNext = w to groveOver(w, at) } } }
         if (aheadWorld?.index != g.legs[k]) CourseWorlds.standing(g.legs[k])?.let { aheadWorld = it }
-        RaceTrack.nextUp = aheadWorld?.index == g.legs[k] && courseUp === aheadWorld
+        val ready = aheadWorld?.index == g.legs[k] && courseUp === aheadWorld && groveNext?.first === aheadWorld; val r = sim.race
+        stageGlitch.step(moves, ready && sim.phase == Phase.RUNNING && !r.finished, (RaceTrack.world.goal - r.arc) / max(r.speed, 12.0))
+        // (the one after it is begun when the picture stands again: nothing else is worked at while it changes)
+        RaceTrack.nextUp = ready && stageGlitch.open; RaceTrack.early = StageGlitch.EARLY
     }
+    /** The cave comes apart and together again as the next place (sim/StageGlitch.kt). */
+    val stageGlitch = StageGlitch(); private var glitchLeg = 0
     /** The ground of the next stage, while it is raced on the one before. */
     val stageAhead: com.woodlandweave.run.world.CourseWorld? get() = if (RaceTrack.grand != null && inTour && sim.mode.pod) aheadWorld?.takeIf { it !== RaceTrack.world } else null
 
@@ -1001,7 +1009,7 @@ class GameEngine(
         while (command != null) { command(); command = commands.poll() }
         if (Gallery.active) { dim(seen, false); galleryFrame(real); return }
         val s = sim
-        courseComes(); nextStage(); dim(seen, covered); pickClip(real)
+        courseComes(); nextStage(real); dim(seen, covered); pickClip(real)
         if (menuClip != null) { filmFrame(real); return }
         flyTour(); if (map != null) { mapFrame(real); if (map != null && !map!!.live) { s.elapsed += real; netBeforeStep(); if (s.phase != Phase.MENU) shutMap(); handleEvents(real); publish(force = false); return } } else runFilm(real)
         rebuildWorldIfNeeded()
@@ -1082,13 +1090,18 @@ class GameEngine(
     }
 
     // The course's trees, by cells of 48 m, made once a course.
-    private var groveOf = -1; private val groveCells = HashMap<Long, ArrayList<Tree>>()
+    private var groveOf = -1; private var groveCells = HashMap<Long, ArrayList<Tree>>()
+    @Volatile private var groveNext: Pair<com.woodlandweave.run.world.CourseWorld, HashMap<Long, ArrayList<Tree>>>? = null
+    private fun groveOver(w: com.woodlandweave.run.world.CourseWorld, track: Int): HashMap<Long, ArrayList<Tree>> {
+        val out = HashMap<Long, ArrayList<Tree>>()
+        for (p in w.placed.plants) out.getOrPut(groveKey(floor(p.x / 48).toInt(), floor(p.z / 48).toInt())) { ArrayList() }.add(Tree(p.x, p.z, p.scale, "c$track:${(p.x * 10).toInt()},${(p.z * 10).toInt()}"))
+        return out
+    }
     private fun groveKey(a: Int, b: Int) = (a.toLong() shl 32) xor (b.toLong() and 0xffffffffL)
     private fun grove(x: Double, z: Double): List<Tree> {
         val share = Tuning.raceTrees   // (the developer's Racer trees slider thins them)
         if (groveOf != RaceTrack.epoch) {
-            groveOf = RaceTrack.epoch; groveCells.clear()
-            for (p in RaceTrack.world.placed.plants) groveCells.getOrPut(groveKey(floor(p.x / 48).toInt(), floor(p.z / 48).toInt())) { ArrayList() }.add(Tree(p.x, p.z, p.scale, "c${RaceTrack.index}:${(p.x * 10).toInt()},${(p.z * 10).toInt()}"))
+            groveOf = RaceTrack.epoch; val w = RaceTrack.world; groveCells = groveNext?.takeIf { it.first === w }?.second ?: groveOver(w, RaceTrack.index)   // (the next stage's are made while it is built)
         }
         val out = ArrayList<Tree>(); val a = floor(x / 48).toInt(); val b = floor(z / 48).toInt()
         for (i in -3..3) for (j in -3..3) for (t in groveCells[groveKey(a + i, b + j)] ?: continue) if (hypot(t.x - x, t.z - z) < 134 && (share >= 1.0 || hash(floor(t.x).toInt(), floor(t.z).toInt(), 77) < share)) out += t
