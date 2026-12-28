@@ -9,7 +9,7 @@ import android.opengl.GLES30 as GL
 import com.woodlandweave.run.diag.FrameReport
 
 class GpuTimer {
-    private class Slot { val id = IntArray(SEGMENTS); val pass = IntArray(SEGMENTS); var n = 0; var busy = false; var budget = 0.0; var scale = 1.0; var lite = 0; var epoch = 0 }
+    private class Slot { val id = IntArray(SEGMENTS); val pass = IntArray(SEGMENTS); var n = 0; var busy = false; var budget = 0.0; var scale = 1.0; var lite = 0; var epoch = 0; var plain = false }
     private val slots = Array(RING) { Slot() }
     private var next = 0; private var now: Slot? = null; private var open = false; private var epoch = 0
     var supported = false; private set
@@ -28,11 +28,14 @@ class GpuTimer {
 
     val measuring get() = now != null
 
+    /** Was this frame's last pass the plain one? */
+    fun plain(on: Boolean) { now?.plain = on }
+
     fun begin(budgetMs: Double, scale: Double, lite: Int) {
         if (!supported) return
         val s = slots[next]
         if (s.busy) return   // (the GPU is far behind: this frame goes unmeasured)
-        s.n = 0; s.budget = budgetMs; s.scale = scale; s.lite = lite; s.epoch = epoch; now = s
+        s.n = 0; s.budget = budgetMs; s.scale = scale; s.lite = lite; s.epoch = epoch; s.plain = false; now = s
     }
 
     /** From here on the GPU's time is [pass]'s, until the next mark or [end]. */
@@ -64,7 +67,7 @@ class GpuTimer {
             ms.fill(0.0)
             for (i in 0 until s.n) { GL.glGetQueryObjectuiv(s.id[i], GL.GL_QUERY_RESULT, got, 0); ms[s.pass[i]] += (got[0].toLong() and 0xffffffffL) / 1e6 }
             s.busy = false
-            if (s.epoch == epoch) report.add(ms, s.budget, s.scale, s.lite)
+            if (s.epoch == epoch) report.add(ms, s.budget, s.scale, s.lite, s.plain)
         }
     }
 

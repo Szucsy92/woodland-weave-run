@@ -859,9 +859,9 @@ class PostFx {
         }
         val dofHere = !prepassed && f.dof && pp.lite < 2 && !Gallery.active && f.dofStrength * t.dof * pp.dofScale > 0f
         val beamsHere = !prepassed && f.shafts && t.shafts > .01f
-        val moving = f.motionBlur && pp.lite < 2 && !Gallery.active && pp.motion > .001f
-        val simple = plainProg != 0 && !useAo && !dofHere && !beamsHere && !moving && plain(e, pp, glassCount)
+        val simple = plainProg != 0 && !useAo && !dofHere && !beamsHere && plain(e, pp, glassCount)
         drawn = if (simple) plainProg else program; drawnPanels = if (simple) glassCount else 0; drawnW = rootW; drawnH = rootH
+        timer?.plain(simple)
         if (drawnPanels > 0) uniforms(program)   // (for the panels, afterwards)
         uniforms(drawn)
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)

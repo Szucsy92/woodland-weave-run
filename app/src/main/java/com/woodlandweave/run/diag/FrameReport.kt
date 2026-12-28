@@ -19,16 +19,18 @@ class FrameReport {
     private val sum = DoubleArray(Pass.values().size)
     private val worst = DoubleArray(Pass.values().size)
     private val drawn = IntArray(Pass.values().size)
+    private var plains = 0
     private var over = 0; private var budgets = 0.0; private var scales = 0.0; private var lites = 0.0
 
     /** One measured frame: GPU milliseconds by [Pass] (0: the pass did not run). */
-    fun add(ms: DoubleArray, budgetMs: Double, scale: Double, lite: Int) {
+    fun add(ms: DoubleArray, budgetMs: Double, scale: Double, lite: Int, plain: Boolean = false) {
+        if (plain) plains++
         var total = 0.0
         for (i in sum.indices) { sum[i] += ms[i]; if (ms[i] > worst[i]) worst[i] = ms[i]; if (ms[i] > 0) drawn[i]++; total += ms[i] }
         frames++; if (total > budgetMs) over++; budgets += budgetMs; scales += scale; lites += lite
     }
 
-    fun clear() { frames = 0; sum.fill(0.0); worst.fill(0.0); drawn.fill(0); over = 0; budgets = 0.0; scales = 0.0; lites = 0.0 }
+    fun clear() { plains = 0; frames = 0; sum.fill(0.0); worst.fill(0.0); drawn.fill(0); over = 0; budgets = 0.0; scales = 0.0; lites = 0.0 }
 
     fun lines(label: String, cpuDrawMs: Double, lightsMs: Double): List<String> {
         if (frames < MIN_FRAMES) return listOf("  GPU $label: csak $frames mért képkocka, ebből nem érdemes következtetni")
@@ -39,6 +41,7 @@ class FrameReport {
             val i = p.ordinal
             out += "    ${p.label}: ${f(sum[i] / frames)} ms/képkocka (${f(if (total > 0) 100.0 * sum[i] / frames / total else 0.0)} %), legrosszabb ${f(worst[i])} ms, futott ${drawn[i]} képkockában"
         }
+        out += "    karcsú végső menet: a képkockák ${f(100.0 * plains / frames)} %-ában"
         out += "    CPU: kirajzolás ${f(cpuDrawMs)} ms, ebből kristályfények ${f(lightsMs)} ms"
         out += "    ÉRTÉKELÉS: " + verdict(total, budget)
         if (lightsMs > LIGHTS_WORTH_MS) out += "    ÉRTÉKELÉS: a kristályfények keresése mérhető, érdemes térbeli rácsot kipróbálni"

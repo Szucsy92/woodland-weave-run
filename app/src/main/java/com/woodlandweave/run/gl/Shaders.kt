@@ -885,7 +885,8 @@ uniform mat4 uInvVP, uVP;
 uniform vec3 uCamPos, uMoonDir, uMoonCol;
 uniform float uShaftCave, uShaftMax, uFogDens, uFocus;
 #ifdef Q_PLAIN
-const float uAoK = 0.0, uShaftSteps = 0.0, uDofK = 0.0, uMotion = 0.0;
+const float uAoK = 0.0, uShaftSteps = 0.0, uDofK = 0.0;
+uniform float uMotion;   // (on through most of a run: the plain pass does it too)
 #else
 uniform float uAoK, uShaftSteps, uDofK, uMotion;
 #endif
