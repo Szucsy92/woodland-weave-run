@@ -28,6 +28,8 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
         private const val TRIAL = 40.0
         /** And one that is regretted within this time (s of running) was one too many as well: the next waits longer. */
         private const val PROOF = 600.0
+        /** From this far down (near the foot of the ladder) a clean phone is given back half of the way in one try. */
+        private const val FAR = 6
         private val LITE_COST = doubleArrayOf(1.0, .95, .85, .80, .66)
         /** About what a step costs against the first (measured on the real renderer): a part that goes with the pixels, a part that does not. */
         fun cost(s: Step) = (.30 + .70 * (s.density / 1.5) * (s.density / 1.5)) * LITE_COST[s.lite]
@@ -47,6 +49,9 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
     var dirty = false
     /** Changes so far (for the tests and the diary). */
     var changes = 0; private set
+    /** What the last [picture] eased for (for the diary); empty if it did not. */
+    var why = ""; private set
+    private var leap = false; private var noLeap = false   // the open try is several steps at once; one such has failed
 
     private var settle = 2.5; private var known = 0.0; private var seen = 0.0
     private var clean = 0.0                              // s of running without trouble at this step
@@ -73,7 +78,7 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
      * being loaded. True when [step] or [rate] has changed.
      */
     fun picture(gap: Double, due: Double, running: Boolean, judged: Boolean = true): Boolean {
-        val before = changes
+        val before = changes; why = ""
         if (!running && settle <= 0) giveBack()
         if (changes != before) return true
         if (!judged) { n1 = 0; late1 = 0; sum1 = 0.0; return false }
@@ -103,17 +108,20 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
     }
 
     /** The try has held for now; and it has held for good: the next may come sooner again. */
-    private fun passed() { stride = min(3, stride + 1); dirty = true }
-    private fun proven() { since = -1.0; memory.wait = WAIT; if (goodRate == 30 && rate == 60) memory.waitRate = WAIT_RATE; dirty = true }
+    private fun passed() { stride = min(3, stride + 1); leap = false; dirty = true }
+    private fun proven() { since = -1.0; noLeap = false; memory.wait = WAIT; if (goodRate == 30 && rate == 60) memory.waitRate = WAIT_RATE; dirty = true }
     private fun regret() { stride = 1; since = -1.0; if (goodRate != rate) memory.waitRate = min(WAIT_MOST, memory.waitRate * 4) else memory.wait = min(WAIT_MOST, memory.wait * 4) }
 
     private fun ease(load: Double, share: Double) {
+        why = "load ${Math.round(load * 100)} %, késő ${Math.round(share * 100)} %"
         if (rate == 120) {   // (a little, and else an even 60 with the picture it has there)
             if (level < 2 && load < 1.35) { level++; changes++; fresh(.5) } else { no120 = true; rate = 60; level = level120; changes++; fresh(1.0) }
             return
         }
         // a try that fails: back to what held, and longer till the next
-        if (trial > 0) { trial = 0.0; regret(); go(good, goodRate); return }
+        if (trial > 0) {   // (a leap that fails costs no longer wait: the next try is a single step)
+            trial = 0.0; if (leap) { leap = false; noLeap = true; stride = 1; since = -1.0 } else regret(); go(good, goodRate); return
+        }
         if (since >= 0) regret()
         calm = 0; if (fromLevel < 0) { fromLevel = level; fromShare = share; fromCost = cost(step) }
         else if (cost(step) < fromCost * .72 && share > fromShare * .75 && load < 1.6) {
@@ -136,7 +144,7 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
     /** Between two runs: a step back towards the full picture, if it has earned it. */
     private fun giveBack() {
         if (trial > 0 || rate == 120) return
-        if (level > 0 && clean >= memory.wait) { good = level; goodRate = rate; val to = max(0, level - stride); go(to); trial = TRIAL; since = 0.0 }
-        else if (rate == 30 && (clean >= memory.waitRate)) { good = level; goodRate = 30; go(if (memory.at60 >= 0) memory.at60 else last, 60); trial = TRIAL; since = 0.0 }
+        if (level > 0 && clean >= memory.wait) { good = level; goodRate = rate; val n = if (!noLeap && level >= FAR) max(stride, level / 2) else stride; leap = n > stride; go(level - n); trial = TRIAL; since = 0.0 }
+        else if (rate == 30 && (clean >= memory.waitRate)) { good = level; goodRate = 30; leap = false; go(if (memory.at60 >= 0) memory.at60 else last, 60); trial = TRIAL; since = 0.0 }
     }
 }

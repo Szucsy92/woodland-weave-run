@@ -459,7 +459,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (during the cost sweep the automatic quality holds still: what is measured must not change under it)
         if (auto.picture(real, dueNs / 1e9, engine.playing, !sweeping && !idle && !filmed && (engine.playing || warm.done))) {
             LoadLog.load(LoadLog.Load.TARGET) { pp.lite = auto.step.lite; post.setMsaa(if (pp.lite >= 4) 1 else 2); post.setScale(tuner.scale) }
-            if (engine.settings.runLog) engine.runLog.line("  AUTO ${if (engine.playing) "menet közben" else "futások között"}: $before -> ${autoState()}; képköz most ${"%.1f".format(java.util.Locale.US, real * 1000)} ms; ${phoneState()}")
+            if (engine.settings.runLog) engine.runLog.line("  AUTO ${if (engine.playing) "menet közben" else "futások között"}: $before -> ${autoState()}; képköz most ${"%.1f".format(java.util.Locale.US, real * 1000)} ms; ${phoneState()}${if (auto.why.isEmpty()) "" else "; ${auto.why}"}")
         }
         dueNs = beat.stands; tuner.keep(real); PerfStatus.say(auto)
         val even = pace.step(real); val dt = if (heard != 0L) real else even   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)

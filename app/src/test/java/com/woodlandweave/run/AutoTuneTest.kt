@@ -91,5 +91,14 @@ class AutoTuneTest {
 
     @Test fun oneHitchSaysNothing() { val a = AutoTune(1.5f); repeat(600) { a.picture(1 / 60.0, 1 / 60.0, true) }; for (k in 0 until 40) { a.picture(.3, 1 / 60.0, true); repeat(120) { a.picture(1 / 60.0, 1 / 60.0, true) } }; assertFalse(a.eased) }
 
+    @Test fun farDownComesBackInALeapAndAFailedLeapIsOneStepNext() {
+        val m = AutoTune.Memory(at60 = 9); val a = AutoTune(1.5f, false, m)
+        fun clean() { repeat(60 * 60) { a.picture(1 / 60.0, 1 / 60.0, true) }; a.enter() }
+        clean(); assertSame(a.steps[5], a.step)
+        var i = 0; while (!a.picture(.05, 1 / 60.0, true) && i++ < 600) {}
+        assertSame(a.steps[9], a.step); assertEquals(AutoTune.WAIT, m.wait, 0.0)
+        clean(); assertSame(a.steps[8], a.step)
+    }
+
     @Test fun everyStepIsLessWork() { for (top in listOf(1.5f, 1.2f, 1.0f, .75f)) { val s = AutoTune(top).steps; for (i in 1 until s.size) { assertTrue(AutoTune.cost(s[i]) < AutoTune.cost(s[i - 1])); assertTrue(s[i].density <= s[i - 1].density && s[i].lite >= s[i - 1].lite) }; assertEquals(top, s[0].density, 0f); assertEquals(0, s[0].lite) } }
 }
