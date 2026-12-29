@@ -70,13 +70,13 @@ class GpuTimer {
             s.busy = false
             if (s.epoch != epoch) continue
             if (s.tag == NOT_SWEEPING) report.add(ms, s.budget, s.scale, s.lite, s.plain, s.why)
-            else sweep.gpu(s.tag, ms.sum(), ms[FrameReport.Pass.SCENE.ordinal], ms[FrameReport.Pass.FINAL.ordinal])
+            else sweep.gpu(s.tag, ms.sum(), ms[FrameReport.Pass.SCENE.ordinal], ms[FrameReport.Pass.FINAL.ordinal] + ms[FrameReport.Pass.UP.ordinal])
         }
     }
 
     companion object {
         const val NOT_SWEEPING = -2
-        private const val RING = 6; const val SEGMENTS = 10
+        private const val RING = 6; const val SEGMENTS = 12
         private const val TIME_ELAPSED = 0x88BF; private const val GPU_DISJOINT = 0x8FBB
     }
 }

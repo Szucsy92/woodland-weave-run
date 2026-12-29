@@ -2,6 +2,31 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 8.5.0: élesebb kép, kevesebb munkából
+
+Kiindulás: a 8.4.0 (1047) két naplója, Galaxy S26 (Xclipse 960) és Galaxy A34 (Mali-G68 MC4).
+
+**Mit mutatott az A34:** 30 fps, a jelenet 585 x 270 képpont, élsimítás nélkül, és így is 20-25 ms egy kép. Ebből 10-12 ms az összeállítás (`FINAL`), amely mindig a teljes 2340 x 1080-as felületen futott: a felbontás levétele ezen nem segített, csak a képet rontotta.
+
+| Mi | Eddig | Most |
+|---|---|---|
+| Effektek, színek, tónus | a kijelző minden képpontjára | a jelenet méretében (`Q_GRADE`, RGBA8, az alfában a világosság) |
+| Nagyítás a kijelzőre | négy pont átlaga: puha, lépcsős | az él mentén, 12 pont világosságából, enyhe élesítéssel (`Shaders.enlarge`); ahol a négy szomszéd egyforma (a kép 50-75 %-a), marad az átlag |
+| Fénysugarak | menetelés, átlagolás, összemosás, ráfektetés: 4 menet | könnyített telefonon 2: az átlagolás és az összemosás egy menet, a ráfektetés az összeállításé. A mélység 2 bájt (volt 8), a súly `exp(log)` helyett szorzás |
+| Bloom | 5 szint | 460 képpontnál alacsonyabb jelenetnél 4 (két menettel kevesebb, ugyanakkora fényudvar) |
+| Élsimítás nélkül (lite 4) | külön célba, aztán másolás | egyenesen a textúrába |
+| A szünet gomb üvege | képenként az egész kép összes kicsinyített mása | minden negyedik képnél |
+| Rajzfelület közepes GPU-n (`Phone.modest`) | a kijelzőé (legfeljebb 3 képpont/dp) | 2 képpont/dp, a többit a kijelző nagyítja |
+
+**A beállító (`AutoTune`):**
+- Az élsimítás megy el utoljára: a nagyítás a puha élből vonalat tud húzni, a lépcsőből nem.
+- 30 fps-ről 40 s tiszta futás után próbálja a 60-at, még a szebb kép előtt. Eddig előbb a teljes létrát meg kellett másznia 30-on.
+- Közepes GPU-n az első indulás a létra közepén kezd (1,0 képpont/dp, lite 2).
+- A költségmérés alatt a teljes képes szakaszok számítanak. Eddig bekapcsolt naplóval az idő 70 %-ában állt a beállító, ezért alig tudott visszalépni.
+- Az erdő és a pályák külön emlékeznek. A korábban mért értékek elavultak, a telefon egyszer újra méri magát (`perf85`).
+
+**Ellenőrizve:** ugyanaz a jelenet régi és új lánccal (nappal, éjjel, elmosás, ütés, boost, lencse, pára, üvegpanelek, áttűnés): 10 x 10-es átlagban 0,1-0,6 szint eltérés a 255-ből, különbség csak az éleken. A `textureGather`-es (ES 3.1) és a nélküle futó nagyítás bitre ugyanaz. Telefonon nem mértem: a napló a nagyítást külön sorban írja (`felnagyítás a kijelzőre`).
+
 ## 6.2.0: a játék magától áll be a telefonra (`gl/AutoTune.kt`)
 
 - **Mit figyel:** időben érkeznek-e a képek. Rövid ablak (0,8 s): legalább a negyede késik. Hosszú ablak (5 s, kétszer): 6% felett késik. Egy-egy magányos akadás nem számít.

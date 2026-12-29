@@ -12,7 +12,8 @@ class FrameReport {
         SCENE("fő kirajzolás", "olcsóbb távoli sziklák, kevesebb árnyékminta a térkép szélén (előtte: mennyit változik kisebb felbontáson)"),
         BLOOM("bloom", "kevesebb bloom-szint"),
         SHAFTS("fénysugarak és mélységélesség", "High szinten 20 helyett kb. 10 sugárlépés kipróbálása (erdőben a mélységélesség is itt mérődik)"),
-        FINAL("összeállítás", "olcsóbb végső effektek vagy kisebb felbontás")
+        FINAL("összeállítás", "olcsóbb végső effektek vagy kisebb felbontás"),
+        UP("felnagyítás a kijelzőre", "egyszerűbb élkeresés, vagy a rajzfelület kicsinyítése (a kijelző maga nagyít tovább)")
     }
 
     var frames = 0; private set

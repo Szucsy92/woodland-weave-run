@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 8.4.0; the 7s were *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 8.5.0; the 7s were *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -139,7 +139,7 @@ than the kept one is downloaded; once installed (or older than the installed bui
 | `GameEngine` | Frame loop, power-ups, survive sequence, camera, UI state. |
 | `world` | Pure Kotlin, no game in it: the wilds the running modes play in (`Wilds.kt`, docs/world.md) and the Racer's courses (`CourseCatalog` and its builders, docs/racer-courses.md). |
 | `net` | The Racer's multiplayer: rooms, choosing in turn, the phone-to-phone link (docs/racer-multiplayer.md). |
-| `gl` | OpenGL ES 3.0 renderer: displaced terrain, wet normal-mapped bark and ground, instanced forest with crown LOD, fog, headlamp, glow sprites, black holes and wormhole relics; `PostFx` is the MSAA full-screen effect pass (blur, glitch, lens, frost, shockwave rings, wormhole, hue). |
+| `gl` | OpenGL ES 3.0 renderer: displaced terrain, wet normal-mapped bark and ground, instanced forest with crown LOD, fog, headlamp, glow sprites, black holes and wormhole relics; `PostFx` is the MSAA effect pass (blur, glitch, lens, frost, shockwave rings, wormhole, hue) at the scene's size, and the enlarging to the screen along the edges (`Shaders.enlarge`, 8.5.0). |
 | `audio` | AudioTrack loop with live low-pass, stings, synthesized cues, haptics. A hit on a trunk dazes the music (`Daze`): it goes dull along a curve and comes back along one in about 1.7 s, with a little reverb on it, every value glided sample by sample so nothing clicks. Two switches in Settings > Audio: **FX** (stings, cues, the orb's drone) and **Music** (the forest loops); with Music off the effects go on, so other music can play beside the game. The forest loops and the stings are Ogg Vorbis, decoded once with MediaCodec into 44.1 kHz stereo PCM. Loudness belongs to the system volume keys; the in-app Audio switch and the foreground decide whether a stream exists (the AudioTrack is released, not paused, when it must be silent). |
 | `data` | DataStore settings and best scores. |
 | `update` | The in-app updater. |
@@ -156,7 +156,8 @@ Every source file opens with a short header saying what it is and what it is for
   allocate the float / depth targets (`PostFx.configure`, `GameRenderer.applyQuality`).
 - The game sets itself to the phone (`gl/AutoTune.kt`): the scene starts at 1.5x the device density (capped at the device's own); late pictures
   lead down a ladder of 12 steps (resolution, then the mildest effects), and from 60 to an even 30 fps where the ladder's foot is not enough. What was
-  found is kept for the next start; the settings show it (`PerfStatus`).
+  found is kept for the next start, for the woods and the courses apart; the settings show it (`PerfStatus`). A middling GPU (`Phone.modest`) begins in the middle of the ladder, with a surface of 2 pixels per dp that
+  the display itself enlarges.
 - The surface asks for 60 fps on high-refresh screens (`GameView`). A still menu or pause screen (glass panels unmoved for 0.35 s) is
   paced to 30 fps (since 6.5.0 only once the menu's film has run untouched for two and a half minutes), the display is asked for the same, and those frames are not judged; every other frame there reuses the beam
   march (only while the camera has not moved) and the glass mip chain. A run is never held back.
@@ -184,7 +185,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `HarmTest` | Deep water and lava: the first touch, then every three seconds; in water only with the head under; the Ghost orb keeps it off; the Follow orb leads into neither. |
 | `DazeTest` | The dazed sound of a hit: the curves, the reverb, no click. |
 | `RunLogTest` | The run diary (lines, events, cap, build and date-time). |
-| `AutoTuneTest` | The game sets itself to the phone: made-up phones, strong to very weak, hot, busy and uneven, are smooth within a minute and stay so; a strong one is left alone. |
+| `AutoTuneTest` | The game sets itself to the phone: made-up phones, strong to very weak, hot, busy and uneven, are smooth within a minute and stay so; a strong one is left alone; at 30 the full pace is tried before a finer picture; which GPUs are middling ones. |
 | `FlightTest` | Where an orb flies on a course nothing is in its way: no roof (the Volcano's fire cave of the run log), no stalactite; a glass pipe's mouth is clear of the land. |
 | `ActionSceneTest` | The Action camera: every big leap of every course is a scene, once round the orb, at a pace that does not make dizzy; the finger looks round and nothing is lost by it; with friends nothing is slowed; a ram under the boost costs the other 5 to 10 %. |
 | `CourseWorldsTest` | Paging through the course cards: what stands is there at once, what was passed by is not built; the noise gives the same numbers in any order. |

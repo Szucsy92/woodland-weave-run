@@ -812,6 +812,8 @@ void main() {
 }
 """
 
+    /** The same for a program of OpenGL ES 3.1 (both halves of a program must be of one version). */
+    val POST_VS_31 get() = POST_VS.replace("#version 300 es", "#version 310 es")
     val POST_VS = """#version 300 es
 out vec2 vUv;
 void main() {
@@ -827,9 +829,17 @@ void main() {
      * triangular dither so the dark fog gradients never band) and the CSS glass panels (backdrop blur,
      * saturate, tint, drop shadow).
      */
-    fun postFs(rings: Int, gap: Double, speed: Double, defines: String = ""): String {
+    fun postFs(rings: Int, gap: Double, speed: Double, defines: String = "", gather: Boolean = false): String {
         fun f(v: Double) = String.format(java.util.Locale.US, "%.3f", v)
-        return """#version 300 es
+        // What the program is for (8.5.0): PREPASS the depth of field and the beams; GRADE every effect and the colours, at the scene's size, for the enlarging to follow;
+        // UP that enlarging (with the glass panels, which are drawn at the screen's own size); none of them: all in one at the screen's size, as it was (a film, and a phone without the rest).
+        val main = when {
+            "Q_PREPASS" in defines -> POST_WARP + POST_PREPASS
+            "Q_GRADE" in defines -> POST_WARP + POST_COLOUR + POST_GRADED
+            "Q_UP" in defines -> POST_ENLARGED + POST_GLASS + POST_DITHER
+            else -> POST_WARP + POST_COLOUR + POST_GLASS + POST_DITHER
+        }
+        return """#version ${if (gather) "310" else "300"} es
 precision highp float;
 precision highp int;
 #define RINGS $rings
@@ -902,7 +912,7 @@ uniform float uShaftLow;
 // with last frame's beams (uShaftHist, with the depth each texel belonged to in uShaftHistZ) reprojected through uPrevVP.
 uniform sampler2D uShaftHist, uShaftHistZ;
 uniform mat4 uPrevVP;
-uniform float uShaftMode, uShaftHistOn, uShaftTemporal, uShaftJit;
+uniform float uShaftHistOn, uShaftTemporal, uShaftJit;
 #ifdef Q_SHAFTS
 uniform mat4 uLightVP0;
 uniform sampler2DShadow uShadowC0;
@@ -1103,7 +1113,8 @@ float shaftFarDepth(ivec2 pc) {
   return max(max(a, c), max(d, e));
 }
 // How alike two depths are, by ratio (so a thin distant tree and the fog behind it, 20 m apart, still count as neighbours).
-float shaftWeight(float za, float zb) { return exp(-2.5 * abs(log(za / zb))); }
+// (That is (smaller / larger) ^ 2.5; until 8.5.0 it was written with an exp and a log, the dearest things a phone's GPU can be asked for, sixteen times a point.)
+float shaftWeight(float za, float zb) { float r = min(za, zb) / max(za, zb); return r * r * sqrt(r); }
 // Re-expresses a beam value (rgb = in-scattered light, a = transmittance) measured for a ray that ends at depth zt as one for
 // a ray that ends at depth zc along nearly the same direction: the optical depth scales with the length (T' = T^(zc/zt)) and the
 // scattered light with the fog in front (1 - T). This is what lets a texel that belongs to the fog behind a thin trunk
@@ -1115,7 +1126,7 @@ vec4 shaftAtDepth(vec4 v, float zt, float zc) {
   float Tn = pow(max(v.a, 1e-3), clamp(b / a, 0.1, 8.0));
   return vec4(v.rgb * ((1.0 - Tn) / fogT), Tn);
 }
-// Pass 2 (target-sized): the depth-weighted 4x4 average of the marched beams.
+// Pass 2 (target-sized): the depth-weighted 4x4 average of the marched beams, blended with last frame's in the same go (two passes until 8.5.0).
 vec4 shaftBlur() {
   ivec2 sz = textureSize(uShaftTex, 0);
   ivec2 pc = ivec2(gl_FragCoord.xy);
@@ -1131,7 +1142,7 @@ vec4 shaftBlur() {
   }
   return acc / ws;
 }
-// Pass 3 (target-sized): blend with last frame's beams. The previous frame's texel is found by projecting this texel's world
+// The blend with last frame's beams. The previous frame's texel is found by projecting this texel's world
 // point through last frame's matrix; it is used only if it saw a surface at about the same depth (so it never smears over
 // edges that were hidden), and less the further it had to move (fast turns keep fewer old frames).
 #ifdef Q_SHAFTBLUR
@@ -1140,7 +1151,7 @@ void shaftResolve() {
   vec2 uv = (vec2(pc) + 0.5) * uShaftTexel;
   float dRaw = shaftFarDepth(pc);
   float zNow = texelFetch(uShaftZ, pc, 0).r;
-  vec4 res = texelFetch(uShaftTex, pc, 0);
+  vec4 res = shaftBlur();
   if (uShaftHistOn > 0.5) {
     vec4 pcl = uPrevVP * vec4(worldAt(uv, dRaw), 1.0);
     if (pcl.w > 0.01) {
@@ -1158,7 +1169,7 @@ void shaftResolve() {
   oZ = vec4(shaftZ(dRaw), 0.0, 0.0, 1.0);
 }
 #endif   // Q_SHAFTBLUR: oZ exists only in that program
-// Pass 4 (scene resolution): bilinear upsample of the filtered beams, each of the four neighbours weighted by how close its
+// Pass 3 (scene resolution): bilinear upsample of the filtered beams, each of the four neighbours weighted by how close its
 // depth is to this pixel's depth.
 vec4 shaftUp(vec2 uv, float d) {
   ivec2 sz = textureSize(uShaftTex, 0);
@@ -1200,7 +1211,7 @@ vec3 backdrop(vec2 uv, float sigmaDp) {
   }
   return acc / wsum;
 }
-void main() {
+${if ("Q_UP" in defines) enlarge(gather) else ""}void main() {
 #if defined(Q_SHAFTMARCH) && (defined(Q_SHAFTS) || defined(Q_SHAFTS_LITE))
   {
     // Pass 1: the march, into the small target, to the FARTHEST depth under the texel. The beam of a nearer pixel in the same
@@ -1214,10 +1225,15 @@ void main() {
   }
 #endif
 #if defined(Q_SHAFTBLUR) && defined(Q_DEPTH)
-  if (uShaftMode > 0.5) shaftResolve(); else o = shaftBlur();
+  shaftResolve();
   return;
 #endif
-  vec2 d = vUv - 0.5;
+$main}
+"""
+    }
+
+    /** The last pass, its first part: where a point of the screen looks in the picture, and the picture there. */
+    private const val POST_WARP = """  vec2 d = vUv - 0.5;
   float asp = resolution.x / resolution.y;
   vec2 q = d * vec2(asp, 1.0);
   float r = length(q);
@@ -1314,8 +1330,10 @@ void main() {
     c.r = tap(uv + off).r; c.b = tap(uv - off).b;
   }
 #endif
-#ifdef Q_PREPASS
-  // Run the expensive depth-of-field gather and volumetric ray march at scene resolution.
+"""
+
+    /** The end of the prepass. */
+    private const val POST_PREPASS = """  // Run the expensive depth-of-field gather and volumetric ray march at scene resolution.
   if (uDofK > 0.001) c = dofGather(uv, c);
   float preDepth = texture(uDepth, uv).r;
   if (uShaftLow > 0.5) {
@@ -1327,7 +1345,13 @@ void main() {
 #endif
   o = vec4(c, 1.0);
   return;
-#else
+"""
+
+    /** The last pass, its second part: what lies over the picture, its colours, and out of linear light ([outS]). */
+    private const val POST_COLOUR = """#if defined(Q_GRADE) && defined(Q_PLAIN) && defined(Q_DEPTH)
+  // (no depth of field and no motion blur in this frame: the beams are laid over the picture here, and the prepass falls away)
+  if (uShaftLow > 0.5) { vec4 s = shaftUp(uv, texture(uDepth, uv).r); c = c * s.a + s.rgb; }
+#endif
 #ifdef Q_DEPTH
   if (uMotion > 0.001) {
     vec3 acc = c;
@@ -1392,7 +1416,21 @@ void main() {
 #endif
   // OutputPass: linear -> sRGB. From here on the picture is gamma encoded, like the browser's compositor.
   vec3 outS = linearToSrgb(clamp(c, 0.0, 1.0));
+"""
 
+    /** The end of the pass at the scene's size: the finished picture, dithered (so that eight bits show no bands), and in the alpha how bright it is: that is what the enlarging looks at. */
+    private const val POST_GRADED = """  vec2 fc = gl_FragCoord.xy + vec2(fract(time * 7.13) * 31.0, fract(time * 3.77) * 17.0);
+  float dn = (ign(fc) + ign(fc + vec2(5.3, 11.7)) - 1.0) / 255.0;
+  o = vec4(clamp(outS + dn, 0.0, 1.0), dot(outS, vec3(0.30, 0.59, 0.11)));
+"""
+
+    /** Instead of the first two: the finished picture, enlarged. */
+    private const val POST_ENLARGED = """  float vignette = 1.0 - smoothstep(0.28, 0.78, length(vUv - 0.5));
+  vec3 outS = enlarged(vUv);
+"""
+
+    /** The glass panels. */
+    private const val POST_GLASS = """
   // CSS glass panels: backdrop-filter blur + saturate, translucent tint, 1px inset highlight, soft drop shadow.
   if (uGlassCount > 0.5) {
     vec2 dp = vUv * uRootDp;
@@ -1438,17 +1476,87 @@ void main() {
       }
     }
   }
-  // Triangular-PDF dither, one 8-bit step: removes banding in the dark gradients.
+"""
+
+    /** The end of a pass on the screen. */
+    private const val POST_DITHER = """  // Triangular-PDF dither, one 8-bit step: removes banding in the dark gradients.
   vec2 fc = gl_FragCoord.xy + vec2(fract(time * 7.13) * 31.0, fract(time * 3.77) * 17.0);
   float dn = (ign(fc) + ign(fc + vec2(5.3, 11.7)) - 1.0) / 255.0;
 #ifdef Q_FULL
   dn += (ign(fc * 1.37 + vec2(time * 61.0, 0.0)) - 0.5) * uGrain;
 #endif
   o = vec4(clamp(outS + dn, 0.0, 1.0), 1.0);
+"""
+
+    /**
+     * The finished picture, [uSmall] (gl/PostFx.kt; its size and one over it in uSmallSize), enlarged to the screen (8.5.0). It was the mean of the nearest four points until then: soft, and every edge a stair. Now
+     * the brightness of the twelve points round is asked which way an edge runs there, and the point is made from them along the edge rather than across it, with a sharper falloff ([uCrisp]: and a little clearer
+     * than its surroundings). It never leaves what the nearest four hold by more than a little, so there are no halos. The colour is the plain mean, brought to that brightness. Where the four are alike (over half
+     * of a picture: air, sky, shade) the plain mean is all there is to do. [gather]: four points in one look (OpenGL ES 3.1); without it they are fetched one by one.
+     */
+    private fun enlarge(gather: Boolean) = (if (gather) "#define GATHER\n" else "") + """uniform highp sampler2D uSmall;
+uniform highp vec4 uSmallSize;
+uniform float uCrisp;
+mediump vec4 armOf(mediump vec4 ox, mediump vec4 oy, mediump vec2 dir, mediump vec2 len, mediump float lob) {
+  mediump vec4 a = (ox * dir.x + oy * dir.y) * len.x, b = (oy * dir.x - ox * dir.y) * len.y;
+  mediump vec4 d2 = min(a * a + b * b, 1.0 / lob);
+  mediump vec4 w = 0.4 * d2 - 1.0, q = lob * d2 - 1.0;
+  return (1.5625 * w * w - 0.5625) * (q * q);
+}
+mediump vec3 enlarged(highp vec2 uv) {
+  highp vec2 at = uv * uSmallSize.xy - 0.5, p0 = floor(at);
+  mediump vec2 f = vec2(at - p0);
+  mediump vec4 c = textureLod(uSmall, uv, 0.0);
+  // the nearest four: x upper left, y upper right, z lower right, w lower left (up: along v)
+#ifdef GATHER
+  highp vec2 mid = (p0 + 1.0) * uSmallSize.zw;
+  mediump vec4 m = textureGather(uSmall, mid, 3);
+#else
+  ivec2 p = ivec2(p0), top = ivec2(uSmallSize.xy) - 1;
+#define LUM(i, j) texelFetch(uSmall, clamp(p + ivec2(i, j), ivec2(0), top), 0).a
+  mediump vec4 m = vec4(LUM(0, 1), LUM(1, 1), LUM(1, 0), LUM(0, 0));
 #endif
+  mediump float lo = min(min(m.x, m.y), min(m.z, m.w)), hi = max(max(m.x, m.y), max(m.z, m.w));
+  if (hi - lo < 0.012) return c.rgb;
+  // and the eight round them: s below and above (x, y below; z, w above), t left and right (x, y left; z, w right), each pair from the lower / the left one on
+#ifdef GATHER
+  mediump vec4 s = vec4(textureGather(uSmall, mid - vec2(0.0, uSmallSize.w), 3).wz, textureGather(uSmall, mid + vec2(0.0, uSmallSize.w), 3).xy);
+  mediump vec4 t = vec4(textureGather(uSmall, mid - vec2(uSmallSize.z, 0.0), 3).wx, textureGather(uSmall, mid + vec2(uSmallSize.z, 0.0), 3).zy);
+#else
+  mediump vec4 s = vec4(LUM(0, -1), LUM(1, -1), LUM(0, 2), LUM(1, 2)), t = vec4(LUM(-1, 0), LUM(-1, 1), LUM(2, 0), LUM(2, 1));
+#endif
+  mediump vec4 near = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));   // (in the order of m)
+  // which way it gets brighter, and how much of an edge that is: 0 (a dot, a flat) .. 1
+  mediump vec2 g = vec2(dot(vec4(m.y - t.y, t.w - m.x, t.z - m.w, m.z - t.x), near), dot(vec4(s.z - m.w, s.w - m.z, m.y - s.y, m.x - s.x), near));
+  mediump float lo8 = min(lo, min(min(min(s.x, s.y), min(s.z, s.w)), min(min(t.x, t.y), min(t.z, t.w)))), hi8 = max(hi, max(max(max(s.x, s.y), max(s.z, s.w)), max(max(t.x, t.y), max(t.z, t.w))));
+  g /= hi8 - lo8;
+  mediump float r = dot(g, g), k = min(r * 1.32, 1.0);
+  mediump vec2 dir = r < 0.0005 ? vec2(1.0, 0.0) : g * inversesqrt(r);
+  mediump vec2 len = vec2(1.0 + (1.0 / max(abs(dir.x), abs(dir.y)) - 1.0) * k, 1.0 - 0.5 * k); mediump float lob = 0.5 - 0.29 * k;
+  mediump vec4 wm = armOf(vec4(0.0, 1.0, 1.0, 0.0) - f.x, vec4(1.0, 1.0, 0.0, 0.0) - f.y, dir, len, lob);
+  mediump vec4 ws = armOf(vec4(0.0, 1.0, 0.0, 1.0) - f.x, vec4(-1.0, -1.0, 2.0, 2.0) - f.y, dir, len, lob);
+  mediump vec4 wt = armOf(vec4(-1.0, -1.0, 2.0, 2.0) - f.x, vec4(0.0, 1.0, 0.0, 1.0) - f.y, dir, len, lob);
+  const mediump vec4 one = vec4(1.0);
+  mediump float y = (dot(wm, m) + dot(ws, s) + dot(wt, t)) / (dot(wm, one) + dot(ws, one) + dot(wt, one));
+  mediump float mean = dot(m + s + t, one) / 12.0, more = (hi - lo) * 0.12;
+  y = clamp(clamp(y, lo, hi) + (y - mean) * uCrisp * (0.45 + 0.55 * k), lo - more, hi + more);   // (less where there is no edge but a pattern of dots: a tree half in the air)
+  return clamp(c.rgb + (y - c.a), 0.0, 1.0);
 }
 """
-    }
+
+    /** The enlarging alone, with no glass over it: the last thing a run draws. The noise is that of the whole program (one share of it for the dither and the grain together). */
+    fun upFs(gather: Boolean) = """#version ${if (gather) "310" else "300"} es
+precision highp float;
+in vec2 vUv;
+uniform float time, uGrain;
+out vec4 o;
+${enlarge(gather)}float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  vec2 fc = gl_FragCoord.xy + vec2(fract(time * 7.13) * 31.0, fract(time * 3.77) * 17.0);
+  float dn = (ign(fc) + ign(fc + vec2(5.3, 11.7)) - 1.0) * (1.0 / 255.0 + uGrain * 0.32);
+  o = vec4(enlarged(vUv) + dn, 1.0);
+}
+"""
 
     /** The old picture over the new one, [uK] of it (gl/Dissolve.kt). */
     const val OVER_FS = """#version 300 es

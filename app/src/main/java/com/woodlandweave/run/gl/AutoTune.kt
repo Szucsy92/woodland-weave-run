@@ -22,8 +22,8 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
 
     companion object {
         /** Density: pixels per dp of the scene's picture (1.5: the look); lite: see docs/performance.md. Every step costs less than the one before. */
-        private val LADDER = listOf(Step(1.5f, 0), Step(1.375f, 0), Step(1.25f, 0), Step(1.125f, 1), Step(1.0f, 1), Step(1.0f, 2), Step(.9f, 2), Step(.9f, 3), Step(.8f, 3), Step(.8f, 4), Step(.7f, 4), Step(.6f, 4))
-        const val WAIT = 45.0; const val WAIT_RATE = 120.0; private const val WAIT_MOST = 3600.0
+        private val LADDER = listOf(Step(1.5f, 0), Step(1.375f, 0), Step(1.25f, 0), Step(1.125f, 1), Step(1.0f, 1), Step(1.0f, 2), Step(.9f, 2), Step(.9f, 3), Step(.8f, 3), Step(.7f, 3), Step(.7f, 4), Step(.6f, 4))   // (8.5.0: the smooth edges, lite 4, go last: the enlarging makes a fine line of a soft edge, but not of a stair)
+        const val WAIT = 45.0; const val WAIT_RATE = 40.0; private const val WAIT_MOST = 3600.0
         /** A run this long (s) after a try decides it. */
         private const val TRIAL = 40.0
         /** And one that is regretted within this time (s of running) was one too many as well: the next waits longer. */
@@ -36,11 +36,15 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
     }
     val steps: List<Step> = LADDER.map { Step(min(it.density, top), it.lite) }.let { l -> l.filterIndexed { i, s -> i == 0 || s.density < l[i - 1].density || s.lite > l[i - 1].lite } }
     private val last = steps.size - 1
+    /** Where a middling phone begins that nothing is known of yet: fine edges, a somewhat smaller picture, no blur. */
+    private val modestStep get() = steps.indexOfFirst { it.lite >= 2 }.coerceAtLeast(0)
+    /** What kind of GPU it is, as soon as that is known (gl/Quality.kt, Phone): only a first guess, for a phone nothing has been found out about. */
+    fun expect(modest: Boolean) { if (modest && memory.at60 < 0 && memory.at30 < 0 && changes == 0) level = max(level, modestStep) }
     /** May it run at 120 (the player's switch)? If they are not kept up there it is 60, by itself. */
     var allow120 = false
     /** Pictures a second: 30, 60 or 120. */
     var rate = if (memory.held30) 30 else 60; private set
-    private var level = (if (rate == 30) memory.at30 else memory.at60).let { if (it < 0) (if (weak) steps.indexOfFirst { s -> s.lite >= 1 }.coerceAtLeast(0) else 0) else it.coerceIn(0, last) }
+    private var level = (if (rate == 30) memory.at30 else memory.at60).let { if (it < 0) (if (weak) modestStep else 0) else it.coerceIn(0, last) }
     val step get() = steps[level]
     val eased get() = level > 0 || rate == 30
     /** Nothing is known of this phone yet: the menu stays at the full rate till it is (a few seconds at most). */
@@ -55,6 +59,7 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
 
     private var settle = 2.5; private var known = 0.0; private var seen = 0.0
     private var clean = 0.0                              // s of running without trouble at this step
+    private var held = 0.0                               // and at an even 30, whatever the step
     private var trial = 0.0; private var good = 0; private var goodRate = 60; private var stride = 1; private var since = -1.0   // (s of running since the last try; -1: none open)
     private var no120 = false; private var level120 = 0
     // the two looks back: a short one for plain trouble, a long one for the odd late picture that keeps coming
@@ -96,7 +101,7 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
             if (share >= .25 && load > 1.12) { ease(load, share); return changes != before }
             n1 = 0; late1 = 0; sum1 = 0.0; known += .8
             if (running && since >= 0) { since += .8; if (since > PROOF) proven() }
-            if (running && share < .05) { clean += .8; if (trial > 0) { trial -= .8; if (trial <= 0) passed() } }
+            if (running && share < .05) { clean += .8; if (rate == 30) held += .8; if (trial > 0) { trial -= .8; if (trial <= 0) passed() } }
         }
         if (sum2 >= 5.0) {
             val share = late2 / n2.toDouble(); val load = sum2 / n2 / due; n2 = 0; late2 = 0; sum2 = 0.0
@@ -144,7 +149,8 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
     /** Between two runs: a step back towards the full picture, if it has earned it. */
     private fun giveBack() {
         if (trial > 0 || rate == 120) return
-        if (level > 0 && clean >= memory.wait) { good = level; goodRate = rate; val n = if (!noLeap && level >= FAR) max(stride, level / 2) else stride; leap = n > stride; go(level - n); trial = TRIAL; since = 0.0 }
-        else if (rate == 30 && (clean >= memory.waitRate)) { good = level; goodRate = 30; leap = false; go(if (memory.at60 >= 0) memory.at60 else last, 60); trial = TRIAL; since = 0.0 }
+        // (at 30 the full pace comes before a finer picture, 8.5.0: until then it had to climb the whole ladder at 30 first)
+        if (rate == 30 && held >= memory.waitRate) { good = level; goodRate = 30; leap = false; held = 0.0; go(if (memory.at60 >= 0) memory.at60 else last, 60); trial = TRIAL; since = 0.0 }
+        else if (level > 0 && clean >= memory.wait) { good = level; goodRate = rate; val n = if (!noLeap && level >= FAR) max(stride, level / 2) else stride; leap = n > stride; go(level - n); trial = TRIAL; since = 0.0 }
     }
 }

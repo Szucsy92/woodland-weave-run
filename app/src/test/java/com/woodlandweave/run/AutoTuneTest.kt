@@ -6,6 +6,7 @@ package com.woodlandweave.run
 
 import com.woodlandweave.run.gl.AutoTune
 import com.woodlandweave.run.gl.Beat
+import com.woodlandweave.run.gl.Phone as Gpu
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.Random
@@ -98,6 +99,30 @@ class AutoTuneTest {
         var i = 0; while (!a.picture(.05, 1 / 60.0, true) && i++ < 600) {}
         assertSame(a.steps[9], a.step); assertEquals(AutoTune.WAIT, m.wait, 0.0)
         clean(); assertSame(a.steps[8], a.step)
+    }
+
+    /** 8.5.0: held at 30, the full pace is tried before a finer picture, and that it had climbed a step at 30 does not make it wait anew. */
+    @Test fun atThirtyTheFullPaceComesFirst() {
+        val m = AutoTune.Memory(at60 = 8, at30 = 6, held30 = true); val a = AutoTune(1.5f, false, m); assertEquals(30, a.rate)
+        repeat(30 * 50) { a.picture(1 / 30.0, 1 / 30.0, true) }; assertEquals("nothing during a run", 30, a.rate)
+        a.enter(); assertEquals(60, a.rate); assertSame(a.steps[8], a.step)
+        repeat(60 * 60) { a.picture(1 / 60.0, 1 / 60.0, true) }; a.enter(); assertEquals(60, a.rate); assertTrue("and then the picture", AutoTune.cost(a.step) > AutoTune.cost(a.steps[8]))
+        // one that cannot hold it goes back to its 30 at once, with the picture it had there, and waits longer
+        val n = AutoTune.Memory(at60 = 11, at30 = 6, held30 = true); val b = AutoTune(1.5f, false, n)
+        repeat(30 * 50) { b.picture(1 / 30.0, 1 / 30.0, true) }; b.enter(); assertEquals(60, b.rate)
+        var i = 0; while (b.rate == 60 && i++ < 200) b.picture(1 / 40.0, 1 / 60.0, true)
+        assertEquals(30, b.rate); assertSame(b.steps[6], b.step); assertEquals(AutoTune.WAIT_RATE * 4, n.waitRate, 0.0)
+    }
+
+    /** The smooth edges are the last thing to go: without them the enlarging (Shaders.enlarge) has only stairs to work with. */
+    @Test fun theEdgesStaySmoothAlmostToTheFoot() { val s = AutoTune(1.5f).steps; assertTrue(s.count { it.lite >= 4 } <= 2); assertTrue(s.last { it.lite < 4 }.density <= .7f) }
+
+    @Test fun aMiddlingPhoneBeginsInTheMiddleOfTheLadder() {
+        for (g in listOf("Mali-G68 MC4", "Mali-G57 MC2", "Mali-T860", "Mali-G76 MC4", "Adreno (TM) 619", "Adreno (TM) 506", "Adreno (TM) 710", "PowerVR B-Series BXM-8-256", "Samsung Xclipse 540", "ANGLE (ARM, Mali-G68 MC4, OpenGL ES 3.2)")) assertTrue(g, Gpu.modest(g))
+        for (g in listOf("ANGLE ((Samsung Xclipse 960) on Vulkan 1.4.304)", "Adreno (TM) 750", "Adreno (TM) 830", "Adreno (TM) 660", "Mali-G78 MP20", "Mali-G715 MC11", "Immortalis-G720 MC12", "Mali-G710 MC10", "stub", null)) assertFalse("$g", Gpu.modest(g))
+        val a = AutoTune(1.5f); a.expect(true); assertEquals(1.0f, a.step.density, 0f); assertEquals(2, a.step.lite)
+        val b = AutoTune(1.5f); b.expect(false); assertFalse(b.eased)
+        val c = AutoTune(1.5f, false, AutoTune.Memory(at60 = 1)); c.expect(true); assertSame("what is known counts", c.steps[1], c.step)
     }
 
     @Test fun everyStepIsLessWork() { for (top in listOf(1.5f, 1.2f, 1.0f, .75f)) { val s = AutoTune(top).steps; for (i in 1 until s.size) { assertTrue(AutoTune.cost(s[i]) < AutoTune.cost(s[i - 1])); assertTrue(s[i].density <= s[i - 1].density && s[i].lite >= s[i - 1].lite) }; assertEquals(top, s[0].density, 0f); assertEquals(0, s[0].lite) } }

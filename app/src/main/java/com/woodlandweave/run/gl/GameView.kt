@@ -14,9 +14,10 @@ import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceHolder
 import com.woodlandweave.run.GameEngine
+import kotlin.math.min
 
 /**
- * The 3D surface. Its buffer is at most [MAX_DENSITY]x density; the renderer's effect pass adapts the actual draw
+ * The 3D surface. Its buffer is at most [MAX_DENSITY]x density ([Phone.MODEST_DENSITY] on a middling GPU); the renderer's effect pass adapts the actual draw
  * resolution (starting at 1.5x) to what the device can hold at 60 fps.
  */
 class GameView(context: Context, engine: GameEngine) : GLSurfaceView(context) {
@@ -26,6 +27,9 @@ class GameView(context: Context, engine: GameEngine) : GLSurfaceView(context) {
     private var idleRate = false
     private val renderer: GameRenderer
 
+    /** How fine the surface is at most: less on a middling GPU (gl/Quality.kt, Phone), as soon as that is known; from the second start on it is known beforehand. */
+    private var most = MAX_DENSITY
+
     init {
         setEGLContextClientVersion(3)
         setEGLConfigChooser(8, 8, 8, 8, 0, 0)  // the scene is drawn into the effect pass's own target; the window needs no depth
@@ -33,6 +37,8 @@ class GameView(context: Context, engine: GameEngine) : GLSurfaceView(context) {
         renderer = GameRenderer(context.applicationContext, engine)
         renderer.onIdleChanged = { idle -> post { idleRate = idle; applyFrameRate() } }
         renderer.onRateChanged = { post { applyFrameRate() } }
+        most = min(MAX_DENSITY, renderer.finest)
+        renderer.onFinest = { d -> post { if (d < most) { most = d; fit(width, height) } } }
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }
@@ -91,8 +97,13 @@ class GameView(context: Context, engine: GameEngine) : GLSurfaceView(context) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        val d = resources.displayMetrics.density
-        if (d > MAX_DENSITY && w > 0 && h > 0) holder.setFixedSize((w * MAX_DENSITY / d).toInt(), (h * MAX_DENSITY / d).toInt())
+        super.onSizeChanged(w, h, oldw, oldh); fit(w, h)
+    }
+
+    /** The surface's own size: that of the view, or smaller (the display enlarges it then, which costs the GPU nothing). */
+    private fun fit(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        renderer.viewWidth = w; val d = resources.displayMetrics.density
+        if (d > most) holder.setFixedSize((w * most / d).toInt(), (h * most / d).toInt())
     }
 }

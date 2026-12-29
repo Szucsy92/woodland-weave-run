@@ -71,13 +71,17 @@ class PostFx {
 
     private var program = 0
     private var plainProg = 0   // the last pass without the effects that are mostly off (Shaders.postFs, Q_PLAIN); 0: there is none, the whole one does it
+    // The last pass in two (8.5.0). The effects and the colours are worked out at the scene's size, into [gradeTex]; what is done for every point of the SCREEN is only the enlarging ([upProg]; [upGlass]: with
+    // the glass panels). Until then all of it was done for every point of the screen: on a middling phone half of a picture's time, however small the scene was drawn. [split] false: this phone cannot do it, all in one as before.
+    private var split = true; private var upProg = 0; private var upGlass = 0
+    private var gradeFbo = 0; private var gradeTex = 0; private var gather = false
     private var drawn = 0; private var drawnPanels = 0   // what the screen's picture was last drawn with (keep() draws it once more)
     private var drawnW = 1f; private var drawnH = 1f
     private var prepassProg = 0
     private var prepassFbo = 0; private var prepassTex = 0
     // The beams are marched and filtered at a quarter of the scene's pixels: [0] = the march, [1] = its depth-weighted 4x4 average.
     private var shaftProg = 0; private var shaftBlurProg = 0
-    private var shaftFbo = IntArray(2); private var shaftTex = IntArray(2)
+    private var shaftFbo = IntArray(1); private var shaftTex = IntArray(1)
     private var shaftZTex = 0   // second attachment of the march target: the depth each beam texel was marched to
     private var shaftW = 2; private var shaftH = 2
     // Temporal accumulation: two history pairs (beams, and the depth they belong to), written alternately; [histCur] holds the latest.
@@ -118,8 +122,8 @@ class PostFx {
 
     fun create() {
         locs.clear()
-        program = 0; plainProg = 0; drawn = 0; prepassProg = 0; prepassFbo = 0; prepassTex = 0
-        shaftProg = 0; shaftBlurProg = 0; shaftFbo = IntArray(2); shaftTex = IntArray(2); shaftZTex = 0; shaftLowBroken = false
+        program = 0; plainProg = 0; upProg = 0; upGlass = 0; split = true; gradeFbo = 0; gradeTex = 0; drawn = 0; prepassProg = 0; prepassFbo = 0; prepassTex = 0
+        shaftProg = 0; shaftBlurProg = 0; shaftFbo = IntArray(1); shaftTex = IntArray(1); shaftZTex = 0; shaftLowBroken = false
         histFbo = IntArray(2); histTex = IntArray(2); histZ = IntArray(2); histCur = 0; histValid = false
         ssaoProg = 0; aoBlurProg = 0; bloomDownProg = 0; bloomUpProg = 0
         msaaFbo = 0; colorRb = 0; depthRb = 0; resolveFbo = 0; resolveTex = 0; depthTex = 0
@@ -128,6 +132,7 @@ class PostFx {
         val ext = GL.glGetString(GL.GL_EXTENSIONS).orEmpty()
         val ver = GL.glGetString(GL.GL_VERSION).orEmpty()
         hdrAllowed = ext.contains("GL_EXT_color_buffer_float") || ver.contains("OpenGL ES 3.2")
+        gather = Regex("OpenGL ES 3\\.[1-9]").containsMatchIn(ver)
         buildPrograms(requested)
     }
 
@@ -152,16 +157,23 @@ class PostFx {
         whole = false
         var feat = clampForDevice(f)
         locs.clear()
+        for (old in intArrayOf(upProg, upGlass)) if (old != 0) GL.glDeleteProgram(old)
+        upProg = 0; upGlass = 0
+        if (split) { upProg = enlarging(gather); if (upProg == 0 && gather) { gather = false; upProg = enlarging(false) }; if (upProg == 0) split = false }
         var p = 0
         while (true) {
-            p = GlUtil.programOrNull(Shaders.POST_VS, Shaders.postFs(SHOCKWAVE_RINGS, SHOCKWAVE_GAP, SHOCKWAVE_SPEED, feat.postDefines()))
+            p = GlUtil.programOrNull(Shaders.POST_VS, Shaders.postFs(SHOCKWAVE_RINGS, SHOCKWAVE_GAP, SHOCKWAVE_SPEED, feat.postDefines() + graded()))
             if (p != 0 || feat.quality == Quality.LOW) break
             feat = Features(Quality.values()[feat.quality.ordinal - 1], feat.depthOk)
         }
         if (p == 0) throw IllegalStateException("Effect shader failed to compile")
+        if (split) {
+            upGlass = GlUtil.programOrNull(if (gather) Shaders.POST_VS_31 else Shaders.POST_VS, Shaders.postFs(SHOCKWAVE_RINGS, SHOCKWAVE_GAP, SHOCKWAVE_SPEED, feat.postDefines() + "#define Q_UP\n", gather))
+            if (upGlass == 0) { split = false; GL.glDeleteProgram(p); buildPrograms(f); return }
+        }
         program = p; drawn = p; drawnPanels = 0
         if (plainProg != 0) GL.glDeleteProgram(plainProg)
-        plainProg = GlUtil.programOrNull(Shaders.POST_VS, Shaders.postFs(SHOCKWAVE_RINGS, SHOCKWAVE_GAP, SHOCKWAVE_SPEED, feat.postDefines() + "#define Q_PLAIN\n"))
+        plainProg = GlUtil.programOrNull(Shaders.POST_VS, Shaders.postFs(SHOCKWAVE_RINGS, SHOCKWAVE_GAP, SHOCKWAVE_SPEED, feat.postDefines() + graded() + "#define Q_PLAIN\n"))
         if (prepassProg != 0) GL.glDeleteProgram(prepassProg)
         prepassProg = if (feat.needsDepth) GlUtil.programOrNull(Shaders.POST_VS, Shaders.postFs(
             SHOCKWAVE_RINGS, SHOCKWAVE_GAP, SHOCKWAVE_SPEED, feat.postDefines() + "#define Q_PREPASS\n"
@@ -192,6 +204,9 @@ class PostFx {
         }
         effective = feat
     }
+
+    private fun graded() = if (split) "#define Q_GRADE\n" else ""
+    private fun enlarging(gather: Boolean) = GlUtil.programOrNull(if (gather) Shaders.POST_VS_31 else Shaders.POST_VS, Shaders.upFs(gather))
 
     fun resize(width: Int, height: Int, newScale: Float = scale) {
         sw = max(2, width); sh = max(2, height)
@@ -255,10 +270,12 @@ class PostFx {
     }
 
     private fun destroyTargets() {
-        whole = false
+        whole = false; backKnown = false
+        if (gradeTex != 0) { GL.glDeleteFramebuffers(1, intArrayOf(gradeFbo), 0); GL.glDeleteTextures(1, intArrayOf(gradeTex), 0) }
+        gradeFbo = 0; gradeTex = 0
         if (msaaFbo != 0) {
-            GL.glDeleteFramebuffers(2, intArrayOf(msaaFbo, resolveFbo), 0)
-            GL.glDeleteRenderbuffers(2, intArrayOf(colorRb, depthRb), 0)
+            GL.glDeleteFramebuffers(if (msaaFbo == resolveFbo) 1 else 2, intArrayOf(msaaFbo, resolveFbo), 0)
+            if (colorRb != 0) GL.glDeleteRenderbuffers(2, intArrayOf(colorRb, depthRb), 0)
             GL.glDeleteTextures(1, intArrayOf(resolveTex), 0)
             if (depthTex != 0) GL.glDeleteTextures(1, intArrayOf(depthTex), 0)
         }
@@ -282,7 +299,10 @@ class PostFx {
         // traffic versus 4x. Resolution scaling handles the remaining low-end pressure.
         val samples = min(msaa, maxSamples[0]).coerceAtLeast(1)
         val fmt = if (!hdr) GL.GL_RGBA8 else if (packed) GL.GL_R11F_G11F_B10F else GL.GL_RGBA16F
-        val ids = IntArray(2)
+        // (one sample: the scene is drawn straight into the textures the effects read, there is nothing to resolve, 8.5.0)
+        val direct = samples == 1 && withDepthTex
+        val ids = IntArray(2); var msaaOk = true
+        if (!direct) {
         GL.glGenRenderbuffers(2, ids, 0)
         colorRb = ids[0]; depthRb = ids[1]
         GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, colorRb)
@@ -290,13 +310,16 @@ class PostFx {
         if (samples > 1) GL.glRenderbufferStorageMultisample(GL.GL_RENDERBUFFER, samples, fmt, w, h) else GL.glRenderbufferStorage(GL.GL_RENDERBUFFER, fmt, w, h)
         GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, depthRb)
         if (samples > 1) GL.glRenderbufferStorageMultisample(GL.GL_RENDERBUFFER, samples, GL.GL_DEPTH_COMPONENT24, w, h) else GL.glRenderbufferStorage(GL.GL_RENDERBUFFER, GL.GL_DEPTH_COMPONENT24, w, h)
+        }
         val fb = IntArray(2)
-        GL.glGenFramebuffers(2, fb, 0)
-        msaaFbo = fb[0]; resolveFbo = fb[1]
+        GL.glGenFramebuffers(if (direct) 1 else 2, fb, 0)
+        msaaFbo = fb[0]; resolveFbo = if (direct) fb[0] else fb[1]
+        if (!direct) {
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, msaaFbo)
         GL.glFramebufferRenderbuffer(GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, GL.GL_RENDERBUFFER, colorRb)
         GL.glFramebufferRenderbuffer(GL.GL_FRAMEBUFFER, GL.GL_DEPTH_ATTACHMENT, GL.GL_RENDERBUFFER, depthRb)
-        val msaaOk = GL.glCheckFramebufferStatus(GL.GL_FRAMEBUFFER) == GL.GL_FRAMEBUFFER_COMPLETE
+        msaaOk = GL.glCheckFramebufferStatus(GL.GL_FRAMEBUFFER) == GL.GL_FRAMEBUFFER_COMPLETE
+        }
 
         val tex = IntArray(1)
         GL.glGenTextures(1, tex, 0)
@@ -343,12 +366,12 @@ class PostFx {
     }
 
     private fun destroyShaftTargets() {
-        if (shaftTex[0] != 0 || shaftTex[1] != 0) { GL.glDeleteFramebuffers(2, shaftFbo, 0); GL.glDeleteTextures(2, shaftTex, 0) }
+        if (shaftTex[0] != 0) { GL.glDeleteFramebuffers(1, shaftFbo, 0); GL.glDeleteTextures(1, shaftTex, 0) }
         if (histTex[0] != 0 || histTex[1] != 0) {
             GL.glDeleteFramebuffers(2, histFbo, 0); GL.glDeleteTextures(2, histTex, 0); GL.glDeleteTextures(2, histZ, 0)
         }
         if (shaftZTex != 0) GL.glDeleteTextures(1, intArrayOf(shaftZTex), 0)
-        shaftFbo = IntArray(2); shaftTex = IntArray(2); shaftZTex = 0
+        shaftFbo = IntArray(1); shaftTex = IntArray(1); shaftZTex = 0
         histFbo = IntArray(2); histTex = IntArray(2); histZ = IntArray(2)
         histCur = 0; histValid = false
     }
@@ -359,7 +382,7 @@ class PostFx {
         GL.glGenTextures(1, t, 0)
         shaftZTex = t[0]
         GL.glBindTexture(GL.GL_TEXTURE_2D, t[0])
-        GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_RGBA16F, shaftW, shaftH)
+        GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_R16F, shaftW, shaftH)   // (a depth is one number: two bytes, they were eight)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_NEAREST)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_NEAREST)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE)
@@ -377,7 +400,7 @@ class PostFx {
         histTex[i] = t[0]; histZ[i] = t[1]; histFbo[i] = f[0]
         for (k in 0..1) {
             GL.glBindTexture(GL.GL_TEXTURE_2D, t[k])
-            GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_RGBA16F, shaftW, shaftH)
+            GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, if (k == 0) GL.GL_RGBA16F else GL.GL_R16F, shaftW, shaftH)
             GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR)
             GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
             GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE)
@@ -394,8 +417,13 @@ class PostFx {
     private fun buildExtraTargets() {
         while (GL.glGetError() != GL.GL_NO_ERROR) { /* drop stale errors */ }
         val f = effective
+        if (split) {
+            val gf = IntArray(1); val gt = IntArray(1); val ok = smallTex(GL.GL_RGBA8, w, h, gf, gt, 0); gradeFbo = gf[0]; gradeTex = gt[0]
+            if (!ok) { split = false; buildPrograms(requested) }
+        }
         if (f.bloom && bloomDownProg != 0 && linear) {
-            val n = f.bloomLevels
+            // (a small picture has a level less: its lowest is then as large on the screen as the full picture's, and two passes fall away)
+            val n = if (h < BLOOM_WHOLE) f.bloomLevels - 1 else f.bloomLevels
             bloomFbo = IntArray(n); bloomTex = IntArray(n); bloomW = IntArray(n); bloomH = IntArray(n)
             var ok = true
             for (i in 0 until n) {
@@ -426,8 +454,7 @@ class PostFx {
         }
         if (prepassProg != 0 && shaftProg != 0 && shaftBlurProg != 0 && linear && depthTex != 0) {
             shaftW = max(2, w / 2); shaftH = max(2, h / 2)
-            val ok = smallTex(GL.GL_RGBA16F, shaftW, shaftH, shaftFbo, shaftTex, 0) && smallTex(GL.GL_RGBA16F, shaftW, shaftH, shaftFbo, shaftTex, 1) &&
-                shaftZTarget() && histTarget(0) && histTarget(1)
+            val ok = smallTex(GL.GL_RGBA16F, shaftW, shaftH, shaftFbo, shaftTex, 0) && shaftZTarget() && histTarget(0) && histTarget(1)
             if (!ok) {
                 destroyShaftTargets()
                 GL.glDeleteProgram(shaftProg); GL.glDeleteProgram(shaftBlurProg)
@@ -442,6 +469,10 @@ class PostFx {
         }
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
     }
+
+    /** A scene lower than this (px) has one bloom level less; what the missing one gave, about, goes to the rest. */
+    private val BLOOM_WHOLE = 460
+    private val bloomLift get() = if (bloomTex.size in 1 until effective.bloomLevels) 1.10f else 1f
 
     fun bind() {
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, msaaFbo)
@@ -515,7 +546,7 @@ class PostFx {
      * Returns false (and the prepass marches the beams itself, as before) if the small targets are missing or a GL call fails.
      */
     private fun shaftLowPass(pp: PostParams, f: Features, steps: Float): Boolean {
-        if (shaftLowBroken || shaftProg == 0 || shaftBlurProg == 0 || shaftTex[0] == 0 || shaftTex[1] == 0 || shaftZTex == 0 || histTex[0] == 0 || histTex[1] == 0 || depthTex == 0) return false
+        if (shaftLowBroken || shaftProg == 0 || shaftBlurProg == 0 || shaftTex[0] == 0 || shaftZTex == 0 || histTex[0] == 0 || histTex[1] == 0 || depthTex == 0) return false
         dropErrors()
         GL.glViewport(0, 0, shaftW, shaftH)
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND)
@@ -545,9 +576,9 @@ class PostFx {
             GL.glUniformMatrix4fv(loc(p, "uLightVP0"), 1, false, pp.lightVp0, 0)
         }
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
-        // 2. Depth-weighted 4x4 average.
-        p = shaftBlurProg
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, shaftFbo[1]); anew()
+        // 2. Depth-weighted 4x4 average, blended with last frame's beams, into the other history pair.
+        p = shaftBlurProg; val src = histCur; val dst = 1 - histCur
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, histFbo[dst]); anew()
         GL.glUseProgram(p)
         tex(1, depthTex); GL.glUniform1i(loc(p, "uDepth"), 1)
         tex(6, shaftTex[0]); GL.glUniform1i(loc(p, "uShaftTex"), 6)
@@ -555,19 +586,12 @@ class PostFx {
         GL.glUniform2f(loc(p, "uNF"), pp.near, pp.far)
         GL.glUniform2f(loc(p, "uShaftTexel"), 1f / shaftW, 1f / shaftH)
         GL.glUniform1i(loc(p, "uShadowC0"), 4)   // the shadow sampler must not share unit 0 with a sampler2D, even though it is not read here
-        GL.glUniform1f(loc(p, "uShaftMode"), 0f)
         GL.glUniform1f(loc(p, "uShaftMax"), f.shaftMax)
-        GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
-        // 3. Blend with last frame's beams, into the other history pair.
-        val src = histCur; val dst = 1 - histCur
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, histFbo[dst]); anew()
-        tex(6, shaftTex[1]); GL.glUniform1i(loc(p, "uShaftTex"), 6)
         tex(7, histTex[src]); GL.glUniform1i(loc(p, "uShaftHist"), 7)
         tex(8, histZ[src]); GL.glUniform1i(loc(p, "uShaftHistZ"), 8)
         GL.glUniformMatrix4fv(loc(p, "uInvVP"), 1, false, pp.invVp, 0)
         GL.glUniformMatrix4fv(loc(p, "uPrevVP"), 1, false, prevVp, 0)
         GL.glUniform1f(loc(p, "uShaftHistOn"), if (histValid) 1f else 0f)
-        GL.glUniform1f(loc(p, "uShaftMode"), 1f)
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
         GL.glActiveTexture(GL.GL_TEXTURE0)
@@ -592,7 +616,8 @@ class PostFx {
     }
 
     /** DOF and volumetric shafts are evaluated once at the scene target's resolution, then bilinearly upscaled. */
-    private fun depthPrepass(pp: PostParams, skipMarch: Boolean): Boolean {
+    private fun depthPrepass(pp: PostParams, skipMarch: Boolean, plain: Boolean): Boolean {
+        laid = false
         if (prepassProg == 0 || prepassFbo == 0 || prepassTex == 0 || depthTex == 0 || !linear) return false
         val f = effective
         // Nothing to do when both depth of field and the beams are off: skip the whole scene-resolution pass. The effect
@@ -606,6 +631,8 @@ class PostFx {
         // On a still screen at 30 fps the beams are marched every other frame; in between the last result (the history texture the prepass reads
         // anyway) stands in, but only while the camera is where it was for that march. Moving or in a run, every frame is marched as before.
         val low = shaftsOn && ((skipMarch && histValid && sameViewAsLastMarch(pp)) || shaftLowPass(pp, f, shaftSteps))
+        // Only the beams, and nothing moves the picture about: the pass that follows lays them over it itself.
+        if (low && plain && split && dofK <= .001f && motionOf(pp) <= .001f) { laid = true; return false }
         dropErrors()
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, prepassFbo)
         GL.glViewport(0, 0, w, h); anew()
@@ -635,11 +662,7 @@ class PostFx {
         GL.glUniform1i(loc(prepassProg, "uShadowC0"), 4)
         GL.glUniform1f(loc(prepassProg, "uShaftSteps"), if (low) 0f else shaftSteps)
         GL.glUniform1f(loc(prepassProg, "uShaftLow"), if (low) 1f else 0f)
-        if (low) {
-            tex(6, histTex[histCur]); GL.glUniform1i(loc(prepassProg, "uShaftTex"), 6)
-            tex(9, histZ[histCur]); GL.glUniform1i(loc(prepassProg, "uShaftZ"), 9)
-            GL.glUniform2f(loc(prepassProg, "uShaftTexel"), 1f / shaftW, 1f / shaftH)
-        }
+        if (low) beamsFor(prepassProg)
         GL.glUniform1f(loc(prepassProg, "uShaftMax"), f.shaftMax)
         GL.glUniform1f(loc(prepassProg, "uFogDens"), f.fogDensity * pp.tune.shafts * pp.shaftScale); GL.glUniform1f(loc(prepassProg, "uShaftCave"), pp.cave)
         if (shaftsOn && !low && f.shadows) {
@@ -651,6 +674,17 @@ class PostFx {
         GL.glActiveTexture(GL.GL_TEXTURE0)
         return noError()
     }
+
+    /** The beams of this frame are not in the picture yet: the pass at the scene's size lays them over it (see [depthPrepass]). */
+    private var laid = false
+    /** The smaller copies of the picture, which the panels' glass is made from: are they of this target, and how old. */
+    private var backKnown = false; private var backTick = 0
+    private fun beamsFor(p: Int) {
+        tex(6, histTex[histCur]); GL.glUniform1i(loc(p, "uShaftTex"), 6)
+        tex(9, histZ[histCur]); GL.glUniform1i(loc(p, "uShaftZ"), 9)
+        GL.glUniform2f(loc(p, "uShaftTexel"), 1f / shaftW, 1f / shaftH)
+    }
+    private fun motionOf(pp: PostParams) = if (effective.motionBlur && pp.lite < 2 && !Gallery.active) pp.motion else 0f
 
     /** True when the depth resolve failed on this device: the renderer should drop to MEDIUM. */
     var depthFailed = false; private set
@@ -682,7 +716,7 @@ class PostFx {
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_SCISSOR_TEST); GL.glColorMask(true, true, true, true)
         if (fading.on) { GL.glEnable(GL.GL_BLEND); GL.glBlendColor(0f, 0f, 0f, 1f - fading.share); GL.glBlendFunc(GL.GL_CONSTANT_ALPHA, GL.GL_ONE_MINUS_CONSTANT_ALPHA) }
         else { GL.glDisable(GL.GL_BLEND); GL.glClearColor(0f, 0f, 0f, 1f); anew() }
-        if (filmTex != 0) { GL.glUseProgram(filmProg); tex(5, filmTex); tex(0, filmTex) } else { GL.glUseProgram(drawn)
+        if (filmTex != 0) { GL.glUseProgram(filmProg); tex(5, filmTex); tex(0, filmTex) } else if (split) { GL.glUseProgram(drawn); tex(5, resolveTex); tex(0, gradeTex) } else { GL.glUseProgram(drawn)
         tex(5, resolveTex); if (bloomTex.isNotEmpty()) tex(3, bloomTex[0]); if (depthTex != 0) { tex(1, depthTex); tex(2, inAo) }; if (inShadow != 0) tex(4, inShadow); tex(0, inPicture) }
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         if (filmTex == 0 && drawnPanels > 0) panelsOver()
@@ -693,7 +727,7 @@ class PostFx {
 
     /** After the plain pass: the glass panels, with the whole program, each in its own rectangle only. */
     private fun panelsOver() {
-        GL.glUseProgram(program); GL.glEnable(GL.GL_SCISSOR_TEST)
+        GL.glUseProgram(if (split) upGlass else program); GL.glEnable(GL.GL_SCISSOR_TEST)
         val px = sw / drawnW; val py = sh / drawnH
         for (i in 0 until drawnPanels) {
             // (2 dp more all round: the panel's soft edge; the two programs draw the same outside the panel)
@@ -781,16 +815,25 @@ class PostFx {
         return w
     }
 
+    private fun enlargingOf(p: Int) {
+        GL.glUniform1i(loc(p, "uSmall"), 0); GL.glUniform4f(loc(p, "uSmallSize"), w.toFloat(), h.toFloat(), 1f / w, 1f / h); GL.glUniform1f(loc(p, "uCrisp"), CRISP)
+    }
+    /** How much clearer than its surroundings the enlarging makes a point. */
+    private val CRISP = .45f
+
     fun present(e: EffectState, glass: GlassState?, pp: PostParams) {
         val f = effective; filmTex = 0; kept = false
+        val resolve = msaaFbo != resolveFbo
+        if (resolve) {
         GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, msaaFbo)
         GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, resolveFbo)
         if (blitChecks > 0) { while (GL.glGetError() != GL.GL_NO_ERROR) { /* attribute errors to the blit only */ } }
         val mask = GL.GL_COLOR_BUFFER_BIT or (if (depthTex != 0) GL.GL_DEPTH_BUFFER_BIT else 0)
         GL.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, mask, GL.GL_NEAREST)
         if (letGo) GL.glInvalidateFramebuffer(GL.GL_READ_FRAMEBUFFER, 2, sceneParts, 0)
+        }
         timer?.let { if (it.measuring) GL.glFlush(); it.mark(FrameReport.Pass.FINAL) }   // (a tiled GPU does the scene's pixels only when they are asked for: that is the scene's time)
-        if (blitChecks > 0) { blitChecks--; if (depthTex != 0 && GL.glGetError() != GL.GL_NO_ERROR) depthFailed = true }
+        if (resolve && blitChecks > 0) { blitChecks--; if (depthTex != 0 && GL.glGetError() != GL.GL_NO_ERROR) depthFailed = true }
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_BLEND)
         GL.glDisable(GL.GL_SCISSOR_TEST); GL.glColorMask(true, true, true, true); GL.glClearColor(0f, 0f, 0f, 1f)
         if (errorChecks > 0) errorChecks--
@@ -801,13 +844,14 @@ class PostFx {
         val useAo = ssaoProg != 0 && aoTex[0] != 0 && depthTex != 0 && t.ao > 0.01f
         if (useAo && !skip) ssaoPass(pp)
         timer?.mark(FrameReport.Pass.SHAFTS)
-        val prepassed = depthPrepass(pp, skip)
+        val glassCount = panels(glass); val rootW = glass?.rootWidthDp ?: 1f; val rootH = glass?.rootHeightDp ?: 1f
+        var shadowed = false; for (i in 0 until glassCount) if (glassParam[i * 4 + 2] > .5f) shadowed = true
+        val nothingOver = plainProg != 0 && !useAo && plain(e, pp, if (split) 0 else glassCount)   // (in two passes the panels are the second one's)
+        val prepassed = depthPrepass(pp, skip, nothingOver)
         timer?.mark(FrameReport.Pass.FINAL)
 
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
-        GL.glViewport(0, 0, sw, sh); anew()
-
-        val glassCount = panels(glass); val rootW = glass?.rootWidthDp ?: 1f; val rootH = glass?.rootHeightDp ?: 1f
+        if (split) { GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, gradeFbo); GL.glViewport(0, 0, w, h) } else { GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0); GL.glViewport(0, 0, sw, sh) }
+        anew()
 
         inPicture = if (prepassed) prepassTex else resolveTex; inAo = if (useAo) aoTex[1] else resolveTex; inShadow = pp.shadowTex0
         tex(0, inPicture)
@@ -815,8 +859,10 @@ class PostFx {
         if (glassCount > 0) {
             GL.glActiveTexture(GL.GL_TEXTURE5)
             GL.glBindTexture(GL.GL_TEXTURE_2D, resolveTex)
-            if (!skip) GL.glGenerateMipmap(GL.GL_TEXTURE_2D)   // (a still screen: the blur's mip chain may be a frame old)
-        }
+            // (a still screen: the blur's mip chain may be a frame old. And in a run the only panel is the small button in the corner: for it the whole picture went through a dozen little passes in every frame. Its
+            // glass is blurred, dark and more than half transparent: every fourth frame is enough, 8.5.0)
+            if (!skip && (shadowed || !backKnown || (backTick++ and 3) == 0)) { GL.glGenerateMipmap(GL.GL_TEXTURE_2D); backKnown = true }
+        } else backKnown = false
         if (haze > .001f && (inPicture != resolveTex || glassCount == 0 || skip)) { GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GL.GL_TEXTURE_2D, inPicture); GL.glGenerateMipmap(GL.GL_TEXTURE_2D) }
         GL.glActiveTexture(GL.GL_TEXTURE0)
         fun uniforms(p: Int) {
@@ -856,7 +902,7 @@ class PostFx {
             if (full) {
                 GL.glUniform1f(loc("uTone"), if (f.tonemap) t.tone.coerceIn(0f, 1f) else 0f)
                 GL.glUniform1f(loc("uExposure"), f.exposure * pp.exposureScale)
-                GL.glUniform1f(loc("uBloomK"), if (bloomTex.isNotEmpty() && t.bloom > 0.01f) f.bloomStrength * t.bloom * pp.bloomScale else 0f)
+                GL.glUniform1f(loc("uBloomK"), if (bloomTex.isNotEmpty() && t.bloom > 0.01f) f.bloomStrength * t.bloom * pp.bloomScale * bloomLift else 0f)
                 GL.glUniform3f(loc("uGradeLow"), pp.gradeLow[0], pp.gradeLow[1], pp.gradeLow[2])
                 GL.glUniform3f(loc("uGradeHigh"), pp.gradeHigh[0], pp.gradeHigh[1], pp.gradeHigh[2])
                 GL.glUniform1f(loc("uGradeSat"), pp.gradeSat)
@@ -873,21 +919,36 @@ class PostFx {
                 GL.glUniform3f(loc("uMoonDir"), pp.moonDir[0], pp.moonDir[1], pp.moonDir[2])
                 GL.glUniform3f(loc("uMoonCol"), pp.moonCol[0], pp.moonCol[1], pp.moonCol[2])
                 GL.glUniform1f(loc("uAoK"), if (useAo) (f.ssaoStrength * t.ao).coerceAtMost(1f) else 0f)
-                GL.glUniform1f(loc("uShaftSteps"), if (!prepassed && f.shafts && (!f.shadows || pp.shadowTex0 != 0) && t.shafts > 0.01f) minOf(f.shaftSteps, 20).toFloat() else 0f)
+                GL.glUniform1f(loc("uShaftSteps"), if (!prepassed && !laid && f.shafts && (!f.shadows || pp.shadowTex0 != 0) && t.shafts > 0.01f) minOf(f.shaftSteps, 20).toFloat() else 0f)
+                GL.glUniform1f(loc("uShaftLow"), if (laid) 1f else 0f); if (laid) { beamsFor(p); GL.glActiveTexture(GL.GL_TEXTURE0) }
                 GL.glUniform1f(loc("uShaftMax"), f.shaftMax)
                 GL.glUniform1f(loc("uFogDens"), f.fogDensity * t.shafts * pp.shaftScale); GL.glUniform1f(loc("uShaftCave"), pp.cave)
                 GL.glUniform1f(loc("uDofK"), if (!prepassed && f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * t.dof * pp.dofScale else 0f)
                 GL.glUniform1f(loc("uFocus"), f.focus)
-                GL.glUniform1f(loc("uMotion"), if (f.motionBlur && pp.lite < 2 && !Gallery.active) pp.motion else 0f)
+                GL.glUniform1f(loc("uMotion"), motionOf(pp))
             }
         }
         val dofHere = !prepassed && f.dof && pp.lite < 2 && !Gallery.active && f.dofStrength * t.dof * pp.dofScale > 0f
-        val beamsHere = !prepassed && f.shafts && t.shafts > .01f
-        val simple = plainProg != 0 && !useAo && !dofHere && !beamsHere && plain(e, pp, glassCount)
-        drawn = if (simple) plainProg else program; drawnPanels = if (simple) glassCount else 0; drawnW = rootW; drawnH = rootH
+        val beamsHere = !prepassed && !laid && f.shafts && t.shafts > .01f
+        val simple = nothingOver && !dofHere && !beamsHere
         timer?.let { if (it.measuring) it.plain(simple, if (simple) 0 else whyFull(e, pp, glassCount, useAo || dofHere || beamsHere)) }
-        if (drawnPanels > 0) uniforms(program)   // (for the panels, afterwards)
-        uniforms(drawn)
+        drawnW = rootW; drawnH = rootH
+        if (split) {
+            uniforms(if (simple) plainProg else program)
+            GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+            // And now to the screen: enlarged, with the panels (one with a shadow reaches far out of its rectangle: then the program with the panels does it all).
+            timer?.mark(FrameReport.Pass.UP)
+            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0); GL.glViewport(0, 0, sw, sh); anew()
+            drawn = if (shadowed) upGlass else upProg; drawnPanels = if (shadowed) 0 else glassCount
+            tex(0, gradeTex)
+            if (glassCount > 0) { uniforms(upGlass); enlargingOf(upGlass) }
+            GL.glUseProgram(upProg); enlargingOf(upProg); GL.glUniform1f(loc(upProg, "time"), e.time.toFloat()); GL.glUniform1f(loc(upProg, "uGrain"), if (f.rank >= 1) f.grain else 0f)
+            GL.glUseProgram(drawn)
+        } else {
+            drawn = if (simple) plainProg else program; drawnPanels = if (simple) glassCount else 0
+            if (drawnPanels > 0) uniforms(program)   // (for the panels, afterwards)
+            uniforms(drawn)
+        }
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         if (drawnPanels > 0) panelsOver()
         whole = true; over(pp.dt)

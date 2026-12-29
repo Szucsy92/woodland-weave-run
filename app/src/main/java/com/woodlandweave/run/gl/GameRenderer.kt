@@ -178,7 +178,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var orbHaloTex = 0; private var forestLightTex = 0; private var pollenGlowTex = 0; private var pollenCoreTex = 0; private var smokeTex = 0
     private var spriteVao = 0; private var spriteVbo = 0
     private val post = PostFx()
-    private val surfaceDensity = minOf(context.resources.displayMetrics.density, GameView.MAX_DENSITY)
+    private var surfaceDensity = minOf(context.resources.displayMetrics.density, GameView.MAX_DENSITY)   // (pixels of the surface per dp)
+    /** The view's own width (px), set by GameView: the surface may be smaller. */
+    @Volatile var viewWidth = 0
+    /** How fine the surface may be on this phone, as far as is known; and who is to be told when it turns out that it is to be less. */
+    val finest get() = if (tuner.modest) Phone.MODEST_DENSITY else GameView.MAX_DENSITY
+    var onFinest: ((Float) -> Unit)? = null
     private val tuner = Tuner()
 
     // ---- graphics tiers ----
@@ -350,6 +355,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (sources change with every update, so old programs pile up: past 300 files the folder is emptied and refilled)
         GlUtil.binaryDir?.listFiles()?.let { if (it.size > 300) it.forEach { f -> f.delete() } }
         startHint()
+        tuner.meet(GL.glGetString(GL.GL_RENDERER)); if (tuner.modest) onFinest?.invoke(finest)
         gpu.create(); post.timer = gpu; toldPhone = false; gpuReport.clear(); cpuDrawNs = 0; lightsNs = 0; cpuFrames = 0
         if (!gpu.supported && engine.settings.runLog) engine.runLog.line("  GPU: ez a telefon nem ad menetenkénti időt (nincs GL_EXT_disjoint_timer_query)")
         // The lit shader needs the tier defines (LOCAL_LIGHT_COUNT, Q_ENV, Q_SHADOW); start on the LOW tier.
@@ -424,6 +430,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         aspectRatio = w.toFloat() / max(1, h)
         fovNow = 0f   // (made anew in draw, with the camera's own angle)
         clips.size(w, h)
+        if (viewWidth > 0) surfaceDensity = (context.resources.displayMetrics.density * w / viewWidth).coerceIn(1f, GameView.MAX_DENSITY)
         val lite = tuner.auto.step.lite; pp.lite = lite; post.resize(w, h, tuner.scale); post.setMsaa(if (lite >= 4) 1 else 2); tuner.auto.pardon(2.5)
     }
 
@@ -456,8 +463,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (idle != wasIdle || engine.playing != wasPlaying) { wasIdle = idle; wasPlaying = engine.playing; auto.pardon(.6) }
         sweepStep(real, engine.settings.runLog && engine.playing && !covering && !landing && sweep.due(real))
         val before = if (engine.settings.runLog) autoState() else ""
-        // (during the cost sweep the automatic quality holds still: what is measured must not change under it)
-        if (auto.picture(real, dueNs / 1e9, engine.playing, !sweeping && !idle && !filmed && (engine.playing || warm.done))) {
+        // (during the cost sweep only the stretches with the whole picture count. Until 8.5.0 none of it did, and with the log on, that is seven tenths of the time: a phone could hardly earn anything back)
+        if (auto.picture(real, dueNs / 1e9, engine.playing, (!sweeping || cut == CostSweep.Cut.NONE && sweepTag >= 0) && !idle && !filmed && (engine.playing || warm.done))) {
+            if (sweeping) sweep.clear()   // (what was measured was another picture)
             LoadLog.load(LoadLog.Load.TARGET) { pp.lite = auto.step.lite; post.setMsaa(if (pp.lite >= 4) 1 else 2); post.setScale(tuner.scale) }
             if (engine.settings.runLog) engine.runLog.line("  AUTO ${if (engine.playing) "menet közben" else "futások között"}: $before -> ${autoState()}; képköz most ${"%.1f".format(java.util.Locale.US, real * 1000)} ms; ${phoneState()}${if (auto.why.isEmpty()) "" else "; ${auto.why}"}")
         }
@@ -521,7 +529,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         return "hőállapot $heat (0 = rendben), akkumulátor $warm °C"
     }
 
-    private fun autoState() = "lite ${tuner.auto.step.lite}, felbontás ${"%.2f".format(java.util.Locale.US, tuner.scale)}, ${tuner.auto.rate} fps"
+    private fun autoState() = "lite ${tuner.auto.step.lite}, kép ${(post.screenW * tuner.scale).toInt()}x${(post.screenH * tuner.scale).toInt()} (${"%.2f".format(java.util.Locale.US, tuner.auto.step.density)} képpont/dp), ${tuner.auto.rate} fps"
 
     private fun measureBegin() {
         if (!engine.settings.runLog || !engine.playing) return
@@ -530,7 +538,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             engine.runLog.line("  KÖLTSÉGMÉRÉS $label: ${CostSweep.PLAIN.toInt()} mp normál futás, majd ${CostSweep.ROUND.toInt()} mp kikapcsolgatás, felváltva") }
         if (!toldPhone) {
             toldPhone = true
-            engine.runLog.line("  TELEFON: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.SDK_INT}, GPU ${GL.glGetString(GL.GL_RENDERER)}, kijelző ${context.resources.displayMetrics.widthPixels}x${context.resources.displayMetrics.heightPixels}, sűrűség $surfaceDensity")
+            engine.runLog.line("  TELEFON: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.SDK_INT}, GPU ${GL.glGetString(GL.GL_RENDERER)}, kijelző ${context.resources.displayMetrics.widthPixels}x${context.resources.displayMetrics.heightPixels}, sűrűség ${context.resources.displayMetrics.density}, rajzfelület ${post.screenW}x${post.screenH}${if (tuner.modest) " (közepes GPU)" else ""}")
         }
         gpu.begin(beat.target / 1e6, (tuner.auto.step.density / tuner.auto.steps[0].density).toDouble(), pp.lite,   // (scale 1: the full picture)
             if (sweeping) sweepTag else GpuTimer.NOT_SWEEPING)
@@ -3242,7 +3250,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         private val weak = (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.let {
             it.isLowRamDevice || (Runtime.getRuntime().availableProcessors() <= 4 && it.memoryClass <= 192)
         } ?: false
-        private val prefs = context.getSharedPreferences("perf", Context.MODE_PRIVATE)
+        private val prefs = context.getSharedPreferences("perf85", Context.MODE_PRIVATE)   // (what was found before 8.5.0 was found with a dearer last pass: it is found anew)
+        /** A middling GPU, by its name (gl/Quality.kt, Phone). */
+        var modest = prefs.getBoolean("modest", false); private set
+        fun meet(gpu: String?) { val m = Phone.modest(gpu); if (m != modest) { modest = m; prefs.edit().putBoolean("modest", m).apply() }; own.auto.expect(m) }
         /** The woods and the course cost differently: each keeps what was found for it. The course begins, the first time, where the woods are. */
         private inner class Own(val key: String, from: AutoTune.Memory?) {
             val memory = AutoTune.Memory(prefs.getInt(key + "at60", from?.at60 ?: -1), prefs.getInt(key + "at30", from?.at30 ?: -1), prefs.getBoolean(key + "held30", from?.held30 ?: false),
@@ -3259,7 +3270,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val to = if (onCourse) course else woods
             if (to === own) return false
             if (auto.dirty) save()
-            own = to; auto.enter(); saveIn = 4.0
+            own = to; auto.expect(modest); auto.enter(); saveIn = 4.0
             return true
         }
         /** What part of the surface's pixels the scene is drawn with. */
