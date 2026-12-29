@@ -97,7 +97,7 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
             val share = late2 / n2.toDouble(); val load = sum2 / n2 / due; n2 = 0; late2 = 0; sum2 = 0.0
             // (one bad stretch is chance; two of them, with no good one between, are not)
             if (share > .06) { clean = 0.0; calm = 0; if (++strikes >= 2) { strikes = 0; if (deaf <= 0) ease(load, share) } }
-            else { if (share < .03) strikes = 0; if (share < .02 && ++calm >= 6) fromLevel = -1; if (memory.at60 < 0 && rate == 60) { memory.at60 = level; dirty = true } }
+            else { if (share < .03) strikes = 0; if (share < .02 && ++calm >= 6) fromLevel = -1; if (memory.at60 < 0 && rate >= 60) { memory.at60 = level; dirty = true } }   // (120 has no slot: what holds there holds at 60)
         }
         return changes != before
     }

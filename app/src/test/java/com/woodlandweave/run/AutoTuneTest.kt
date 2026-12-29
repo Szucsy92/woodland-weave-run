@@ -59,6 +59,13 @@ class AutoTuneTest {
         assertTrue(AutoTune.cost(a.step) > before)
     }
 
+    @Test fun aPhoneFoundAt120IsRememberedToo() {
+        val m = AutoTune.Memory(); val a = AutoTune(1.5f, false, m); a.allow120 = true
+        repeat(120 * 12) { a.picture(1 / 120.0, 1 / 120.0, true) }
+        assertEquals(120, a.rate)
+        assertTrue("the level is saved", m.at60 >= 0 && a.dirty)
+    }
+
     @Test fun theNextStartBeginsWhereItWas() {
         val m = AutoTune.Memory(); play(Phone(.045), AutoTune(1.5f, false, m), 10); assertTrue(m.at60 > 3); val a = AutoTune(1.5f, false, m); val o = play(Phone(.045), a, 3); assertTrue("${late(o, 0, 1)}", late(o, 0, 1) < .02)
         val n = AutoTune.Memory(); play(Phone(.09), AutoTune(1.5f, false, n), 10); assertTrue(n.held30); assertEquals(30, AutoTune(1.5f, false, n).rate)
