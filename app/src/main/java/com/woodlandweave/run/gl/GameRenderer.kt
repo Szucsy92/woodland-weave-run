@@ -16,7 +16,9 @@ import com.woodlandweave.run.gallery.Gallery
 import android.content.Context
 import android.os.Build
 import android.opengl.GLES30 as GL
+import com.woodlandweave.run.diag.CostSweep
 import com.woodlandweave.run.diag.FrameReport
+import com.woodlandweave.run.diag.PaceStats
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.woodlandweave.run.CameraPose
@@ -348,7 +350,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (sources change with every update, so old programs pile up: past 300 files the folder is emptied and refilled)
         GlUtil.binaryDir?.listFiles()?.let { if (it.size > 300) it.forEach { f -> f.delete() } }
         startHint()
-        gpu.create(); post.timer = gpu; gpuReport.clear(); cpuDrawNs = 0; lightsNs = 0; cpuFrames = 0
+        gpu.create(); post.timer = gpu; toldPhone = false; gpuReport.clear(); cpuDrawNs = 0; lightsNs = 0; cpuFrames = 0
         if (!gpu.supported && engine.settings.runLog) engine.runLog.line("  GPU: ez a telefon nem ad menetenkénti időt (nincs GL_EXT_disjoint_timer_query)")
         // The lit shader needs the tier defines (LOCAL_LIGHT_COUNT, Q_ENV, Q_SHADOW); start on the LOW tier.
         feat = Features(Quality.LOW); appliedQuality = null
@@ -452,7 +454,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         lastNs = now
         // did the picture before this one come on time? (not asked while the world is being made, or on a still screen held at 30)
         if (idle != wasIdle || engine.playing != wasPlaying) { wasIdle = idle; wasPlaying = engine.playing; auto.pardon(.6) }
-        if (auto.picture(real, dueNs / 1e9, engine.playing, !idle && !filmed && (engine.playing || warm.done))) LoadLog.load(LoadLog.Load.TARGET) { pp.lite = auto.step.lite; post.setMsaa(if (pp.lite >= 4) 1 else 2); post.setScale(tuner.scale) }
+        sweepStep(real, engine.settings.runLog && engine.settings.costSweep && engine.playing && !covering && !landing)
+        val before = if (engine.settings.runLog) autoState() else ""
+        // (during the cost sweep the automatic quality holds still: what is measured must not change under it)
+        if (auto.picture(real, dueNs / 1e9, engine.playing, !sweeping && !idle && !filmed && (engine.playing || warm.done))) {
+            LoadLog.load(LoadLog.Load.TARGET) { pp.lite = auto.step.lite; post.setMsaa(if (pp.lite >= 4) 1 else 2); post.setScale(tuner.scale) }
+            if (engine.settings.runLog) engine.runLog.line("  AUTO ${if (engine.playing) "menet közben" else "futások között"}: $before -> ${autoState()}; képköz most ${"%.1f".format(java.util.Locale.US, real * 1000)} ms; ${phoneState()}")
+        }
         dueNs = beat.stands; tuner.keep(real); PerfStatus.say(auto)
         val even = pace.step(real); val dt = if (heard != 0L) real else even   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)
         // (while the film still covers what is being loaded, the game's time waits: it begins with the first picture that is seen of it)
@@ -460,6 +468,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (!filmed) engine.stageAhead?.let { course.ahead(it, 700_000L) }
         if (film(dt)) measureEnd(0) else { val drawFrom = System.nanoTime(); if (!covering && !landing) measureBegin(); draw(if (covering) COVERED_DT else dt); measureEnd(System.nanoTime() - drawFrom); if (covering) cover(dt, System.nanoTime() - mid) else if (landing) land(dt, System.nanoTime() - mid) }
         val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid)
+        if (engine.settings.runLog && engine.playing && !covering && !landing) {
+            if (sweeping) sweep.frame(sweepTag, real * 1000, (end - begun) / 1e6)
+            else paceStats.add(real * 1000, dueNs / 1e6, (mid - begun) / 1e6, (end - mid) / 1e6)
+        }
         reportWork(end - begun, beat.stands)
     }
 
@@ -474,23 +486,69 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val gpu = GpuTimer(); private val gpuReport = FrameReport(); private var gpuLabel = ""
     private var cpuDrawNs = 0L; private var lightsNs = 0L; private var cpuFrames = 0
 
+    // ---- where the time goes (only while the run log is on) -------------------------------------
+    private val sweep = CostSweep(); private val paceStats = PaceStats()
+    private var cut = CostSweep.Cut.NONE; private var sweeping = false; private var sweepTag = -1; private var toldPhone = false
+
+    /** Which part of the picture is off in this frame (the cost sweep), with the target changed to match. */
+    private fun sweepStep(dt: Double, on: Boolean) {
+        sweeping = on
+        var round = false
+        if (on) round = sweep.step(dt) else sweep.pause()
+        val next = if (on) sweep.cut else CostSweep.Cut.NONE
+        sweepTag = if (on) sweep.tag else -1
+        if (next != cut) {
+            cut = next
+            post.setMsaa(if (cut == CostSweep.Cut.MSAA || pp.lite >= 4) 1 else 2)
+            post.setScale(tuner.scale * if (cut == CostSweep.Cut.SMALL) .7f else 1f)
+        }
+        if (round) sweepTell()
+    }
+
+    private fun sweepTell() {
+        if (sweep.empty) return
+        for (line in sweep.lines(gpuLabel)) engine.runLog.line(line)
+        engine.runLog.flush()
+    }
+
+    /** The phone as it is now: heat slows a chip down, and a slow chip looks like a dear picture. */
+    private fun phoneState(): String {
+        val heat = if (android.os.Build.VERSION.SDK_INT >= 29) (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus else -1
+        val battery = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val warm = (battery?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -10) ?: -10) / 10.0
+        return "hőállapot $heat (0 = rendben), akkumulátor $warm °C"
+    }
+
+    private fun autoState() = "lite ${tuner.auto.step.lite}, felbontás ${"%.2f".format(java.util.Locale.US, tuner.scale)}, ${tuner.auto.rate} fps"
+
     private fun measureBegin() {
-        if (!engine.settings.runLog || !engine.playing || !gpu.supported) return
+        if (!engine.settings.runLog || !engine.playing) return
         val label = (if (onCourse) "VERSENY" else "ERDŐ") + " " + appliedQuality
-        if (label != gpuLabel) { measureTell(); gpuLabel = label }
-        gpu.begin(beat.target / 1e6, (tuner.auto.step.density / tuner.auto.steps[0].density).toDouble(), pp.lite)   // (scale 1: the full picture)
+        if (label != gpuLabel) { measureTell(); sweepTell(); sweep.clear(); gpuLabel = label }
+        if (!toldPhone) {
+            toldPhone = true
+            engine.runLog.line("  TELEFON: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.SDK_INT}, GPU ${GL.glGetString(GL.GL_RENDERER)}, kijelző ${context.resources.displayMetrics.widthPixels}x${context.resources.displayMetrics.heightPixels}, sűrűség $surfaceDensity")
+        }
+        gpu.begin(beat.target / 1e6, (tuner.auto.step.density / tuner.auto.steps[0].density).toDouble(), pp.lite,   // (scale 1: the full picture)
+            if (sweeping) sweepTag else GpuTimer.NOT_SWEEPING)
         gpu.mark(FrameReport.Pass.SCENE)
     }
 
     private fun measureEnd(drawNs: Long) {
         gpu.end()
         if (engine.settings.runLog && engine.playing && gpu.supported) { cpuDrawNs += drawNs; cpuFrames++ }
-        gpu.collect(gpuReport)
+        gpu.collect(gpuReport, sweep)
         // at the end (or a pause) of a run, and every half minute or so in a long one
-        if (!engine.playing && cpuFrames > 0 || gpuReport.frames >= 1800) measureTell()
+        if (!engine.playing && (cpuFrames > 0 || paceStats.frames > 0) || gpuReport.frames >= 1800 || paceStats.frames >= 1800) { measureTell(); if (!engine.playing) sweepTell() }
     }
 
     private fun measureTell() {
+        if (paceStats.frames > 0) {
+            engine.runLog.line("  ÁLLAPOT $gpuLabel: ${autoState()}; ${phoneState()}")
+            engine.runLog.line(paceStats.line())
+            engine.runLog.flush()
+        }
+        paceStats.clear()
         if (gpuReport.frames > 0) {
             val n = max(cpuFrames, 1)
             for (line in gpuReport.lines(gpuLabel, cpuDrawNs / 1e6 / n, lightsNs / 1e6 / n)) engine.runLog.line(line)
@@ -782,7 +840,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         syncCleared(s)
         animT += dt
         xmas = Gallery.item?.xmas == true || christmasOn(e.settings.christmas)   // the element viewer too: the elements as they look in the game when it is on (set, or 24-31 December)
-        val tune = e.settings.fx
+        val tune = e.settings.fx.let { when (cut) {
+            CostSweep.Cut.BLOOM -> it.copy(bloom = 0f); CostSweep.Cut.SHAFTS -> it.copy(shafts = 0f); CostSweep.Cut.DOF -> it.copy(dof = 0f)
+            CostSweep.Cut.MOTION -> it.copy(motion = 0f); CostSweep.Cut.SHADOWS -> it.copy(shadows = 0f); else -> it
+        } }
         pp.tune = tune
         pp.sharpen = feat.sharpen * tune.sharp
         fogFar = (fogReach() * feat.fogFarScale).toFloat() + 1f + Gallery.fogPush
@@ -844,7 +905,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         red = e.redMix.toFloat(); lights = 1f - e.dieRef.toFloat()
         // A course has its own air, light and reach (its LookSpec), under the same sun and the same hour.
         landAir(k, tw); panorama(cam, dt)
-        hourColours(k, tw, if (e.settings.richColours) (1f - e.eyeDark.toFloat()) * (1f - red) else 0f)
+        hourColours(k, tw, if (e.settings.richColours && cut != CostSweep.Cut.COLOURS) (1f - e.eyeDark.toFloat()) * (1f - red) else 0f)
         if (onCourse) pp.base = 0f
         else { caveHere += (Footing.dark(cam.ex, cam.ez) - caveHere) * min(1.0, dt * 5); pp.shaftScale *= (1.0 - caveHere).toFloat() }   // (no beams in a cave)
 
@@ -985,7 +1046,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // least over the last 3 m.
             val fadeEnd = if (onCourse) TREES_WHOLE.toFloat() else (fogReach() + 8).toFloat() + Gallery.fogPush
             GL.glUniform2f(loc(p, "uTreeFade"), if (onCourse) fadeEnd - 9f else min(fogFar, fadeEnd - 3f), fadeEnd)
-            GL.glUniform1f(loc(p, "uRich"), if (engine.settings.richColours) 1f else 0f)
+            GL.glUniform1f(loc(p, "uRich"), if (engine.settings.richColours && cut != CostSweep.Cut.COLOURS) 1f else 0f)
             if (onCourse) { val lf = course.leaf; GL.glUniform4f(loc(p, "uLeaf"), lf[0], lf[1], lf[2], .22f) } else GL.glUniform4f(loc(p, "uLeaf"), leafCol[0], leafCol[1], leafCol[2], 1f)
             course.hill(loc(p, "uHillAt"), loc(p, "uHill"), loc(p, "uHillK"))
             u3(p, "uSky", sky); u3(p, "uGroundC", groundC); u1(p, "uHemi", hemi)
@@ -1056,7 +1117,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val g = e.ghostK.toFloat()
             bindMaps(barkTex, barkN, barkR)
             // (the sway is also dropped by the first low-end level: it is not seen while running)
-            val sway = feat.wind && e.settings.treeSway && pp.lite < 1
+            val sway = feat.wind && e.settings.treeSway && pp.lite < 1 && cut != CostSweep.Cut.SWAY
             if (sway) setSway(litProg, TREE_SWAY, 0f, 0f)
             // The merged trunk/roots/limbs are closed outward-facing tubes. Cull their back faces in
             // both normal and ghost rendering so translucent power-ups cannot reveal hidden limb backs.
@@ -1197,7 +1258,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Trunks and crowns first, so the ground is shaded only where it shows (ghost trees are blended, they need the ground under them).
         // what is behind it all, where nothing stands (on a course it is part of its solid world)
         fun sky() { if (!onCourse && wholeWorld) course.drawSky(cf, null) }
-        if (e.ghostK > 0) { ground(); sky(); forest() } else { forest(); ground(); sky(); GL.glUseProgram(litProg) }   // the code that follows (landmarks, black holes, spores) expects litProg bound, not the ground's
+        val showTrees = cut != CostSweep.Cut.TREES; val showGround = cut != CostSweep.Cut.GROUND
+        if (e.ghostK > 0) { if (showGround) ground(); sky(); if (showTrees) forest() } else { if (showTrees) forest(); if (showGround) ground(); sky(); GL.glUseProgram(litProg) }   // the code that follows (landmarks, black holes, spores) expects litProg bound, not the ground's
         if (onCourse) { course.painted = !e.flying && !e.showing; course.drawClear(cf, RaceTrack.world, eyeInPipe(cam)); GL.glUseProgram(litProg) }
         else Footing.patch?.let { wilds.drawClear(cf, it); GL.glUseProgram(litProg) }
         drawLandmarks(s, e)
@@ -1218,7 +1280,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
 
         beginSprites()
-        for (b in spriteBatches) drawSprites(b)
+        if (cut != CostSweep.Cut.SPRITES) for (b in spriteBatches) drawSprites(b)
         if (onCourse) {
             course.drawGlows(cf, glows, glowN, floatArrayOf(view[0], view[4], view[8]), floatArrayOf(view[1], view[5], view[9]))
             course.drawFalls(cf, RaceTrack.world)
