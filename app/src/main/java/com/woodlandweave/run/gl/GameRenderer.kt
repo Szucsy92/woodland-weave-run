@@ -454,8 +454,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         lastNs = now
         // did the picture before this one come on time? (not asked while the world is being made, or on a still screen held at 30)
         if (idle != wasIdle || engine.playing != wasPlaying) { wasIdle = idle; wasPlaying = engine.playing; auto.pardon(.6) }
-        // (a film, the map or the cover in the last picture: its time says nothing of what the world costs, and must not cost the run its sharpness)
-        if (notWorld && engine.playing) auto.pardon(1.0)
         sweepStep(real, engine.settings.runLog && engine.playing && !covering && !landing && sweep.due(real))
         val before = if (engine.settings.runLog) autoState() else ""
         // (during the cost sweep the automatic quality holds still: what is measured must not change under it)
@@ -3251,9 +3249,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 prefs.getFloat(key + "wait", AutoTune.WAIT.toFloat()).toDouble(), prefs.getFloat(key + "waitRate", AutoTune.WAIT_RATE.toFloat()).toDouble())
             val auto = AutoTune(minOf(START_DENSITY, surfaceDensity), weak, memory)
         }
-        // ("m2": what was saved before 8.4.0's fix had been learnt partly from films and maps, so it is found anew, once)
-        private val woods = Own("m2_", null)
-        private val course by lazy { Own("m2_race_", woods.memory) }
+        private val woods = Own("", null)
+        private val course by lazy { Own("race_", woods.memory) }
         private var own = woods
         val auto get() = own.auto
         private var saveIn = 4.0
