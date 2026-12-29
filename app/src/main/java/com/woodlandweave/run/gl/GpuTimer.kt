@@ -10,7 +10,7 @@ import com.woodlandweave.run.diag.CostSweep
 import com.woodlandweave.run.diag.FrameReport
 
 class GpuTimer {
-    private class Slot { val id = IntArray(SEGMENTS); val pass = IntArray(SEGMENTS); var n = 0; var busy = false; var budget = 0.0; var scale = 1.0; var lite = 0; var epoch = 0; var plain = false; var tag = NOT_SWEEPING }
+    private class Slot { val id = IntArray(SEGMENTS); val pass = IntArray(SEGMENTS); var n = 0; var busy = false; var budget = 0.0; var scale = 1.0; var lite = 0; var epoch = 0; var plain = false; var why = 0; var tag = NOT_SWEEPING }
     private val slots = Array(RING) { Slot() }
     private var next = 0; private var now: Slot? = null; private var open = false; private var epoch = 0
     var supported = false; private set
@@ -30,13 +30,13 @@ class GpuTimer {
     val measuring get() = now != null
 
     /** Was this frame's last pass the plain one? */
-    fun plain(on: Boolean) { now?.plain = on }
+    fun plain(on: Boolean, why: Int) { now?.let { it.plain = on; it.why = why } }
 
     fun begin(budgetMs: Double, scale: Double, lite: Int, tag: Int = NOT_SWEEPING) {
         if (!supported) return
         val s = slots[next]
         if (s.busy) return   // (the GPU is far behind: this frame goes unmeasured)
-        s.n = 0; s.budget = budgetMs; s.scale = scale; s.lite = lite; s.epoch = epoch; s.plain = false; s.tag = tag; now = s
+        s.n = 0; s.budget = budgetMs; s.scale = scale; s.lite = lite; s.epoch = epoch; s.plain = false; s.why = 0; s.tag = tag; now = s
     }
 
     /** From here on the GPU's time is [pass]'s, until the next mark or [end]. */
@@ -69,7 +69,7 @@ class GpuTimer {
             for (i in 0 until s.n) { GL.glGetQueryObjectuiv(s.id[i], GL.GL_QUERY_RESULT, got, 0); ms[s.pass[i]] += (got[0].toLong() and 0xffffffffL) / 1e6 }
             s.busy = false
             if (s.epoch != epoch) continue
-            if (s.tag == NOT_SWEEPING) report.add(ms, s.budget, s.scale, s.lite, s.plain)
+            if (s.tag == NOT_SWEEPING) report.add(ms, s.budget, s.scale, s.lite, s.plain, s.why)
             else sweep.gpu(s.tag, ms.sum(), ms[FrameReport.Pass.SCENE.ordinal], ms[FrameReport.Pass.FINAL.ordinal])
         }
     }

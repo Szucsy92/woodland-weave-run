@@ -10,7 +10,7 @@ import java.util.Locale
 class CostSweep {
     enum class Cut(val label: String) {
         NONE("teljes kép"), COLOURS("színhangulat + lombfény"), BLOOM("bloom"), SHAFTS("fénysugarak"), DOF("mélységélesség"), MOTION("mozgáselmosás"),
-        SHADOWS("árnyékok"), SWAY("lombmozgás"), TREES("fák (teljes kirajzolás)"), GROUND("talaj"), SPRITES("részecskék, fények, pára"), MSAA("élsimítás (MSAA)"), SMALL("felbontás 70 %-ra")
+        SHADOWS("árnyékok"), SWAY("lombmozgás"), TREES("fák (teljes kirajzolás)"), GROUND("talaj"), SPRITES("részecskék, fények, pára"), MSAA("élsimítás (MSAA)"), SMALL("felbontás 70 %-ra"), GLASS("üvegpanelek árnyéka")
     }
 
     private class Sum { var n = 0; var gpu = 0.0; var scene = 0.0; var last = 0.0; var frames = 0; var gap = 0.0; var cpu = 0.0 }
@@ -18,6 +18,10 @@ class CostSweep {
     private var segment = 0; private var t = 0.0; private var run = 0
 
     var cycles = 0; private set
+    private var clock = 0.0
+
+    /** Part of the run log: a stretch of plain running (measured as it is), then a full round of switching off, and so on, over all runs. */
+    fun due(dt: Double): Boolean { clock += dt.coerceIn(0.0, .25); return clock % (PLAIN + ROUND) >= PLAIN }
     val empty get() = segments.isEmpty()
     /** What is off right now (every other segment is the full picture). */
     val cut: Cut get() = cutOf(segment)
@@ -80,5 +84,5 @@ class CostSweep {
 
     private fun f(v: Double) = String.format(Locale.US, "%.2f", v)
 
-    companion object { const val LENGTH = 3.0; const val SETTLE = 1.0; const val MIN = 10; const val RUN = 10000 }
+    companion object { const val LENGTH = 3.0; const val SETTLE = 1.0; const val MIN = 10; const val RUN = 10000; const val PLAIN = 30.0; val ROUND = LENGTH * 2 * (Cut.values().size - 1) }
 }

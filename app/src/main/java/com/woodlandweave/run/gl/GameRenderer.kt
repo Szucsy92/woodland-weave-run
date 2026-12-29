@@ -454,7 +454,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         lastNs = now
         // did the picture before this one come on time? (not asked while the world is being made, or on a still screen held at 30)
         if (idle != wasIdle || engine.playing != wasPlaying) { wasIdle = idle; wasPlaying = engine.playing; auto.pardon(.6) }
-        sweepStep(real, engine.settings.runLog && engine.settings.costSweep && engine.playing && !covering && !landing)
+        sweepStep(real, engine.settings.runLog && engine.playing && !covering && !landing && sweep.due(real))
         val before = if (engine.settings.runLog) autoState() else ""
         // (during the cost sweep the automatic quality holds still: what is measured must not change under it)
         if (auto.picture(real, dueNs / 1e9, engine.playing, !sweeping && !idle && !filmed && (engine.playing || warm.done))) {
@@ -499,6 +499,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         sweepTag = if (on) sweep.tag else -1
         if (next != cut) {
             cut = next
+            post.noPanelShadow = cut == CostSweep.Cut.GLASS
             post.setMsaa(if (cut == CostSweep.Cut.MSAA || pp.lite >= 4) 1 else 2)
             post.setScale(tuner.scale * if (cut == CostSweep.Cut.SMALL) .7f else 1f)
         }
@@ -524,7 +525,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun measureBegin() {
         if (!engine.settings.runLog || !engine.playing) return
         val label = (if (onCourse) "VERSENY" else "ERDŐ") + " " + appliedQuality
-        if (label != gpuLabel) { measureTell(); sweepTell(); sweep.clear(); gpuLabel = label }
+        if (label != gpuLabel) { measureTell(); sweepTell(); sweep.clear(); gpuLabel = label
+            engine.runLog.line("  KÖLTSÉGMÉRÉS $label: ${CostSweep.PLAIN.toInt()} mp normál futás, majd ${CostSweep.ROUND.toInt()} mp kikapcsolgatás, felváltva") }
         if (!toldPhone) {
             toldPhone = true
             engine.runLog.line("  TELEFON: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.SDK_INT}, GPU ${GL.glGetString(GL.GL_RENDERER)}, kijelző ${context.resources.displayMetrics.widthPixels}x${context.resources.displayMetrics.heightPixels}, sűrűség $surfaceDensity")

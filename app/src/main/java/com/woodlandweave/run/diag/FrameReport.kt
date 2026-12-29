@@ -20,17 +20,19 @@ class FrameReport {
     private val worst = DoubleArray(Pass.values().size)
     private val drawn = IntArray(Pass.values().size)
     private var plains = 0
+    private val whys = IntArray(WHY.size)
     private var over = 0; private var budgets = 0.0; private var scales = 0.0; private var lites = 0.0
 
     /** One measured frame: GPU milliseconds by [Pass] (0: the pass did not run). */
-    fun add(ms: DoubleArray, budgetMs: Double, scale: Double, lite: Int, plain: Boolean = false) {
+    fun add(ms: DoubleArray, budgetMs: Double, scale: Double, lite: Int, plain: Boolean = false, why: Int = 0) {
+        for (i in whys.indices) if (why and (1 shl i) != 0) whys[i]++
         if (plain) plains++
         var total = 0.0
         for (i in sum.indices) { sum[i] += ms[i]; if (ms[i] > worst[i]) worst[i] = ms[i]; if (ms[i] > 0) drawn[i]++; total += ms[i] }
         frames++; if (total > budgetMs) over++; budgets += budgetMs; scales += scale; lites += lite
     }
 
-    fun clear() { plains = 0; frames = 0; sum.fill(0.0); worst.fill(0.0); drawn.fill(0); over = 0; budgets = 0.0; scales = 0.0; lites = 0.0 }
+    fun clear() { whys.fill(0); plains = 0; frames = 0; sum.fill(0.0); worst.fill(0.0); drawn.fill(0); over = 0; budgets = 0.0; scales = 0.0; lites = 0.0 }
 
     fun lines(label: String, cpuDrawMs: Double, lightsMs: Double): List<String> {
         if (frames < MIN_FRAMES) return listOf("  GPU $label: csak $frames mért képkocka, ebből nem érdemes következtetni")
@@ -42,6 +44,8 @@ class FrameReport {
             out += "    ${p.label}: ${f(sum[i] / frames)} ms/képkocka (${f(if (total > 0) 100.0 * sum[i] / frames / total else 0.0)} %), legrosszabb ${f(worst[i])} ms, futott ${drawn[i]} képkockában"
         }
         out += "    karcsú végső menet: a képkockák ${f(100.0 * plains / frames)} %-ában"
+        val causes = WHY.indices.filter { whys[it] > 0 }.sortedByDescending { whys[it] }.joinToString { "${WHY[it]} ${f(100.0 * whys[it] / frames)} %" }
+        if (causes.isNotEmpty()) out += "    teljes végső program oka (egy képkockán több is lehet): $causes"
         out += "    CPU: kirajzolás ${f(cpuDrawMs)} ms, ebből kristályfények ${f(lightsMs)} ms"
         out += "    ÉRTÉKELÉS: " + verdict(total, budget)
         if (lightsMs > LIGHTS_WORTH_MS) out += "    ÉRTÉKELÉS: a kristályfények keresése mérhető, érdemes térbeli rácsot kipróbálni"
@@ -61,6 +65,7 @@ class FrameReport {
 
     companion object {
         const val MIN_FRAMES = 300
+        val WHY = arrayOf("üvegpanel árnyéka", "boost effekt", "menü-elmosás", "köd/pára", "villanás", "fagy", "lyuk/kapu", "torzítás", "élesítés", "sugár/mélység a végső menetben", "nincs karcsú program")
         const val ROOM = .75
         const val LIGHTS_WORTH_MS = .3
     }

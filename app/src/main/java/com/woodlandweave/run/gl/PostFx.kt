@@ -753,7 +753,7 @@ class PostFx {
             if (p.alpha <= 0.003f || p.right <= p.left || p.bottom <= p.top) continue
             val k = n * 4
             glassRect[k] = p.left; glassRect[k + 1] = rootH - p.bottom; glassRect[k + 2] = p.right; glassRect[k + 3] = rootH - p.top
-            glassParam[k] = p.blurDp; glassParam[k + 1] = p.saturate; glassParam[k + 2] = if (p.shadow) 1f else 0f; glassParam[k + 3] = p.alpha
+            glassParam[k] = p.blurDp; glassParam[k + 1] = p.saturate; glassParam[k + 2] = if (p.shadow && !noPanelShadow) 1f else 0f; glassParam[k + 3] = p.alpha
             n++
         }
         return n
@@ -761,6 +761,25 @@ class PostFx {
 
     /** Set by the renderer: it is told where each pass begins. */
     var timer: GpuTimer? = null
+    /** The cost sweep's switch: panels without their shadow. */
+    var noPanelShadow = false
+
+    /** What keeps the plain pass away in this frame, one bit per cause, in the order of FrameReport.WHY. */
+    private fun whyFull(e: EffectState, pp: PostParams, panels: Int, depthWork: Boolean): Int {
+        var w = 0
+        for (i in 0 until panels) if (glassParam[i * 4 + 2] > .5f) w = 1
+        if (e.boostFx > .001) w = w or 2
+        if (e.blur >= .001) w = w or 4
+        if (haze > .001f) w = w or 8
+        if (e.flash > .001) w = w or 16
+        if (e.frost > .001) w = w or 32
+        if (e.hole[3] > .001f || abs(e.gate[3]) > .001f) w = w or 64
+        if (e.glitch >= .001 || abs(e.lens) >= .0005 || e.wave > .001 || e.warp > .001) w = w or 128
+        if (pp.sharpen > .001f) w = w or 256
+        if (depthWork) w = w or 512
+        if (plainProg == 0) w = w or 1024
+        return w
+    }
 
     fun present(e: EffectState, glass: GlassState?, pp: PostParams) {
         val f = effective; filmTex = 0; kept = false
@@ -866,7 +885,7 @@ class PostFx {
         val beamsHere = !prepassed && f.shafts && t.shafts > .01f
         val simple = plainProg != 0 && !useAo && !dofHere && !beamsHere && plain(e, pp, glassCount)
         drawn = if (simple) plainProg else program; drawnPanels = if (simple) glassCount else 0; drawnW = rootW; drawnH = rootH
-        timer?.plain(simple)
+        timer?.let { if (it.measuring) it.plain(simple, if (simple) 0 else whyFull(e, pp, glassCount, useAo || dofHere || beamsHere)) }
         if (drawnPanels > 0) uniforms(program)   // (for the panels, afterwards)
         uniforms(drawn)
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)

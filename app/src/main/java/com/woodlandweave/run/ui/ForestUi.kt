@@ -136,7 +136,6 @@ class Actions(
     val setTreeSway: (Boolean) -> Unit,
     val setFast: (Boolean) -> Unit,
     val setRichColours: (Boolean) -> Unit,
-    val setCostSweep: (Boolean) -> Unit,
     val setScenes: (Boolean) -> Unit,
     val setTouch: (Boolean) -> Unit,
     val setAnyOrientation: (Boolean) -> Unit,
@@ -1313,7 +1312,7 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         }
         // The diary of every run (with the Follow orb's track and his own way): off by default; switched on, it is saved as a .txt to send in.
         val logInfo by produceState(a.runLogInfo(), a) { while (true) { value = a.runLogInfo(); delay(1000) } }
-        SettingRow("Run log", hint = if (s.runLog) logInfo else if (LoadLog.ON) "Off: only loading and frame times. $logInfo" else "Off: nothing is recorded.") { OnOff(s.runLog, a.setRunLog) }
+        SettingRow("Run log", hint = if (s.runLog) "$logInfo. While measuring, parts of the picture blink off now and then" else if (LoadLog.ON) "Off: only loading and frame times. $logInfo" else "Off: nothing is recorded.") { OnOff(s.runLog, a.setRunLog) }
         if (s.runLog || LoadLog.ON) SettingRow("Log file") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pill("Save .txt", false) { a.saveRunLog() }; Pill("Clear", false) { a.clearRunLog() } }
         }
@@ -1379,7 +1378,6 @@ private fun GraphicsBlock(s: Settings, a: Actions, onDrag: (FxDrag?) -> Unit) {
                         val strength = fxStrength(value)
                         a.setFx("dof", strength); a.setFx("motion", strength)
                     }
-                    SettingRow("Cost sweep", hint = "With Run log on: parts of the picture blink off in turn during a run, to measure what each costs") { OnOff(s.costSweep, a.setCostSweep) }
                     SettingRow("Rich colours", hint = "A warmer dawn and dusk, a cooler night, leaves that glow against the sun") { OnOff(s.richColours, a.setRichColours) }
                     SettingRow("120 fps", hint = "On: up to 120 on a 120 Hz screen, but a warmer phone. If it cannot keep up, it goes back to 60 by itself") { OnOff(s.fast, a.setFast) }
                     SettingRow("Tree sway", hint = "Wind in the treetops; off is a little lighter") { OnOff(s.treeSway, a.setTreeSway) }
