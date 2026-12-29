@@ -3251,8 +3251,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 prefs.getFloat(key + "wait", AutoTune.WAIT.toFloat()).toDouble(), prefs.getFloat(key + "waitRate", AutoTune.WAIT_RATE.toFloat()).toDouble())
             val auto = AutoTune(minOf(START_DENSITY, surfaceDensity), weak, memory)
         }
-        private val woods = Own("", null)
-        private val course by lazy { Own("race_", woods.memory) }
+        // ("m2": what was saved before 8.4.0's fix had been learnt partly from films and maps, so it is found anew, once)
+        private val woods = Own("m2_", null)
+        private val course by lazy { Own("m2_race_", woods.memory) }
         private var own = woods
         val auto get() = own.auto
         private var saveIn = 4.0
