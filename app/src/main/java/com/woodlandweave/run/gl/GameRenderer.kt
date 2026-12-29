@@ -454,6 +454,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         lastNs = now
         // did the picture before this one come on time? (not asked while the world is being made, or on a still screen held at 30)
         if (idle != wasIdle || engine.playing != wasPlaying) { wasIdle = idle; wasPlaying = engine.playing; auto.pardon(.6) }
+        // (a film, the map or the cover in the last picture: its time says nothing of what the world costs, and must not cost the run its sharpness)
+        if (notWorld && engine.playing) auto.pardon(1.0)
         sweepStep(real, engine.settings.runLog && engine.playing && !covering && !landing && sweep.due(real))
         val before = if (engine.settings.runLog) autoState() else ""
         // (during the cost sweep the automatic quality holds still: what is measured must not change under it)
@@ -466,9 +468,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (while the film still covers what is being loaded, the game's time waits: it begins with the first picture that is seen of it)
         engine.frame(if (covering) COVERED_DT else dt, dt, covering || landing); post.haze = engine.haze.now.toFloat(); val mid = System.nanoTime()
         if (!filmed) engine.stageAhead?.let { course.ahead(it, 700_000L) }
-        if (film(dt)) measureEnd(0) else { val drawFrom = System.nanoTime(); if (!covering && !landing) measureBegin(); draw(if (covering) COVERED_DT else dt); measureEnd(System.nanoTime() - drawFrom); if (covering) cover(dt, System.nanoTime() - mid) else if (landing) land(dt, System.nanoTime() - mid) }
+        notWorld = covering || landing; if (film(dt)) { notWorld = true; measureEnd(0) } else { val drawFrom = System.nanoTime(); if (!covering && !landing) measureBegin(); draw(if (covering) COVERED_DT else dt); measureEnd(System.nanoTime() - drawFrom); if (covering) cover(dt, System.nanoTime() - mid) else if (landing) land(dt, System.nanoTime() - mid) }
         val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid)
-        if (engine.settings.runLog && engine.playing && !covering && !landing) {
+        if (engine.settings.runLog && engine.playing && !covering && !landing && !notWorld) {
             if (sweeping) sweep.frame(sweepTag, real * 1000, (end - begun) / 1e6)
             else paceStats.add(real * 1000, dueNs / 1e6, (mid - begun) / 1e6, (end - mid) / 1e6)
         }
@@ -481,6 +483,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var hint: Any? = null   // (PerformanceHintManager.Session, kept as Any: the class exists from Android 12 only)
 
     private val pace = FramePace()
+    private var notWorld = false
 
     // ---- what the passes cost (only while the run log is on) ------------------------------------
     private val gpu = GpuTimer(); private val gpuReport = FrameReport(); private var gpuLabel = ""
