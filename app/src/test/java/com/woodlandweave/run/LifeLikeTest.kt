@@ -27,9 +27,8 @@ class LifeLikeTest {
 
     /** What the boughs cost, and that they hang where the crown is: a tree is no wider or higher than the crown it had, give or take a leaf's length. */
     @Test fun theBoughsBelongToTheirCrown() {
-        for (sp in 0..2) { val crown = Foliage.mesh(sp, Foliage.NEAR); val near = Foliage.boughs(sp, false); val far = Foliage.boughs(sp, true); sound("near $sp", near); sound("far $sp", far)
-            assertTrue("$sp: ${near.idx.size / 3} faces", near.idx.size / 3 in 100..1100); assertTrue("$sp: ${far.idx.size / 3} of ${near.idx.size / 3}", far.idx.size < near.idx.size * .75)
-            for (b in listOf(near, far)) { assertEquals("$sp wide", wide(crown), wide(b), wide(crown) * .55f); assertEquals("$sp top", y(crown).max(), y(b).max(), 3.2f); assertTrue("$sp foot ${y(crown).min()} ${y(b).min()}", y(b).min() > y(crown).min() - 3.5f) }
+        for (sp in 0..2) { val crown = Foliage.mesh(sp, Foliage.NEAR); val near = Foliage.boughs(sp); sound("$sp", near); assertTrue("$sp: ${near.idx.size / 3} faces", near.idx.size / 3 in 100..1100)
+            assertEquals("$sp wide", wide(crown), wide(near), wide(crown) * .55f); assertEquals("$sp top", y(crown).max(), y(near).max(), 3.2f); assertTrue("$sp foot ${y(crown).min()} ${y(near).min()}", y(near).min() > y(crown).min() - 3.5f)
             // each card lies in one of the four pictures: none shows the edge of the next one
             for (c in 0 until near.vertexCount / 6) { val u = (0..5).map { near.uv[(c * 6 + it) * 2] }; val v = (0..5).map { near.uv[(c * 6 + it) * 2 + 1] }; assertEquals(floor(u.min() * 2), floor(u.max() * 2)); assertEquals(floor(v.min() * 2), floor(v.max() * 2)) }
         }
@@ -45,7 +44,7 @@ class LifeLikeTest {
 
     /** Every place has its own for good; nothing grows in the water, in a cave, in the snow, on a steep bank or in a trunk; it stands on the ground. */
     @Test fun whatGrowsStandsWhereItCan() {
-        Footing.prepare(); val u = Undergrowth(); var all = 0; val kinds = IntArray(Undergrowth.KINDS); val share = FloatArray(Wilds.LANDS)
+        Footing.none(); Footing.prepare(); val u = Undergrowth(); var all = 0; val kinds = IntArray(Undergrowth.KINDS); val share = FloatArray(Wilds.LANDS)
         for (i in -40..40 step 5) for (j in -40..40 step 5) {
             val a = u.grow(i, j) { _, _, _ -> false }; val b = Undergrowth().grow(i, j) { _, _, _ -> false }; assertArrayEquals(a.kind, b.kind); assertArrayEquals(a.m, b.m, 0f); assertEquals(0, u.grow(i, j) { _, _, _ -> true }.kind.size)
             for (k in a.kind.indices) { val o = k * 16; val x = a.m[o + 12].toDouble(); val y = a.m[o + 13].toDouble(); val z = a.m[o + 14].toDouble(); all++; kinds[a.kind[k]]++
@@ -55,10 +54,17 @@ class LifeLikeTest {
         assertTrue("$all plants", all > 1500); assertTrue(kinds.joinToString(), kinds.all { it > 20 } && kinds[Undergrowth.TOADSTOOL] < kinds[Undergrowth.FERN])
     }
 
+    /** Over a day gate's hole there is no floor, so nothing grows there; farther off than a kind is seen there is none of it, and on foot nothing comes up all at once. */
+    @Test fun nothingStandsOverAHole() {
+        Footing.none(); Footing.prepare(); val u = Undergrowth(); fun all(pit: DoubleArray?, reach: Double = 25.0): Int { u.gather(0.0, 0.0, 0.0, 1.0, reach, 1.0, 9.0, true, pit) { _, _, _ -> false }; return u.counts.sum() }
+        val open = all(null); assertTrue("$open plants", open > 60); assertTrue(all(doubleArrayOf(0.0, 9.0, 6.0)) < open); assertEquals(0, all(doubleArrayOf(0.0, 0.0, 60.0))); assertTrue(all(null, 12.0) < open)
+        for (k in 0 until Undergrowth.KINDS) { assertTrue(u.from(k, 30.0) < u.till(k, 30.0)); assertTrue(u.till(k, 30.0) <= 30f) }
+    }
+
     /** Every land has a ground of its own to be read under the life-like look, all but the Dusk's crystal floor, which is drawn. */
     @Test fun everyGroundHasItsPicture() {
         val at = java.io.File("src/main/assets"); if (!at.exists()) return   // (run from the app module by Gradle)
         for (s in CourseCatalog.specs.map { it.look.soil }.distinct()) { assertTrue(s, java.io.File(at, "$s.jpg").exists()); if (s != "soil_neon") assertTrue(s, java.io.File(at, "real/$s.jpg").exists()) }
-        for (f in listOf("boughs.png", "undergrowth.png", "bark.jpg", "bark-normal.jpg", "bark-rough.jpg", "leaves.jpg", "needles.jpg", "ground-normal.jpg", "rock.jpg", "snow.jpg", "LICENSE.txt")) assertTrue(f, java.io.File(at, "real/$f").exists())
+        for (f in listOf("boughs.png", "undergrowth.png", "bark.jpg", "bark-normal.jpg", "bark-rough.jpg", "ground-normal.jpg", "rock.jpg", "snow.jpg", "LICENSE.txt")) assertTrue(f, java.io.File(at, "real/$f").exists())
     }
 }

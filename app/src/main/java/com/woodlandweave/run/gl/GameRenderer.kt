@@ -26,6 +26,7 @@ import com.woodlandweave.run.GameEngine
 import com.woodlandweave.run.Orb
 import com.woodlandweave.run.sim.*
 import java.nio.FloatBuffer
+import java.util.concurrent.FutureTask
 import java.util.Calendar
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -64,6 +65,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // The film covers what is being loaded for at least so many pictures, till four in a row took less than this (ns), and at most so long (s; the longer one only on the very first run).
         /** So long (s) at the most the first film waits on its first picture. */
         private const val STILL = 1.5
+        /** From so far off (m) a gate's ring has fewer faces. */
+        const val RING_FAR = 18.0
+        /** Over so many metres below a mountain's snow line (LookSpec.snow) more and more of it lies on the trees. */
+        const val SNOW_RUN = 60.0
+        const val SNOW_LAMP = .8f   // (Christmas, life-like: the snow all round gives the orb's light back; see Light.POINT, onSnow)
         /** The colours' split over the whole picture while a stage goes over into the next (a hit on a tree: 1.8). */
         private const val STAGE_SPLIT = .24
         /** From so far (m) the black hole beside a course is seen; from so far on it bends the picture, wholly from so far. */
@@ -107,22 +113,24 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val CROWN_KINDS = intArrayOf(K_CROWN, K_CROWN_1, K_CROWN_2)
         val CROWN_FAR_KINDS = intArrayOf(K_CROWN_FAR, K_CROWN_FAR_1, K_CROWN_FAR_2)
         const val K_STONE = 10; const val K_PILLAR = 13; const val K_STONE_1 = 16   // (the three free batches: standing stones in two shapes, the caves' pillars)
-        /** Over how many metres a tree goes over to the shape of fewer faces. */
-        const val SWAP = 2f
+        /** From so far off (m) a tree is a picture of itself (gl/TreeCards.kt), by how much the phone can take ([AutoTune.Step.lite]): in the wood, on a course. And over how many metres the one goes over into the other. */
+        val CARDS_FROM = doubleArrayOf(27.0, 24.0, 19.0, 16.0, 14.0); val CARDS_FROM_COURSE = doubleArrayOf(70.0, 62.0, 54.0, 46.0, 42.0); const val SWAP = 2.5f; const val SWAP_COURSE = 5f
         /** How much thicker the dust stands in the beams that fall into a cave (0: as outside). */
         const val CAVE_DUST = 1.5f
         val ALL_CROWNS = CROWN_KINDS + CROWN_FAR_KINDS
         /** The programs in [only]: bark near, bark far, crowns near, crowns far, the stones, the ground with no day gate in it. */
-        const val BARK = 0; const val CROWN = 2; const val STONE = 4; const val GROUND = 5; const val BOUGHS = 6; const val HERBS = 7   // (the last two: the life-like look, 8.6.0)
+        const val BARK = 0; const val CROWN = 2; const val STONE = 4; const val GROUND = 5; const val BOUGHS = 6; const val HERBS = 7; const val FERNS = 8   // (the last three: the life-like look, 8.6.0; the ferns far off, 8.8.0)
         val ONLY = arrayOf("#define ONLY 4\n#define HILL\n#define PLAIN\n#define NEAR\n", "#define ONLY 4\n#define HILL\n#define PLAIN\n#define FAR\n", "#define ONLY 5\n#define HILL\n#define PLAIN\n#define NEAR\n", "#define ONLY 5\n#define HILL\n#define PLAIN\n#define FAR\n", "#define ONLY 7\n#define HILL\n#define PLAIN\n", WildsRenderer.DEFINE + "#define ONLY 3\n#define PLAIN\n",
-            "", "#define HERB\n")
+            "", "#define HERB\n", "#define HERB\n#define CARD\n")
         val STONE_KINDS = intArrayOf(K_STONE, K_STONE_1, K_PILLAR)
         const val TREE_PARTS = 3
         const val XMAS_FLAKES = 240
-        const val XMAS_BULBS_PER_TREE = 16    // the spiral up the crown
-        const val XMAS_RING_BULBS = 10        // the low string hanging under the crown, all the way round
-        const val XMAS_BULBS_MAX = 780        // 30 trees x (16 + 10)
-        const val XMAS_SPOTS_MAX = 450        // coloured light patches on the snow: 10 under the ring + 4 from the spiral, 30 trees
+        const val XMAS_BULBS_MAX = 640        // (Foliage.lights: 14 on a tree, those in front are drawn)
+        const val XMAS_POOLS = 4              // so many of its lights are seen on the ground round a tree
+        /** How far off (m) the bulbs are seen in the woods and on a course, and their light on the ground. */
+        private const val XMAS_REACH = 38.0; private const val XMAS_REACH_COURSE = 84.0; private const val POOL_REACH = 38.0
+        /** How bright a white ground is in the middle of a pool. */
+        private const val POOL_LIGHT = .30f
         const val WINDOW = 100.0
         const val SHEET_N = 11
         const val RING_N = 56
@@ -130,12 +138,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val FOV = 72f
         // Dynamic resolution: start close to the device's own pixel density and only give ground when 60 fps is lost.
         const val START_DENSITY = 1.5f
-        /** How much of its size a clump of a crown has when photographed boughs stand round it. */
-        const val CORE = .66
-        /** The life-like look: how much of the way to the fog the crowns have all their boughs, by how much the phone can take ([AutoTune.Step.lite]); beyond it a few large ones. */
-        val BOUGHS_WHOLE = doubleArrayOf(.80, .70, .55, .42, .32)
         const val TREE_SWAY = .15f
-        private const val CULL_MARGIN = 1f       // m around a tree's box: the wind moves it
+        private const val CULL_MARGIN = 2.5f     // m around a tree's box: the wind moves it, and it may stand turned another way
         /**
          * How far (m) the middle of the shadow maps may be from where it belongs before they are drawn again: on foot, on a course. All that throws a shadow stands still and the light is fixed,
          * so a map is good for as long as it reaches (until 7.5.0 it was drawn every other frame all the same); it is by that much wider than what is asked of it.
@@ -151,11 +155,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // ---- GL objects ----
     /** The lit shader once more for each of the big materials alone (5.2.0): the same light, without everything the material never uses, and for the near trees and a ground without a gate also without
      *  a discard, so what they hide is thrown out before it is shaded. 0: could not be made, [litProg] / [groundProg] stand in. */
-    private val only = IntArray(8)
+    private val only = IntArray(ONLY.size)
     private val nearCounts = IntArray(KINDS)
-    /** Up to here the trees are still on their way over to the shape of fewer faces, which begins at [swapFrom] m; and those shapes, by kind (null: it has none, it stays whole). */
-    private val swapCounts = IntArray(KINDS); private var swapFrom = 0f
-    private val farMeshes = arrayOfNulls<Mesh>(KINDS)
+    /** The trees farther off, as pictures (8.8.0); from [swapFrom] m on they come in, by [swapTo] m the whole ones are gone. */
+    private val cards = TreeCards(); private var cardP = 0; private val cardBuf = GlUtil.floatBuffer(TreeCards.MOST * TreeCards.FLOATS); private var cardN = 0; private var swapFrom = 0f; private var swapTo = 0f
+    private val bodies = arrayOfNulls<MeshData>(TreeCards.KINDS)   // (the stems with their limbs, for the outlines of their cards)
     private var litProg = 0; private var groundProg = 0; private var spriteProg = 0
     private var orbProg = 0   // the power-up spheres with the rippling veils inside; 0 = shader failed, the plain glass is drawn
     private val locs = android.util.SparseArray<HashMap<String, Int>>()
@@ -165,6 +169,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private lateinit var orbMid: Mesh; private lateinit var orbLo: Mesh; private lateinit var holeMid: Mesh
     private lateinit var cyl: Mesh; private lateinit var cone: Mesh; private lateinit var ico0: Mesh
     private lateinit var quad: Mesh
+    private lateinit var torusFar: Mesh   // (a gate's ring from [RING_FAR] m on: a quarter of the faces)
     private lateinit var torusA: Mesh; private lateinit var torusB: Mesh; private lateinit var torusC: Mesh
     private val course = CourseRenderer(context)
     private val wilds = WildsRenderer(context, course)
@@ -175,7 +180,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val onCourse get() = engine.sim.mode.pod
     private var signsTex = 0; private var leafTex = 0; private var needleTex = 0; private var barkTex = 0; private var barkN = 0; private var barkR = 0
     // The life-like look (8.6.0): photographed boughs round the crowns, bark and floor in finer pictures, and what grows on the ground (gl/Undergrowth.kt). [real]: which of the two sets of pictures is loaded.
-    private var real = false; private var boughTex = 0; private var herbTex = 0; private val herbs = Undergrowth(); private val boughs = arrayOfNulls<Mesh>(3); private val farBoughs = arrayOfNulls<Mesh>(3)
+    private var real = false; private var boughTex = 0; private var herbTex = 0; private val herbs = Undergrowth(); private val boughs = arrayOfNulls<Mesh>(3)
     private var floorTex = 0; private var floorN = 0; private var floorR = 0
     private var glowLow = 0; private var glowSmooth = 0
     private var glowTex = 0   // only the contact-shadow decals use this one now
@@ -220,14 +225,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var treeIds: Array<String> = emptyArray(); private var treeGoneAt = DoubleArray(0)
     private var clearedSeen = -1
     // Scratch for the shockwave transform that moves a hit tree's bulbs and light patches (no allocation per frame).
-    private val shockM = FloatArray(16); private val shockIn = FloatArray(4); private val shockOut = FloatArray(4)
+    private val shockM = FloatArray(16)
     private val pickD = DoubleArray(6); private val pickI = IntArray(6)
     // Local-light selection scratch (top-K by distance, no per-frame allocation).
     private val litIdx = IntArray(4); private val litD2 = DoubleArray(4); private val litDist = DoubleArray(4)
     // Wall-clock hours, refreshed once a second (the value only has minute resolution anyway).
     private var clockStamp = 0L; private var clockValue = 0.0
     private var fogFar = FOG_END.toFloat()
-    private class Sprites(val capacity: Int, val texture: () -> Int, val additive: Boolean, val fog: Boolean, val flat: Boolean = false) {
+    /** [flat]: they lie on the ground. [tint]: they lie over nothing, they colour what is there. */
+    private class Sprites(val capacity: Int, val texture: () -> Int, val additive: Boolean, val fog: Boolean, val flat: Boolean = false, val tint: Boolean = false) {
         val data: FloatBuffer = GlUtil.floatBuffer(capacity * 10)
         var count = 0
         /** Where its first one stands in the store all batches share. */
@@ -254,9 +260,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val bRelicGlow = bHoleGlow
     private val bGateGlow = bHoleGlow
     private val bWarpSpores = Sprites(1600, { warpSporeTex }, true, false)     // the dots of the warp
-    // Christmas: soft coloured patches lying flat on the snow under the bulbs. Alpha-blended (not additive), so the colour still
-    // shows on bright snow, where added light would only wash out to white.
-    private val bSnowGlow = Sprites(XMAS_SPOTS_MAX, { forestLightTex }, false, false, true)
+    // Christmas: the light of the bulbs on the boughs they hang on (on the ground: gl/BulbLight.kt).
+    private val bLeafGlow = Sprites(XMAS_BULBS_MAX, { forestLightTex }, false, true, false, true)
     // One array for the whole run: the per-frame arrayOf() it replaces was a small allocation every frame.
     // The Race mode (0.1.0): the course's patches on the ground (start line, boost pads: alpha-blended, lying flat) and its lights and the
     // pod's engines (additive, fogged so the far edge lights sink into the mist).
@@ -264,7 +269,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** A volcano's smoke: big soft clouds, alpha-blended. */
     private val bSmoke = Sprites(96, { smokeTex }, false, false)
     private val bRace = Sprites(2800, { forestLightTex }, true, true)
-    private val spriteBatches = arrayOf(bSnowGlow, bRaceFlat, bSmoke, bPollenCore, bForestLights, bPollenGlow, bRace, bOrbHalo, bHoleGlow, bWarpSpores)
+    private val spriteBatches = arrayOf(bLeafGlow, bRaceFlat, bSmoke, bPollenCore, bForestLights, bPollenGlow, bRace, bOrbHalo, bHoleGlow, bWarpSpores)
     /** When a shadow map was last drawn: where its middle was and from where the light came. */
     private class Drawn { var valid = false; var x = 0.0; var y = 0.0; var z = 0.0; val sun = FloatArray(3)
         fun stale(x: Double, z: Double, sun: FloatArray, stay: Double, y: Double = this.y) = !valid || hypot(hypot(x - this.x, z - this.z), y - this.y) > stay || this.sun[0] * sun[0] + this.sun[1] * sun[1] + this.sun[2] * sun[2] < .999998f
@@ -278,7 +283,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GlUtil.floatBuffer(MAX_PROPS * 2 * 16)
     }
     private val counts = IntArray(KINDS)
-    private val visCounts = IntArray(KINDS)
     // Instances drawn into the shadow map: the visible ones plus trees beyond the view whose long shadows reach into it.
     private val shadowCounts = IntArray(KINDS)
     // Shadow casters shrink to nothing between these distances from the runner, only at the very rim of the shadow lattice
@@ -347,7 +351,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private class Prop(val id: String, val x: Double, val z: Double, val kinds: IntArray, val m: FloatArray, val girth: Float) {
         /** When the shockwave starts to take this tree away (sim time); +infinity = never hit. Mirrored from Simulation.clearedAt by syncCleared(). */
         var clearedAt = Double.POSITIVE_INFINITY
-        val box = FloatArray(6)      // world bounds of the whole tree; valid while [boxEpoch] is the current mesh set
+        val box = FloatArray(12)     // world bounds of what stands there: the stem with its limbs (or the stone), and the crown; valid while [boxEpoch] is the current mesh set
+        var parts = 0                // which of the two are in the view, this frame (1, 2)
+        /** The same tree as a card (gl/TreeCards.kt); null: it is a stone. */
+        var card: FloatArray? = null
+        var far = 0.0                // how far off it is, this frame
+        /** How it is drawn near by: turned as its card shows it, from the moment it takes the card's place ([m] itself: it was never one). Its shadow does not turn along. */
+        var seen = m; var turned: FloatArray? = null; var away = false
         var boxEpoch = -1
         var offScreen = false        // this frame: left out of the view only because it is outside it (it still casts its shadow)
     }
@@ -357,7 +367,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var builtVersion = -1
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        clips.lost(); atlas.lost(); mapping = false; landing = false; covering = false; warm.reset(); portal.release(); skyProg = -1; emptyVao = 0; horizonTex = 0; farMeshes.fill(null)
+        clips.lost(); atlas.lost(); mapping = false; landing = false; covering = false; warm.reset(); portal.release(); skyProg = -1; emptyVao = 0; horizonTex = 0; cards.lost(); herbs.lost(); bulbs.lost(); cardP = 0; swapFrom = 0f
         GlUtil.binaryDir = java.io.File(context.cacheDir, "programs")   // linked programs kept: no shader-compile hitch from the second start on (4.0.9)
         // (sources change with every update, so old programs pile up: past 300 files the folder is emptied and refilled)
         GlUtil.binaryDir?.listFiles()?.let { if (it.size > 300) it.forEach { f -> f.delete() } }
@@ -375,32 +385,34 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         spriteProg = GlUtil.program(Shaders.SPRITE_VS, Shaders.SPRITE_FS)
         orbProg = GlUtil.programOrNull(Shaders.ORB_VS, Shaders.ORB_FS)
         locs.clear()
+        // (the trees themselves come with the tier, [rebuildTierMeshes], and with the look, [wear])
         meshes = arrayOf(
-            Mesh(Geo.treeBody(false, variant = 0), MAX_PROPS), Mesh(Geo.flatQuad(), MAX_PROPS * 2),
+            Mesh(Geo.flatQuad(), 1), Mesh(Geo.flatQuad(), MAX_PROPS * 2),
             Mesh(Geo.flatQuad(), 1), Mesh(Geo.flatQuad(), 1),
             Mesh(Geo.flatQuad(), 1),
             Mesh(Geo.flatQuad(), 1), Mesh(Geo.flatQuad(), 1), // unused slots
-            Mesh(Foliage.mesh(0, Foliage.NEAR), MAX_PROPS),
-            Mesh(Geo.treeBody(false, variant = 1), MAX_PROPS), Mesh(Geo.treeBody(false, variant = 2), MAX_PROPS),
+            Mesh(Geo.flatQuad(), 1),
+            Mesh(Geo.flatQuad(), 1), Mesh(Geo.flatQuad(), 1),
             Mesh(Geo.standingStone(0, false), MAX_PROPS), // K_STONE
             Mesh(Geo.flatQuad(), 1),
             Mesh(Geo.flatQuad(), 1),
             Mesh(Geo.standingStone(0, true), MAX_PROPS), // K_PILLAR
-            Mesh(Foliage.mesh(1, Foliage.NEAR), MAX_PROPS),
-            Mesh(Foliage.mesh(2, Foliage.NEAR), MAX_PROPS),
+            Mesh(Geo.flatQuad(), 1),
+            Mesh(Geo.flatQuad(), 1),
             Mesh(Geo.standingStone(1, false), MAX_PROPS), // K_STONE_1
-        ) + Array(3 * (SHAPES - 1)) { Mesh(Geo.treeBody(false, variant = it / (SHAPES - 1), shape = it % (SHAPES - 1) + 1), MAX_PROPS) }
+        ) + Array(3 * (SHAPES - 1)) { Mesh(Geo.flatQuad(), 1) }
         box = Mesh(Geo.box(1f, 1f, 1f), 4); orb = Mesh(Geo.icosphere(3), 4); holeBody = Mesh(Geo.icosphere(3), 4)
         orbMid = Mesh(Geo.icosphere(2), 4); orbLo = Mesh(Geo.icosphere(1), 4); holeMid = Mesh(Geo.icosphere(2), 4)
         cyl = Mesh(Geo.cylinder(.5f, .5f, 1f, 8, 1), 4); cone = Mesh(Geo.cylinder(0f, .5f, 1f, 5, 1), 4)
         ico0 = Mesh(Geo.icosphere(0), 4); quad = Mesh(Geo.quadXY(), 4)
-        torusA = Mesh(Geo.torus(2.4f, Visuals.GateRing.TORUS_TUBE.toFloat(), 8, 40), GATE_MAX); torusB = Mesh(Geo.torus(1.5f, .08f, 6, 28), 4); torusC = Mesh(Geo.torus(.8f, .1f, 6, 24), 4)
+        torusA = Mesh(Geo.torus(2.4f, Visuals.GateRing.TORUS_TUBE.toFloat(), 8, 40), GATE_MAX); torusB = Mesh(Geo.torus(1.5f, .08f, 6, 28), 4); torusC = Mesh(Geo.torus(.8f, .1f, 6, 24), 4); torusFar = Mesh(Geo.torus(2.4f, Visuals.GateRing.TORUS_TUBE.toFloat(), 8, 40), GATE_MAX)
 
         // One compact three-species atlas: the same three texture units and one material batch as before.
         // Each species occupies a padded 256x512 tile; no per-tree texture binds or extra draw calls.
-        signsTex = GlUtil.assetTexture(context, "signs.png"); course.signs = signsTex; 
-        floorTex = GlUtil.assetTexture(context, "wet-ground.jpg", srgb = true); floorR = GlUtil.assetTexture(context, "ground-rough.jpg", gray = true)
-        leafTex = 0; needleTex = 0; barkTex = 0; barkN = 0; barkR = 0; floorN = 0; boughTex = 0; herbTex = 0; boughs.fill(null); farBoughs.fill(null); dress(engine.settings.lifeLike)
+        // (all of them are unpacked aside while the menu's film is already there: [dress])
+        signsTex = 0; floorTex = 0; floorR = 0; leafTex = 0; needleTex = 0; barkTex = 0; barkN = 0; barkR = 0; floorN = 0; boughTex = 0; herbTex = 0; boughs.fill(null); worn = null; coming = null; paintOf = null; GlUtil.slant = if (tuner.modest) 2f else 4f
+        basics = listOf(StagedPicture(course.maker, context, "signs.png"), StagedPicture(course.maker, context, "wet-ground.jpg", StagedPicture.COLOUR, tuner.modest), StagedPicture(course.maker, context, "ground-rough.jpg", StagedPicture.GRAY, tuner.modest), StagedPicture(course.maker, context, "rock.jpg", StagedPicture.PLAIN, tuner.modest))
+        coming = Dress(context, course.maker, engine.settings.lifeLike, tuner.modest, course.SOILS)
         glowLow = GlUtil.glowTexture(floatArrayOf(0f, .2f, 1f), intArrayOf(255, 153, 0))
         // Medium and High: the same glows with smooth profiles (no visible kink where the gradient changes slope).
         glowSmooth = GlUtil.smoothGlowTexture { r ->
@@ -430,15 +442,36 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         builtVersion = -1; lastNs = 0L
     }
 
-    /** The pictures of the trees and the floor: the life-like ones, or those of before (Settings, Graphics: Life-like nature). */
-    private fun dress(to: Boolean) {
-        val old = intArrayOf(leafTex, needleTex, barkTex, barkN, barkR, floorN, boughTex, herbTex).filter { it != 0 }.toIntArray(); if (old.isNotEmpty()) GL.glDeleteTextures(old.size, old, 0)
-        real = to; val d = if (to) "real/" else ""
-        leafTex = GlUtil.assetTexture(context, d + "leaves.jpg"); needleTex = GlUtil.assetTexture(context, d + "needles.jpg")
-        barkTex = GlUtil.assetTexture(context, if (to) "real/bark.jpg" else "tree-bark-atlas.jpg", srgb = true); barkN = GlUtil.assetTexture(context, if (to) "real/bark-normal.jpg" else "tree-bark-normal-atlas.jpg")
-        barkR = GlUtil.assetTexture(context, if (to) "real/bark-rough.jpg" else "tree-bark-rough-atlas.jpg", gray = true); floorN = GlUtil.assetTexture(context, d + "ground-normal.jpg"); course.rockOf(d + "rock.jpg"); course.soilsOf(to)
-        boughTex = if (to) GlUtil.cutTexture(context, "real/boughs.png") else 0; herbTex = if (to) GlUtil.cutTexture(context, "real/undergrowth.png") else 0
-        if (to && boughs[0] == null) { for (i in 0..2) { boughs[i] = Mesh(Foliage.boughs(i, false), MAX_PROPS); farBoughs[i] = Mesh(Foliage.boughs(i, true), MAX_PROPS) }; herbs.create() }
+    /** What the inside of each kind of life-like crown wears ([Foliage.cell]). */
+    private val cells = Array(3) { Foliage.cell(it) }
+    /** The look that is on (gl/Dress.kt; null: none yet, the app has just opened), and the one that is being brought up aside: at the start, or after he has switched (Settings, Graphics: Life-like nature). */
+    private var worn: Dress? = null; private var coming: Dress? = null
+    /** What both looks have: the signs in the stones, the floor of the old wood, the drawn rock. */
+    private var basics = emptyList<StagedPicture>()
+
+    /**
+     * Some more of the look he wants, [bytes] of it at the most; when all of it is there it is put on, softly if there is one in the picture. [now]: all of it, whatever it takes (nothing can be drawn without one).
+     * True as long as there was something to do.
+     */
+    private fun dress(bytes: Int, now: Boolean): Boolean {
+        val to = engine.settings.lifeLike; var left = bytes
+        for (p in basics) if (!p.whole) { val was = p.sent; if (p.step(left, now) == 0) return p.sent > was; left -= p.sent - was; if (left <= 0) return true }
+        if (signsTex == 0) { signsTex = basics[0].id; course.signs = signsTex; floorTex = basics[1].id; floorR = basics[2].id; course.flow = basics[3].id }
+        coming?.let { if (it.real != to) { it.release(true); coming = null; if (paintOf === it) { cards.drop(); paintOf = null } } }
+        if (worn?.real == to) return false
+        val d = coming ?: Dress(context, course.maker, to, tuner.modest, course.SOILS).also { coming = it }; val first = worn == null
+        if (!LoadLog.load(LoadLog.Load.SOIL) { d.bring(left, now, !first, MAX_PROPS) }) return !now
+        // Its far trees are painted before it is put on, one kind a call; the others stay in the picture until then.
+        if (!first && !paintCards(d, now)) return true
+        if (!first) post.keep(DISSOLVE_SHOT); wear(d); return true
+    }
+
+    private fun wear(d: Dress) {
+        val old = worn; worn = d; coming = null; real = d.real; val none = 0
+        leafTex = d.leaves?.id ?: none; needleTex = d.needles?.id ?: none; barkTex = d.bark.id; barkN = d.barkNormal.id; barkR = d.barkRough.id; floorN = d.floorNormal.id; boughTex = d.boughs?.id ?: none; herbTex = d.herbs?.id ?: none; course.wear(d)
+        for (i in 0..2) { meshes[CROWN_FAR_KINDS[i]] = d.clumps[i]; boughs[i] = d.leafy?.get(i) }; meshEpoch++
+        if (d.real) { if (!herbs.made) herbs.create(); herbs.forget(); herbsAtOnce = true }
+        old?.release(false)
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
@@ -686,7 +719,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             return Prop(tree.id, tree.x, tree.z, intArrayOf(if (pillar) K_PILLAR else if (shape < 2) K_STONE else K_STONE_1, K_SHADOW), m, (tree.outline.first - PLAYER_COLLISION_RADIUS).toFloat())   // (as wide as it is: taken for a trunk it threw its shadow on itself, and the lamp did not light it, 6.0.3)
         }
         else TreeStand.composeWood(m, tree.x, tree.z, tree.scale) { x, z -> treeGround(x, z, false) }
-        return Prop(tree.id, tree.x, tree.z, intArrayOf(bodyKind(species, shape), K_SHADOW, CROWN_KINDS[species]), m, girth(tree))
+        return Prop(tree.id, tree.x, tree.z, intArrayOf(bodyKind(species, shape), K_SHADOW, CROWN_KINDS[species]), m, girth(tree)).also { p -> val b = FloatBuffer.allocate(TreeCards.FLOATS); TreeCards.put(b, m, 0, species, shape, TreeCards.side(tree.x, tree.z)); p.card = b.array() }
     }
 
     // ---- the frame ----
@@ -812,11 +845,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         clips.want(name); if (clips.arrived()) { post.keep(DISSOLVE_CALM); engine.clipOn(name) }
         // Right after the app has opened the film stands still on its first picture, a second and a half at the most: in that time the heavy things are done that would make it jump (a program's first draw takes a
         // tenth of a second on some phones; the soils are a megabyte each). What is left after that comes in small pieces (8.0.1).
-        val still = !filmGoes && clips.showing; if (still) stillFor += dt; if (still && (warm.done && course.soilsThere || stillFor > STILL)) filmGoes = true
+        val still = !filmGoes && clips.showing; if (still) stillFor += dt; if (still && (warm.done && worn != null && cards.ready && course.soilsThere || stillFor > STILL)) filmGoes = true
         clips.draw(if (filmGoes) dt else 0.0); val from = System.nanoTime(); quietN++
         fun left() = System.nanoTime() - from < (if (filmGoes) 2_000_000L else 24_000_000L)
         if (!warm.done && (!filmGoes || quietN % 24 == 0)) { post.bind(); do warm.step() while (!filmGoes && !warm.done && left()) }
-        if (left()) course.soilsAhead(if (filmGoes) 48 else 512)
+        while (left() && dress(if (filmGoes) 1 shl 17 else 1 shl 22, false)) if (filmGoes) break
+        if (left() && coming == null) worn?.let { paintCards(it, false) }
+        if (left()) course.soilsAhead(if (filmGoes) 1 shl 17 else 1 shl 21)
         if (left()) engine.aheadWorld?.let { w -> if (engine.courseUp !== w && course.ahead(w, if (filmGoes) 2_000_000L else 6_000_000L)) engine.courseUp = w }
         val ok = post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime); if (!ok) engine.noFilms()
         return ok
@@ -859,14 +894,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (in the gallery only another element is another place: however fast a finger turns the camera, it is one look round, 6.7.0)
         if (jumped && !ownWay && !Gallery.active || e.cutAsked != cutSeen) { post.keep(e.dissolve); if (e.showing) tuner.auto.pardon(.6) }
         cutSeen = e.cutAsked
+        while (worn == null) dress(Int.MAX_VALUE, true)   // (without any look there is nothing to draw: a course asks for its ground as soon as it is shown)
         // a course that comes: a little of it a frame, so nobody notices (gl/CourseRenderer.Kit)
         e.aheadWorld?.let { w -> if (e.courseUp !== w && course.ahead(w, if (e.playing) 900_000L else 5_000_000L)) e.courseUp = w }
-        course.soilsAhead(if (e.playing) 32 else 512)
+        course.soilsAhead(if (e.playing) 1 shl 16 else 1 shl 20)
         if (onCourse) course.show(RaceTrack.world) else Footing.patch?.let { p -> wilds.show(p, cam.ex, cam.ez); feelLand(cam, dt); Footing.arriving?.let { if (!Footing.onGpu && LoadLog.load(LoadLog.Load.GROUND) { course.ahead(it.terrain) }) Footing.onGpu = true } }
         gatherProps()
         syncCleared(s)
         animT += dt
-        xmas = Gallery.item?.xmas == true || christmasOn(e.settings.christmas)   // the element viewer too: the elements as they look in the game when it is on (set, or 24-31 December)
+        xmas = Gallery.item?.xmas == true || Christmas.on(e.settings.christmas)   // the element viewer too: the elements as they look in the game when it is on (set, or 24-31 December)
         val tune = e.settings.fx.let { when (cut) {
             CostSweep.Cut.BLOOM -> it.copy(bloom = 0f); CostSweep.Cut.SHAFTS -> it.copy(shafts = 0f); CostSweep.Cut.DOF -> it.copy(dof = 0f)
             CostSweep.Cut.MOTION -> it.copy(motion = 0f); CostSweep.Cut.SHADOWS -> it.copy(shadows = 0f); else -> it
@@ -877,9 +913,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         shadowActive = shadow != null && feat.shadows && tune.shadows > 0.01f
         if (post.depthFailed && qualityCap.ordinal > Quality.MEDIUM.ordinal) qualityCap = Quality.MEDIUM
         val wantQ = Quality.values()[minOf(e.settings.quality.ordinal, qualityCap.ordinal)]
-        if (real != e.settings.lifeLike) { post.keep(DISSOLVE_SHOT); dress(e.settings.lifeLike); rebuildTierMeshes(feat); herbs.forget(); herbsAtOnce = true }
         if (appliedQuality != wantQ && appliedQuality != null && !e.playing) post.keep(DISSOLVE_SHOT)
         if (appliedQuality != wantQ) LoadLog.load(LoadLog.Load.SHADER) { applyQuality(wantQ) }
+        // Another look he wants comes up aside. And the far trees, for the phone and the place as they are now.
+        if (worn?.real != e.settings.lifeLike || coming != null) dress(if (e.playing) 1 shl 16 else 3 shl 20, false)
+        if (coming == null || paintOf !== coming) paintCards(worn!!, !cards.ready)
 
         // The day gate's sky program and second target are made here, once, before the first gate comes near: compiling and allocating them
         // in the middle of a run would be a hitch.
@@ -923,7 +961,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Twilight weight: 0 at full night / full day, 1 half way (dawn or dusk).
         val dusk = (1f - kotlin.math.abs(2f * k - 1f)).coerceIn(0f, 1f)
         val tw = ((dusk - .2f) / .6f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-        lampDay = if (feat.rank >= 1) 1f - .2f * k else 1f
+        lampDay = (if (feat.rank >= 1) 1f - .2f * k else 1f) * (if (xmas && real) SNOW_LAMP else 1f)
         // Keep exposure nearly constant across the cycle: the eye should read the changing light, not an artificial brightness pump.
         pp.exposureScale = .96f + .035f * k + .012f * dusk
         // Bloom is reserved for genuinely bright sources; foliage and fog should retain texture.
@@ -932,7 +970,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         pp.shaftScale = 1.22f - .18f * k + .16f * tw
         red = e.redMix.toFloat(); lights = 1f - e.dieRef.toFloat()
         // A course has its own air, light and reach (its LookSpec), under the same sun and the same hour.
-        landAir(k, tw); panorama(cam, dt)
+        landAir(k, tw); fill = Air.fill(k, FloatArray(3) { moonCol[it] * moonI }); dayIn = Air.day(k) * (1f - red); if (red > 0f) for (c in 0..2) fill[c] *= 1f - red; panorama(cam, dt)
         hourColours(k, tw, if (e.settings.richColours && cut != CostSweep.Cut.COLOURS) (1f - e.eyeDark.toFloat()) * (1f - red) else 0f)
         if (onCourse) pp.base = 0f
         else { caveHere += (Footing.dark(cam.ex, cam.ez) - caveHere) * min(1.0, dt * 5); pp.shaftScale *= (1.0 - caveHere).toFloat() }   // (no beams in a cave)
@@ -1011,9 +1049,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val solidOld = solidDrawn.stale(midX, midZ, moonDirV, stay) || wave && shadowTick % 4 == 0; val crownOld = (if (farMap && crownDrawn.valid) wideMade != null || crownDrawn.stale(farX, farZ, moonDirV, farStay, wideY) else crownDrawn.stale(farX, farZ, moonDirV, farStay, wideY)) || wave && shadowTick % 4 == 2
         val solidDue = shadowActive && solidOld && (first || !crownOld || !solidLast)   // (both due, as while the light turns: they take turns)
         val crownDue = shadowActive && crownOld && (first || !solidDue); if (solidDue || crownDue) solidLast = solidDue && !first
-        fillInstances(s, cam, solidDue || crownDue && !farMap)
-        if (real && !onCourse && wholeWorld && only[HERBS] != 0) { val lite = pp.lite; val reach = min(if (lite >= 3) 13.0 else if (lite >= 2) 17.0 else if (lite >= 1) 22.0 else 28.0, fogReach() - 6)
-            herbs.gather(cam.ex, cam.ez, cam.tx - cam.ex, cam.tz - cam.ez, reach, if (lite >= 3) .4 else if (lite >= 2) .6 else 1.0, herbsAtOnce) { x, z, r -> props.any { val dx = it.x - x; val dz = it.z - z; val g = it.girth * 1.25 + r; dx * dx + dz * dz < g * g } }; herbsAtOnce = false }
+        sortTrees(s, cam); if (solidDue || crownDue && !farMap) fillCasters(s, cam)
+        if (real && !onCourse && wholeWorld && only[HERBS] != 0) { val lite = pp.lite.coerceIn(0, 4); herbsReach = min(Undergrowth.REACH[lite], fogReach() - 3)
+            if (only[FERNS] != 0 && cards.nothing != 0) herbs.paint(lite, herbTex, cards.painter, cards.shrinker, HERB_TONE, cards.nothing)
+            herbs.gather(cam.ex, cam.ez, cam.tx - cam.ex, cam.tz - cam.ez, herbsReach, Undergrowth.PART[lite], Undergrowth.NEAR_FERN[lite], herbsAtOnce, e.dayGates.firstOrNull { hypot(it.x - cam.ex, it.z - cam.ez) < herbsReach + 6 }?.let { doubleArrayOf(it.x, it.z, Visuals.GateRing.RADIUS + .5) }) { x, z, r -> props.any { val dx = it.x - x; val dz = it.z - z; val g = it.girth * 1.25 + r; dx * dx + dz * dz < g * g } }; herbsAtOnce = false }
         val smap = shadow; val cmap = crownMap
         if (smap != null && cmap != null && shadowActive) {
             if (solidDue || crownDue) {
@@ -1033,6 +1072,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             System.arraycopy(smap.vp[0], 0, pp.lightVp0, 0, 16)
             pp.shadowTex0 = smap.tex[0]
         } else pp.shadowTex0 = 0
+        fillInstances(s, cam); castBulbs(s, cam)
 
         val behindX = sin(s.heading); val behindZ = cos(s.heading)
         val gy = groundHeight(s.x, s.z)
@@ -1052,7 +1092,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glUniformMatrix4fv(loc(p, "uVP"), 1, false, vp, 0)
             u3(p, "uCam", eyeX, eyeY, eyeZ)
             u3(p, "uFwd", camFwdX, camFwdY, camFwdZ); u1(p, "uEncode", encode)
-            u1(p, "uTime", animT.toFloat()); u1(p, "uSnow", if (xmas) 1f else if (!onCourse && p != groundProg && p != only[GROUND] && p != wilds.solid) snowHere else 0f); u1(p, "uBase", pp.base)
+            run { val at = loc(p, "uFill"); if (at >= 0) { val open = if (onCourse) 1f else 1f - landShare[0]; GL.glUniform4f(at, fill[0] * open, fill[1] * open, fill[2] * open, dayIn * open) } }
+            u1(p, "uTime", animT.toFloat()); u1(p, "uBulbs", if (bulbs.any) POOL_LIGHT else 0f); GL.glUniform1i(loc(p, "uBulbT"), BulbLight.UNIT); u1(p, "uSnow", if (xmas) 1f else if (!onCourse && p != groundProg && p != only[GROUND] && p != wilds.solid) snowHere else 0f); val cold = if (onCourse) RaceTrack.world.spec.look.snow else 1e9; GL.glUniform2f(loc(p, "uSnowUp"), (cold - SNOW_RUN).toFloat(), if (cold < 1e8) (1 / SNOW_RUN).toFloat() else 0f); u1(p, "uBase", pp.base)
             val sm = shadow
             // A sampler2DShadow left on its default unit 0 shares it with the sampler2D uTex: GLES then raises
             // INVALID_OPERATION and drops every draw. Always point it at its own unit, shadows on or off.
@@ -1075,7 +1116,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // full (the dissolve used to start at FOG_END - 6, where the fog is still partial, so its holes showed as dark dots), at
             // least over the last 3 m.
             val fadeEnd = if (onCourse) TREES_WHOLE.toFloat() else (fogReach() + 8).toFloat() + Gallery.fogPush
-            GL.glUniform2f(loc(p, "uTreeFade"), if (onCourse) fadeEnd - 9f else min(fogFar, fadeEnd - 3f), fadeEnd)
+            // (on a course none of the near ones does: from [swapTo] on they are their cards)
+            if (onCourse && cards.ready) GL.glUniform2f(loc(p, "uTreeFade"), 1e5f, 2e5f) else GL.glUniform2f(loc(p, "uTreeFade"), if (onCourse) fadeEnd - 9f else min(fogFar, fadeEnd - 3f), fadeEnd)
             GL.glUniform1f(loc(p, "uRich"), if (engine.settings.richColours && cut != CostSweep.Cut.COLOURS) 1f else 0f)
             if (onCourse) { val lf = course.leaf; GL.glUniform4f(loc(p, "uLeaf"), lf[0], lf[1], lf[2], .22f) } else GL.glUniform4f(loc(p, "uLeaf"), leafCol[0], leafCol[1], leafCol[2], 1f)
             course.hill(loc(p, "uHillAt"), loc(p, "uHill"), loc(p, "uHillK"))
@@ -1126,18 +1168,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
         // The near trees first, all their kinds, with the program that has no discard; then those that may dissolve.
         fun trees(first: Int, kinds: IntArray, sway: Boolean, material: (Int) -> Unit) {
-            fun leaves(kind: Int) { if (first == CROWN) GL.glBindTexture(GL.GL_TEXTURE_2D, if (kind == K_CROWN_1 || kind == K_CROWN_FAR_1) needleTex else leafTex) }
+            fun leaves(p: Int, kind: Int) { if (first != CROWN) return; val sp = CROWN_FAR_KINDS.indexOf(kind); if (real) { GL.glUniform3fv(loc(p, "uCell"), 1, cells[sp.coerceAtLeast(0)], 0); GL.glBindTexture(GL.GL_TEXTURE_2D, boughTex) } else GL.glBindTexture(GL.GL_TEXTURE_2D, if (sp == 1) needleTex else leafTex) }
             val own = clipOn == 0f && only[first] != 0 && only[first + 1] != 0
-            if (!own) { GL.glUseProgram(litProg); material(litProg); for (kind in kinds) { leaves(kind); meshes[kind].draw(bufs[kind], counts[kind]) }; return }
+            if (!own) { GL.glUseProgram(litProg); material(litProg); for (kind in kinds) { leaves(litProg, kind); meshes[kind].draw(bufs[kind], counts[kind]) }; return }
             for (far in 0..1) {
                 if (kinds.none { if (far == 0) nearCounts[it] > 0 else counts[it] > nearCounts[it] }) continue
                 val p = only[first + far]; scene(p); if (sway) setSway(p, TREE_SWAY, 0f, 0f) else setSway(p, 0f, 0f, 0f); material(p)
-                if (far == 0) { for (kind in kinds) { leaves(kind); meshes[kind].draw(bufs[kind], nearCounts[kind]) }; continue }
-                // on the way over: the whole shape thins out while the other fills its place
-                u3(p, "uSwap", swapFrom, swapFrom + SWAP, 1f)
-                for (kind in kinds) { leaves(kind); meshes[kind].draw(bufs[kind], swapCounts[kind] - nearCounts[kind], nearCounts[kind]) }
-                u3(p, "uSwap", swapFrom, swapFrom + SWAP, -1f)
-                for (kind in kinds) { leaves(kind); (farMeshes[kind] ?: meshes[kind]).draw(bufs[kind], counts[kind] - nearCounts[kind], nearCounts[kind]) }
+                if (far == 0) { for (kind in kinds) { leaves(p, kind); meshes[kind].draw(bufs[kind], nearCounts[kind]) }; continue }
+                // on the way over: it thins out while its picture fills its place
+                u3(p, "uSwap", swapFrom, swapTo, if (cards.ready) 1f else 0f)
+                for (kind in kinds) { leaves(p, kind); meshes[kind].draw(bufs[kind], counts[kind] - nearCounts[kind], nearCounts[kind]) }
             }
             GL.glUseProgram(litProg)
         }
@@ -1147,18 +1187,30 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (sway) setSway(p, TREE_SWAY, 0f, 0f) else setSway(p, 0f, 0f, 0f)
             draw(); GL.glDisable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE); GL.glUseProgram(litProg)
         }
-        /** The photographed boughs round the crowns: all of them near by, a few large ones farther off; between the two the one thins out while the other comes. */
+        /** The photographed boughs round the crowns. */
         fun boughs(p: Int, sway: Boolean) = cutOut(p, boughTex, sway) {
             material(p, if (onCourse) course.crown else crownCol, mode = 5, rough = .9f); GL.glUniform2f(loc(p, "uCutTone"), .42f, .20f)
             if (!onCourse) GL.glUniform4f(loc(p, "uLeaf"), leafCol[0] * .96f, leafCol[1] * .80f, leafCol[2] * .92f, 1f)
-            for (i in 0..2) { val k = CROWN_FAR_KINDS[i]
-                u3(p, "uSwap", swapFrom, swapFrom + SWAP, 1f); boughs[i]?.draw(bufs[k], swapCounts[k])
-                u3(p, "uSwap", swapFrom, swapFrom + SWAP, -1f); farBoughs[i]?.draw(bufs[k], counts[k] - nearCounts[k], nearCounts[k]) }
+            u3(p, "uSwap", swapFrom, swapTo, if (cards.ready) 1f else 0f); for (i in 0..2) { val k = CROWN_FAR_KINDS[i]; boughs[i]?.draw(bufs[k], counts[k]) }
+        }
+        /** The trees farther off (gl/TreeCards.kt): all of them in one go, each the picture of itself. */
+        fun farther(sway: Boolean, g: Float) {
+            if (!cards.ready || cardP == 0 || cardN == 0 && !onCourse) return
+            val p = cardP; scene(p); material(p, if (onCourse) course.crown else crownCol, if (g > 0f) Palette.ghostGlow else null, g * .55f, 1f - g * .34f, mode = 5); if (sway) setSway(p, TREE_SWAY, 0f, 0f) else setSway(p, 0f, 0f, 0f)
+            if (real && !onCourse) GL.glUniform4f(loc(p, "uLeaf"), leafCol[0] * .96f, leafCol[1] * .80f, leafCol[2] * .92f, 1f)
+            GL.glUniform4fv(loc(p, "uForms[0]"), TreeCards.KINDS, cards.forms, 0); GL.glUniform4f(loc(p, "uCards"), cards.cellW.toFloat(), cards.cellH.toFloat(), post.targetH / (2 * pp.tanHalf), feat.lodBias)
+            u3(p, "uSwap", swapFrom, swapTo, -1f); u1(p, "uReal", if (real) 1f else 0f); bindMaps(cards.tex[0], cards.tex[1], barkR); GL.glDisable(GL.GL_CULL_FACE)
+            if (g > 0f) { GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA) } else GL.glEnable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE)
+            if (onCourse) { GL.glUniform2f(loc(p, "uTreeFade"), cf.treeFar * .84f, cf.treeFar); course.farTrees(cf, cards, swapFrom) } else cards.draw(cardBuf, cardN)
+            GL.glDisable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE); GL.glDisable(GL.GL_BLEND); GL.glUseProgram(litProg)
         }
         /** What grows on the floor of the woods. */
         fun herbs() {
             if (!real || onCourse || only[HERBS] == 0 || !herbs.any || !wholeWorld) return
-            val p = only[HERBS]; cutOut(p, herbTex, false) { material(p, herbTone, mode = 6, rough = .9f); GL.glUniform2f(loc(p, "uCutTone"), .80f, 1f); for (k in 0 until Undergrowth.KINDS) herbs.draw(k) }
+            for (far in 0..1) { val p = only[if (far == 0) HERBS else FERNS]; if (far == 1 && (p == 0 || herbs.cardTex == 0 || herbs.counts[Undergrowth.FERN_CARD] == 0)) continue
+                cutOut(p, if (far == 0) herbTex else herbs.cardTex, false) { material(p, herbTone, mode = 6, rough = .9f); GL.glUniform2f(loc(p, "uCutTone"), HERB_TONE[0], HERB_TONE[1]); val near = Undergrowth.NEAR_FERN[pp.lite.coerceIn(0, 4)].toFloat()
+                    for (k in if (far == 0) 0 until Undergrowth.KINDS else Undergrowth.FERN_CARD..Undergrowth.FERN_CARD) { if (herbs.counts[k] == 0) continue
+                        GL.glUniform2f(loc(p, "uTreeFade"), herbs.from(k, herbsReach), herbs.till(k, herbsReach)); u3(p, "uSwap", near, near + Undergrowth.SWAP.toFloat(), if (far == 1) -1f else if (k == Undergrowth.FERN && herbs.cardTex != 0) 1f else 0f); herbs.draw(k) } } }
         }
         fun forest() {
             if (!Gallery.shows("trees")) return   // (the element viewer: only the layers of the element on show)
@@ -1208,6 +1260,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // The crowns' boughs are closed surfaces; back-face culling avoids drawing their hidden sides.
             GL.glEnable(GL.GL_CULL_FACE); GL.glCullFace(GL.GL_BACK)
             trees(CROWN, ALL_CROWNS, sway) { material(it, if (onCourse) course.crown else crownCol, mode = 5, rough = .9f); u1(it, "uReal", if (real) 1f else 0f) }
+            farther(sway, g)
             GL.glDisable(GL.GL_CULL_FACE)
             GL.glBindTexture(GL.GL_TEXTURE_2D, barkTex); GL.glUseProgram(litProg)
             if (sway) setSway(litProg, 0f, 0f, 0f)    // everything drawn after the trees stays put
@@ -1628,7 +1681,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
 
     /**
-     * The awake stones (gl/Signs.kt) light what is round them: a real light for each of the nearest two, if places are left. The light is set down on the
+     * The awake stones (gl/Signs.kt) light what is round them: a real light for each of the nearest three (two until 8.8.0), if places are left. The light is set down on the
      * side of the stone he is on when the stone gets it, and stays there; the places change hands softly (LightSlots).
      */
     private fun signLights(e: GameEngine, from: Int, until: Int) {
@@ -1651,11 +1704,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
     }
     private val signSlots = LightSlots()
-    private val signPlace = IntArray(2); private val signHeld = IntArray(4) { -1 }; private val signX = DoubleArray(4); private val signZ = DoubleArray(4)
+    private val signPlace = IntArray(3); private val signHeld = IntArray(4) { -1 }; private val signX = DoubleArray(4); private val signZ = DoubleArray(4)
 
     // ---- the wilds ----
     private var crownCol = Palette.crown; private var leafCol = floatArrayOf(.14f, .308f, .098f); private var stoneCol = floatArrayOf(.10f, .10f, .10f)
-    private var herbsAtOnce = true
+    private var herbsAtOnce = true; private var herbsReach = 30.0; private val HERB_TONE = floatArrayOf(.80f, 1f)   // (how much of its own colour the photograph keeps, and its brightness: Shaders.CUT_FS)
     /** The undergrowth's photographs under this light. */
     private val herbTone = floatArrayOf(1.05f, .92f, .98f)
     private var snowHere = 0f; private val shareHere = FloatArray(com.woodlandweave.run.world.Wilds.LANDS)
@@ -1761,6 +1814,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 litProg = lp; groundProg = gp; shadowProg = sp; shadow = sm; crownMap = cm; feat = f
                 course.tier(defs); wilds.tier(defs)
                 for (i in only.indices) { if (only[i] != 0) GL.glDeleteProgram(only[i]); only[i] = if (i >= BOUGHS) GlUtil.programOrNull(Shaders.cutVs(defs + ONLY[i]), Shaders.cutFs(defs + ONLY[i])) else GlUtil.programOrNull(if (i == GROUND) CourseShaders.WILD_VS else Shaders.LIT_VS, Shaders.litFs(defs + ONLY[i])) }
+                if (cardP != 0) GL.glDeleteProgram(cardP); cardP = GlUtil.programOrNull(Shaders.cardVs(defs), Shaders.cardFs(defs))
                 solidDrawn.valid = false; crownDrawn.valid = false   // a fresh (empty) shadow map must be drawn before it is used
                 break
             }
@@ -1781,15 +1835,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Low keeps the faceted web look; Medium and up get smooth, finely tessellated round shapes and shapely trees. */
     private fun rebuildTierMeshes(f: Features) {
         meshEpoch++
-        val old = (BODY_KINDS + CROWN_KINDS + CROWN_FAR_KINDS + intArrayOf(K_ROOT, K_BRANCH)).distinct().map { meshes[it] }
+        val old = (BODY_KINDS + CROWN_KINDS + intArrayOf(K_ROOT, K_BRANCH)).distinct().map { meshes[it] }   // (the crowns are the look's: [wear])
         for (variant in 0..2) {
             // (of each the faces that shape something: TreeFaces)
             for (shape in 0 until SHAPES) {
-                val k = bodyKind(variant, shape); val whole = Geo.treeBody(f.lifelikeTrees, variant = variant, shape = shape); farMeshes[k]?.release()
-                meshes[k] = Mesh(TreeFaces.of(TreeFaces.body(variant, shape, false, f.lifelikeTrees), whole), MAX_PROPS)
-                farMeshes[k] = Mesh(TreeFaces.of(TreeFaces.body(variant, shape, true, f.lifelikeTrees), whole), MAX_PROPS)
+                val whole = TreeFaces.of(TreeFaces.body(variant, shape, false, f.lifelikeTrees), Geo.treeBody(f.lifelikeTrees, variant = variant, shape = shape))
+                meshes[bodyKind(variant, shape)] = Mesh(whole, MAX_PROPS); bodies[variant * SHAPES + shape] = whole
             }
-            val k = CROWN_FAR_KINDS[variant]; farMeshes[k]?.release(); val core = if (real) CORE else 1.0; meshes[k] = Mesh(Foliage.mesh(variant, Foliage.NEAR, core), MAX_PROPS); farMeshes[k] = Mesh(Foliage.mesh(variant, Foliage.FAR, core), MAX_PROPS)
             meshes[CROWN_KINDS[variant]] = Mesh(Geo.flatQuad(), 1)   // (never drawn: every crown is of the far kind)
         }
         meshes[K_ROOT] = Mesh(Geo.flatQuad(), 1)
@@ -1808,7 +1860,32 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             torusA = Mesh(Geo.torus(2.4f, Visuals.GateRing.TORUS_TUBE.toFloat(), 8, 40), GATE_MAX); torusB = Mesh(Geo.torus(1.5f, .08f, 6, 28), 4); torusC = Mesh(Geo.torus(.8f, .1f, 6, 24), 4)
         }
         for (m in oldRound) m.release()
+        cards.drop(); paintOf = null   // (they are painted anew, from these)
     }
+
+    /**
+     * The trees farther off are painted anew (gl/TreeCards.kt), as the look [d] has them, when that is due: for another look, for the other distance of a course, for a phone that is eased. All of them take about as long as two
+     * frames: one kind a call, and those of before stay in the picture until the last is done; [now]: at once (there are none). True when there is nothing left to do.
+     */
+    private fun paintCards(d: Dress, now: Boolean): Boolean {
+        if (cardP == 0 || bodies[0] == null) return true
+        val lite = pp.lite.coerceIn(0, 4); val from = if (onCourse) CARDS_FROM_COURSE[lite] + SWAP_COURSE / 2 else CARDS_FROM[lite] + SWAP / 2
+        if (paintOf !== d || paintedFrom != from) {
+            paintOf = d; paintedFrom = from; val stems = bodies.copyOf(); if (!cards.begin(from.toFloat(), if (lite >= 3) 224 else if (lite >= 1) 256 else 320)) return true
+            outlines = FutureTask { Array(TreeCards.KINDS) { k -> val sp = k / SHAPES; TreeCards.outline(listOf(stems[k]!! to TreeStand.GIRTH[sp], d.crowns.clumps[sp] to 1.0) + (d.crowns.leafy?.let { listOf(it[sp] to 1.0) } ?: emptyList()), from) } }.also { course.maker.execute(it) }
+        }
+        if (!now && outlines?.isDone == false) return false
+        while (cards.busy) { LoadLog.load(LoadLog.Load.MESH) { val all = outlines!!.get(); cards.step({ all[it] }) { kind, part -> val sp = kind / SHAPES; val p = cards.painter
+            GL.glUniform1i(loc(p, "uTex"), 0); u1(p, "uReal", if (d.real) 1f else 0f); u3(p, "uColor", Palette.trunk); GL.glUniform2f(loc(p, "uCutTone"), .42f, .20f); GL.glActiveTexture(GL.GL_TEXTURE0)
+            if (part == 2) GL.glDisable(GL.GL_CULL_FACE) else { GL.glEnable(GL.GL_CULL_FACE); GL.glCullFace(GL.GL_BACK) }
+            when (part) {
+                0 -> { GL.glBindTexture(GL.GL_TEXTURE_2D, d.bark.id); meshes[bodyKind(sp, kind % SHAPES)].drawOne(UNTURNED) }
+                1 -> { GL.glUniform3fv(loc(p, "uCell"), 1, cells[sp], 0); GL.glBindTexture(GL.GL_TEXTURE_2D, (d.boughs ?: if (sp == 1) d.needles else d.leaves)?.id ?: 0); d.clumps[sp].drawOne(UNTURNED) }
+                else -> d.leafy?.let { GL.glBindTexture(GL.GL_TEXTURE_2D, d.boughs?.id ?: 0); it[sp].drawOne(UNTURNED) }
+            } } }; if (!now) return !cards.busy }
+        return true
+    }
+    private var paintedFrom = 0.0; private var paintOf: Dress? = null; private var outlines: FutureTask<Array<FloatArray>>? = null; private val UNTURNED = FloatArray(16) { if (it % 5 == 0) 1f else 0f }
 
     /**
      * On a course the shadow map lies ahead of the orb (7.5.0): what is behind it is not looked at, and at its pace a crown's shade must not come up right before it. It goes by the way the orb
@@ -1954,19 +2031,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (!Visuals.GateRing.ON || s.mode != GameMode.FREEROAM) return
         material(litProg, Palette.ember, mode = 2, fogOn = 0f)   // no fog on the ring itself: it must stay visible in the mist
         val k = Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R   // torusA is built with radius TORUS_R; scale it to the drawn ring
-        var n = 0
-        for (g in e.gates) {
-            if (n >= GATE_MAX) break
+        if (Gallery.shows("gates")) rings(e.gates, GATE_MAX, gateBuf, { it.x }, { it.z }) { g ->
             place(parent, g.x, groundHeight(g.x, g.z), g.z, 0.0, g.angle, 0.0)
             // The torus already lies in the local XY plane, so with no tilt it stands upright (the runner goes through it along the
             // gate's normal, as in passGate). Its lowest point (tube included) floats GateRing.GAP above the ground.
             Mat.compose(tmpL, 0, 0.0, Visuals.GateRing.RADIUS + Visuals.GateRing.TORUS_TUBE * k + Visuals.GateRing.GAP, 0.0, 0.0, 0.0, 0.0, Mat.XYZ, k, k, k)
-            Matrix.multiplyMM(tmpM, 0, parent, 0, tmpL, 0)
-            gateBuf.position(n * 16); gateBuf.put(tmpM, 0, 16)
-            n++
         }
-        gateBuf.position(0)
-        if (Gallery.shows("gates")) torusA.draw(gateBuf, n)   // one draw for every gate (draw() ignores n == 0)
         if (Gallery.shows("daygates")) drawDayGates(e)
     }
 
@@ -2328,29 +2398,31 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun treeInView(p: Prop): Boolean {
         val box = p.box
         if (p.boxEpoch != meshEpoch) {
-            box[0] = Float.MAX_VALUE; box[1] = Float.MAX_VALUE; box[2] = Float.MAX_VALUE
-            box[3] = -Float.MAX_VALUE; box[4] = -Float.MAX_VALUE; box[5] = -Float.MAX_VALUE
+            for (b in 0..1) for (a in 0..2) { box[b * 6 + a] = Float.MAX_VALUE; box[b * 6 + 3 + a] = -Float.MAX_VALUE }
             for (i in p.kinds.indices) {
                 val local = meshes[farCrownKind(p.kinds[i])].bounds
                 if (local[0] > local[3]) continue
-                val o = i * 16
+                val o = i * 16; val b = if (i == 2) 6 else 0
                 for (corner in 0..7) {
                     val x = local[if (corner and 1 == 0) 0 else 3]; val y = local[if (corner and 2 == 0) 1 else 4]; val z = local[if (corner and 4 == 0) 2 else 5]
                     for (a in 0..2) {
                         val v = p.m[o + a] * x + p.m[o + 4 + a] * y + p.m[o + 8 + a] * z + p.m[o + 12 + a]
-                        box[a] = min(box[a], v); box[a + 3] = max(box[a + 3], v)
+                        box[b + a] = min(box[b + a], v); box[b + a + 3] = max(box[b + a + 3], v)
                     }
                 }
             }
             p.boxEpoch = meshEpoch
         }
         val r = CULL_MARGIN
-        if (boxInView(viewPlanes, box[0] - r, box[1] - r, box[2] - r, box[3] + r, box[4] + r, box[5] + r)) return true
-        return mirrorInView && boxInView(mirrorPlanes, box[0] - r, box[1] - r, box[2] - r, box[3] + r, box[4] + r, box[5] + r)
+        fun seen(b: Int) = box[b] <= box[b + 3] && (boxInView(viewPlanes, box[b] - r, box[b + 1] - r, box[b + 2] - r, box[b + 3] + r, box[b + 4] + r, box[b + 5] + r)
+            || mirrorInView && boxInView(mirrorPlanes, box[b] - r, box[b + 1] - r, box[b + 2] - r, box[b + 3] + r, box[b + 4] + r, box[b + 5] + r))
+        // (each by itself, 8.8.0: of a tree close by the crown is mostly over the picture, and of one beside him often only the crown is in it)
+        p.parts = (if (seen(0)) 1 else 0) or (if (seen(6)) 2 else 0)
+        return p.parts != 0
     }
 
-    private fun fillInstances(s: Simulation, cam: CameraPose, shadowDue: Boolean) {
-        counts.fill(0)
+    /** Which trees and stones are in the view, the nearest first ([depthBuckets]), and how far off each is. */
+    private fun sortTrees(s: Simulation, cam: CameraPose) {
         val fwx = cam.tx - cam.ex; val fwz = cam.tz - cam.ez
         val fl = hypot(fwx, fwz).coerceAtLeast(1e-6)
         val reach = if (onCourse) TREES_WHOLE else fogReach() + 8 + Gallery.fogPush
@@ -2359,61 +2431,71 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (pi in props.indices) { val p = props[pi]
             p.offScreen = false
             val dx = p.x - cam.ex; val dz = p.z - cam.ez
-            val dist = sqrt(dx * dx + dz * dz)
+            val dist = sqrt(dx * dx + dz * dz); p.far = dist
             if (dist > reach) continue
             if (cullBehind && (dx * fwx + dz * fwz) / fl < -12) continue
-            if (thinnedFar(p, dist, reach)) continue   // (low-end level 3: every other tree out in the fog edge is not drawn, its shadow stays below)
             val age = s.elapsed - p.clearedAt   // -infinity for a tree the shockwave never touched
             if (age >= SHOCKWAVE_DISSOLVE) continue
             // A tree the wave is throwing about leaves its box, so it is always drawn.
             if (age < 0 && !treeInView(p)) { p.offScreen = true; continue }
             depthBuckets[(dist / reach * depthBuckets.size).toInt().coerceIn(0, depthBuckets.size - 1)].add(p)
         }
-        // Near trees first: what they cover is rejected by the depth test before it is shaded.
-        // (whole trees: nothing of one so near, its top 24 m up included, reaches the distance where they begin to dissolve)
-        val fade = if (onCourse) TREES_WHOLE - 9.0 else min(fogFar.toDouble(), fogReach() + 5 + Gallery.fogPush); val whole = (sqrt(max(0.0, fade * fade - 24.0 * 24.0)) - 7.0) * (if (real) BOUGHS_WHOLE[pp.lite.coerceIn(0, 4)] else 1.0)
-        nearCounts.fill(0); swapCounts.fill(0); var nearOver = false; var swapOver = false; swapFrom = max(1.0, whole).toFloat()
-        for ((bi, bucket) in depthBuckets.withIndex()) { if (!nearOver && (bi + 1) * reach / depthBuckets.size > whole) { nearOver = true; System.arraycopy(counts, 0, nearCounts, 0, KINDS) }
-            if (!swapOver && bi * reach / depthBuckets.size > swapFrom + SWAP) { swapOver = true; System.arraycopy(counts, 0, swapCounts, 0, KINDS) }; for (pi in bucket.indices) { val p = bucket[pi]
-            var dissolving = false; var k = 0.0
-            val age = s.elapsed - p.clearedAt
-            if (age >= 0) { dissolving = true; k = min(1.0, age / SHOCKWAVE_DISSOLVE) }
-            if (!dissolving) {
-                for (i in p.kinds.indices) {
-                    val kind = p.kinds[i]
-                    emit(farCrownKind(kind), p.m, i * 16)
-                }
+    }
+
+    /** One tree or stone as it stands ([m]; of it these [parts]), or as a wave throws it about, into the batches of its parts. */
+    private fun emitTree(s: Simulation, p: Prop, m: FloatArray, parts: Int) {
+        val age = s.elapsed - p.clearedAt; if (age < 0) { for (i in p.kinds.indices) if (parts and (if (i == 2) 2 else 1) != 0) emit(farCrownKind(p.kinds[i]), m, i * 16); return }
+        val k = min(1.0, age / SHOCKWAVE_DISSOLVE)
+        // The wave shoves it into the depth, tips it over and rips it out of the ground.
+        shockMatrix(tg, s, p.id, m[12].toDouble(), m[13].toDouble(), m[14].toDouble(), k)
+        for (i in p.kinds.indices) {
+            val kd = p.kinds[i]
+            if (kd == K_SHADOW) {
+                // The contact-shadow disc lies flat on the ground: tipped over with the tree it would stand up as a dark wall.
+                // It stays where it is and shrinks away at the start of the dissolve.
+                val f = (1 - smoothRange(k, 0.0, .5)).toFloat()
+                if (f <= 0f) continue
+                System.arraycopy(m, i * 16, tmp2, 0, 16)
+                for (j in 0..2) { tmp2[j] *= f; tmp2[8 + j] *= f }
+                emit(farCrownKind(kd), tmp2, 0)
                 continue
             }
-            // The wave shoves it into the depth, tips it over and rips it out of the ground.
-            shockMatrix(tg, s, p.id, p.m[12].toDouble(), p.m[13].toDouble(), p.m[14].toDouble(), k)
-            for (i in p.kinds.indices) {
-                val kd = p.kinds[i]
-                if (kd == K_SHADOW) {
-                    // The contact-shadow disc lies flat on the ground: tipped over with the tree it would stand up as a dark wall.
-                    // It stays where it is and shrinks away at the start of the dissolve.
-                    val f = (1 - smoothRange(k, 0.0, .5)).toFloat()
-                    if (f <= 0f) continue
-                    System.arraycopy(p.m, i * 16, tmp2, 0, 16)
-                    for (j in 0..2) { tmp2[j] *= f; tmp2[8 + j] *= f }
-                    emit(farCrownKind(kd), tmp2, 0)
-                    continue
-                }
-                TreeStand.carry(tmp2, tg, p.m, i * 16)
-                emit(farCrownKind(kd), tmp2, 0)
-            }
-        } }
-        if (!nearOver) System.arraycopy(counts, 0, nearCounts, 0, KINDS); if (!swapOver) System.arraycopy(counts, 0, swapCounts, 0, KINDS)
+            TreeStand.carry(tmp2, tg, m, i * 16)
+            emit(farCrownKind(kd), tmp2, 0)
+        }
+    }
+
+    /** What is drawn of them: the whole trees, and the cards of the others. */
+    private fun fillInstances(s: Simulation, cam: CameraPose) {
+        counts.fill(0); val reach = if (onCourse) TREES_WHOLE else fogReach() + 8 + Gallery.fogPush
+        // Near trees first: what they cover is rejected by the depth test before it is shaded.
+        // (whole trees: nothing of one so near, its top 24 m up included, reaches the distance where they begin to dissolve)
+        val fade = if (onCourse) TREES_WHOLE - 9.0 else min(fogFar.toDouble(), fogReach() + 5 + Gallery.fogPush); var whole = sqrt(max(0.0, fade * fade - 24.0 * 24.0)) - 7.0
+        // From here on each is its own picture; the place where that begins only ever moves slowly, so no tree changes at once.
+        val drawn = cards.ready && cardP != 0; val want = (if (onCourse) CARDS_FROM_COURSE else CARDS_FROM)[pp.lite.coerceIn(0, 4)].toFloat(); swapFrom = if (!drawn) 1e6f else if (swapFrom <= 0f || swapFrom > 1e5f || abs(want - swapFrom) > 25) want else swapFrom + (want - swapFrom).coerceIn(-frameDt.toFloat() * 2, frameDt.toFloat() * 2)
+        swapTo = swapFrom + (if (onCourse) SWAP_COURSE else SWAP); whole = min(whole, swapFrom.toDouble()); cardN = 0; cardBuf.clear()
+        // One that comes near is put there as its card showed it: turned with that side to the eye. (Not one that was near from the first: it stands as it stood.)
+        for (pi in props.indices) { val p = props[pi]; val c = p.card ?: continue; val away = drawn && p.far >= swapTo; if (away) p.away = true else if (p.away) { p.away = false; val t = p.turned ?: FloatArray(p.m.size).also { p.turned = it }; TreeCards.turn(t, p.m, cam.ex - p.x, cam.ez - p.z, c[9].toInt()); p.seen = t } }
+        // First those that are whole (and the stones, and what a wave throws about), then those on their way over; and the cards, from where they begin on.
+        for (group in 0..1) { for (bucket in depthBuckets) for (pi in bucket.indices) { val p = bucket[pi]
+            val card = p.card; val g = if (s.elapsed >= p.clearedAt || card == null || p.far < whole) 0 else if (p.far < swapTo) 1 else 2
+            if (group == 1 && g > 0 && card != null) { if (p.far >= swapFrom && !onCourse && cardN < TreeCards.MOST) { cardBuf.put(card); cardN++ }; if (g == 2 && !feat.shadows) emit(K_SHADOW, p.m, 16) }
+            if (g == group) emitTree(s, p, p.seen, p.parts)
+        }; if (group == 0) System.arraycopy(counts, 0, nearCounts, 0, KINDS) }
+        cardBuf.position(0)
+    }
+
+    /** What throws a shadow, for a map that is due: the trees of the view, near and far, and those beyond it. */
+    private fun fillCasters(s: Simulation, cam: CameraPose) {
+        counts.fill(0); val fwx = cam.tx - cam.ex; val fwz = cam.tz - cam.ez; val fl = hypot(fwx, fwz).coerceAtLeast(1e-6); val reach = if (onCourse) TREES_WHOLE else fogReach() + 8 + Gallery.fogPush
+        for (bucket in depthBuckets) for (pi in bucket.indices) emitTree(s, bucket[pi], bucket[pi].m, 3)
         // Shadow casters beyond the view. The light shines from ahead, so a tree 60 m away still throws its shadow (and a
         // dark gap in the beams) over the ground near the runner. Culling such trees with the visible set made that shadow
         // pop into the beams the moment the tree came into view. They are added here for the shadow map only.
-        System.arraycopy(counts, 0, visCounts, 0, KINDS)
-        val vis = visCounts
         val lx = moonDirV[0].toDouble(); val lz = moonDirV[2].toDouble()
         val ll = hypot(lx, lz).coerceAtLeast(1e-6)
         val extraReach = SHADOW_FADE_END + 4.0   // beyond this the casters have faded away completely
         val sideMax = feat.shadowExtent + 8.0   // beyond this sideways (crown radius included) a tree cannot touch the shadow map
-        if (!shadowDue) return   // no shadow map is drawn this frame: skip collecting its casters
         for (pass in 0..1) {
             // Pass 0: the playable window (minus what is already in the visible set). Pass 1: the shadow ring, never drawn otherwise.
             for (p in (if (pass == 0) props else shadowRing)) {
@@ -2421,7 +2503,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val dist = sqrt(dx * dx + dz * dz)
                 if (pass == 1 && pp.lite >= 2 && thinBit(p) == 1) continue   // (low-end level 2: half the trees that only cast shadows from beyond the window; the same half every frame, so no shadow flickers)
                 val offScreen = pass == 0 && p.offScreen   // would be in the view's set but for the view itself: casts exactly as if it were
-                if (pass == 0 && !offScreen && dist <= reach && !thinnedFar(p, dist, reach) && (!cullBehind || (dx * fwx + dz * fwz) / fl >= -12)) continue   // already in the visible set
+                if (pass == 0 && !offScreen && dist <= reach && (!cullBehind || (dx * fwx + dz * fwz) / fl >= -12)) continue   // already in the visible set
                 // A tree the shockwave has taken away casts no shadow from the window or the shadow ring either (a visible dissolving
                 // tree is in the visible set above, moved). One still standing, even if already marked for the wave, keeps its shadow.
                 if (s.elapsed >= p.clearedAt) continue
@@ -2439,14 +2521,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             }
         }
         System.arraycopy(counts, 0, shadowCounts, 0, KINDS)
-        System.arraycopy(vis, 0, counts, 0, KINDS)
     }
 
     /** A fixed half of the trees, picked by where they stand (not by their order, which changes as the window moves). */
     private fun thinBit(p: Prop): Int = (p.x * 7.31 + p.z * 13.17).toInt() and 1
-
-    /** Low-end level 3: the far edge of the fog (beyond 85% of the reach) draws only half of its trees; they still cast their shadow. */
-    private fun thinnedFar(p: Prop, dist: Double, reach: Double): Boolean = pp.lite >= 3 && dist > reach * 0.85 && thinBit(p) == 1
 
     private fun smoothRange(x: Double, a: Double, b: Double): Double {
         if (x <= a) return 0.0
@@ -2457,7 +2535,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     // ---- sprites ----
     private fun buildSprites(s: Simulation, e: GameEngine) {
-        bForestLights.clear(); bPollenGlow.clear(); bPollenCore.clear(); bOrbHalo.clear(); bHoleGlow.clear(); bSnowGlow.clear()
+        bForestLights.clear(); bPollenGlow.clear(); bPollenCore.clear(); bOrbHalo.clear(); bHoleGlow.clear(); bLeafGlow.clear()
         bRace.clear(); bRaceFlat.clear(); bSmoke.clear()
         val t = s.elapsed
         if (s.mode.pod && !Gallery.active) { buildRace(s, e, t) }
@@ -2465,7 +2543,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (Visuals.ForestLights.ON && Gallery.shows("lights")) buildForestLights(s, e, t)
         // Christmas: the falling snow is part of the air, the bulbs belong to the pines (so a single pine in the element viewer has them too)
         if (Gallery.shows("atmos")) { if (xmas) buildSnow(s, t) else if (Visuals.Pollen.ON) buildPollen(s, e, t) }
-        if (xmas && Gallery.shows("trees")) buildXmasLights(s, t)
+        if (xmas && Gallery.shows("trees")) buildXmasLights(s, e.camera, t)
         if (Visuals.OrbHalo.ON && Gallery.shows("orbs")) buildOrbHalos(e)
         if (onVolcano()) { val v = com.woodlandweave.run.world.Volcano; lavaAir(v.built.field.pools, v.shiftX(s.x), v.shiftZ(s.z), 150.0, caveHere, e.camera, t) }
         if (Visuals.BlackHole.GLOW && Gallery.shows("holes")) buildBlackHoleGlow(s, t)
@@ -2550,6 +2628,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // the beams and the thresholds were made for a dark wood: in the open they would only wash the picture out
         pp.shaftScale *= .40f; pp.bloomScale *= .92f; pp.exposureScale *= 1.02f
     }
+    /** The daylight that gets into a shade ([Air.fill]), and how much of a day it is (0..1). */
+    private var fill = FloatArray(3); private var dayIn = 0f
     private var airLight = FloatArray(3); private var zenith = FloatArray(3); private val air = FloatArray(4); private val ridge = FloatArray(9); private val landShare = FloatArray(Wilds.LANDS).also { it[0] = 1f }
     private val horizon = Horizon(); private var horizonTex = 0; private var horizonSent = -1; private var horizonMade = false
 
@@ -2583,7 +2663,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val f = cf
         System.arraycopy(vp, 0, f.vp, 0, 16); System.arraycopy(pp.invVp, 0, f.invVp, 0, 16); frustumPlanes(vp, f.planes)
         f.camX = cam.ex.toFloat(); f.camY = cam.ey.toFloat(); f.camZ = cam.ez.toFloat(); f.time = (animT % 3600.0).toFloat(); f.encode = encode
-        f.fog = fog; f.sky = airLight; f.bounce = groundC; f.fogNear = fogNear; f.fogFar = fogFar; f.hemi = hemi; f.snow = if (xmas) 1f else 0f; f.lights = lights
+        f.fog = fog; f.sky = airLight; f.bounce = groundC; f.fogNear = fogNear; f.fogFar = fogFar; f.hemi = hemi; f.snow = if (xmas) 1f else 0f; f.bulbs = if (bulbs.any) POOL_LIGHT else 0f; f.fill = fill; f.day = dayIn; f.lights = lights
         val k = dayLevel.toFloat()
         f.night = (1f - k * 2.2f).coerceIn(0f, 1f) * (if (onCourse) 1f else 1f - landShare[0]); f.horizonTex = horizonTex; f.cloud = (.35f + .65f * k) * (if (onCourse) 1f else 0f); f.disc = if (onCourse) 1f else .25f * (1f - red)
         for (i in 0..2) { f.sun[i] = moonCol[i] * moonI; f.sunDir[i] = moonDirV[i] }
@@ -2596,7 +2676,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (sm != null && shadowActive) { f.shadowTex = sm.tex[0]; f.crownTex = crownMap!!.tex[crownFront]; f.shadowVp = sm.vp[0]; f.shadowTexel = 1f / sm.res; f.shadowMid = shadowMid; f.crownMid = crownMid; f.crownScale = crownScale; f.crownShift = crownShift; f.shadowK = min(1f, pp.tune.shadows) } else { f.shadowTex = 0; f.shadowVp = null }
         if (onCourse) course.shadeOfHills(RaceTrack.world, moonDirV, if (shadowActive) f.shadowK else 0f, frameDt) else Footing.patch?.let { course.shadeOfHills(it, moonDirV, if (shadowActive) f.shadowK else 0f, frameDt) }
         f.detail = if (pp.lite >= 3) .45f else if (pp.lite >= 2) .65f else 1f
-        f.treeNear = TREES_WHOLE.toFloat() - 9f; f.treeFar = min(fogFar * .92f, if (pp.lite >= 3) 280f else if (pp.lite >= 2) 400f else 720f)
+        f.treeFar = min(fogFar * .92f, if (pp.lite >= 3) 280f else if (pp.lite >= 2) 400f else 720f)
     }
 
     /** The orbs' tails, the light where the way parts, the spray at the foot of a fall. (The way itself, its edges and its marks are the ground's: CourseRenderer.) */
@@ -2841,17 +2921,24 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (!Visuals.DayGate.ON) return
         material(litProg, Palette.portal, mode = 2, fogOn = 0f)
         val k = Visuals.GateRing.RADIUS / Visuals.GateRing.TORUS_R
-        var n = 0
-        for (g in e.dayGates) {
-            if (n >= Visuals.DayGate.MAX) break
+        rings(e.dayGates, Visuals.DayGate.MAX, dayGateBuf, { it.x }, { it.z }) { g ->
             place(parent, g.x, groundHeight(g.x, g.z), g.z)
             Mat.compose(tmpL, 0, 0.0, Visuals.GateRing.TORUS_TUBE * k + Visuals.GateRing.GAP, 0.0, PI / 2, 0.0, 0.0, Mat.XYZ, k, k, k)
-            Matrix.multiplyMM(tmpM, 0, parent, 0, tmpL, 0)
-            dayGateBuf.position(n * 16); dayGateBuf.put(tmpM, 0, 16)
-            n++
         }
-        dayGateBuf.position(0)
-        torusA.draw(dayGateBuf, n)
+    }
+
+    /** The rings of [all] that are in the view, with the program in use: [put] places one ([parent], and in it [tmpL]). Those far off with a quarter of the faces: two draws at the most. */
+    private inline fun <T> rings(all: List<T>, most: Int, buf: FloatBuffer, x: (T) -> Double, z: (T) -> Double, put: (T) -> Unit) {
+        val r = (Visuals.GateRing.RADIUS + 1).toFloat()
+        for (far in 0..1) {
+            var n = 0
+            for (g in all) {
+                val gx = x(g); val gz = z(g); if (n >= most || (hypot(gx - lastCamX, gz - lastCamZ) > RING_FAR) != (far == 1)) continue
+                val gy = groundHeight(gx, gz).toFloat(); if (!mirrorPass && !boxInView(viewPlanes, gx.toFloat() - r, gy - 1, gz.toFloat() - r, gx.toFloat() + r, gy + 2 * r, gz.toFloat() + r)) continue
+                put(g); Matrix.multiplyMM(tmpM, 0, parent, 0, tmpL, 0); buf.position(n * 16); buf.put(tmpM, 0, 16); n++
+            }
+            buf.position(0); (if (far == 0) torusA else torusFar).draw(buf, n)   // (draw() ignores n == 0)
+        }
     }
 
     /** A necklace of glow sprites around each flat ring, so it can be seen from far away in the mist. */
@@ -2966,28 +3053,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     // ---- Christmas: 24-31 December (or forced in the settings) ----
     private var xmas = false
-    private var xmasAuto = false
-    private var xmasCheckAt = 0L
-
-    private fun christmasOn(mode: ChristmasMode): Boolean = when (mode) {
-        ChristmasMode.ON -> true
-        ChristmasMode.OFF -> false
-        ChristmasMode.AUTO -> {
-            val now = System.currentTimeMillis()
-            if (now >= xmasCheckAt) {   // the date is looked at once a minute, not every frame
-                val c = java.util.Calendar.getInstance()
-                xmasAuto = c.get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER && c.get(java.util.Calendar.DAY_OF_MONTH) >= 24
-                xmasCheckAt = now + 60_000
-            }
-            xmasAuto
-        }
-    }
 
     /** Snow instead of pollen: flakes on a fixed lattice that wraps around the player; the position is a function of time (no state). */
     private fun buildSnow(s: Simulation, t: Double) {
         val lake = if (onCourse) RaceTrack.world.waterBy(engine.camera.ex, engine.camera.ez, 5.0) else null
         val sheltered = onCourse && (engine.eyeDark > .3 || lake != null && engine.camera.ey < lake.level && hypot(engine.camera.ex - lake.x, engine.camera.ez - lake.z) < lake.radius + 26)   // (none falls in a cave or under the lake)
-        val box = 36.0; val tall = 15.0; val range = box * .5
+        val box = 36.0; val tall = 15.0; val range = box * .5; val caves = Footing.patch?.caves?.isNotEmpty() == true
         val gy = groundHeight(s.x, s.z)
         for (i in 0 until XMAS_FLAKES) {
             val hx = hash(i, 7, 901); val hz = hash(i, 7, 902); val hy = hash(i, 7, 903); val hs = hash(i, 7, 904)
@@ -2998,102 +3069,60 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val d2 = dx * dx + dz * dz
             val a = min(1.0, d2 / 4.0) * (1.0 - d2 / (range * range)).coerceIn(0.0, 1.0)
             val size = .09 + hs * .09
-            if (!sheltered) bPollenCore.add(x, y, z, size, size, Palette.snow, .9 * a, y - gy)
+            if (sheltered || a <= 0 || (if (onCourse) RaceTrack.world.terrain.dark(x, z) > .35 else caves && Footing.dark(x, z) > .10)) continue   // (nor under a roof one looks in at from outside)
+            bPollenCore.add(x, y, z, size, size, Palette.snow, .9 * a, y - gy)
         }
     }
 
-    /** ([x], [y], [z]) moved by the current hit tree's shockwave matrix ([active]), or unchanged. The result is a shared scratch array. */
-    private fun followShock(active: Boolean, x: Double, y: Double, z: Double): FloatArray {
-        if (!active) { shockOut[0] = x.toFloat(); shockOut[1] = y.toFloat(); shockOut[2] = z.toFloat(); return shockOut }
-        shockIn[0] = x.toFloat(); shockIn[1] = y.toFloat(); shockIn[2] = z.toFloat(); shockIn[3] = 1f
-        Matrix.multiplyMV(shockOut, 0, shockM, 0, shockIn, 0)
-        return shockOut
-    }
-
-    /** A soft coloured patch of light on the snow at ([x], [z]): a flat sprite just above the ground. */
-    private fun snowSpot(x: Double, z: Double, size: Double, a: Double, c: FloatArray) {
-        bSnowGlow.add(x, groundHeight(x, z) + .1, z, size, size, c, a)
-    }
+    /** The lights of a string on a pine, for either look, and what each of their colours makes of the things it falls on (half of it: Shaders.SPRITE_FS). */
+    private val bulbsAt = arrayOfNulls<FloatArray>(2); private val lampM = FloatArray(48)
+    private val bulbTint = Array(Palette.bulbs.size) { i -> val c = Palette.bulbs[i]; val m = max(c[0], max(c[1], c[2])); FloatArray(3) { k -> .5f * (.34f + 1.50f * c[k] / m) } }
 
     /**
-     * Two strings of coloured bulbs on every pine (species 1), twinkling: one spiralling up the crown and one hanging in swags under it,
-     * all the way round, so there are lights below the foliage too. Each bulb throws a coloured patch of light on the snow: the low
-     * ring right under it, the spiral further out (its light falls past the edge of the crown).
-     * Additive glows in the forest-lights batch, solid bulbs in the pollen-core batch, flat patches in the snow-glow batch.
+     * A string of coloured bulbs on every pine (species 1), twinkling: each hangs on one of its boughs ([Foliage.lights]) however the tree is turned or a wave throws it, and lights that bough up; those behind the crown are not drawn.
+     * Solid bulbs in the pollen-core batch, their glow in the air in the forest-lights batch, their light on the leaves in the batch that colours; on the ground: [castBulbs].
      */
-    private fun buildXmasLights(s: Simulation, t: Double) {
-        var n = 0
-        val haloDay = 1.0 - dayLevel * .35
-        val spotDay = 1.0 - dayLevel * .2
-        for (tree in s.trees) {
-            if (n + XMAS_BULBS_PER_TREE + XMAS_RING_BULBS > XMAS_BULBS_MAX) break
-            val dx = tree.x - s.x; val dz = tree.z - s.z
-            val d = hypot(dx, dz)
-            if (d > 38.0) continue
-            val sx = floor(tree.x).toInt(); val sz = floor(tree.z).toInt()
-            if (min(2, floor(hash(sx, sz, 200) * 3).toInt()) != 1 || tree.stone()) continue   // pines only
-            val bodyXZ = tree.scale * (.88 + hash(sx, sz, 313) * .26)
-            val bodyY = tree.scale * (.86 + hash(sx, sz, 314) * .30)
-            val base = groundHeight(tree.x, tree.z) - 1.1
-            val fade = 1.0 - smoothRange(d, 26.0, 38.0)
-            val phase = hash(sx, sz, 905) * 6.28
-
-            // A hit tree's bulbs and light patches follow it with the very matrix the tree mesh gets (shockMatrix), and the patches fade out.
-            var shockActive = false
-            var lightK = 1.0
-            val prop = tree.prop as Prop?
-            val age = s.elapsed - (prop?.clearedAt ?: Double.POSITIVE_INFINITY)
-            if (age >= SHOCKWAVE_DISSOLVE) continue
-            if (age >= 0.0) {
-                val kk = age / SHOCKWAVE_DISSOLVE
-                shockMatrix(shockM, s, tree.id, prop?.m?.get(12)?.toDouble() ?: tree.x, prop?.m?.get(13)?.toDouble() ?: base,
-                    prop?.m?.get(14)?.toDouble() ?: tree.z, min(1.0, kk))
-                shockActive = true
-                lightK = 1.0 - min(1.0, kk * 2.5)
-            }
-
-            for (k in 0 until XMAS_BULBS_PER_TREE) {
-                val f = k / (XMAS_BULBS_PER_TREE - 1.0)
-                val ly = 6.9 + f * 12.2
-                val r = max(.3, 4.2 - (ly - 7.8) * .2545) * .94 * bodyXZ
-                val ang = k * 2.4 + phase
-                val tw = .7 + .3 * sin(t * 2.3 + k * 1.7 + phase)
-                val rawX = tree.x + cos(ang) * r; val rawY = base + ly * bodyY; val rawZ = tree.z + sin(ang) * r
-                val pos = followShock(shockActive, rawX, rawY, rawZ)
-                val bx = pos[0].toDouble(); val by = pos[1].toDouble(); val bz = pos[2].toDouble()
-                // A small glow (the old big ones overlapped into one streak) plus a solid, alpha-blended bulb: additive light alone
-                // washes out on the white snow, so only the red one was seen; the solid bulb keeps every colour visible.
-                val glow = (.38 + d * .016) * (1.15 - f * .35)
-                bForestLights.add(bx, by, bz, glow, glow, Palette.bulbs[k % 4], .85 * tw * haloDay * fade)
-                val bulb = .2 + d * .01
-                bPollenCore.add(bx, by, bz, bulb, bulb, Palette.bulbs[k % 4], (.75 + .25 * tw) * fade)
-                n++
-                // Every fourth bulb of the spiral (the higher ones) lights the snow beyond the crown: the higher, the further out.
-                if (k % 4 == 2) {
-                    val out = 1.0 + (ly - 6.9) * .13
-                    val spot = followShock(shockActive, tree.x + cos(ang) * r * out, groundHeight(tree.x, tree.z) + .1, tree.z + sin(ang) * r * out)
-                    snowSpot(spot[0].toDouble(), spot[2].toDouble(), 5.0, .14 * tw * fade * spotDay * lightK, Palette.bulbs[k % 4])
-                }
-            }
-            // The low string: hangs in swags just under the lowest tier of the crown (its underside is at about 7.4), evenly round the tree.
-            val ringR = 3.9 * bodyXZ
-            for (k in 0 until XMAS_RING_BULBS) {
-                val ang = k * (2 * PI / XMAS_RING_BULBS) + phase * .3
-                val ly = 6.85 - .32 * (k % 2)                      // every other bulb hangs lower: a swag between the hooks
-                val col = Palette.bulbs[(k + 1) % 4]
-                val tw = .7 + .3 * sin(t * 2.0 + k * 2.1 + phase)
-                val pos = followShock(shockActive, tree.x + cos(ang) * ringR, base + ly * bodyY, tree.z + sin(ang) * ringR)
-                val bx = pos[0].toDouble(); val by = pos[1].toDouble(); val bz = pos[2].toDouble()
-                val glow = .38 + d * .016
-                bForestLights.add(bx, by, bz, glow, glow, col, .85 * tw * haloDay * fade)
-                val bulb = .2 + d * .01
-                bPollenCore.add(bx, by, bz, bulb, bulb, col, (.75 + .25 * tw) * fade)
-                n++
-                // The patch lies a little outside the ring: the crown above shades the middle, the light spills out from under its edge.
-                val spot = followShock(shockActive, tree.x + cos(ang) * ringR * 1.2, groundHeight(tree.x, tree.z) + .1, tree.z + sin(ang) * ringR * 1.2)
-                snowSpot(spot[0].toDouble(), spot[2].toDouble(), 3.8, .30 * tw * fade * spotDay * lightK, col)
+    private fun buildXmasLights(s: Simulation, cam: CameraPose, t: Double) {
+        val at = bulbsAt[if (real) 1 else 0] ?: Foliage.lights(real).also { bulbsAt[if (real) 1 else 0] = it }; val n = at.size / 3
+        val airy = 1.0 - dayLevel * .35; val reach = if (onCourse) XMAS_REACH_COURSE else XMAS_REACH; val sway = feat.wind && engine.settings.treeSway && pp.lite < 1; val gust0 = animT * 1.25
+        for (p in props) {
+            val c = p.card ?: continue; if (c[8].toInt() / TreeStand.SHAPES != 1 || p.far > reach) continue
+            val age = s.elapsed - p.clearedAt; if (age >= SHOCKWAVE_DISSOLVE) continue
+            val ex = cam.ex - p.x; val ez = cam.ez - p.z; val far = p.far.coerceAtLeast(.1); if (cullBehind && (ex * (cam.tx - cam.ex) + ez * (cam.tz - cam.ez)) / (far * hypot(cam.tx - cam.ex, cam.tz - cam.ez).coerceAtLeast(1e-6)) > .5 && far > 9) continue
+            val fade = 1.0 - smoothRange(far, reach * .68, reach); val own = hash(floor(p.x).toInt(), floor(p.z).toInt(), 905); val phase = own * 6.28; var lit = 1.0
+            // the crown's own matrix: as the wave throws it, as its card shows it, or as it stands
+            var m = p.seen; var o = 32
+            if (age >= 0) { val k = min(1.0, age / SHOCKWAVE_DISSOLVE); shockMatrix(shockM, s, p.id, p.m[12].toDouble(), p.m[13].toDouble(), p.m[14].toDouble(), k); TreeStand.carry(tmp2, shockM, p.seen, 32); m = tmp2; o = 0; lit = 1.0 - min(1.0, k * 2.5) }
+            else if (p.away) { TreeCards.turn(lampM, p.m, ex, ez, c[9].toInt()); m = lampM }
+            // (a card stands before its stem: what hangs on its rim comes as far forward)
+            val wide = c[6].toDouble(); val card = if (p.away) 1.0 else smoothRange(far, swapFrom - 5.0, swapFrom.toDouble()) * (if (age >= 0) 0.0 else 1.0)
+            if (p.parts and 2 != 0 || age >= 0) for (k in 0 until n) {
+                val x = at[k * 3]; val y = at[k * 3 + 1]; val z = at[k * 3 + 2]
+                var bx = (m[o] * x + m[o + 4] * y + m[o + 8] * z + m[o + 12]).toDouble(); var by = (m[o + 1] * x + m[o + 5] * y + m[o + 9] * z + m[o + 13]).toDouble(); var bz = (m[o + 2] * x + m[o + 6] * y + m[o + 10] * z + m[o + 14]).toDouble()
+                val rx = bx - p.x; val rz = bz - p.z; val out = (rx * ex + rz * ez) / far; val see = smoothRange(out / hypot(rx, rz).coerceAtLeast(.5) + (by - cam.ey).coerceAtLeast(0.0) / far * 1.2, -.30, .20); if (see <= 0) continue
+                if (sway) { val ph = gust0 + bx * .21 + bz * .17; val g = (sin(ph) + .5 * sin(ph * 2.3 + 1.7)) * TREE_SWAY * smoothRange(by - p.m[13] - 1.1, 1.5, 15.0); bx += .82 * g; bz += .57 * g }
+                val dx = cam.ex - bx; val dy = cam.ey - by; val dz = cam.ez - bz; val d = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(.5); val pull = min(.3 + card * max(0.0, 1.9 * wide - out - .3), d * .4) / d; bx += dx * pull; by += dy * pull; bz += dz * pull
+                val col = k % 4; val tw = .7 + .3 * sin(t * 2.3 + k * 1.7 + phase); val a = tw * fade * see
+                bLeafGlow.add(bx, by, bz, 2.1, 2.1, bulbTint[col], .85 * a * lit)
+                val glow = .46 + d * .017; bForestLights.add(bx, by, bz, glow, glow, Palette.bulbs[col], .80 * a * airy)
+                val bulb = .17 + d * .009; bPollenCore.add(bx, by, bz, bulb, bulb, Palette.bulbs[col], (.75 + .25 * tw) * fade * see)
             }
         }
+    }
+
+    private val bulbs = BulbLight(); private var bulbTick = 0
+    /** The bulbs' light on the ground, for every pine round the eye: pools under the rim of its crown (gl/BulbLight.kt). It only twinkles, so a new picture of it every third frame will do. */
+    private fun castBulbs(s: Simulation, cam: CameraPose) {
+        if (!xmas || !Gallery.shows("trees")) { if (bulbs.any) bulbs.begin(); return }
+        if (bulbs.any && bulbTick++ % 3 != 0) { bulbs.bind(); return }
+        bulbs.begin(); val t = s.elapsed; val day = 1.0 - dayLevel * .45
+        for (p in props) {
+            val c = p.card ?: continue; if (c[8].toInt() / TreeStand.SHAPES != 1) continue; val far = hypot(cam.ex - p.x, cam.ez - p.z); if (far > POOL_REACH) continue
+            val age = s.elapsed - p.clearedAt; val lit = if (age < 0) 1.0 else 1.0 - min(1.0, age / SHOCKWAVE_DISSOLVE * 2.5); if (lit <= 0) continue
+            val i = floor(p.x).toInt(); val j = floor(p.z).toInt(); val phase = hash(i, j, 905) * 6.28; val a = (1.0 - smoothRange(far, POOL_REACH - 12, POOL_REACH)) * day * lit
+            for (k in 0 until XMAS_POOLS) { val w = phase + (k + (hash(i, j, 906 + k) - .5) * .45) * 2 * PI / XMAS_POOLS; val r = 4.6 * c[6]; bulbs.add(p.x + cos(w) * r, p.z + sin(w) * r, Palette.bulbs[k % 4], (.7 + .3 * sin(t * 2.3 + k * 1.7 + phase)) * a) }
+        }
+        bulbs.send()
     }
 
     /** Sparse forest pollen. Ground height is cached at spawn time. */
@@ -3269,11 +3298,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun drawSprites(b: Sprites) {
         if (b.count > 0) {
             GL.glUniform1f(loc(spriteProg, "uFogOn"), if (b.fog) 1f else 0f)
-            GL.glUniform1f(loc(spriteProg, "uFlat"), if (b.flat) 1f else 0f)
+            GL.glUniform1f(loc(spriteProg, "uFlat"), if (b.flat) 1f else 0f); GL.glUniform1f(loc(spriteProg, "uTint"), if (b.tint) 1f else 0f)
             // Flat patches lie a hand's breadth over the displaced ground: pulled slightly towards the camera so no hump cuts them.
             if (b.flat) { GL.glEnable(GL.GL_POLYGON_OFFSET_FILL); GL.glPolygonOffset(-2f, -4f) }
             GL.glEnable(GL.GL_BLEND)
-            if (b.additive) GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE) else GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+            if (b.tint) GL.glBlendFuncSeparate(GL.GL_DST_COLOR, GL.GL_SRC_COLOR, GL.GL_ZERO, GL.GL_ONE)   // (twice the product of the two: one half leaves things as they are)
+            else if (b.additive) GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE) else GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
             GL.glDepthMask(false)
             GL.glActiveTexture(GL.GL_TEXTURE0); GL.glBindTexture(GL.GL_TEXTURE_2D, b.texture())
             GL.glBindVertexArray(spriteVao); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, spriteVbo)

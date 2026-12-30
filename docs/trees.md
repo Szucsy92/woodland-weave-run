@@ -27,6 +27,15 @@ Whole picture, on average: a run 98 500 faces before, 79 400 now; a race on the 
 ## With the life-like look (8.6.0)
 The clumps are two thirds as big and are the dark inside of the crown; photographed boughs stand round them (docs/real-look.md).
 
+## Farther off: each tree a picture of itself (8.8.0, `gl/TreeCards.kt`)
+Until 8.7.0 a tree had a coarser shape for the distance, then a coarser one still, and went from one to the next dot by dot: one saw it fill up. And the far trees were half of all the faces of a frame.
+* **What it is.** The whole tree as it is near by is painted once from four sides, twelve kinds (three species, four stems), by the phone itself, from the meshes and pictures of the look that is on (`Shaders.PAINT_*`). It is painted from just so far off as it takes the real one's place, one kind a frame; until the last is done those of before stay.
+* **What is painted is no light**: how bright and of what hue each spot is, which way it faces, how much light gets there, bark or leaf. So a card of ten faces (its outline fits the tree: `outline`) is lit where it stands, by the hour, the land, the snow (`Shaders.CARD_*`).
+* **Nothing moves at the swap.** A card always shows one and the same side of the tree and turns with the eye. When one comes near, the real tree is put there turned just so that this side is seen (`turn`), and over 2.5 m (5 m on a course) the one goes into the other with one screen of dots: what the one leaves out the other fills.
+* **From where on** (`GameRenderer.CARDS_FROM`): 27, 24, 19, 16, 14 m by the phone's step in the woods, 70, 62, 54, 46, 42 m on a course (`CARDS_FROM_COURSE`).
+* **The shadow maps** have the coarse shapes as ever (`Geo.shadeTree`, `Foliage.SHADE`): there nothing of it is to be seen.
+* Christmas: the snow, the string lights and what they light on the crown are the same on a card (`Foliage.lights`, `GameRenderer.buildXmasLights`).
+
 ## The stem and its top (7.5.0)
 * The stem ends inside the topmost bough of its crown, for each species at one height (`TREE_TOP`: 18.5, 18.95, 18.6 m), and never comes out of it. It used to end at a random height, up to 1.4 m (oak) or 3.5 m (pine) under it.
 * In the woods the stem kept its own height (.94 to 1.08) while the crown was stretched by .65 to 1.9: the top of a big tree floated, a small one's stem stood out. Now `TreeStand.stemHeight` stretches it so that its foot stays at the ground and its end goes where the crown's top goes, in the woods as on the courses. Crowns are untouched. The far trees' stems (`Geo.farTree`) are as high.
@@ -42,7 +51,7 @@ The clumps are two thirds as big and are the dark inside of the crown; photograp
 ## Tried on 3 December and taken back
 * Lifting/lowering the canopy onto its shape's stem top, and dropping stem rows and limbs inside the foliage: crowns sank into the neighbouring trunks, trunk tops looked cut flat, limbs had notches. If tried again: change one thing at a time, never lower a crown (only lift it), keep the crown's scale, judge by studio screenshots ("Lombozat", "Torzsek, agak, gyokerek").
 
-## Tests (`MeshesTest`, `FoliageTest`)
+## Tests (`MeshesTest`, `FoliageTest`, `TreeCardsTest`)
 `forksInsideTheFoliageAreLeftOutAndTheRestStays`, `theStemReachesIntoItsTopAndNotThroughIt`, `stemAndCrownAreOfOneHeight`.
 
 ## Ideas not done

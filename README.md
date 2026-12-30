@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 8.7.0; the 7s were *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 8.8.0; the 7s were *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -203,6 +203,9 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `BoostFxTest`, `FxSliderTest` | The Boost screen effect; the developer effect sliders. |
 | `MeshesTest`, `GalleryTest` | The trees' geometry; the element viewer, its walks through the lands. |
 | `HillShadeTest` | The hills' shadow: its length, its side, none on open ground; in the running modes the caves' hills, and the same from every piece of ground. |
+| `TreeCardsTest` | A tree as a picture of itself: the card fits round the tree, and the real one that takes its place is turned with that very side to the eye. |
+| `LifeLikeTest` | The life-like look: the boughs, the ferns and what else grows on the floor stand where they can, and every picture it needs is there. |
+| `MenuLookTest` | The menu shows the look the run will begin in: a film and a picture for every land and course in every look; the days of Christmas, the string lights on the boughs and their light on the ground. |
 | `TreeFacesTest` | The trees without the faces that shape nothing: `trees.bin` belongs to today's shapes (run `TreeBaker`'s `main` after changing `Geo.treeBody` or `treeCanopy`), and the surface stays where it was. |
 | `ObstaclesTest` | What the orbs cannot go through (5.7.0): whole Follow runs with the drawn orb never in a stone, a crystal or the lava and hardly touching a hill's wall; a gap between two stones always lets it by; the computer's orbs of the Racer and the boulders by the way. |
 | `StartsTest` | Where a run begins: in the land asked for, on free ground with a free way ahead, another land each time when none is asked for; every mode gets off from there. |
@@ -211,7 +214,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 
 ## Docs
 - `docs/world.md`: the world of the running modes. `docs/racer.md`, `docs/racer-courses.md`, `docs/racer-multiplayer.md`: the Racer.
-- `docs/real-look.md`: the life-like look (8.6.0, 8.7.0): photographed boughs, bark, ferns, grounds and snow, what they cost, and where the pictures come from.
+- `docs/real-look.md`: the life-like look (since 8.6.0): photographed boughs, bark, ferns, grounds and snow, what they cost, and where the pictures come from.
 - `docs/light.md`: the one light and air of the game: fog, panorama, shadow, and what they cost.
 - `docs/follow-orb.md`: the Follow orb, how it moves (current state first, then the history by version and log).
 - `docs/modes-and-powerups.md`: the modes and power-ups, catching the orb with the Boost.

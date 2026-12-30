@@ -23,6 +23,15 @@ object Air {
             FloatArray(3) { (hz[it] * .35f + gr[it] * .55f) * lit + NIGHT[it] * 1.3f * (1f - k) })
     }
 
+    /**
+     * The daylight that gets into a shade where the sun itself does not (8.8.0): thrown back by all that lies in the light round about, so nearly white, and only while it is day ([k], as above). Without it what lay behind a
+     * cliff at noon was as dark and as blue as in the evening. [sun]: the sun's light as it is.
+     */
+    fun fill(k: Float, sun: FloatArray): FloatArray { val l = lum(sun) * FILL * day(k); return FloatArray(3) { (sun[it] / lum(sun).coerceAtLeast(1e-4f) * .45f + .55f) * l } }
+    private const val FILL = .055f
+    /** How much of a day it is: nothing till well after dawn, all of it at noon. */
+    fun day(k: Float): Float { val d = ((k - .38f) / .62f).coerceIn(0f, 1f); return d * d * (3f - 2f * d) }
+
     fun lum(c: FloatArray) = .2126f * c[0] + .7152f * c[1] + .0722f * c[2]
     /** [a] taken towards the hue of [b] by [w], as light as it was. */
     fun tint(a: FloatArray, b: FloatArray, w: Float): FloatArray { val s = lum(a) / lum(b).coerceAtLeast(1e-4f); return FloatArray(3) { a[it] + (b[it] * s - a[it]) * w } }

@@ -116,38 +116,12 @@ object GlUtil {
         0
     }
 
-    fun texture(bitmap: Bitmap, repeat: Boolean, mipmaps: Boolean, srgb: Boolean = false, gray: Boolean = false): Int {
+    private fun texture(bitmap: Bitmap): Int {
         val t = IntArray(1)
         GL.glGenTextures(1, t, 0)
         GL.glBindTexture(GL.GL_TEXTURE_2D, t[0])
-        if (gray) {
-            // A one-channel map (the roughness maps: their JPEGs are grey, R = G = B, and the shader reads .g). Held as LUMINANCE, one byte per
-            // texel instead of four, it samples as (L, L, L, 1), so .g is exactly the value it was; the picture is the same, the texture a quarter
-            // of the memory and of the bandwidth.
-            val src = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, false)
-            val n = src.width * src.height
-            val rgba = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder())
-            src.copyPixelsToBuffer(rgba)
-            val lum = ByteBuffer.allocateDirect(n)
-            for (i in 0 until n) lum.put(i, rgba.get(i * 4 + 1))
-            GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 1)
-            GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_LUMINANCE, src.width, src.height, 0, GL.GL_LUMINANCE, GL.GL_UNSIGNED_BYTE, lum)
-            GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4)
-            if (src !== bitmap) src.recycle()
-        } else if (srgb) {
-            // Colour maps are sRGB data: let the hardware decode them *before* filtering, so mip levels and
-            // anisotropic taps average in linear light, exactly like three.js's SRGBColorSpace textures.
-            val src = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, false)
-            val buf = ByteBuffer.allocateDirect(src.width * src.height * 4).order(ByteOrder.nativeOrder())
-            src.copyPixelsToBuffer(buf)
-            buf.position(0)
-            GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4)
-            GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_SRGB8_ALPHA8, src.width, src.height, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, buf)
-            if (src !== bitmap) src.recycle()
-        } else {
-            GLUtils.texImage2D(GL.GL_TEXTURE_2D, 0, bitmap, 0)
-        }
-        finish(repeat, mipmaps)
+        GLUtils.texImage2D(GL.GL_TEXTURE_2D, 0, bitmap, 0)
+        finish(false, false)
         return t[0]
     }
 
@@ -159,39 +133,39 @@ object GlUtil {
         val wrap = if (repeat) GL.GL_REPEAT else GL.GL_CLAMP_TO_EDGE
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, wrap)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, wrap)
-        // Three.js used anisotropy 8 for the bark and ground maps; take everything the GPU offers up to 16
-        // (sharper trunks and ground at grazing angles). Safe linear-filter fallback otherwise.
+        // Seen at a slant the ground and the bark are read in several places instead of one blurred one. Four are as good as the sixteen it was until 8.7.0 (at the most 8 of 255 apart, 0.05 on average) for four
+        // fifths of the ground's work; two on a middling phone, whose picture is smaller.
         if (repeat) {
             val extensions = GL.glGetString(GL.GL_EXTENSIONS).orEmpty()
             if (extensions.contains("GL_EXT_texture_filter_anisotropic")) {
-                val maxAnisotropy = FloatArray(1)
-                GL.glGetFloatv(0x84FF, maxAnisotropy, 0) // MAX_TEXTURE_MAX_ANISOTROPY_EXT
-                if (maxAnisotropy[0] >= 1f) {
-                    GL.glTexParameterf(GL.GL_TEXTURE_2D, 0x84FE, minOf(16f, maxAnisotropy[0])) // TEXTURE_MAX_ANISOTROPY_EXT
-                }
+                val most = FloatArray(1)
+                GL.glGetFloatv(0x84FF, most, 0) // MAX_TEXTURE_MAX_ANISOTROPY_EXT
+                if (most[0] >= 1f) GL.glTexParameterf(GL.GL_TEXTURE_2D, 0x84FE, minOf(slant, most[0])) // TEXTURE_MAX_ANISOTROPY_EXT
             }
         }
     }
+    /** In how many places at the most a surface is read that is seen at a slant (the renderer sets it by the GPU). */
+    @Volatile var slant = 4f
 
-    /** A picture of the assets, unpacked: width, height, RGBA. Any thread. */
-    fun <T> assetPixels(context: Context, name: String, then: (Int, Int, ByteBuffer) -> T): T {
-        val bmp = context.assets.open(name).use { BitmapFactory.decodeStream(it) }; val src = if (bmp.config == Bitmap.Config.ARGB_8888) bmp else bmp.copy(Bitmap.Config.ARGB_8888, false)
-        val b = ByteBuffer.allocateDirect(src.width * src.height * 4).order(ByteOrder.nativeOrder()); src.copyPixelsToBuffer(b); b.position(0)
-        val w = src.width; val h = src.height; if (src !== bmp) src.recycle(); bmp.recycle(); return then(w, h, b)
-    }
-
-    /** A picture with holes in it (leaves, ferns), in linear light: its colours as they are in the file, also where it is see-through (a phone would multiply them by the alpha: dark rims). */
-    fun cutTexture(context: Context, name: String): Int {
-        val bmp = context.assets.open(name).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPremultiplied = false }) } ?: return 0
-        val b = ByteBuffer.allocateDirect(bmp.width * bmp.height * 4).order(ByteOrder.nativeOrder()); bmp.copyPixelsToBuffer(b); b.position(0); val t = IntArray(1); GL.glGenTextures(1, t, 0); GL.glBindTexture(GL.GL_TEXTURE_2D, t[0])
-        GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4); GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_SRGB8_ALPHA8, bmp.width, bmp.height, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, b); bmp.recycle(); finish(false, true); return t[0]
-    }
-
-    fun assetTexture(context: Context, name: String, srgb: Boolean = false, gray: Boolean = false): Int {
-        val bmp = context.assets.open(name).use { BitmapFactory.decodeStream(it) }
-        val id = texture(bmp, repeat = true, mipmaps = true, srgb = srgb, gray = gray)
-        bmp.recycle()
-        return id
+    /** A picture of the assets, unpacked. */
+    class Pixels(val w: Int, val h: Int, val b: ByteBuffer)
+    /** Unpacks one ([kind]: [StagedPicture]'s), at half its size if [half]. Any thread. */
+    fun pixels(context: Context, name: String, kind: Int, half: Boolean): Pixels {
+        // (leaves and ferns: their colours as they are in the file, also where they are see-through; a phone would multiply them by the alpha: dark rims)
+        val how = BitmapFactory.Options().apply { inPremultiplied = kind != StagedPicture.CUT; if (half && kind != StagedPicture.CUT) inSampleSize = 2 }
+        val bmp = checkNotNull(context.assets.open(name).use { BitmapFactory.decodeStream(it, null, how) }) { name }; val src = if (bmp.config == Bitmap.Config.ARGB_8888) bmp else bmp.copy(Bitmap.Config.ARGB_8888, false)
+        val w = src.width; val h = src.height; val b = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder()); src.copyPixelsToBuffer(b); b.position(0); if (src !== bmp) src.recycle(); bmp.recycle()
+        // A map of one number (the roughness: grey pictures) takes one byte a point instead of four.
+        if (kind == StagedPicture.GRAY) { val one = ByteBuffer.allocateDirect(w * h); for (i in 0 until w * h) one.put(i, b.get(i * 4 + 1)); return Pixels(w, h, one) }
+        if (kind == StagedPicture.CUT && half) {
+            val n = w / 2; val m = h / 2; val o = ByteBuffer.allocateDirect(n * m * 4).order(ByteOrder.nativeOrder())
+            for (y in 0 until m) for (x in 0 until n) { val i = (y * 2 * w + x * 2) * 4; val a0 = b.get(i + 3).toInt() and 255; val a1 = b.get(i + 7).toInt() and 255; val a2 = b.get(i + w * 4 + 3).toInt() and 255; val a3 = b.get(i + w * 4 + 7).toInt() and 255; val s = a0 + a1 + a2 + a3
+                // (what is see-through does not count)
+                for (c in 0..2) { val p0 = b.get(i + c).toInt() and 255; val p1 = b.get(i + 4 + c).toInt() and 255; val p2 = b.get(i + w * 4 + c).toInt() and 255; val p3 = b.get(i + w * 4 + 4 + c).toInt() and 255; o.put((y * n + x) * 4 + c, (if (s == 0) (p0 + p1 + p2 + p3) / 4 else (p0 * a0 + p1 * a1 + p2 * a2 + p3 * a3) / s).toByte()) }
+                o.put((y * n + x) * 4 + 3, (s / 4).toByte()) }
+            return Pixels(n, m, o)
+        }
+        return Pixels(w, h, b)
     }
 
     /** Radial white glow; only the alpha channel is sampled by the shaders. */
@@ -201,7 +175,7 @@ object GlUtil {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.shader = RadialGradient(64f, 64f, 64f, IntArray(alphas.size) { (alphas[it] shl 24) or 0xFFFFFF }, stops, Shader.TileMode.CLAMP)
         Canvas(bmp).drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
-        val id = texture(bmp, repeat = false, mipmaps = false)
+        val id = texture(bmp)
         bmp.recycle()
         return id
     }
@@ -221,7 +195,7 @@ object GlUtil {
         }
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         bmp.setPixels(px, 0, size, 0, 0, size, size)
-        val id = texture(bmp, repeat = false, mipmaps = false)
+        val id = texture(bmp)
         bmp.recycle()
         return id
     }
@@ -247,7 +221,7 @@ object GlUtil {
             val r = c * (.55f + rnd(k.toDouble(), 65.0).toFloat() * .3f)
             canvas.drawArc(c - r, c - r, c + r, c + r, Math.toDegrees(a0).toFloat(), Math.toDegrees(len).toFloat(), false, streak)
         }
-        val id = texture(bmp, repeat = false, mipmaps = false)
+        val id = texture(bmp)
         bmp.recycle()
         return id
     }

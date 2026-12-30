@@ -121,7 +121,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
         val from = Volcano.built.field.solids; val all = lava ?: ArrayList<CourseRenderer.Part>(from.size).also { lava = it }
         if (all.size < from.size) LoadLog.load(LoadLog.Load.LAVA) { for (k in 0 until (if (lavaSoon > 0) 12 else 2)) if (all.size < from.size) all += CourseRenderer.Part(Stuff.LAVA, from[all.size]) }   // (a few a frame: all at once was a hitch, 5.9.0)
         if (lavaSoon > 0) lavaSoon--
-        val p = course.lavaP; course.use(p, f, null); p.i("uRock", 1); p.f("uShine", .82f); course.tex(1, course.rock()); GL.glDisable(GL.GL_CULL_FACE)   // (the running modes' fog is thick: it glows through it)
+        val p = course.lavaP; course.use(p, f, null); p.i("uRock", 1); p.f("uShine", .82f); course.tex(1, course.flow); GL.glDisable(GL.GL_CULL_FACE)   // (the running modes' fog is thick: it glows through it)
         fun draw(parts: List<CourseRenderer.Part>, x: Float, z: Float) { GL.glUniform3f(p.loc("uShift"), x, 0f, z); for (q in parts) if (course.near(f, q, x, z, course.LAVA_SHINES)) q.draw() }
         draw(all, Volcano.shiftX(f.camX.toDouble()).toFloat(), Volcano.shiftZ(f.camZ.toDouble()).toFloat())
         for (c in w.caves) if (near(f, c)) caves[c.cave.number]?.let { if (it.lava.isNotEmpty()) draw(it.lava, c.sx.toFloat(), c.sz.toFloat()) }
@@ -139,10 +139,10 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
             if (dry == 0) { val t = IntArray(1); GL.glGenTextures(1, t, 0); dry = t[0]; GL.glBindTexture(GL.GL_TEXTURE_2D, dry); val b = ByteBuffer.allocateDirect(4); b.put(byteArrayOf(-1, -1, -1, -1)).position(0)
                 GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA8, 1, 1, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, b); course.nearest() }
             val p = course.waterP; course.use(p, f, null); p.v4("uWater", l.x.toFloat(), l.z.toFloat(), l.radius.toFloat(), l.level.toFloat()); p.f("uWade", 5f); GL.glUniform3f(p.loc("uShift"), (l.x - q.x).toFloat(), 0f, (l.z - q.z).toFloat())
-            p.i("uSoil", 0); course.tex(0, course.rock()); p.i("uMask", 1); course.tex(1, dry); GL.glUniform3f(p.loc("uMaskBox"), 0f, 0f, 0f); course.grid(p, w.terrain); part.draw(); p.f("uWade", 0f); GL.glUniform3f(p.loc("uShift"), 0f, 0f, 0f)
+            p.i("uSoil", 0); course.tex(0, course.flow); p.i("uMask", 1); course.tex(1, dry); GL.glUniform3f(p.loc("uMaskBox"), 0f, 0f, 0f); course.grid(p, w.terrain); part.draw(); p.f("uWade", 0f); GL.glUniform3f(p.loc("uShift"), 0f, 0f, 0f)
         }
         for (c in w.caves) { val fl = caves[c.cave.number]?.falls ?: continue; if (fl.isEmpty() || !near(f, c)) continue
-            val p = course.fallP; course.use(p, f, null); p.i("uRock", 1); course.tex(1, course.rock()); GL.glUniform3f(p.loc("uShift"), c.sx.toFloat(), 0f, c.sz.toFloat()); for (x in fl) x.draw(); GL.glUniform3f(p.loc("uShift"), 0f, 0f, 0f) }
+            val p = course.fallP; course.use(p, f, null); p.i("uRock", 1); course.tex(1, course.flow); GL.glUniform3f(p.loc("uShift"), c.sx.toFloat(), 0f, c.sz.toFloat()); for (x in fl) x.draw(); GL.glUniform3f(p.loc("uShift"), 0f, 0f, 0f) }
         GL.glBindVertexArray(0); GL.glActiveTexture(GL.GL_TEXTURE0); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
     }
 

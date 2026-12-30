@@ -54,8 +54,14 @@ class AirTest {
         }
     }
 
+    /** Behind a cliff it is day too as long as it is day (8.8.0): what light gets there is nearly white, and there is none of it at night, at dawn or in the evening's lands. */
+    @Test fun aShadeByDayIsNotTheEvening() {
+        val sun = floatArrayOf(3.1f, 2.7f, 2.1f); for (k in listOf(0f, .2f, .38f)) assertEquals(0f, Air.lum(Air.fill(k, sun)), 0f)
+        val noon = Air.fill(1f, sun); assertTrue("${noon.toList()}", noon.max() / noon.min() < 1.4f); assertTrue(Air.lum(noon) in .08f..Air.lum(sun) * .1f); var was = 0f; for (i in 0..20) { val d = Air.day(i / 20f); assertTrue(d >= was && d <= 1f); was = d }; assertEquals(1f, was, 0f)
+    }
+
     @Test fun everyWorldShaderHasTheSameAir() {
-        for (src in listOf(Shaders.litFs(""), CourseShaders.groundFs(""), CourseShaders.WATER_FS, CourseShaders.SKY_FS, CourseShaders.farTreeFs(false), CourseShaders.farTreeFs(true), CourseShaders.CRYSTAL_FS)) {
+        for (src in listOf(Shaders.litFs(""), CourseShaders.groundFs(""), CourseShaders.WATER_FS, CourseShaders.SKY_FS, Shaders.cardFs(""), CourseShaders.CRYSTAL_FS)) {
             assertEquals(1, Regex("vec3 behind\\(vec3 d\\)").findAll(src).count()); assertEquals(1, Regex("float mist\\(float r\\)").findAll(src).count())
         }
         for (src in listOf(Shaders.litFs("#define Q_SHADOW\n"), CourseShaders.groundFs("#define Q_SHADOW\n"))) { assertEquals(1, Regex("vec2 shadeAt\\(").findAll(src).count()); assertEquals(1, Regex("float falloff\\(").findAll(src).count()) }

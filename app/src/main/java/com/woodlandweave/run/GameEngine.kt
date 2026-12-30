@@ -532,6 +532,8 @@ class GameEngine(
     /** The film that is to be behind the menu now, null: the game itself is to be seen. */
     @Volatile var menuClip: String? = null; private set
     private var clipOn = ""; private var clipT = 0.0; private var clipLand = LANDS_FROM + kotlin.random.Random.nextInt(StartPlace.entries.size - LANDS_FROM)
+    /** Which look its films and pictures have to have (sim/MenuLook.kt). */
+    val filmLook: String get() = MenuLook.of(settings.lifeLike, Christmas.on(settings.christmas))
     /** The renderer has it on the screen. */
     fun clipOn(name: String) { clipOn = name; clipT = 0.0 }
     /** The menu, before a run or after one was left: the world is not in the picture. */
@@ -542,7 +544,8 @@ class GameEngine(
         // (the map: one land after the other)
         val any = settings.startPlace.ordinal < LANDS_FROM
         if (!settings.mode.pod && any && clipOn == menuClip && clipT > LAND_FILM) { clipLand = LANDS_FROM + (clipLand - LANDS_FROM + 1) % (StartPlace.entries.size - LANDS_FROM); clipT = 0.0 }
-        menuClip = if (settings.mode.pod) "course-" + CourseCatalog.specs[cardCourse()].id else "land-" + (if (any) StartPlace.entries[clipLand] else settings.startPlace).name.lowercase()
+        // (in the look the run will begin in)
+        menuClip = filmLook + (if (settings.mode.pod) "/course-" + CourseCatalog.specs[cardCourse()].id else "/land-" + (if (any) StartPlace.entries[clipLand] else settings.startPlace).name.lowercase())
     }
     /** He has tapped, and what he starts on is being loaded; the next frame after it is there it runs. */
     private var readying = false

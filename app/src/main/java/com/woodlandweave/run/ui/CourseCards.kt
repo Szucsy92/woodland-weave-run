@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.woodlandweave.run.sim.CoursePick
+import com.woodlandweave.run.sim.MenuLook
 import com.woodlandweave.run.world.CourseCatalog
 import com.woodlandweave.run.world.CourseSpec
 import com.woodlandweave.run.world.CourseWorlds
@@ -70,9 +71,9 @@ private val CardShape = RoundedCornerShape(16.dp)
 private const val BUILD_AFTER_MS = 250L
 private val building by lazy { CourseWorlds.builder.asCoroutineDispatcher() }
 
-/** The swipeable course cards. The shown one is the course of the next race ([CoursePick]); [onCourse] is told once it stands. */
+/** The swipeable course cards. The shown one is the course of the next race ([CoursePick]); [onCourse] is told once it stands. [look]: which pictures are on them (sim/MenuLook.kt). */
 @Composable
-fun CourseCarousel(modifier: Modifier = Modifier, films: Boolean = true, onCourse: (Int) -> Unit = {}) {
+fun CourseCarousel(modifier: Modifier = Modifier, look: String = MenuLook.REAL, films: Boolean = true, onCourse: (Int) -> Unit = {}) {
     val count = CourseCatalog.count
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -81,10 +82,10 @@ fun CourseCarousel(modifier: Modifier = Modifier, films: Boolean = true, onCours
     var width by remember { mutableIntStateOf(1) }
     val slide = remember { Animatable(0f) }                   // where the cards stand (px), 0: the card on show in the middle
     // the pictures: all of them stay decoded while the menu is up
-    val pictures by produceState<Map<String, ImageBitmap>>(emptyMap()) {
+    val pictures by produceState<Map<String, ImageBitmap>>(emptyMap(), look) {
         value = withContext(Dispatchers.IO) {
             val out = HashMap<String, ImageBitmap>()
-            for (c in CourseCatalog.specs) runCatching { context.assets.open("courses/${c.id}.jpg").use { BitmapFactory.decodeStream(it) } }.getOrNull()?.let { out[c.id] = it.asImageBitmap() }
+            for (c in CourseCatalog.specs) runCatching { context.assets.open("courses/$look/${c.id}.jpg").use { BitmapFactory.decodeStream(it) } }.getOrNull()?.let { out[c.id] = it.asImageBitmap() }
             out
         }
     }

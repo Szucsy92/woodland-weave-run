@@ -900,21 +900,13 @@ object Geo {
         return m
     }
 
-    /**
-     * A whole tree of few faces for the distance: the same boughs at the same places as near by ([Foliage]; level 1 and 2; 3: as it throws its shade), and a plain stem of a few sides.
-     * Seven floats a corner: where, stem 0 / crown 1, the normal (as long as the light that gets there: 1 all of it).
-     */
-    fun farTree(variant: Int, level: Int): Pair<FloatArray, ShortArray> {
-        val crown = Foliage.mesh(variant, if (level <= 1) Foliage.DISTANT else if (level == 2) Foliage.SPECK else Foliage.SHADE)
-        val sides = if (level <= 1) 4 else 3; val n = crown.vertexCount; val v = FloatArray((n + sides * 2) * 7); val ix = ShortArray(crown.idx.size + sides * 6)
-        for (i in 0 until n) { for (a in 0..2) { v[i * 7 + a] = crown.pos[i * 3 + a]; v[i * 7 + 4 + a] = crown.nor[i * 3 + a] }; v[i * 7 + 3] = 1f }
-        val high = TREE_TOP[variant].toFloat()   // (as high as near by)
-        for (k in 0 until sides) for (e in 0..1) {
-            val th = 2 * PI * k / sides; val r = if (e == 0) .62f else .20f; val o = (n + k * 2 + e) * 7
-            v[o] = (cos(th) * r).toFloat(); v[o + 1] = if (e == 0) .2f else high; v[o + 2] = (sin(th) * r).toFloat(); v[o + 4] = cos(th).toFloat(); v[o + 6] = sin(th).toFloat()
-        }
+    /** A tree of the Racer as it throws its shade into the wide shadow map: the crown's upper side and a stem of three faces. Four numbers a corner: where it is, and 1 for the crown, 0 for the stem. */
+    fun shadeTree(variant: Int): Pair<FloatArray, ShortArray> {
+        val crown = Foliage.mesh(variant, Foliage.SHADE); val n = crown.vertexCount; val v = FloatArray((n + 6) * 4); val ix = ShortArray(crown.idx.size + 18); val high = TREE_TOP[variant].toFloat()   // (as high as near by)
+        for (i in 0 until n) { for (a in 0..2) v[i * 4 + a] = crown.pos[i * 3 + a]; v[i * 4 + 3] = 1f }
+        for (k in 0..2) for (e in 0..1) { val th = 2 * PI * k / 3; val r = if (e == 0) .62f else .20f; val o = (n + k * 2 + e) * 4; v[o] = (cos(th) * r).toFloat(); v[o + 1] = if (e == 0) .2f else high; v[o + 2] = (sin(th) * r).toFloat() }
         crown.idx.copyInto(ix); var at = crown.idx.size
-        for (k in 0 until sides) { val a = n + k * 2; val b = n + (k + 1) % sides * 2; for (q in intArrayOf(a, a + 1, b, b, a + 1, b + 1)) ix[at++] = q.toShort() }
+        for (k in 0..2) { val a = n + k * 2; val b = n + (k + 1) % 3 * 2; for (q in intArrayOf(a, a + 1, b, b, a + 1, b + 1)) ix[at++] = q.toShort() }
         return v to ix
     }
 

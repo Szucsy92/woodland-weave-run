@@ -52,6 +52,18 @@ rock as sharply as ever, and where it ends the wide one goes on. Its border runs
 * In the woods it is as before: the crowns alone, 46 m, half of the map in either direction.
 * Counted: a race on the first course 3 877 faces a picture for the shadows (7.6.0: 2 444), 180 000 for the whole picture (178 600). Beyond the first map a point of the ground asks once, not four times. Not timed on a phone.
 
+## By day the shade is lit by the sky (8.8.0)
+Behind a rock wall the sun's part was taken away and nothing took its place: in the middle of the day it looked like evening there (Mountains, 90 to 304 m and 1851 to 2249 m; the gorges, the canyon, behind every cliff of the wilds). `Air.fill` is what the sky and the lit land round about throw back into such a place: as much as the hour and the land have of the day (`Air.day`), nothing at night, at dawn and in the evening. It goes to where the sun does not (`uFill`: ground, stems, stones, ferns, the far trees' cards; to the leaves more of it, `Shaders.LEAF_DAY`: the far side of a crown was black at noon), most to what stands steep, so the shade still has shapes; snow in it is a pale blue. The old wood is as it was: under its crowns it is meant to be dark (`GameRenderer.dayIn`).
+
+## The string lights' light (8.8.0, `gl/BulbLight.kt`)
+At Christmas the bulbs hang on the boughs of the pines (`Foliage.lights`, 14 a tree; 26 until 8.7.0) and stay on them as the tree sways or is thrown over. Their light on the ground is a small picture of the land from above (64 x 64 for 80 m) that is made again every third frame, four pools a tree, each at its own place for good; ground and ferns read it once and are lit by it as by any light, so the snow's grain, the rock and the leaves show in it. Until then coloured patches lay over the ground. How many bulbs there are changes nothing for the GPU. Its texture unit is 17 (4 is the effects' shadow sampler).
+
+## The orb's light on snow (8.8.0, `Light.POINT`, `onSnow`)
+The orb's light close by was made for a dark floor. On snow, at Christmas and on the mountain, the whole of it left nothing but white round the orb; there it goes softly to a limit now, so the grain of the snow, the ferns under it and the coloured light of the bulbs stay to be seen. Stems get what they always got (at Christmas `SNOW_LAMP` of it).
+
+## The stones' light
+Each of the three nearest awake stones has a light of its own, fixed where it stands (two until 8.7.0: `signPlace`). With the software renderer the third made no difference that could be measured.
+
 ## Caves (the Racer, 5.4.1)
 Nothing of the day is changed when the eye goes into a cave. How dark a place is comes with its vertices (or, for marks, crystals and falls, from the ground under them), and `air(col, w, dark)` lays the cave's own
 air (`uDeep`: dark, closing sooner) over it by that; what lies outside is seen in the outside's air. `uCave`, how deep the eye is, only says how much of the way to a dark place leads through the outside's air. Near a

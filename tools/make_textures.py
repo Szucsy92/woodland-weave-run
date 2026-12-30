@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Woodland Weave Run - tools/make_textures.py
-Makes the life-like look's textures (assets/real/) out of photographs: boughs of leaves for the cards round the near crowns, the leaves of the crowns themselves, the bark of the three kinds
+Makes the life-like look's textures (assets/real/) out of photographs: boughs of leaves for the crowns, the bark of the three kinds
 of tree, the undergrowth, the lands' grounds and the snow. Usage: make_textures.py SOURCES OUT (docs/real-look.md says where every source comes from). Needs Pillow, numpy and scipy.
 """
 import sys, math, random
@@ -57,20 +57,6 @@ def foliage():
     o = Image.new('RGBA', (1024, 1024))
     for (im, at) in ((bough([oak], 11, 20, .44, 50), (0, 0)), (bough([beech, ash, beech], 12, 28, .44, 50), (512, 0)), (bough([pine, ever], 13, 18, .46, 42), (0, 512)), (bough([oak], 14, 18, .46, 50), (512, 512))): o.paste(even(im, .20), at)
     o.save(f'{OUT}/boughs.png', optimize=True)
-
-def crown(sprigs, seed, name, size, n):
-    """The leaves of a crown seen close together, without a joint: r, g which way each is turned, b how light it is."""
-    S = 1024; r = random.Random(seed); L = np.zeros((S, S), np.float32); X = np.zeros((S, S), np.float32); Y = np.zeros((S, S), np.float32)
-    for i in range(n):
-        q = i / n; sp = r.choice(sprigs); h = int(size * r.uniform(.8, 1.2)); s = sp.resize((max(2, sp.width * h // sp.height), h), Image.LANCZOS); a = r.random() * 360
-        s = s.rotate(a, Image.BICUBIC, expand=True); A = np.asarray(s).astype(np.float32) / 255; al = np.clip(A[..., 3] * 1.6 - .3, 0, 1); lum = A[..., :3] @ np.array([.3, .59, .11], np.float32)
-        gy, gx = np.gradient(np.asarray(Image.fromarray((lum * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))).astype(np.float32) / 255)
-        t = r.random() * 2 * math.pi; lean = r.uniform(.15, .55); tx = math.cos(t) * lean - gx * 5; ty = math.sin(t) * lean - gy * 5
-        ys = (np.arange(s.height) + r.randrange(S)) % S; xs = (np.arange(s.width) + r.randrange(S)) % S; ix = np.ix_(ys, xs)
-        k = (.42 + .58 * q ** 1.3) * r.uniform(.85, 1.12)
-        L[ix] = L[ix] * (1 - al) + (lum * 1.55 * k) * al; X[ix] = X[ix] * (1 - al) + tx * al; Y[ix] = Y[ix] * (1 - al) + ty * al
-    L *= .446 / L.mean(); o = np.dstack([.5 + np.clip(X, -1, 1) * .5, .5 + np.clip(Y, -1, 1) * .5, np.clip(L, 0, 1)])
-    Image.fromarray((np.clip(o, 0, 1) * 255).astype(np.uint8)).save(f'{OUT}/{name}', quality=88, subsampling=0)
 
 def bark():
     C = 1024; I = 990; P = (C - I) // 2; old = np.asarray(Image.open(f'{SRC}/old-bark.jpg').convert('RGB')).astype(np.float32) / 255
@@ -178,5 +164,3 @@ def put_in(c, sp, x, y, size, turn, k):
 
 if __name__ == '__main__':
     foliage(); undergrowth(); bark(); ground(); rock(); soils()
-    crown([crop_alpha(load('oakleaf.png')), crop_alpha(load('beech.png'))], 21, 'leaves.jpg', 175, 620)
-    crown([crop_alpha(load('pineleaf.png')), crop_alpha(load('evergreen.png'))], 22, 'needles.jpg', 190, 620)

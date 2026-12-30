@@ -434,7 +434,7 @@ private fun PanelHost(
                         PanelKind.MENU -> MenuContent(ui, a, updates, onSettings, onMulti = if (net != null) onMulti else null, onCourse = onCourse, engine = engine, onTimes = onTimes, dares = netUi.dares.count { it.bestMs == 0 && it.here })
                         PanelKind.MULTI -> if (net != null) MultiContent(netUi, net, engine, a.pickPicture, onCloseSettings)
                         PanelKind.TIMES -> TimesContent(engine, netUi, net, sendRun, onTimes, onCloseSettings)
-                        PanelKind.PICK -> if (net != null) PickContent(net, ui.settings.difficulty, onCourse, onCloseSettings)
+                        PanelKind.PICK -> if (net != null) PickContent(net, ui.settings.difficulty, menuLook(ui.settings), onCourse, onCloseSettings)
                         PanelKind.ROOM -> RoomResult(ui, netUi, net, engine, onPick)
                         PanelKind.PAUSE -> PauseContent(onResume, onSettings, onExit)
                         PanelKind.SETTINGS -> SettingsContent(ui, a, onCloseSettings, onFxDrag)
@@ -888,7 +888,7 @@ private fun RacerContent(ui: UiState, a: Actions, updates: UpdateController, onS
                     if (onMulti != null) Pill(if (dares > 0) "Multiplayer  •$dares" else "Multiplayer  ›", on = true, onClick = onMulti)
                 }
             }
-            CourseCarousel(Modifier.weight(1.15f), engine.films, onCourse)   // the courses as cards: the one on show is raced
+            CourseCarousel(Modifier.weight(1.15f), menuLook(s), engine.films, onCourse)   // the courses as cards: the one on show is raced
         }
     }
 }
@@ -1345,6 +1345,9 @@ private fun DevSlider(label: String, value: Float, max: Float = 300f, onChange: 
         Text("${v.toInt()}%", color = Muted, fontSize = 10.sp, modifier = Modifier.width(40.dp), textAlign = TextAlign.End)
     }
 }
+
+/** Which look the pictures on the course cards have to have, by these settings. */
+private fun menuLook(s: Settings) = MenuLook.of(s.lifeLike, Christmas.on(s.christmas))
 
 /** Graphics: one tap-to-open row that holds three grouped, zero-centred sliders. */
 @Composable

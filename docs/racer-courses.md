@@ -26,7 +26,7 @@ What uses it, outside the package:
 - **Audio** `audio/OrbVoices.kt` (docs/racer.md). **Visual environment** `gl/CourseRenderer.kt`, `gl/CourseShaders.kt`: chunks in four levels of detail, one material for ground and rock (triplanar, strata, snow), sky, water, falls, far trees.
 
 ## To add a course
-Write a `CourseSpec` in `CourseCatalog.kt` (and into its list), put a picture into `assets/courses/<id>.jpg` and a soil texture into the assets if it should have one of its own. The tests ride it at once: `CourseWorldTest` (from start to finish on three lanes, no
+Write a `CourseSpec` in `CourseCatalog.kt` (and into its list), put its picture and its film into each look's folder (`assets/courses/<look>/<id>.jpg`, `assets/film/<look>/course-<id>.mp4`: `sim/MenuLook.kt`) and a soil texture into the assets if it should have one of its own. The tests ride it at once: `CourseWorldTest` (from start to finish on three lanes, no
 stop, no sinking, trees rooted, forks announced), `CameraRigTest`, `OrbMotionTest`.
 
 ## The eight courses

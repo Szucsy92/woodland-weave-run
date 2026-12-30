@@ -53,24 +53,39 @@ class Staged(private val unit: Int, private val internal: Int, private val forma
     private fun bind(id: Int) { GL.glActiveTexture(GL.GL_TEXTURE0 + unit); GL.glBindTexture(GL.GL_TEXTURE_2D, id) }
 }
 
-/** A picture of the assets as a texture, like [GlUtil.assetTexture], but unpacked on [on] and sent up a strip at a time. */
-class StagedPicture(on: java.util.concurrent.Executor, context: android.content.Context, name: String) {
-    private class Pixels(val w: Int, val h: Int, val b: java.nio.ByteBuffer)
-    private val job = java.util.concurrent.FutureTask { val t = System.nanoTime(); GlUtil.assetPixels(context, name) { w, h, b -> Pixels(w, h, b) }.also { LoadLog.aside("picture", System.nanoTime() - t) } }.also { on.execute(it) }
-    private var row = 0
+/**
+ * A picture of the assets as a texture, unpacked on [on] and sent up a strip at a time. [kind]: what it is; [half]: at half its size.
+ */
+class StagedPicture(on: java.util.concurrent.Executor, context: android.content.Context, name: String, private val kind: Int = PLAIN, half: Boolean = false) {
+    private val job = java.util.concurrent.FutureTask { val t = System.nanoTime(); GlUtil.pixels(context, name, kind, half).also { LoadLog.aside("picture", System.nanoTime() - t) } }.also { on.execute(it) }
+    private var row = 0; private var gone = false
+    /** The texture; it is whole once [step] has said so. */
     var id = 0; private set
+    /** So many bytes of it are up. */
+    var sent = 0; private set
+    val whole get() = made; private var made = false
 
-    /** [rows] more of it; the texture when it is whole, else 0. [wait]: also for the unpacking. */
-    fun step(rows: Int, wait: Boolean): Int {
-        if (!wait && !job.isDone) return 0
-        val p = job.get(); GL.glActiveTexture(GL.GL_TEXTURE0 + UNIT); val first = id == 0
+    /** More of it, some [bytes]; the texture when it is whole, else 0. [wait]: also for the unpacking. */
+    fun step(bytes: Int, wait: Boolean): Int {
+        if (made) return id
+        if (gone || !wait && !job.isDone) return 0
+        val p = job.get(); GL.glActiveTexture(GL.GL_TEXTURE0 + UNIT); val first = id == 0; val each = if (kind == GRAY) 1 else 4; val format = if (kind == GRAY) GL.GL_LUMINANCE else GL.GL_RGBA
         if (first) { val t = IntArray(1); GL.glGenTextures(1, t, 0); id = t[0] }
-        GL.glBindTexture(GL.GL_TEXTURE_2D, id); GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4)
-        if (first) GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, p.w, p.h, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, null)
-        val n = minOf(rows, p.h - row); p.b.position(row * p.w * 4); GL.glTexSubImage2D(GL.GL_TEXTURE_2D, 0, 0, row, p.w, n, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, p.b); LoadLog.up(n * p.w * 4); row += n
-        val done = row >= p.h; if (done) GlUtil.finish(repeat = true, mipmaps = true)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, id); GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, each)
+        // Colours are held as they are in the file and read in linear light: averaged as light is, not as numbers.
+        if (first) GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, if (kind == GRAY) GL.GL_LUMINANCE else if (kind == PLAIN) GL.GL_RGBA8 else GL.GL_SRGB8_ALPHA8, p.w, p.h, 0, format, GL.GL_UNSIGNED_BYTE, null)
+        val n = (bytes / (p.w * each)).coerceIn(1, p.h - row); p.b.position(row * p.w * each); GL.glTexSubImage2D(GL.GL_TEXTURE_2D, 0, 0, row, p.w, n, format, GL.GL_UNSIGNED_BYTE, p.b); LoadLog.up(n * p.w * each); sent += n * p.w * each; row += n
+        GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4); if (row >= p.h) { GlUtil.finish(repeat = kind != CUT, mipmaps = true); made = true }
         GL.glBindTexture(GL.GL_TEXTURE_2D, 0); GL.glActiveTexture(GL.GL_TEXTURE0)
-        return if (done) id else 0
+        return if (made) id else 0
     }
-    private companion object { /** A unit nothing else is bound to. */ const val UNIT = 14 }
+    /** It is not wanted any more, whole or not. */
+    fun release() { gone = true; job.cancel(false); if (id != 0) GL.glDeleteTextures(1, intArrayOf(id), 0); id = 0; made = false }
+
+    companion object {
+        /** Numbers (the slopes of a surface, how light it is); a colour; one number a point; a colour picture with holes in it. */
+        const val PLAIN = 0; const val COLOUR = 1; const val GRAY = 2; const val CUT = 3
+        /** A unit nothing else is bound to. */
+        private const val UNIT = 14
+    }
 }

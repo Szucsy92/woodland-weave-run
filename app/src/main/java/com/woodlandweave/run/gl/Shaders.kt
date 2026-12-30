@@ -50,15 +50,28 @@ float sunGap(vec3 p, vec3 L, float lowest) {
     private const val WIND_FN = """
 uniform float uTime;
 uniform vec3 uSway;   // x: sway of a tree top (metres); y, z unused
+// How far the wind moves what is so high over the foot of its tree.
+vec2 swayOf(vec3 w, float high) {
+  float ph = uTime * 1.25 + w.x * 0.21 + w.z * 0.17, gust = sin(ph) + 0.5 * sin(ph * 2.3 + 1.7) + 0.25 * sin(uTime * 0.37 + w.x * 0.05);
+  return vec2(0.82, 0.57) * gust * uSway.x * smoothstep(1.5, 15.0, high);
+}
 vec4 placeVertex(mat4 m, vec3 p) {
   vec4 w = vec4((m * vec4(p, 1.0)).xyz, 1.0);   // (a stone's matrix carries its land in the corner that is always 0: gl/Signs.kt)
-  if (uSway.x > 0.0) {
-    float h = smoothstep(1.5, 15.0, w.y - m[3].y - 1.1);   // (over its own foot: a tree is anchored 1.1 m under the ground)
-    float ph = uTime * 1.25 + w.x * 0.21 + w.z * 0.17;
-    float gust = sin(ph) + 0.5 * sin(ph * 2.3 + 1.7) + 0.25 * sin(uTime * 0.37 + w.x * 0.05);
-    w.xz += vec2(0.82, 0.57) * gust * uSway.x * h;
-  }
+  if (uSway.x > 0.0) w.xz += swayOf(w.xyz, w.y - m[3].y - 1.1);   // (over its own foot: a tree is anchored 1.1 m under the ground)
   return w;
+}
+"""
+
+    /** How much of a day's light gets to the leaves on a crown's shady side (Air.fill; 8.8.0, until then they were black at noon). */
+    private const val LEAF_DAY = "3.2"
+    /** How much of the light behind it comes through the snow on a bough: little of it, and nothing green (8.8.0; it was as much as through a leaf, and against the sun the snow glowed like a lime). */
+    private const val SNOW_THROUGH = "0.55"
+
+    /** The leaves inside a life-like crown: the thick of a photographed bough, laid over it again and again, turned about each time so that no edge shows. Their brightness and hue as the boughs' (CUT_FS), but in the shade; a: how bright. */
+    private const val INNER_FN = """vec4 innerLeaves(sampler2D pic, vec2 q, vec2 cell, float bias) {
+  q = mat2(0.80, 0.60, -0.60, 0.80) * q;
+  vec4 t = textureGrad(pic, (cell + vec2(0.29, 0.34) + 0.46 * abs(fract(q) * 2.0 - 1.0)) * 0.5, dFdx(q) * 0.46 * bias, dFdy(q) * 0.46 * bias); float l = dot(t.rgb, vec3(0.2126, 0.7152, 0.0722));
+  float k = mix(0.42, 0.72, smoothstep(0.15, 0.80, t.a)) / 0.20; return vec4(mix(vec3(l), t.rgb, 0.42) * k, l * k);
 }
 """
 
@@ -94,10 +107,10 @@ layout(location=6) in vec4 iD;
 uniform mat4 uVP;
 out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; flat out float vStand;   // (vStand: how far off the tree itself stands)
 uniform vec3 uCam;
-${Light.HILL_VS}out float vHill; flat out vec4 vStone; flat out float vSign;   // (a stone's place, how thick and how high it is, and its land: its signs)
+${Light.HILL_VS}out float vHill; flat out vec4 vStone; flat out vec2 vSign; uniform float uSnow; uniform vec2 uSnowUp;   // (a stone's place, how thick and how high it is, and its land: its signs; how much snow lies on it: on a course's mountain more and more from a height on)
 $WIND_FN
 void main() {
-  mat4 m = mat4(iA, iB, iC, iD); vStone = vec4(m[3].x, m[3].z, length(m[0].xyz), length(m[1].xyz)); vSign = iA.w;
+  mat4 m = mat4(iA, iB, iC, iD); vStone = vec4(m[3].x, m[3].z, length(m[0].xyz), length(m[1].xyz)); vSign = vec2(iA.w, max(uSnow, 0.75 * clamp((m[3].y - uSnowUp.x) * uSnowUp.y, 0.0, 1.0)));
   vLY = aPos.y;
   vec4 w = placeVertex(m, aPos);
   vec3 s2 = vec3(dot(m[0].xyz, m[0].xyz), dot(m[1].xyz, m[1].xyz), dot(m[2].xyz, m[2].xyz));
@@ -122,8 +135,12 @@ uniform float uLodBias;
 uniform vec4 uLocalColor[4]; // rgb = light colour, w = radius
 uniform float uLampSoft;
 #ifndef WILD
-flat in vec4 vStone; flat in float vSign; uniform vec4 uSigns[8];   // (by land: the colour of its signs, and which pattern; gl/Signs.kt)
+flat in vec4 vStone; flat in vec2 vSign; uniform vec4 uSigns[8];   // (by land: the colour of its signs, and which pattern; gl/Signs.kt)
+#define SNOWY vSign.y
+#else
+#define SNOWY uSnow
 #endif
+uniform vec4 uFill;   // (what of the day gets into a shade; how much of a day it is)
 uniform float uAlpha, uMaps, uHemi, uLampI, uRedI, uNormalScale, uRough, uLights, uRed, uFogOn, uEncode, uMetal, uSnow;
 #ifdef ONLY
 #define uMode ONLY   // (a program for one material: the compiler throws everything else out)
@@ -153,7 +170,7 @@ uniform sampler2D uSoilB, uSoilC, uRockT;       // rg: the bumps' slope, b: how 
 uniform vec3 uWB[3], uWC[3], uWRock[2], uVein;  // a land: its soil, what grows on it, (its scale, -, -); the rock: lit, dark; the crystals' light
 uniform highp float uHot;                             // 1: the volcano is near, and vWild.b is no snow but how warm it is by the lava
 uniform vec4 uWater; uniform float uRockAll;    // the water nearby: middle x, z, reach, level (reach 0: none); 1: this is a vault, rock all over
-${CourseShaders.VEINS}${CourseShaders.SNOW}void soilOf(sampler2D t, vec3 k[3], float patches, vec3 g, float near, out vec3 col, out vec3 n) {
+${CourseShaders.VEINS}${CourseShaders.SNOW}${BulbLight.GLSL}void soilOf(sampler2D t, vec3 k[3], float patches, vec3 g, float near, out vec3 col, out vec3 n) {
   vec3 a = texture(t, vW.xz * k[2].x).rgb, b = texture(t, vW.zx * k[2].x * 0.29 + 0.21).rgb;
   float l = mix(a.b, b.b, 0.38); float grow = smoothstep(0.34, 0.70, patches * 0.62 + b.b * 0.42 - (1.0 - g.y) * 1.4 + 0.10);
   col = mix(k[0], k[1], grow * 0.88) * (0.40 + 1.05 * l) * (0.80 + 0.40 * patches);
@@ -238,7 +255,8 @@ vec3 finish(vec3 col) {
 }
 const float LEAF_MID = 0.446;   // (the texture's mean brightness)
 uniform float uReal;            // 1: the life-like look (8.6.0)
-void main() {
+uniform vec3 uCell;             // which quarter of the boughs' picture the inside of this crown wears, and how often
+${INNER_FN}void main() {
   float leafLit = 1.0;
   vec3 toCam = uCam - vW;
   float dist = length(toCam);
@@ -416,11 +434,14 @@ void main() {
     emissive += mix(tint, uRedRim, uRed) * rim * near * .22 * smoothstep(.6, 2., vLY) * mix(uLights, .8, uRed);
   } else if (uMode == 5) {
     // The leaves (assets/leaves.jpg): which way each is turned, and how deep it lies. In the distance the mips leave nothing of them but a smooth bough.
-    vec3 lf = texture(uTex, vUv, uLodBias).rgb;
-    n = normalize(n + vec3(lf.r - 0.5, (lf.b - LEAF_MID) * 0.5, lf.g - 0.5) * 2.1);
-    float lit = min(length(vN), 1.0) * (0.53 + lf.b * (0.61 / LEAF_MID));
-    if (uReal > 0.5) lit *= 0.50;   // (the inside of the crown, between the photographed boughs)
-    albedo *= lit * mix(vec3(0.86, 0.94, 1.06), vec3(1.10, 1.04, 0.86), lf.b); leafLit = lit;   // (those on top are younger and yellower)
+    vec3 lf; float lit = min(length(vN), 1.0);
+    if (uReal > 0.5) {   // the inside of the crown: between the photographed boughs one sees more of the same, deeper in the shade (8.8.0; until then a smooth olive dome)
+      vec4 t = innerLeaves(uTex, vUv * uCell.z, uCell.xy, exp2(uLodBias)); albedo *= t.rgb * vec3(0.967, 0.985, 0.971) * (1.14 * lit); lit *= 1.14 * t.a; lf = vec3(0.6, 0.5, 0.45);
+    } else {
+      lf = texture(uTex, vUv, uLodBias).rgb; n = normalize(n + vec3(lf.r - 0.5, (lf.b - LEAF_MID) * 0.5, lf.g - 0.5) * 2.1);
+      lit *= 0.53 + lf.b * (0.61 / LEAF_MID); albedo *= lit * mix(vec3(0.86, 0.94, 1.06), vec3(1.10, 1.04, 0.86), lf.b);   // (those on top are younger and yellower)
+    }
+    leafLit = lit;
     // Purple-green light catching the undersides, brighter on some leaves than on others.
     float under = 1.0 - smoothstep(-.75, .15, n.y);
     vec3 glowTint = mix(vec3(.16, .5, .3), vec3(.42, .25, .62), smoothstep(0.42, 0.95, lf.r));
@@ -435,13 +456,13 @@ void main() {
     albedo = mix(albedo, vec3(.055, .085, .030), moss * .75);
 #ifndef WILD
     // Signs cut deep into it (8.0.0): dark grooves; who comes near wakes them, from the foot up: a cold fire in the cut, and its glow on the rock beside it
-    float around = 6.6 * vStone.z, tile = around / max(1.0, floor(around / 4.6 + 0.5)), high = vLY * vStone.w, hs = fract(vSign), h2 = fract(hs * 91.7);
+    float around = 6.6 * vStone.z, tile = around / max(1.0, floor(around / 4.6 + 0.5)), high = vLY * vStone.w, hs = fract(vSign.x), h2 = fract(hs * 91.7);
     vec2 sq = vec2(vUv.x * around / tile + hs, high / tile + h2), g1 = dFdx(sq), g2 = dFdy(sq); if (abs(g1.x) > 0.4) g1.x = 0.0; if (abs(g2.x) > 0.4) g2.x = 0.0;   // (the seam at its back)
     float px = max(length(g1), length(g2));
     // (none at the very foot, where it goes into the ground, nor on its head; the weather has taken some of it, and far off it is finer than the picture)
     float there = smoothstep(0.55, 1.1, high) * (1.0 - smoothstep(0.80, 0.95, vLY)) * smoothstep(0.24, 0.40, q.b + (q2.b - 0.5) * 0.4 + 0.10) * (1.0 - smoothstep(0.012, 0.05, px));
     if (there > 0.004) {
-      vec4 sign = uSigns[int(clamp(vSign - 1.0, 0.0, 7.0))]; float mark = mod(sign.w + (h2 < 0.70 ? 0.0 : hs < 0.5 ? 1.0 : 2.0), 3.0); vec3 pick = mark < 0.5 ? vec3(1.0, 0.0, 0.0) : mark < 1.5 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+      vec4 sign = uSigns[int(clamp(vSign.x - 1.0, 0.0, 7.0))]; float mark = mod(sign.w + (h2 < 0.70 ? 0.0 : hs < 0.5 ? 1.0 : 2.0), 3.0); vec3 pick = mark < 0.5 ? vec3(1.0, 0.0, 0.0) : mark < 1.5 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
       float lod = log2(max(px * 512.0, 1.0)), at = dot(textureLod(uNorm, sq, lod).rgb, pick), sd = (at - 0.5) * 0.10, low = sd;
       float cut = smoothstep(-0.010 - px * 0.5, 0.004 + px * 0.5, sd) * there; albedo *= 1.0 - 0.80 * cut;
       float come = 1.0 - smoothstep(3.0, 15.0, distance(uLampPos.xz, vStone.xy)), wake = smoothstep(0.0, 0.30, come * 1.45 - vLY * 0.95 - (q2.b - 0.5) * 0.30) * (0.35 + 0.65 * come * come);
@@ -468,19 +489,26 @@ void main() {
     emissive += mix(pTint, uRedRim, uRed) * prim * (.18 + .3 * pfar) * mix(uLights, .8, uRed);
   }
   // Christmas: snow on everything that faces up (the whole ground, the tops of the crowns, bushes and branches).
-  if (uSnow > 0.001 && uMode >= 3) {
+  float white = 0.0;
+  if (SNOWY > 0.001 && uMode >= 3) {
     float up = uMode == 3 ? .86 : smoothstep(.12, .55, n.y) * (uMode == 4 ? .7 : .92);
-    up *= uSnow * (1.0 - 0.72 * uBare);   // (on the volcano most of it is ash)
+    up *= SNOWY * (1.0 - 0.72 * uBare);   // (on the volcano most of it is ash)
 #ifdef WILD
     up *= (1.0 - wildDark) * (1.0 - wildSnow) * (1.0 - smoothstep(0.10, 0.45, wildHot));   // (it melts by the lava)
 #endif
     albedo = mix(albedo, vec3(.88, .93, 1.), up);
     rough = mix(rough, .7, up);
-    emissive *= 1. - up * .7;
+    emissive *= 1. - up * .7; white = up;
   }
   float alpha = pow(min(max(rough, 0.0525) + geometryRoughness, 1.0), 2.0);
-  vec3 col = albedo / PI * (mix(uGroundC, uSky, uMode == 5 ? n.y * 0.40 + 0.60 : n.y * 0.5 + 0.5) * uHemi);   // (some of the sky comes through the leaves)
 #ifdef WILD
+  vec3 over = mix(uSky, vec3(dot(uSky, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.10, 1.18, 1.34), 0.62 * uFill.w * max(wildSnow, uSnow));   // (snow in the shade of a day is a pale blue, not the evening's)
+#else
+#define over uSky
+#endif
+  vec3 col = albedo / PI * (mix(uGroundC, over, uMode == 5 ? n.y * 0.40 + 0.60 : n.y * 0.5 + 0.5) * uHemi);   // (some of the sky comes through the leaves)
+#ifdef WILD
+  if (uBulbs > 0.0) col += albedo * bulbsAt(vW) * (n.y * n.y);   // (from right above)
   col = col * (1.0 - 0.80 * wildDark) + albedo * (uVein * 0.10 + uSky * 0.05 + 0.030) * wildDark;   // a cave has little light of the sky, and some of its own
   if (wildHot > 0.01) {   // the light of the lava on the rock, breathing; and at its very edge the rock itself is red-hot (as in CourseShaders)
     float breath = 0.84 + 0.16 * sin(uTime * 1.7 + vW.x * 0.09 + vW.z * 0.07);
@@ -534,6 +562,15 @@ void main() {
 #endif
   }
   sh *= 1.0 - uDim; col *= 1.0 - 0.75 * uDim;
+  // The daylight that gets into a shade (Air.fill): behind a cliff, under the trees, on the far side of a stem it is day too.
+  if (uFill.w > 0.0 && (uMode == 3 || uMode == 4 || uMode == 5 || uMode == 7)) {
+#ifdef WILD
+    float deep = mix(2.2, 0.35, max(wildSnow, uSnow)) * (1.0 - wildDark);   // (the wilds' soils are dark ones, snow is light enough)
+#else
+    float deep = uMode == 5 ? mix($LEAF_DAY, 0.35, white) : 0.8;
+#endif
+    col += albedo * uFill.rgb * (deep * (1.0 - clamp(dot(n, keyL) * sh * 1.7, 0.0, 1.0)));
+  }
   // Dappled, drifting light: patches of sun / moonlight wander over trunks, ground, bushes and leaves.
   if (uMode == 5) sh *= 0.96; else {
   float dapA = sin(vW.x * 0.9 + sin(vW.z * 0.7) * 1.6);   // static dapple: the light pools stay fixed in the world
@@ -546,11 +583,11 @@ void main() {
   }
   if (uMode == 5) {
     // Foliage is translucent: wrapped diffuse on the lit side, and the light shining through leaves seen against it.
-    vec3 leaf = albedo + uLeaf.rgb * leafLit;
+    vec3 leaf = albedo + uLeaf.rgb * (leafLit * (1.0 - white));
     float knl = dot(n, keyL);
     float wrapD = clamp((knl + 0.45) / 1.45, 0.0, 1.0);
     float back = pow(clamp(dot(-v, keyL), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0);
-    col += leaf / PI * uMoon * sh * (vec3(wrapD * 0.9) + back * mix(vec3(1.6), vec3(2.3, 2.7, 1.1), uRich));
+    col += leaf / PI * uMoon * sh * (vec3(wrapD * 0.9) + back * mix(mix(vec3(1.6), vec3(2.3, 2.7, 1.1), uRich), vec3($SNOW_THROUGH), white));
   } else {
     // A modest ground-only irradiance lift makes sun/moon pools visible on the forest floor
     // without raising exposure or bleaching trunks and leaves.
@@ -575,6 +612,11 @@ void main() {
     dull = mix(dull, 2.6, uRockAll);
 #endif
     vec3 lampIrr = uLampCol * (uLampI / max(pow(d, 1.6) + uLampSoft, 0.01)) * falloff(d, 27.0) * trunkShadow(4, uLampPos, vW) * dull;
+#ifdef WILD
+    lampIrr = onSnow(lampIrr, max(white, wildSnow));
+#else
+    lampIrr = onSnow(lampIrr, white);
+#endif
     col += near_(n, v, tl / max(d, 1e-3), lampIrr, albedo, alpha);
   }
   // A small, quality-tiered set of nearby pickups contributes coloured local illumination.
@@ -634,19 +676,26 @@ precision highp float; precision highp sampler2DShadow;
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec2 aUv;
 layout(location=3) in vec4 iA; layout(location=4) in vec4 iB; layout(location=5) in vec4 iC; layout(location=6) in vec4 iD;
 uniform mat4 uVP; uniform vec3 uColor, uFog, uCam, uSky, uGroundC, uMoonDir, uMoon, uLampPos, uLampCol, uRedPos, uRedCol, uFloodDir, uFloodCol, uRedRim;
-uniform vec4 uLeaf, uOcc[30], uLocalPos[4], uLocalColor[4]; uniform float uRich, uHemi, uLampI, uLampSoft, uRedI, uLights, uRed, uFogOn, uSnow, uBare;
+uniform vec4 uFill, uLeaf, uOcc[30], uLocalPos[4], uLocalColor[4]; uniform float uRich, uHemi, uLampI, uLampSoft, uRedI, uLights, uRed, uFogOn, uSnow, uBare; uniform vec2 uSnowUp;   // (CARD: a fern far off, one picture that faces the eye: gl/Undergrowth.kt)
 out vec2 vUv; out vec3 vOnce, vTwice, vPlain; out vec4 vAir; out vec2 vFar; flat out float vStand;   // (the light that goes with the photograph's tone, with its square, and with neither; the air before it: its colour, how much)
-$WIND_FN${Light.HILL_VS}${Light.HILL_FS.replace("uniform highp vec2 uHillK;\n", "")}$SUN_GAP_FN${Light.AIR}${Light.SHADOW}${Light.POINT}const float CROWN_LEFT = 0.16, PI = 3.14159265;
+$WIND_FN${Light.HILL_VS}${Light.HILL_FS.replace("uniform highp vec2 uHillK;\n", "")}$SUN_GAP_FN${Light.AIR}${Light.SHADOW}${Light.POINT}${BulbLight.GLSL}const float CROWN_LEFT = 0.16, PI = 3.14159265;
 $TRUNK_SHADOW_FN
 void main() {
-  mat4 m = mat4(iA, iB, iC, iD); vec3 w = placeVertex(m, aPos).xyz; gl_Position = uVP * vec4(w, 1.0); vUv = aUv; vStand = distance(m[3].xz, uCam.xz);
+  mat4 m = mat4(iA, iB, iC, iD); vUv = aUv; vStand = distance(m[3].xz, uCam.xz);
+#ifdef CARD
+  vec2 f = (uCam.xz - m[3].xz) / max(vStand, 1e-3); vec3 w = m[3].xyz + iB.xyz * aPos.y, e; w.xz += vec2(f.y, -f.x) * (aPos.x * iB.y); vUv.x = (iA.w + aUv.x) / ${TreeCards.SIDES}.0;
+  e = normalize(uCam - w) * iB.y; gl_Position = uVP * vec4(w, 1.0); vec4 q = uVP * vec4(w + e, 1.0); gl_Position.z = q.z / q.w * gl_Position.w; m = mat4(1.0);   // (as near as its front fronds are)
+#else
+  vec3 w = placeVertex(m, aPos).xyz; gl_Position = uVP * vec4(w, 1.0);
+#endif
   vec3 s2 = vec3(dot(m[0].xyz, m[0].xyz), dot(m[1].xyz, m[1].xyz), dot(m[2].xyz, m[2].xyz)), n = normalize(mat3(m) * (aNor / max(s2, vec3(1e-6)))), v = uCam - w, l;
   float open = min(length(aNor), 1.0), d = length(v); v /= max(d, 1e-4); vFar = vec2(d, w.y);   // (the length of the normal: how much light gets there, gl/Foliage.kt)
   vAir = vec4(uFog, mist(d) * uFogOn); if (vAir.w > 0.004) vAir.rgb = behind(-v);
   float hill = inHill(hillAt(w)), own; vec3 sheen = vec3(0.0), light, moon = uMoon / PI, all;   // (light: what a white thing would send back here)
 #ifdef HERB
-  own = fract(sin(dot(floor(m[3].xz * 16.0), vec2(12.9898, 78.233))) * 43758.547); all = uColor * open * (0.78 + 0.44 * own);
-  light = mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi / PI; float sh = 1.0, crown = 1.0, knl = max(dot(n, uMoonDir), 0.0);
+  own = fract(sin(dot(floor(iD.xz * 16.0), vec2(12.9898, 78.233))) * 43758.547); all = uColor * open * (0.78 + 0.44 * own);
+  vec3 over = mix(uSky, vec3(dot(uSky, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.10, 1.18, 1.34), 0.62 * uFill.w * uSnow);   // (as the ground it stands on: LIT_FS)
+  light = mix(uGroundC, over, n.y * 0.5 + 0.5) * uHemi / PI; float sh = 1.0, crown = 1.0, knl = max(dot(n, uMoonDir), 0.0);
 #ifdef Q_SHADOW
   { vec2 q = mix(shadeAt(w, n), vec2(2.0 * HILL_LEFT, 1.0), hill); sh = q.x; crown = q.y; }
 #endif
@@ -657,20 +706,22 @@ void main() {
   sh *= mix(1.0, mix(0.20, 1.0, pool.y) * (1.0 + 1.1 * pool.x), on); pool *= on;
 #endif
   sh *= mix(0.6, 1.3, smoothstep(-0.55, 0.65, sin(w.x * 0.9 + sin(w.z * 0.7) * 1.6) * sin(w.z * 0.8 + sin(w.x * 0.6) * 1.4)));
-  light += moon * sh * (knl + 0.30 + 1.5 * pow(clamp(dot(-v, uMoonDir), 0.0, 1.0), 1.6));   // (and it comes through the leaves)
+  vec3 past = moon * sh * (0.30 + 1.5 * pow(clamp(dot(-v, uMoonDir), 0.0, 1.0), 1.6)); light += moon * sh * knl + past;   // (and it comes through the leaves)
+  light += uFill.rgb * (mix(1.5, 0.35, uSnow) * (1.0 - clamp(knl * sh * 1.7, 0.0, 1.0)));
+  if (uBulbs > 0.0) light += bulbsAt(w) * (0.45 + 0.55 * n.y);
   light += uMoon * solid * (0.55 * pool.y + 1.35 * pool.x) * (0.6 + 0.4 * clamp(dot(n, uMoonDir) * 0.5 + 0.5, 0.0, 1.0)); sheen += uMoon * sh * 0.0040 * min(knl * 4.0, 1.0);
   for (int i = 0; i < LOCAL_LIGHT_COUNT; ++i) {
     l = uLocalPos[i].xyz - w; d = length(l); if (uLocalPos[i].w <= 0.001 || d >= uLocalColor[i].w) continue;
     light += uLocalColor[i].rgb / PI * max(dot(n, l / max(d, 1e-3)), 0.0) * (uLocalPos[i].w / max(d * d * 0.22 + 0.8, 0.01)) * falloff(d, uLocalColor[i].w) * trunkShadow(i, uLocalPos[i].xyz, w) * (1.0 - smoothstep(3.5, 8.5, w.y - uLocalPos[i].y));
   }
-  vTwice = vec3(0.0); vPlain = vec3(0.0); vec3 leaf = vec3(0.0), through = vec3(0.0);
+  vTwice = vec3(0.0); vPlain = vec3(0.0); vec3 leaf = vec3(0.0), through = leaf, clear = -0.9 * past;   // (clear: what comes through the snow on them)
 #else
   own = fract(sin(dot(floor(m[3].xz * 4.0), vec2(12.9898, 78.233))) * 43758.547); vec3 tree = mix(vec3(1.10, 0.97, 0.80), vec3(0.88, 1.00, 1.10), own) * (0.90 + 0.18 * fract(own * 7.3));   // (no two trees are quite of one green)
   float lit = open * 1.14, knl = dot(n, uMoonDir), sh = 0.96 * (1.0 - (1.0 - HILL_LEAF) * hill);
   all = uColor * tree * lit * vec3(0.967, 0.985, 0.971); vec3 leaf = all + uLeaf.rgb * lit * tree;
-  light = mix(uGroundC, uSky, n.y * 0.40 + 0.60) * uHemi / PI;
+  vec3 day = uFill.rgb * (1.0 - clamp(knl * sh * 1.7, 0.0, 1.0)); light = mix(uGroundC, uSky, n.y * 0.40 + 0.60) * uHemi / PI + day * $LEAF_DAY;   // (day: LIT_FS, what gets into a shade)
   // Leaves are translucent: wrapped light on the lit side, what shines through them seen against it, and the sky through them from everywhere: no bough is black.
-  vec3 through = moon * sh * (vec3(clamp((knl + 0.45) / 1.45, 0.0, 1.0) * 0.9) + pow(clamp(dot(-v, uMoonDir), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0) * mix(vec3(1.6), vec3(2.3, 2.7, 1.1), uRich));
+  float back = pow(clamp(dot(-v, uMoonDir), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0); vec3 clear = moon * sh * (clamp((knl + 0.45) / 1.45, 0.0, 1.0) * 0.9 + back * $SNOW_THROUGH), through = clear + moon * sh * back * (mix(vec3(1.6), vec3(2.3, 2.7, 1.1), uRich) - $SNOW_THROUGH); clear -= day * ($LEAF_DAY - 0.35);
   vTwice = leaf * tree / PI * uSky * uHemi * (0.22 + 0.30 * max(-n.y, 0.0));
   vPlain = mix(vec3(0.283, 0.391, 0.451), uRedRim, uRed) * (1.0 - smoothstep(-0.75, 0.15, n.y)) * lit * 0.134 * uLeaf.a * mix(uLights, 0.8, uRed);   // the wood's purple-green on the undersides
 #endif
@@ -679,10 +730,10 @@ void main() {
 #ifdef HERB
     e *= trunkShadow(4, uLampPos, w);
 #endif
-    light += e / PI * nl; sheen += e * 0.0040 * min(nl * 4.0, 1.0); }
+    e = onSnow(e, uSnow); light += e / PI * nl; sheen += e * 0.0040 * min(nl * 4.0, 1.0); }
   if (uRedI > 0.001) { l = uRedPos - w; d = length(l); light += uRedCol / PI * (uRedI / max(pow(d, 1.1), 0.01)) * falloff(d, 70.0) * max(dot(n, l / max(d, 1e-3)), 0.0); }
   if (dot(uFloodCol, vec3(1.0)) > 0.001) light += uFloodCol / PI * max(dot(n, normalize(uFloodDir)), 0.0);
-  float snow = smoothstep(0.12, 0.55, n.y) * 0.92 * uSnow * (1.0 - 0.72 * uBare); vPlain = vPlain * (1.0 - snow * 0.7) + sheen + vec3(0.88, 0.93, 1.0) * snow * (light + through);
+  float snow = smoothstep(0.12, 0.55, n.y) * 0.92 * max(uSnow, 0.75 * clamp((m[3].y - uSnowUp.x) * uSnowUp.y, 0.0, 1.0)) * (1.0 - 0.72 * uBare); vPlain = vPlain * (1.0 - snow * 0.7) + sheen + vec3(0.88, 0.93, 1.0) * snow * (light + clear);
   vOnce = (all * light + leaf * through) * (1.0 - snow); vTwice *= 1.0 - snow;
 }
 """
@@ -695,15 +746,158 @@ uniform sampler2D uTex; uniform vec3 uSwap; uniform vec2 uTreeFade, uCutTone, uC
 out vec4 o;
 void main() {
   // Is this point of it there? In the smaller sizes of the picture the holes would win, so what is there is made a little more; the edge is as wide as a pixel, and the smoothed edges take it.
-  vec4 t = texture(uTex, vUv, uLodBias); vec2 g1 = dFdx(vUv) * 1024.0, g2 = dFdy(vUv) * 1024.0;
+#ifdef CARD
+  vec4 t = texture(uTex, vUv, uLodBias); float a = t.a, edge = clamp((a - 0.45) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0); if (edge < 0.30) discard; t.rgb /= a; t.rgb *= t.rgb;   // (painted: its root, times how much of it is there)
+#else
+  vec4 t = texture(uTex, vUv, uLodBias); vec2 size = vec2(textureSize(uTex, 0)), g1 = dFdx(vUv) * size, g2 = dFdy(vUv) * size;
   float a = t.a * (1.0 + 0.14 * max(0.0, log2(max(dot(g1, g1), dot(g2, g2))))), edge = clamp((a - 0.5) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0); if (edge < 0.30) discard;
+#endif
   float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // (as the trunks and the crowns do it: LIT_FS)
   if (vFar.x > uTreeFade.x && 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, vFar.x) <= dots || uClip.x > 0.0 && vFar.y < uClip.y) discard;
   if (uSwap.z != 0.0 && (dots - smoothstep(uSwap.x, uSwap.y, vStand)) * uSwap.z < 0.0) discard;
+#ifdef CARD
+  vec3 tone = t.rgb;
+#else
   vec3 tone = mix(vec3(dot(t.rgb, vec3(0.2126, 0.7152, 0.0722))), t.rgb, uCutTone.x) / uCutTone.y;
+#endif
   vec3 c = clamp(mix(tone * (vOnce + tone * vTwice) + vPlain, vAir.rgb, vAir.w), 0.0, 60000.0);
   if (uEncode > 0.5) { c = min(c, 1.0); c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
   o = vec4(c, edge);
+}
+"""
+
+    // ---- the far trees as pictures (8.8.0, gl/TreeCards.kt) ----
+    /** A tree as it is painted onto its card: seen from uFrom (the way to the eye, its height, the girth of what is drawn), from uPlace.w metres off, onto the upright plane through its middle. */
+    val PAINT_VS = """#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec2 aUv;
+uniform vec4 uFrom, uPlace;
+out vec3 vN, vP; out vec2 vUv;
+void main() {
+  vec3 p = aPos * vec3(uFrom.w, 1.0, uFrom.w); vec2 f = uFrom.xy, r = vec2(f.y, -f.x); float z = dot(p.xz, f), w = 1.0 - z / uPlace.w;
+  gl_Position = vec4(dot(p.xz, r) * uPlace.x, (uFrom.z * w + p.y - uFrom.z) * uPlace.y + uPlace.z * w, -z / 24.0 * w, w);
+  vN = aNor; vP = aPos; vUv = aUv;
+}
+"""
+    /** What is painted: how bright and of what hue it is (its root: the dark ones keep their steps), which way it faces, how much light gets there, whether it is a leaf. The very same as [LIT_FS] and [CUT_FS] make of their pictures. */
+    val PAINT_FS = """#version 300 es
+precision highp float;
+in vec3 vN, vP; in vec2 vUv;
+uniform sampler2D uTex; uniform int uPart; uniform float uReal; uniform vec2 uCutTone; uniform vec3 uColor, uCell; uniform vec4 uFrom;
+layout(location=0) out vec4 oPic; layout(location=1) out vec4 oForm;
+${INNER_FN}void main() {
+  vec3 n = normalize(vN), tone; float open = min(length(vN), 1.0), leaf = 1.0;
+  if (uPart == 0) {   // the bark, with what lies at its foot (LIT_FS, mode 4)
+    float u = vUv.x < 0.0 ? -vUv.x - 1.0 : vUv.x, tile = clamp(floor(u * 3.0), 0.0, 2.0), y = vP.y; vec2 c = vec2(clamp(u * 3.0 - tile, 0.0, 1.0) * (tile == 1.0 ? 1.0 : 2.0), (1.0 - vUv.y) * 7.0), gx = dFdx(c) * vec2(0.322, 1.0), gy = dFdy(c) * vec2(0.322, 1.0);
+    vec3 a = uColor * textureGrad(uTex, vec2((tile + mix(0.017, 0.983, fract(c.x))) / 3.0, c.y), gx, gy).rgb; leaf = 0.0; open = 0.4;
+    if (vUv.x >= 0.0) {
+      float foot = 1.0 - smoothstep(0.72, 2.8, y);
+      if (uReal > 0.5) { float grain = 0.5 + 0.5 * sin(vP.x * 5.1 + sin(y * 3.7) * 1.4) * sin(vP.z * 4.7 + y * 2.9), fine = dot(a, vec3(0.3, 0.6, 0.1)) / 0.11;
+        a = mix(a, vec3(0.070, 0.105, 0.018) * (0.45 + 0.75 * fine), 0.85 * smoothstep(0.42, 0.72, (1.0 - smoothstep(0.4, 3.4, y)) * (0.50 + 0.50 * grain) + (1.0 - clamp(fine, 0.0, 2.0)) * 0.22)); }
+      a = mix(a, a * vec3(0.70, 1.08, 0.68), foot * 0.48) * (1.0 - foot * 0.06) * mix(0.52, 1.0, smoothstep(0.72, 2.4, y)) * mix(1.0, 0.72, smoothstep(10.0, 18.0, y));
+    }
+    tone = a;
+  } else if (uPart == 1 && uReal > 0.5) { tone = innerLeaves(uTex, vUv * uCell.z, uCell.xy, 1.0).rgb * (${TreeCards.LEAF} * open);
+  } else if (uPart == 1) {   // a clump of leaves (LIT_FS, mode 5)
+    vec3 l = texture(uTex, vUv).rgb; n = normalize(n + vec3(l.r - 0.5, (l.b - 0.446) * 0.5, l.g - 0.5) * 2.1);
+    tone = (0.53 + l.b * (0.61 / 0.446)) * mix(vec3(0.86, 0.94, 1.06), vec3(1.10, 1.04, 0.86), l.b) / (1.14 * vec3(0.967, 0.985, 0.971)) * (${TreeCards.LEAF} * open);
+  } else {   // a photographed bough (CUT_FS)
+    vec4 t = texture(uTex, vUv); vec2 size = vec2(textureSize(uTex, 0)), g1 = dFdx(vUv) * size, g2 = dFdy(vUv) * size; if (t.a * (1.0 + 0.14 * max(0.0, log2(max(dot(g1, g1), dot(g2, g2))))) < 0.5) discard;
+    tone = mix(vec3(dot(t.rgb, vec3(0.2126, 0.7152, 0.0722))), t.rgb, uCutTone.x) / uCutTone.y * (uPart == 3 ? open : ${TreeCards.LEAF} * open);   // (3: a fern, gl/Undergrowth.kt)
+  }
+  vec3 k = vec3(n.x * uFrom.y - n.z * uFrom.x, n.y, dot(n.xz, uFrom.xy)); if (k.z < 0.0) k = normalize(vec3(k.xy, 1e-3));   // (as the card has it: to the right, up, towards the eye)
+  oPic = vec4(sqrt(clamp(tone, 0.0, 1.0)), 1.0); oForm = vec4(k.xy * 0.5 + 0.5, open, leaf);
+}
+"""
+    /** Nine points of it into one. What is not there does not count; what is there is held times how much of it is there, so that no edge takes on the colour of the air beside it. */
+    val SHRINK_FS = """#version 300 es
+precision highp float;
+uniform sampler2D uPic, uForm; uniform vec2 uAt;
+layout(location=0) out vec4 oPic; layout(location=1) out vec4 oForm;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy - uAt) * 3; vec4 a = vec4(0.0), b = vec4(0.0);
+  for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) { vec4 t = texelFetch(uPic, p + ivec2(i, j), 0); a += vec4(t.rgb * t.rgb, 1.0) * t.a; b += texelFetch(uForm, p + ivec2(i, j), 0) * t.a; }
+  float there = a.a / 9.0; oPic = vec4(sqrt(a.rgb / max(a.a, 1.0)) * there, there); oForm = b / 9.0;
+}
+"""
+
+    fun cardVs(defines: String) = CARD_VS.replace("//DEFINES", defines)
+    private val CARD_VS = """#version 300 es
+precision highp float; precision highp sampler2DShadow;
+//DEFINES
+const float SIDES = ${TreeCards.SIDES}.0, KINDS = ${TreeCards.KINDS}.0, FOOT = ${TreeCards.FOOT}, GROUND = ${TreeCards.GROUND}, RIM = ${TreeCards.RIM}, PI = 3.14159265;
+layout(location=0) in vec2 aCorner; layout(location=1) in vec4 iAt; layout(location=2) in vec4 iSize; layout(location=3) in vec4 iKind;   // (gl/TreeCards.kt, put)
+uniform mat4 uVP; uniform vec3 uCam, uMoonDir, uLampPos, uLampCol, uRedPos, uRedCol, uFloodDir, uFloodCol;
+uniform vec4 uForms[${TreeCards.KINDS}], uCards, uLocalPos[4], uLocalColor[4]; uniform float uLampI, uLampSoft, uRedI, uReal, uSnow; uniform vec2 uSnowUp;   // (uCards: a picture's size in points, how many points a metre has at one metre, the pictures' own bias)
+out vec4 vUv, vAt, vGlow; flat out vec3 vMix; flat out vec3 vSun, vMoss, vTint;   // (vUv: where in the picture, how high up the tree, how much of the sun the leaves have; vAt: from the eye, and how much light shines through; vGlow: the lights of the wood on it, and how much of the sun the bark has; vMix: which size of the picture, how far off it stands, how much snow lies on it)
+$WIND_FN${Light.HILL_VS}${Light.HILL_FS.replace("uniform highp vec2 uHillK;\n", "")}$SUN_GAP_FN${Light.SHADOW}${Light.POINT}
+void main() {
+  vec2 to = uCam.xz - iAt.xz; float far = length(to); vec2 f = to / max(far, 1e-3), r = vec2(f.y, -f.x);   // (towards the eye, and to its right)
+  int kind = int(iKind.x + 0.5); vec4 form = uForms[kind]; float row = aCorner.y, wide = row < 1.5 ? form.x : form.z, y = row < 0.5 ? FOOT : row < 2.5 ? form.y : row < 3.5 ? form.y + 2.5 : form.w;
+  // Where that is in the world: the stem as thick and as high as this tree's, the crown as wide.
+  float high = row < 2.5 ? GROUND + (y - GROUND) * iSize.y : y * iSize.w; vec3 w = vec3(iAt.x, iAt.y + high, iAt.z); w.xz += iKind.zw * high; if (uSway.x > 0.0) w.xz += swayOf(w, high - GROUND);
+  vec3 stem = w; w.xz += r * (aCorner.x * wide * (row < 2.5 ? iSize.x : iSize.z));
+  vUv = vec4((iKind.y + 0.5 + aCorner.x * wide / form.z * (0.5 - RIM / uCards.x)) / SIDES, (iKind.x + mix(RIM / uCards.y, 1.0 - RIM / uCards.y, (y - FOOT) / (form.w - FOOT))) / KINDS, y, 0.0);
+  float d = distance(uCam, vec3(iAt.x, iAt.y + 11.0, iAt.z)), deep = max(dot(vec4(uVP[0].w, uVP[1].w, uVP[2].w, uVP[3].w), vec4(iAt.x, iAt.y + 11.0, iAt.z, 1.0)), d * 0.35), fine = sqrt(uCards.y / ((form.w - FOOT) * iSize.w) * uCards.x / (2.0 * form.z * iSize.z));   // (its points to a metre; and how deep in the picture it stands: at its side things are larger)
+  vMix = vec3(clamp(log2(fine * deep / uCards.z) + uCards.w, 0.0, 4.0), far, max(uSnow, 0.75 * clamp((iAt.y - uSnowUp.x) * uSnowUp.y, 0.0, 1.0)));
+  // It is as near as the front of the tree is, or the ground before the stem would cover its roots.
+  vec3 eye = uCam - w; float dist = length(eye); eye /= dist; vec4 c = uVP * vec4(w, 1.0), q = uVP * vec4(w + eye * min(1.7 * iSize.z, dist * 0.3), 1.0); c.z = q.z / q.w * c.w; gl_Position = c;
+  vAt = vec4(-eye * dist, pow(clamp(dot(-eye, uMoonDir), 0.0, 1.0), 1.6));
+  vSun = vec3(dot(uMoonDir.xz, r), uMoonDir.y, dot(uMoonDir.xz, f)); vMoss = vec3(dot(vec2(-0.62, 0.78), r), 0.10, dot(vec2(-0.62, 0.78), f));
+  float own = fract(sin(dot(floor(iAt.xz * 4.0), vec2(12.9898, 78.233))) * 43758.547); vTint = mix(vec3(1.0), mix(vec3(1.10, 0.97, 0.80), vec3(0.88, 1.00, 1.10), own) * (0.90 + 0.18 * fract(own * 7.3)), uReal);   // (as its boughs near by: CUT_VS)
+  // What light gets to the stem at this height: as in LIT_FS, on its lit side.
+  vec2 lit = normalize(uMoonDir.xz + vec2(1e-4, 0.0)); vec3 p = stem; p.xz += lit * 0.9 * iSize.x; float hill = inHill(hillAt(p)); vec2 sh = vec2(1.0);
+#ifdef Q_SHADOW
+  sh = shadeAt(p, vec3(lit.x, 0.0, lit.y));
+#endif
+  sh = mix(sh, vec2(HILL_LEAF, 1.0), hill); sh.x *= mix(1.0, sunGap(p, uMoonDir, 0.30), 0.35 * uShadowK * step(0.5, uShadowOn));
+#ifdef Q_SHADOW
+  sh.x *= mix(0.55, 1.0, sh.y);
+#endif
+  sh.x *= mix(0.6, 1.3, smoothstep(-0.55, 0.65, sin(p.x * 0.9 + sin(p.z * 0.7) * 1.6) * sin(p.z * 0.8 + sin(p.x * 0.6) * 1.4))); vUv.w = 0.96 * (1.0 - (1.0 - HILL_LEAF) * hill);
+  // The lights with a place: what of them falls on the side one sees.
+  vec3 n = vec3(f.x, 0.0, f.y), l, glow = vec3(0.0); p = stem + n * 0.7 * iSize.x;
+  l = uLampPos - p; d = length(l); if (uLampI > 0.0 && d < 27.0) glow += uLampCol * (uLampI / max(pow(d, 1.6) + uLampSoft, 0.01)) * falloff(d, 27.0) * max(dot(n, l / max(d, 1e-3)), 0.0);
+  for (int i = 0; i < LOCAL_LIGHT_COUNT; ++i) { l = uLocalPos[i].xyz - p; d = length(l); if (uLocalPos[i].w <= 0.001 || d >= uLocalColor[i].w) continue;
+    glow += uLocalColor[i].rgb * max(dot(n, l / max(d, 1e-3)), 0.0) * (uLocalPos[i].w / max(d * d * 0.22 + 0.8, 0.01)) * falloff(d, uLocalColor[i].w) * (1.0 - smoothstep(3.5, 8.5, p.y - uLocalPos[i].y)); }
+  if (uRedI > 0.001) { l = uRedPos - p; d = length(l); glow += uRedCol * (uRedI / max(pow(d, 1.1), 0.01)) * falloff(d, 70.0) * max(dot(n, l / max(d, 1e-3)), 0.0); }
+  if (dot(uFloodCol, vec3(1.0)) > 0.001) glow += uFloodCol * max(dot(n, normalize(uFloodDir)), 0.0);
+  vGlow = vec4(glow / PI, sh.x);
+}
+"""
+
+    fun cardFs(defines: String) = CARD_FS.replace("//DEFINES", defines)
+    private val CARD_FS = """#version 300 es
+precision highp float;
+//DEFINES
+in vec4 vUv, vAt, vGlow; flat in vec3 vMix; flat in vec3 vSun, vMoss, vTint;
+uniform sampler2D uTex, uNorm; uniform vec4 uFill; uniform vec3 uColor, uFog, uCam, uSky, uGroundC, uMoonDir, uMoon, uRedRim, uEmissive, uSwap; uniform vec4 uLeaf; uniform vec2 uTreeFade, uClip; uniform float uAlpha, uRich, uHemi, uLights, uRed, uFogOn, uSnow, uBare, uEncode, uReal;
+out vec4 o;
+const float PI = 3.14159265;
+${Light.AIR}
+void main() {
+  float dist = length(vAt.xyz), dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // (the same dots as the trees near by: what the one leaves out the other fills)
+  if (dist > uTreeFade.x && 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist) <= dots || uSwap.z != 0.0 && dots > smoothstep(uSwap.x, uSwap.y, vMix.y) || uClip.x > 0.0 && vAt.y + uCam.y < uClip.y) discard;
+  // (in the smaller sizes of the picture the holes would win, so what is there is made a little more; the edge is as wide as a pixel: CUT_FS)
+  vec4 t = textureLod(uTex, vUv.xy, vMix.x); float a = t.a * (1.0 + 0.16 * vMix.x), edge = clamp((a - 0.5) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0); if (edge < 0.30) discard;
+  vec3 c = uFog, way = vAt.xyz / dist; float air = mist(dist) * uFogOn;
+  if (air < 0.995) {
+    // (bark and leaves are painted about as bright as they end up: where the one ends and the other begins, nothing between them is brighter than both)
+    vec4 k = textureLod(uNorm, vUv.xy, vMix.x); float in_ = 1.0 / t.a, leaf = clamp(k.w * in_, 0.0, 1.0), open = k.z * in_; vec3 wood = t.rgb * in_; wood *= wood; vec3 leafy = wood / ${TreeCards.LEAF}; vec2 e = k.xy * in_ * 2.0 - 1.0; vec3 n = vec3(e, sqrt(max(1.0 - dot(e, e), 0.0)));
+    float up = n.y, nl = dot(n, vSun); vec3 sky = uSky * uHemi / PI, low = uGroundC * uHemi / PI, moon = uMoon / PI;
+    // the bark (LIT_FS): on one side of it the moss
+    if (uReal > 0.5 && leaf < 0.5) { float fine = dot(wood, vec3(0.3, 0.6, 0.1)) / 0.11; wood = mix(wood, vec3(0.070, 0.105, 0.018) * (0.45 + 0.75 * fine), 0.85 * smoothstep(0.42, 0.72, smoothstep(0.52, 0.95, dot(n, vMoss) * 0.5 + 0.5) * (1.0 - smoothstep(4.0, 12.0, vUv.z)) * 0.60 + (1.0 - clamp(fine, 0.0, 2.0)) * 0.22)); }
+    vec3 onBark = mix(low, sky, up * 0.5 + 0.5) + moon * vGlow.a * max(nl, 0.0) + uFill.rgb * (0.8 * (1.0 - clamp(nl * vGlow.a * 1.7, 0.0, 1.0))), bark = wood * onBark + moon * (PI * 0.0040 * vGlow.a * min(max(nl, 0.0) * 4.0, 1.0)) + uEmissive;
+    // the leaves (LIT_FS, CUT_VS): wrapped light on the lit side, what shines through them, and the sky through them from everywhere
+    vec3 lit = leafy * vTint * 1.14, all = lit * uColor * vec3(0.967, 0.985, 0.971), leaves = all + lit * uLeaf.rgb;
+    float back = vAt.w * clamp(0.65 - nl * 0.5, 0.0, 1.0); vec3 clear = moon * vUv.w * (0.9 * clamp((nl + 0.45) / 1.45, 0.0, 1.0) + back * $SNOW_THROUGH), through = clear + moon * vUv.w * back * (mix(vec3(1.6), vec3(2.3, 2.7, 1.1), uRich) - $SNOW_THROUGH), over = mix(low, sky, up * 0.40 + 0.60), day = uFill.rgb * (1.0 - clamp(nl * vUv.w * 1.7, 0.0, 1.0));
+    vec3 green = all * (over + day * $LEAF_DAY) + leaves * through + uReal * leaves * leafy / max(open, 0.25) * vTint * sky * (0.22 + 0.30 * max(-up, 0.0)) + mix(vec3(0.283, 0.391, 0.451), uRedRim, uRed) * ((1.0 - smoothstep(-0.75, 0.15, up)) * open * 0.153 * uLeaf.a * mix(uLights, 0.8, uRed));
+    c = mix(bark, green, leaf) + mix(wood, all, leaf) * vGlow.rgb * n.z;
+    if (vMix.z > 0.001) c = mix(c, vec3(0.88, 0.93, 1.0) * mix(onBark, over + clear + day * 0.35, leaf), smoothstep(0.12, 0.55, up) * mix(0.70, 0.92, leaf) * vMix.z * (1.0 - 0.72 * uBare));
+    o.a = mix(uAlpha, 1.0, leaf);
+  } else o.a = 1.0;
+  if (air > 0.004) c = mix(c, behind(way), air);
+  c = clamp(c, 0.0, 60000.0); if (uEncode > 0.5) { c = min(c, 1.0); c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+  o = vec4(c, uAlpha < 1.0 ? o.a : edge);
 }
 """
 
@@ -793,7 +987,7 @@ precision highp float;
 in vec2 vUv; in vec4 vCol; in float vDepth; in float vFade; in float vWY; in float vGY; in float vSoft;
 uniform sampler2D uTex;
 uniform vec3 uFog;
-uniform float uFogNear, uFogFar, uFogOn, uEncode;
+uniform float uFogNear, uFogFar, uFogOn, uEncode, uTint;   // (uTint 1: it colours what is there: the blend takes twice the product)
 out vec4 o;
 // Fragment shaders are compiled independently: keep the sRGB encoder local to this shader.
 vec3 linearToSrgb(vec3 c) {
@@ -810,7 +1004,8 @@ void main() {
   float a = texture(uTex, vUv).a * vCol.a * vFade * smoothstep(0.0, vSoft, vWY - vGY);
   vec3 col = vCol.rgb;
   // SpriteMaterial fogs by default; the glow clusters, spores and black-hole halos switch it off.
-  float f = smoothstep(uFogNear, uFogFar, vDepth); col = mix(col, uFog, f * (0.55 + 0.45 * f) * uFogOn);
+  float f = smoothstep(uFogNear, uFogFar, vDepth); if (uTint > 0.5) { o = vec4(mix(vec3(0.5), col, a * (1.0 - f * uFogOn)), 1.0); return; }
+  col = mix(col, uFog, f * (0.55 + 0.45 * f) * uFogOn);
   o = vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : col, a);
 }
 """

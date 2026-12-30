@@ -229,8 +229,9 @@ vec3 grain(vec2 p) { return texture(uSoil, p).rgb; }
 #define ASH uFire
 #define TRODDEN 1.0
 #endif
-${CourseShaders.SNOW}uniform vec4 uKind;               // x: 0 ground, 1 rock, 2 ribbon; y: the soil's scale (1/m), z: the snow line (m), w: how strata show
+${CourseShaders.SNOW}${BulbLight.GLSL}uniform vec4 uKind;               // x: 0 ground, 1 rock, 2 ribbon; y: the soil's scale (1/m), z: the snow line (m), w: how strata show
 uniform vec4 uLocalPos[4], uLocalColor[4];
+uniform vec4 uFill;   // (the daylight that gets into a shade: Air.fill; how much of a day it is)
 uniform float uFire; uniform float uLampSoft, uSnow, uPulse;   // (uFire 1: there is lava here, and vLook.w says how near)
 ${Light.SHADOW}${Light.HILL_FS}const float CROWN_LEFT = 0.14;   // of the sun, in the shade of a crown: leaves let a little through
 
@@ -328,10 +329,13 @@ void main() {
 #ifdef Q_SHADOW
   if (nl > 0.0 && sh > 0.0 && dist < 260.0 && hill < 0.99) { vec2 q = shadeAt(vW, g); sh *= mix(q.x * mix(CROWN_LEFT, 1.0, q.y), HILL_LEFT, hill); } else sh *= mix(1.0, HILL_LEFT, hill);
 #endif
-  vec3 amb = mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * mix(open * 0.86, 0.05, dark) + (uCaveGlow * (0.80 + 0.20 * n.y) + uSky * 0.02) * dark;
+  vec3 over = mix(uSky, vec3(dot(uSky, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.10, 1.18, 1.34), 0.62 * uFill.w * cold);   // (snow in the shade of a day is a pale blue, not the evening's)
+  vec3 amb = mix(uGroundC, over, n.y * 0.5 + 0.5) * uHemi * mix(open * 0.86, 0.05, dark) + (uCaveGlow * (0.80 + 0.20 * n.y) + uSky * 0.02) * dark;
   amb += ASH * (uSky + uFog + vec3(0.10, 0.05, 0.02)) * uHemi * 0.55 * open * (1.0 - dark);   // smoke in the air throws the day back into the shade
   amb += (uSky + uFog) * uHemi * (0.55 * dark * (1.0 - dark)) * (0.65 + 0.35 * n.y);   // the day falls in at a mouth, at an opening of the roof
+  amb += uFill.rgb * ((1.0 - clamp(nl * sh * 1.7, 0.0, 1.0)) * (1.0 - dark) * open * (2.60 - 2.25 * n.y));   // (most of it comes from the ground in the light: a wall gets more of it than the ground in its shade)
   vec3 col = albedo * (amb + uMoon * nl * sh * 0.42);
+  if (uBulbs > 0.0) col += albedo * bulbsAt(vW) * (n.y * n.y * (1.0 - dark));   // (the Christmas lights, from above)
   if (hot > 0.01) {   // the light of the lava on the rock, breathing; and at its very edge the rock itself is red-hot
     float breath = 0.84 + 0.16 * sin(uTime * 1.7 + big.b * 9.0 + vW.x * 0.05);
     col += albedo * vec3(3.4, 0.86, 0.16) * (hot * hot * breath) * (0.55 + 0.45 * max(0.35 - n.y * 0.35 + abs(n.x + n.z) * 0.4, 0.0) + 0.35);
@@ -365,6 +369,9 @@ void main() {
   float lat = vLook.x; float fw = clamp(fwidth(lat), 0.0005, 0.25);
   float line = (1.0 - smoothstep(0.018, 0.018 + fw * 1.5, abs(lat - 0.965))) * min(1.0, 0.03 / fw + 0.35) * step(0.001, uEdge.x + uEdge.y + uEdge.z);   // (a course without anything made by hand has none)
   float halo = exp(-abs(lat - 0.965) * 13.0) * (1.0 - smoothstep(1.35, 1.6, lat));
+  // It runs along the way and ends at the lip of a drop. (Until 8.8.0 it went on across the end of the ground and down the cliff, a zigzag of light. Across the end the way leaves off within a step, at its sides it does so little by little.)
+  vec2 ea = dFdx(vW.xz), eb = dFdy(vW.xz), el = vec2(dFdx(lat), dFdy(lat)); float end = length(vec2(el.x * eb.y - el.y * ea.y, el.y * ea.x - el.x * eb.x)) / max(abs(ea.x * eb.y - ea.y * eb.x), 1e-7);
+  if (uKind.x < 1.5) { float lies = smoothstep(0.42, 0.62, g.y) * (1.0 - smoothstep(0.19, 0.26, end)); line *= lies; halo *= lies; }
   glowing += uEdge * (line * (1.9 + 0.5 * uPulse) + halo * (0.16 + 0.16 * dark)) * (1.0 - smoothstep(uFogFar * 0.55, uFogFar, dist));
   col = mix(col, uEdge * 0.55, line * 0.85);   // (on snow and sand it is a painted line as well as a light)
 #undef vW
@@ -587,65 +594,15 @@ ${MORPH}void main() {
 }
 """
 
-    /**
-     * The trees too far to be drawn whole: the same trees in the same pose with a crown of fewer faces (Geo.farTree), one instance each. A tree never grows, shrinks or
-     * sinks: where the whole one dissolves in a fine screen of dots, this one fills exactly the dots it leaves, and at the far end it dissolves into the air the same way.
-     */
-    val FAR_TREE_VS = """#version 300 es
-layout(location=0) in vec4 aPos;     // the shape; w: 0 trunk, 1 crown
-layout(location=1) in vec3 aNor;
-layout(location=2) in vec4 iA;       // the crown's matrix, by rows of three: x axis + where x
-layout(location=3) in vec4 iB;
-layout(location=4) in vec4 iC;
-layout(location=5) in vec2 iT;       // the trunk's girth against the crown's, its shade
-uniform mat4 uVP; uniform vec3 uCam; uniform vec4 uRange;
-${Light.HILL_VS}out float vHill;
-out vec3 vN; out vec3 vW; out vec2 vC;
-void main() {
-  vec3 p = aPos.xyz; if (aPos.w < 0.5) p.xz *= iT.x;
-  vW = vec3(dot(iA, vec4(p, 1.0)), dot(iB, vec4(p, 1.0)), dot(iC, vec4(p, 1.0)));
-  vec3 ax = vec3(iA.x, iB.x, iC.x), ay = vec3(iA.y, iB.y, iC.y), az = vec3(iA.z, iB.z, iC.z);
-  vN = normalize(ax * aNor.x / dot(ax, ax) + ay * aNor.y / dot(ay, ay) + az * aNor.z / dot(az, az)) * length(aNor);
-  vC = vec2(aPos.w, iT.y); vHill = hillAt(vW);
-  float d = distance(uCam, vec3(iA.w, iB.w, iC.w));
-  gl_Position = d < uRange.x - 24.0 || d > uRange.w + 24.0 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(vW, 1.0);
-}
-"""
-    /** The same trees as they throw their shade, into the wide shadow map (7.6.1): no colour, only where they are. */
+    /** The far trees as they throw their shade into the wide shadow map (7.6.1): no colour, only where they are. They stand as their cards say (gl/TreeCards.kt, put). */
     val TREE_SHADE_VS = """#version 300 es
-layout(location=0) in vec4 aPos;
-layout(location=2) in vec4 iA;
-layout(location=3) in vec4 iB;
-layout(location=4) in vec4 iC;
-layout(location=5) in vec2 iT;
+layout(location=0) in vec4 aPos;     // the shape; w: 0 trunk, 1 crown
+layout(location=1) in vec4 iAt; layout(location=2) in vec4 iSize; layout(location=3) in vec4 iKind;
 uniform mat4 uLightVP;
-void main() { vec3 p = aPos.xyz; if (aPos.w < 0.5) p.xz *= iT.x; gl_Position = uLightVP * vec4(dot(iA, vec4(p, 1.0)), dot(iB, vec4(p, 1.0)), dot(iC, vec4(p, 1.0)), 1.0); }
-"""
-    /** [whole]: for groves of which no tree is coming in or going out: no screen of dots. */
-    fun farTreeFs(whole: Boolean) = """#version 300 es
-${if (whole) "#define WHOLE\n" else ""}precision highp float;
-in vec3 vN; in vec3 vW; in vec2 vC; in float vHill;
-$COMMON
-${Light.HILL_FS}uniform vec3 uCrown, uTrunk, uLeafCol; uniform float uSnow; uniform float uSnowLine; uniform vec4 uRange;   // it comes in from x to y, it goes out from z to w (m)
-out vec4 o;
+const float GIRTH[3] = float[3](${TreeStand.GIRTH.joinToString { "%.3f".format(java.util.Locale.ROOT, it) }});
 void main() {
-  // (the same dots, the same distance and the same curve as the whole trees': Shaders.LIT_FS)
-  float dist = distance(uCam, vW);
-#ifndef WHOLE
-  float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  if (1.0 - smoothstep(uRange.x, uRange.y, dist) > dots) discard;
-  if (1.0 - smoothstep(uRange.z, uRange.w, dist) <= dots) discard;
-#endif
-  vec3 v = (uCam - vW) / max(dist, 1e-3); vec3 n = normalize(vN); vec3 L = uMoonDir; float knl = dot(n, L);
-  float up = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine, vW.y) * 0.75) * smoothstep(0.12, 0.55, n.y);
-  vec3 col; float sun = 1.0 - (1.0 - HILL_LEAF) * inHill(vHill);
-  if (vC.x > 0.5) {
-    float lit = 1.14 * min(length(vN), 1.0);   // (1.14: as near by)
-     vec3 albedo = mix(uCrown * lit, vec3(0.88, 0.93, 1.0), up * 0.92);
-    float wrapD = clamp((knl + 0.45) / 1.45, 0.0, 1.0), back = pow(clamp(dot(-v, L), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0);
-    col = albedo / 3.14159 * mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi + (albedo + uLeafCol * lit) / 3.14159 * uMoon * 0.96 * sun * (wrapD * 0.9 + back * 1.6);
-  } else col = uTrunk * (mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * 0.45 + uMoon * sun * clamp((knl + 0.2) / 1.2, 0.0, 1.0) * 0.32);
-  o = show(air(col, vW), 1.0);
+  vec2 p = aPos.xz * (aPos.w < 0.5 ? iSize.x * GIRTH[int(iKind.x / ${TreeStand.SHAPES}.0 + 0.01)] : iSize.z); float c = cos(iAt.w), s = sin(iAt.w), y = aPos.y * iSize.w;
+  gl_Position = uLightVP * vec4(iAt.x + c * p.x + s * p.y + iKind.z * y, iAt.y + y, iAt.z - s * p.x + c * p.y + iKind.w * y, 1.0);
 }
 """
 

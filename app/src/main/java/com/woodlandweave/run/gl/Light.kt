@@ -86,5 +86,7 @@ vec2 shadeAt(vec3 wp, vec3 n) {
 float falloff(float d, float r) { float q = d / r; q *= q; float k = clamp(1.0 - q * q, 0.0, 1.0); return k * k; }
 // What of a light coming along l falls on a surface facing n; w: how far it reaches round it.
 float facing(vec3 n, vec3 l, float w) { return w + (1.0 - w) * max(dot(n, l), 0.0); }
+// The orb's light close by was made for a dark floor. On snow the whole of it left nothing but white: there it goes softly to a limit, as an eye takes it, and the grain stays to be seen (8.8.0).
+vec3 onSnow(vec3 e, float snow) { return e / (1.0 + snow * 0.45 * max(e.r, max(e.g, e.b))); }
 """
 }

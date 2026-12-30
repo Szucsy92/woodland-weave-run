@@ -2,6 +2,41 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 8.8.0: a távoli fák egy-egy kép, és semmi sem telik fel menet közben (`gl/TreeCards.kt`, `gl/Dress.kt`)
+
+**Miért ugrott a lomb:** 8.7.0-ig a távolabbi fa egy durvább alak volt kevés, nagy lombkártyával, közelebb érve egyszerre jött meg a többi. Ráadásul a kép lapjainak a felét ezek a távoli fák adták.
+
+**Most:** a telefon induláskor egyszer lefesti a kész fát (minden ágával, gyökerével), és a távoli fa ez a kép, tíz lapon. Csak a színe, a domborulata és az árnyékoltsága van lefestve, a fényt ott kapja meg, ahol áll. Amikor közelebb ér az ember, a valódi fa pont azzal az oldalával kerül a helyére, amelyet a kép mutatott. Ugyanez a páfrányokkal.
+
+| Lapok egy képen (öreg erdő, dűnék, kanyon) | 8.7.0 | 8.8.0 |
+|---|---|---|
+| Life-like, legszebb fokozat | 114 789, 95 854, 84 779 | 68 220, 57 754, 50 457 |
+| Life-like, középső (6.) | 90 865, 90 661, 75 222 | 62 473, 56 503, 46 435 |
+| Life-like, legolcsóbb (11.) | 75 606, 75 672, 60 371 | 49 573, 46 193, 36 580 |
+| Sima, középső (öreg erdő, dűnék) | 76 669, 91 425 | 46 323, 50 135 |
+
+| Egy kép ideje szoftveres megjelenítővel, ms (öreg erdő, dűnék) | 8.7.0 | 8.8.0 |
+|---|---|---|
+| Life-like, legszebb | 1077, 904 | 925, 841 |
+| Life-like, középső | 445, 397 | 398, 382 |
+| Karácsony, legszebb | 1139, 929 | 996, 890 |
+| Karácsony, középső | 486, 429 | 383, 400 |
+| Sima, legszebb | 823, 818 | 750, 789 |
+| Sima, középső | 370, 383 | 357, 373 |
+
+(Több futás legjobbja, felváltva mérve; a gép zaja 5 % körüli. Itt szinte csak a képpontok számítanak, telefonon a lapok is.)
+
+| Mi még | Eddig | Most |
+|---|---|---|
+| Egy kinézet betöltése (képek, talajok, lombok) | egyszerre, a rajzoló szálon | másik szálon csomagolódik ki, képkockánként egy kis része megy fel; a kinézet váltása lágyan úszik át |
+| Ferdén látott talaj, kéreg (anizotróp szűrés) | 16 minta | 4 (közepes GPU-n 2); a képen legfeljebb 8 szint az eltérés a 255-ből, a talaj munkája egyötöddel kevesebb |
+| Képek közepes GPU-n | teljes méret | fele méret: negyed annyi memória, a kisebb jelenetben nem látszik |
+| Páfrány 12 m-en (gyenge telefonon 7,5 m-en) túl | 72 lap | 2 |
+| Karácsonyi égők fénye a talajon | színes foltok a hó fölött, égőnként egy | egy 64 x 64-es fénytérkép, akárhány égő van |
+| Vésett kövek fénye | a két legközelebbi | a három legközelebbi: szoftveresen nem mérhető különbség (852/771 és 827/835 ms, 670/666 és 755/664 ms) |
+
+A számok a játék saját rajzolásából, szoftveres megjelenítővel készültek; telefonon nem mértem. A lapok számának csökkenése telefonon többet érhet, mint itt.
+
 ## 8.7.0: fényképezett talajok és hó (`docs/real-look.md`)
 
 Ugyanannyi textúrát olvas, mint a rajzolt talajokkal, ezért a sebesség a 8.6.0-éval egyezik (szoftveresen mérve: 1031 és 1055 ms az erdőben, 903 és 868 ms a Gorge-ban). A hónak lett saját képe, az ott 2-8 %-kal több munka. A talajok a memóriából 45 MB-ot kérnek a korábbi 10 helyett. Betöltésnél képkockánként ugyanannyi adat megy fel, mint eddig, csak tovább tart. Telefonon nem mértem.

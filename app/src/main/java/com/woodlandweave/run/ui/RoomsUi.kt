@@ -270,10 +270,10 @@ internal fun RoomStrip(p: PlayUi, net: RaceNet, onPick: () -> Unit) {
 
 /** My turn: the courses and how hard. */
 @Composable
-internal fun PickContent(net: RaceNet, difficulty: Difficulty, onCourse: (Int) -> Unit, onClose: () -> Unit) {
+internal fun PickContent(net: RaceNet, difficulty: Difficulty, look: String, onCourse: (Int) -> Unit, onClose: () -> Unit) {
     var level by remember { mutableStateOf(difficulty) }
     Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Head("your choice", onClose); Spacer(Modifier.height(6.dp)); CourseCarousel(Modifier.fillMaxWidth(), onCourse = onCourse)
+        Head("your choice", onClose); Spacer(Modifier.height(6.dp)); CourseCarousel(Modifier.fillMaxWidth(), look, onCourse = onCourse)
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), level, { level = it }, fill = true) }
             Spacer(Modifier.width(10.dp)); Pill("Race here", on = true) { net.choose(CourseCatalog.norm(CoursePick.index), level.ordinal); onClose() }
