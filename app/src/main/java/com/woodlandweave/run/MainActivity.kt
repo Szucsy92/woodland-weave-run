@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
             setScenes = { v -> lifecycleScope.launch { repo.setScenes(v) } },
             setFast = { v -> lifecycleScope.launch { repo.setFast(v) } },
             setRichColours = { v -> lifecycleScope.launch { repo.setRichColours(v) } },
+            setLifeLike = { v -> lifecycleScope.launch { repo.setLifeLike(v) } },
             setRunLog = { v -> lifecycleScope.launch { repo.setRunLog(v) } },
             setTouch = { v -> lifecycleScope.launch { repo.setTouch(v) } },
             setAnyOrientation = { v -> lifecycleScope.launch { repo.setAnyOrientation(v) } },

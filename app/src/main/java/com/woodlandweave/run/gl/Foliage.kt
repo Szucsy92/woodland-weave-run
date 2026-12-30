@@ -54,7 +54,8 @@ object Foliage {
         return if (c.tier) u > c.h * .30 && u < c.h * share * (1 - q) + .02 else abs(u - c.h * .15) < c.h * share * .8 * sqrt(1 - q * q)
     }
 
-    fun mesh(species: Int, level: Int): MeshData {
+    /** [core]: how much of their size the clumps have: less when boughs of leaves stand round them ([boughs]). */
+    fun mesh(species: Int, level: Int, core: Double = 1.0): MeshData {
         val pos = ArrayList<Float>(); val nor = ArrayList<Float>(); val uv = ArrayList<Float>(); val idx = ArrayList<Short>()
         val all = of(species); val low = all.minOf { it.y }; val top = all.maxOf { it.y + it.h }; val wide = all.maxOf { hypot(it.x, it.z) + it.r }; val pine = species == 1
         for (c in all) {
@@ -63,7 +64,7 @@ object Foliage {
             val base = pos.size / 3; val u0 = r(0, 9) * 7; val v0 = r(1, 9) * 7
             /** A corner: where, how much light gets there, how far along the surface from the clump's middle (for the leaves' texture). [under]: the underside's. */
             fun corner(a: Double, q: Double, h: Double, open: Double, along: Double, under: Boolean = false): Int {
-                val p = f.at(a, q, h); val n = DoubleArray(3)
+                val p = f.at(a, q * core, h * core); val n = DoubleArray(3)
                 if (under) { val e = f.at(a, 1.0, 0.0); for (k in 0..2) n[k] = -f.up[k] + (e[k] - doubleArrayOf(c.x, c.y, c.z)[k]) / c.r * q * .6 } else {
                     // the clump's own roundness, and some of the whole crown's: so the clumps are lit as one crown
                     val o = f.at(a, 0.0, if (c.tier) -c.r * .45 else -c.h * .10); val m = doubleArrayOf(0.0, if (pine) p[1] - 2.5 else (low + top) / 2 - 2.0, 0.0)
@@ -118,11 +119,56 @@ object Foliage {
             var w = 0; val keep = ArrayList<Short>(); val from = idx.indexOfFirst { (it.toInt() and 0xffff) >= base }
             while (from >= 0 && from + w < idx.size) {
                 val q = IntArray(3) { idx[from + w + it].toInt() and 0xffff }; fun at(i: Int, k: Int) = pos[q[i] * 3 + k].toDouble()
-                val hid = (0..2).all { inside(species, at(it, 0), at(it, 1), at(it, 2), .86, c) } && inside(species, (at(0, 0) + at(1, 0) + at(2, 0)) / 3, (at(0, 1) + at(1, 1) + at(2, 1)) / 3, (at(0, 2) + at(1, 2) + at(2, 2)) / 3, .86, c)
+                val hid = (0..2).all { inside(species, at(it, 0), at(it, 1), at(it, 2), .86 * core, c) } && inside(species, (at(0, 0) + at(1, 0) + at(2, 0)) / 3, (at(0, 1) + at(1, 1) + at(2, 1)) / 3, (at(0, 2) + at(1, 2) + at(2, 2)) / 3, .86 * core, c)
                 if (!hid) for (i in q) keep += i.toShort(); w += 3
             }
             while (from >= 0 && idx.size > from) idx.removeAt(idx.size - 1); idx.addAll(keep)
         }
         val m = MeshData(pos.toFloatArray(), uv.toFloatArray(), idx.toShortArray()); nor.toFloatArray().copyInto(m.nor); return TreeFaces.pick(m, IntArray(idx.size) { idx[it].toInt() and 0xffff })
+    }
+
+    /** Where the boughs of a kind of tree are in assets/real/boughs.png (quarters: column, row); every crown mixes its two. */
+    private val PICTURES = arrayOf(arrayOf(0 to 0, 1 to 1), arrayOf(0 to 1, 0 to 1), arrayOf(1 to 0, 1 to 1))
+
+    /**
+     * The boughs of leaves round the clumps of a crown (8.6.0, the life-like look): cards with a photographed bough on them, bent a little, their feet inside the clump. They are lit by the clump's roundness
+     * and the crown's, not by the way each card happens to be turned, so they look like one mass of leaves. [far]: fewer and larger ones.
+     */
+    fun boughs(species: Int, far: Boolean): MeshData {
+        val pos = ArrayList<Float>(); val nor = ArrayList<Float>(); val uv = ArrayList<Float>(); val idx = ArrayList<Short>(); val all = of(species); val pine = species == 1
+        val low = all.minOf { it.y }; val top = all.maxOf { it.y + it.h }; val wide = all.maxOf { hypot(it.x, it.z) + it.r }
+        for (c in all) {
+            val f = Frame(c); fun r(i: Int, salt: Int) = hash(c.seed + 900, i, salt)
+            /** A card: its foot, the way it goes (unit), its length and breadth, turned about itself by [twist], hanging by [droop] at its tip. */
+            fun card(i: Int, foot: DoubleArray, d: DoubleArray, long: Double, broad: Double, twist: Double, droop: Double) {
+                var sx = f.up[1] * d[2] - f.up[2] * d[1]; var sy = f.up[2] * d[0] - f.up[0] * d[2]; var sz = f.up[0] * d[1] - f.up[1] * d[0]; val l = sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-6); sx /= l; sy /= l; sz /= l
+                val ux = d[1] * sz - d[2] * sy; val uy = d[2] * sx - d[0] * sz; val uz = d[0] * sy - d[1] * sx; val ct = cos(twist); val st = sin(twist)
+                val ax = sx * ct + ux * st; val ay = sy * ct + uy * st; val az = sz * ct + uz * st
+                val cell = PICTURES[species][if (r(i, 31) < .62) 0 else 1]; val flip = r(i, 32) < .5; val base = pos.size / 3
+                for (row in 0..2) for (side in 0..1) {
+                    val t = row / 2.0; val w = (side - .5) * broad; val p = doubleArrayOf(foot[0] + d[0] * long * t + ax * w, foot[1] + d[1] * long * t + ay * w - droop * t * t, foot[2] + d[2] * long * t + az * w)
+                    val m = doubleArrayOf(0.0, if (pine) p[1] - 2.5 else (low + top) / 2 - 2.0, 0.0); val o = f.at(0.0, 0.0, -c.h * .25); val n = DoubleArray(3); var a = 0.0; var g = 0.0
+                    for (k in 0..2) { a += (p[k] - o[k]) * (p[k] - o[k]); g += (p[k] - m[k]) * (p[k] - m[k]) }; a = sqrt(a).coerceAtLeast(1e-6); g = sqrt(g).coerceAtLeast(1e-6); for (k in 0..2) n[k] = (p[k] - o[k]) / a * .68 + (p[k] - m[k]) / g * .32
+                    val nl = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).coerceAtLeast(1e-6)
+                    val deep = if (pine) .62 + .38 * (hypot(p[0], p[2]) / (c.r * .8)).coerceAtMost(1.0) else .60 + .40 * (hypot(p[0], p[2]) / wide * .75 + ((p[1] - low) / (top - low)).coerceIn(0.0, 1.0) * .7).coerceAtMost(1.0)
+                    val open = deep * (.62 + .38 * t) * (.86 + .28 * r(i, 33))
+                    for (k in 0..2) { pos += p[k].toFloat(); nor += (n[k] / nl * open).toFloat() }
+                    uv += ((cell.first + .004 + .992 * (if (flip) 1 - side else side)) * .5).toFloat(); uv += ((cell.second + .996 - .992 * t) * .5).toFloat()
+                }
+                for (q in 0..1) { val b = base + q * 2; for (k in intArrayOf(0, 1, 2, 1, 3, 2)) idx += (b + k).toShort() }
+            }
+            fun way(a: Double, e: Double): DoubleArray { val q = f.at(a, 1.0, 0.0); val o = DoubleArray(3) { (q[it] - doubleArrayOf(c.x, c.y, c.z)[it]) / c.r * cos(e) + f.up[it] * sin(e) }; return o }
+            if (c.tier) {
+                val n = c.tips; val turn = hash(c.seed, 2, 9) * 2 * PI
+                for (i in 0 until n * (if (far) 1 else 2)) { val a = turn + (i + (r(i, 1) - .5) * .5) * 2 * PI / (if (far) n else n * 2); val upright = !far && i % 2 == 1
+                    card(i, f.at(a, if (upright) .26 else .06, c.h * (.34 + .16 * r(i, 2))), way(a, -.16 - .20 * r(i, 3)), c.r * (if (upright) .70 else .92 + .20 * r(i, 4)), c.r * (if (far) .95 else .74), if (upright) (r(i, 5) - .5) * 1.0 + PI / 2 else (r(i, 5) - .5) * .7, c.h * (.10 + .12 * r(i, 6))) }
+                if (c.y > 17) for (i in 0 until 3) card(60 + i, f.at(0.0, 0.0, c.h * -.1), way(i * 2.1, 1.35), c.h * 1.25, c.h * .95, i * 1.05, 0.0)
+            } else {
+                val n = (c.r * c.r * (if (far) .70 else 1.45)).roundToInt().coerceAtLeast(4)
+                for (i in 0 until n) { val a = i * 2.39996323 + r(0, 7) * 6.28; val u = (i + .5) / n; val e = -.62 + 1.95 * u.pow(1.15); val long = c.r * (if (far) 1.14 else .90) * (.88 + .24 * r(i, 4))
+                    card(i, f.at(a, .40 * cos(e).coerceAtLeast(.0), c.h * (.10 + .34 * sin(e))), way(a, e), long, long * 1.02, (r(i, 5) - .5) * 2.5, c.r * .10 * r(i, 6)) }
+            }
+        }
+        return MeshData(pos.toFloatArray(), uv.toFloatArray(), idx.toShortArray()).also { nor.toFloatArray().copyInto(it.nor) }
     }
 }

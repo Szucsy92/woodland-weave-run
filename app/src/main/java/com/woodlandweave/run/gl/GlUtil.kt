@@ -180,6 +180,13 @@ object GlUtil {
         val w = src.width; val h = src.height; if (src !== bmp) src.recycle(); bmp.recycle(); return then(w, h, b)
     }
 
+    /** A picture with holes in it (leaves, ferns), in linear light: its colours as they are in the file, also where it is see-through (a phone would multiply them by the alpha: dark rims). */
+    fun cutTexture(context: Context, name: String): Int {
+        val bmp = context.assets.open(name).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPremultiplied = false }) } ?: return 0
+        val b = ByteBuffer.allocateDirect(bmp.width * bmp.height * 4).order(ByteOrder.nativeOrder()); bmp.copyPixelsToBuffer(b); b.position(0); val t = IntArray(1); GL.glGenTextures(1, t, 0); GL.glBindTexture(GL.GL_TEXTURE_2D, t[0])
+        GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 4); GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_SRGB8_ALPHA8, bmp.width, bmp.height, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, b); bmp.recycle(); finish(false, true); return t[0]
+    }
+
     fun assetTexture(context: Context, name: String, srgb: Boolean = false, gray: Boolean = false): Int {
         val bmp = context.assets.open(name).use { BitmapFactory.decodeStream(it) }
         val id = texture(bmp, repeat = true, mipmaps = true, srgb = srgb, gray = gray)

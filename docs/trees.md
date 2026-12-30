@@ -24,6 +24,9 @@ The leaves are a texture, asked for once a pixel: `leaves.jpg` and, for the pine
 Whole picture, on average: a run 98 500 faces before, 79 400 now; a race on the first course 255 300 and 178 600; the shadow maps 4 970 and 2 911, 4 073 and 2 444. A picture in which one of them is drawn has some 22 000 to do on foot
 (7.5.0: 40 000; before the crowns threw a shadow at all: 25 000). Timed with a software renderer in the Racer, 960 x 432: 14 % less for the whole picture, 27 % less for the near crowns, nearly half for the distant trees. Not timed on a phone.
 
+## With the life-like look (8.6.0)
+The clumps are two thirds as big and are the dark inside of the crown; photographed boughs stand round them (docs/real-look.md).
+
 ## The stem and its top (7.5.0)
 * The stem ends inside the topmost bough of its crown, for each species at one height (`TREE_TOP`: 18.5, 18.95, 18.6 m), and never comes out of it. It used to end at a random height, up to 1.4 m (oak) or 3.5 m (pine) under it.
 * In the woods the stem kept its own height (.94 to 1.08) while the crown was stretched by .65 to 1.9: the top of a big tree floated, a small one's stem stood out. Now `TreeStand.stemHeight` stretches it so that its foot stays at the ground and its end goes where the crown's top goes, in the woods as on the courses. Crowns are untouched. The far trees' stems (`Geo.farTree`) are as high.

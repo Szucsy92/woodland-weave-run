@@ -161,7 +161,7 @@ class CourseRenderer(private val context: Context) {
         glowP = Prog(GlUtil.program(CourseShaders.GLOW_VS, CourseShaders.GLOW_FS)); rushP = Prog(GlUtil.program(CourseShaders.RUSH_VS, CourseShaders.RUSH_FS))
         lattices = listOf(1, 2, 4, 8).map { Lattice(it) }
         val v = IntArray(1); GL.glGenVertexArrays(1, v, 0); emptyVao = v[0]
-        rockTex = GlUtil.assetTexture(context, "rock.jpg")
+        rockTex = 0   // (the trees' pictures bring it: GameRenderer.dress)
     }
 
     /** The ground's shaders for a graphics tier (its defines are the lit shader's). */
@@ -460,6 +460,8 @@ class CourseRenderer(private val context: Context) {
     private fun keep(name: String, s: StagedPicture): Int { soils[name] = s.id; soilsComing.remove(name); return s.id }
     private val SOILS = CourseCatalog.specs.map { it.look.soil }.distinct()
     internal fun rock() = rockTex
+    /** The rock everywhere: which picture. */
+    internal fun rockOf(name: String) { if (rockTex != 0) GL.glDeleteTextures(1, intArrayOf(rockTex), 0); rockTex = GlUtil.assetTexture(context, name) }
     private fun near(f: CourseFrame, p: Part): Boolean { val dx = max(max(p.box[0] - f.camX, f.camX - p.box[3]), 0f); val dz = max(max(p.box[2] - f.camZ, f.camZ - p.box[5]), 0f); return dx * dx + dz * dz < f.fogFar * f.fogFar && seen(f, p.box[0], p.box[1], p.box[2], p.box[3], p.box[4], p.box[5]) }
 
     /** The element viewer's ground: the lit shader's own material over the baked grid; [set] fills its uniforms. */

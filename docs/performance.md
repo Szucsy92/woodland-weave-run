@@ -2,6 +2,19 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 8.6.0: élethű növényzet (`docs/real-look.md`)
+
+Szoftveres mérés, 1664 x 768-as felület, ugyanaz a két hely, a teljes kép ideje:
+
+| Fokozat | Régi kinézet | Élethű |
+|---|---|---|
+| legszebb (1248 x 576, lite 0) | 684 és 775 ms | 1037 és 1018 ms |
+| közepes (832 x 384, lite 2) | 360 és 334 ms | 521 és 496 ms |
+
+A többlet nagyobb része a lombkártyák rajzolása. A megvilágításuk a kártyák sarkain számolódik (`Shaders.CUT_VS`), képpontonként egy textúra és egy szorzás marad: képpontonkénti fénnyel ugyanez 500 ms volt 300 helyett. Telefonon nem mértem.
+
+Gyengébb fokozaton: az aljnövényzet 28, 22, 17, 13 m-ig látszik és 100, 60, 40 %-a van meg; a részletes lomb a ködig vezető út 80, 70, 55, 42, 32 %-áig tart, azon túl kevés, nagy kártya. Ha a telefonnak sok, a beállító a kép méretéből vesz el, ahogy eddig; a teljes visszakapcsolás: Settings > Graphics > Life-like nature.
+
 ## 8.5.0: élesebb kép, kevesebb munkából
 
 Kiindulás: a 8.4.0 (1047) két naplója, Galaxy S26 (Xclipse 960) és Galaxy A34 (Mali-G68 MC4).

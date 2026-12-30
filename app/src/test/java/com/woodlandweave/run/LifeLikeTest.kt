@@ -1,0 +1,56 @@
+/*
+ * Woodland Weave Run - LifeLikeTest.kt
+ * The life-like look (8.6.0): the photographed boughs round the crowns (gl/Foliage.kt) and what grows on the floor of the woods (gl/Undergrowth.kt).
+ */
+package com.woodlandweave.run
+
+import com.woodlandweave.run.gl.Foliage
+import com.woodlandweave.run.gl.MeshData
+import com.woodlandweave.run.gl.Undergrowth
+import com.woodlandweave.run.sim.Footing
+import com.woodlandweave.run.sim.groundHeight
+import com.woodlandweave.run.world.Wilds
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.*
+
+class LifeLikeTest {
+    private fun wide(m: MeshData) = (0 until m.vertexCount).maxOf { hypot(m.pos[it * 3], m.pos[it * 3 + 2]) }
+    private fun y(m: MeshData) = (0 until m.vertexCount).map { m.pos[it * 3 + 1] }
+    private fun sound(name: String, m: MeshData) {
+        assertEquals(name, 0, m.idx.size % 3); assertTrue(name, m.idx.all { it.toInt() and 0xffff < m.vertexCount })
+        for (i in 0 until m.vertexCount) { val l = sqrt(m.nor[i * 3] * m.nor[i * 3] + m.nor[i * 3 + 1] * m.nor[i * 3 + 1] + m.nor[i * 3 + 2] * m.nor[i * 3 + 2]); assertTrue("$name: light $l", l in .05f..1.35f)
+            assertTrue("$name: uv", m.uv[i * 2] in 0f..1f && m.uv[i * 2 + 1] in 0f..1f) }
+        assertTrue(name, m.pos.none { it.isNaN() })
+    }
+
+    /** What the boughs cost, and that they hang where the crown is: a tree is no wider or higher than the crown it had, give or take a leaf's length. */
+    @Test fun theBoughsBelongToTheirCrown() {
+        for (sp in 0..2) { val crown = Foliage.mesh(sp, Foliage.NEAR); val near = Foliage.boughs(sp, false); val far = Foliage.boughs(sp, true); sound("near $sp", near); sound("far $sp", far)
+            assertTrue("$sp: ${near.idx.size / 3} faces", near.idx.size / 3 in 100..1100); assertTrue("$sp: ${far.idx.size / 3} of ${near.idx.size / 3}", far.idx.size < near.idx.size * .75)
+            for (b in listOf(near, far)) { assertEquals("$sp wide", wide(crown), wide(b), wide(crown) * .55f); assertEquals("$sp top", y(crown).max(), y(b).max(), 3.2f); assertTrue("$sp foot ${y(crown).min()} ${y(b).min()}", y(b).min() > y(crown).min() - 3.5f) }
+            // each card lies in one of the four pictures: none shows the edge of the next one
+            for (c in 0 until near.vertexCount / 6) { val u = (0..5).map { near.uv[(c * 6 + it) * 2] }; val v = (0..5).map { near.uv[(c * 6 + it) * 2 + 1] }; assertEquals(floor(u.min() * 2), floor(u.max() * 2)); assertEquals(floor(v.min() * 2), floor(v.max() * 2)) }
+        }
+    }
+
+    /** The clumps under the boughs are the inside of the crown: smaller, of as many faces. */
+    @Test fun theInsideOfTheCrownIsSmaller() {
+        for (sp in 0..2) { val whole = Foliage.mesh(sp, Foliage.NEAR); val core = Foliage.mesh(sp, Foliage.NEAR, .66); assertEquals(whole.idx.size.toFloat(), core.idx.size.toFloat(), whole.idx.size * .05f)
+            assertTrue("$sp", wide(core) < wide(whole) * .95f) }
+    }
+
+    @Test fun theHerbsAreSound() { sound("fern", Undergrowth.fern()); sound("grass", Undergrowth.grass()); sound("young", Undergrowth.young()); sound("toadstool", Undergrowth.toadstool()) }
+
+    /** Every place has its own for good; nothing grows in the water, in a cave, in the snow, on a steep bank or in a trunk; it stands on the ground. */
+    @Test fun whatGrowsStandsWhereItCan() {
+        Footing.prepare(); val u = Undergrowth(); var all = 0; val kinds = IntArray(Undergrowth.KINDS); val share = FloatArray(Wilds.LANDS)
+        for (i in -40..40 step 5) for (j in -40..40 step 5) {
+            val a = u.grow(i, j) { _, _, _ -> false }; val b = Undergrowth().grow(i, j) { _, _, _ -> false }; assertArrayEquals(a.kind, b.kind); assertArrayEquals(a.m, b.m, 0f); assertEquals(0, u.grow(i, j) { _, _, _ -> true }.kind.size)
+            for (k in a.kind.indices) { val o = k * 16; val x = a.m[o + 12].toDouble(); val y = a.m[o + 13].toDouble(); val z = a.m[o + 14].toDouble(); all++; kinds[a.kind[k]]++
+                assertTrue(x >= i * Undergrowth.CELL - .01 && x <= (i + 1) * Undergrowth.CELL + .01 && z >= j * Undergrowth.CELL - .01 && z <= (j + 1) * Undergrowth.CELL + .01); assertEquals(groundHeight(x, z), y, .05); assertTrue(a.m[o + 5] in .4f..1.8f)
+                Wilds.pondAt(x, z)?.let { assertTrue("in the water at $x, $z", y > it.level) }; assertTrue(Footing.dark(x, z) <= .02); Wilds.shares(x, z, share); assertTrue(Wilds.snow(y, share, x, z) < .45) }
+        }
+        assertTrue("$all plants", all > 1500); assertTrue(kinds.joinToString(), kinds.all { it > 20 } && kinds[Undergrowth.TOADSTOOL] < kinds[Undergrowth.FERN])
+    }
+}
