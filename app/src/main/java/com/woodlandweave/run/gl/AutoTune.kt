@@ -27,7 +27,7 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
 
     companion object {
         /** Density: pixels per dp of the scene's picture (1.5: the look); lite: see docs/performance.md. Every step costs less than the one before. */
-        private val LADDER = listOf(Step(1.5f, 0), Step(1.375f, 0), Step(1.25f, 0), Step(1.125f, 1), Step(1.0f, 1), Step(1.0f, 2), Step(.9f, 2), Step(.9f, 3), Step(.8f, 3), Step(.7f, 3), Step(.7f, 4), Step(.6f, 4))   // (8.5.0: the smooth edges, lite 4, go last: the enlarging makes a fine line of a soft edge, but not of a stair)
+        private val LADDER = listOf(Step(1.5f, 0), Step(1.375f, 0), Step(1.25f, 0), Step(1.125f, 1), Step(1.0f, 1), Step(1.0f, 2), Step(.9f, 2), Step(.9f, 3), Step(.8f, 3), Step(.7f, 3), Step(.7f, 4), Step(.6f, 4), Step(.5f, 4))   // (8.5.0: the smooth edges, lite 4, go last: the enlarging makes a fine line of a soft edge, but not of a stair)
         const val WAIT = 45.0; const val WAIT_RATE = 40.0; private const val WAIT_MOST = 1800.0
         /** So long (s) it runs cleanly before a step is tried that nothing is known against. */
         const val QUICK = 12.0
@@ -39,6 +39,8 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
         const val SPARE = 2
         /** So long (s) a try is looked at while nobody sees how the pictures come. */
         private const val LOOK = .8
+        /** The foot of the ladder has held for so many pictures, with no more than so large a part of them late: then it takes so much trouble (s, less what went well since) before 60 is given up (8.9.0). */
+        private const val PROVEN = 3000.0; private const val FEW = .04; private const val HARD = 40.0
         /** So long (s) after the app has opened its code may still be slow: a picture its own thread was late with does not count. */
         private const val YOUNG = 75.0
         private val LITE_COST = doubleArrayOf(1.0, .95, .85, .80, .66)
@@ -86,7 +88,7 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
     private var no120 = false; private var level120 = 0
     // the two looks back: a short one for plain trouble, a long one for the odd late picture that keeps coming
     private var n1 = 0; private var late1 = 0; private var sum1 = 0.0; private var n2 = 0; private var late2 = 0; private var sum2 = 0.0; private var long = 0
-    private var strikes = 0; private var calm = 0
+    private var strikes = 0; private var calm = 0; private var hard = 0.0; private var tough = false   // (tough: as the trouble began, the foot had held)
     // does easing help at all?
     private var fromLevel = -1; private var fromNo = -1; private var fromShare = 0.0; private var fromCost = 0.0; private var deaf = 0.0; private var deafFor = 180.0
 
@@ -128,7 +130,7 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
         if (sum1 >= .8 && n1 >= 6) {
             val share = late1 / n1.toDouble(); val load = sum1 / n1 / due
             // (a try out of sight is judged more strictly: the world stands still there, a run asks more of the phone)
-            if (share >= .25 && load > 1.12 || (looking || learning && level > 0) && share > .05) { ease(load, share); return changes != before }
+            if (share >= .25 && load > 1.12 || (looking || learning && level > 0) && share > .05) { ease(load, share, sum1); return changes != before }
             n1 = 0; late1 = 0; sum1 = 0.0; known += .8; if (trial > 0) { looked += .8; if (unseen && looked >= LOOK && (ok < 0 || level < ok)) ok = level }
             if (running && since >= 0) { since += .8; if (since > PROOF) proven() }
             if (running && share < .05) { clean += .8; if (rate == 30) held += .8; if (trial > 0) { trial -= .8; if (trial <= 0) passed() } }
@@ -136,8 +138,9 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
         if (sum2 >= 5.0) {
             val share = late2 / n2.toDouble(); val load = sum2 / n2 / due; n2 = 0; late2 = 0; sum2 = 0.0
             // (one bad stretch is chance; two of them, with no good one between, are not, nor is one at a step that is only being tried)
-            if (share > .06) { clean = 0.0; calm = 0; if (++strikes >= 2 || trial > 0) { strikes = 0; if (deaf <= 0) ease(load, share) } }
-            else { if (share < .03) strikes = 0; if (share < .02 && ++calm >= 6) fromLevel = -1; if (memory.at60 < 0 && rate >= 60) { memory.at60 = level; dirty = true } }   // (120 has no slot: what holds there holds at 60)
+            if (share > .06) { clean = 0.0; calm = 0; if (++strikes >= 2 || trial > 0) { strikes = 0; if (deaf <= 0) ease(load, share, 10.0) } }
+            else { hard = max(0.0, hard - 5)
+                if (share < .03) strikes = 0; if (share < .02 && ++calm >= 6) fromLevel = -1; if (memory.at60 < 0 && rate >= 60) { memory.at60 = level; dirty = true } }   // (120 has no slot: what holds there holds at 60)
         }
         return changes != before
     }
@@ -154,7 +157,8 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
     /** The step that costs as much less than this one as the pictures were late. */
     private fun fitting(load: Double): Int { val aim = cost(step) / load * .94; var to = level + 1; while (to < last && cost(steps[to]) > aim) to++; return min(to, last) }
 
-    private fun ease(load: Double, share: Double) {
+    /** [span]: so long (s) it was late. */
+    private fun ease(load: Double, share: Double, span: Double) {
         why = "load ${Math.round(load * 100)} %, késő ${Math.round(share * 100)} %"
         if (rate == 120) {   // (a little, and else an even 60 with the picture it has there)
             if (level < 2 && load < 1.35) { level++; changes++; fresh(.5) } else { no120 = true; rate = 60; level = level120; changes++; fresh(1.0) }
@@ -175,9 +179,12 @@ class AutoTune(private val top: Float, weak: Boolean = false, private val memory
             if (s > .12 && rate == 60) go(b, 30) else go(b); return
         }
         no = max(no, level); if (level < last) { go(fitting(load)); return }
+        // (An A35 had held it for nine minutes with one picture in 170 late, came to a heavier place, and was at 30 for good after ten seconds of that: one heavy place is no reason to give up a pace that holds elsewhere.)
+        if (hard <= 0) tough = tally[last].let { it[0] >= PROVEN && it[1] < it[0] * FEW }
+        if (rate == 60 && tough && hard < HARD) { hard += span; fresh(.4); return }
         if (rate == 60 && share > .12) {   // the foot of the ladder, and still late: an even 30, and the best picture there is time for then
             val room = cost(step) / load * 2 * .80; var best = last; for (i in last downTo 0) if (cost(steps[i]) <= room) best = i
-            fromLevel = -1; go(best, 30)
+            fromLevel = -1; hard = 0.0; go(best, 30)
         } else deaf = 120.0
     }
 

@@ -133,7 +133,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
         val l = pondAt; val q = pond
         for (c in w.caves) { val cr = caves[c.cave.number]?.crystals ?: continue; if (!near(f, c)) continue
             GL.glDisable(GL.GL_CULL_FACE); val p = course.crystalP; course.use(p, f, null); p.v3("uCrystal", caves[c.cave.number]!!.tint); GL.glUniform3f(p.loc("uShift"), c.sx.toFloat(), 0f, c.sz.toFloat()); cr.draw(); GL.glUniform3f(p.loc("uShift"), 0f, 0f, 0f) }
-        GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)
+        GL.glEnable(GL.GL_BLEND); Stray.blend(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, .2f); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)
         if (l != null && q != null && hypot(l.x - f.camX, l.z - f.camZ) < l.radius + f.fogFar) {
             val part = water.getOrPut(q) { LoadLog.load(LoadLog.Load.LAKE) { CourseRenderer.Part(Stuff.GLASS, course.disk(LakeSpec(q.x, q.z, q.reach - 26, q.level, 0.0))) } }
             if (dry == 0) { val t = IntArray(1); GL.glGenTextures(1, t, 0); dry = t[0]; GL.glBindTexture(GL.GL_TEXTURE_2D, dry); val b = ByteBuffer.allocateDirect(4); b.put(byteArrayOf(-1, -1, -1, -1)).position(0)

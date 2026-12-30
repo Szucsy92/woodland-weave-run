@@ -351,7 +351,7 @@ class CourseRenderer(private val context: Context) {
     // ---- drawing ----
 
     internal fun use(p: Prog, f: CourseFrame, w: CourseWorld?) {
-        GL.glUseProgram(p.id); snow(p)
+        GL.glUseProgram(p.id); snow(p); p.f("uWhole", if (Stray.on) 0f else 1f)
         p.m("uVP", f.vp); GL.glUniform3f(p.loc("uCam"), f.camX, f.camY, f.camZ)
         p.v3("uFog", f.fog); p.v3("uSky", f.sky); p.v3("uGroundC", f.bounce); p.v3("uMoonDir", f.sunDir); p.v3("uMoon", f.sun); p.v3("uSunGlow", f.sunGlow); p.v3("uSunCol", f.sun)
         p.v3("uLampPos", f.lamp); p.v3("uLampCol", f.lampCol); p.f("uLampI", f.lampI); p.f("uLampSoft", f.lampSoft); p.f("uLights", f.lights)
@@ -578,11 +578,11 @@ class CourseRenderer(private val context: Context) {
     /** The white lines and signs painted on the way: while it is only shown (the look before a race, the menu's films) they are not there (8.0.5). */
     var painted = true
     fun drawClear(f: CourseFrame, w: CourseWorld, inside: Boolean) {
-        GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)
+        GL.glEnable(GL.GL_BLEND); Stray.blend(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, 1f); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)   // (the marks, their light running, may hang in the air as the way does: gl/Weaver.kt)
         if (painted) marks?.let { m -> use(markP, f, w); roofs(markP, w); markP.v3("uEdge", Palette.raceEdge); markP.v3("uHigh", Palette.forkHigh); markP.v3("uLow", Palette.forkLow); markP.v3("uCover", Palette.forkCover); 
             GL.glEnable(GL.GL_POLYGON_OFFSET_FILL); GL.glPolygonOffset(-2f, -4f); m.draw(); GL.glDisable(GL.GL_POLYGON_OFFSET_FILL) }
-        fun glass() { var on = false; for (q in parts) if (q.stuff == Stuff.GLASS && near(f, q)) { if (!on) { use(glassP, f, w); glassP.v3("uEdge", Palette.raceEdge); glassP.f("uInside", if (inside) 1f else 0f); mouths(w); GL.glUniform4fv(glassP.loc("uMouth[0]"), 2, mouth, 0); GL.glUniform3fv(glassP.loc("uMouthN[0]"), 2, mouthN, 0); on = true }; q.draw() } }
-        fun lake() { for ((q, part) in water.withIndex()) if (near(f, part)) { use(waterP, f, w); val l = w.waters[q]; waterP.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat())
+        fun glass() { var on = false; Stray.blend(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, 1f); for (q in parts) if (q.stuff == Stuff.GLASS && near(f, q)) { if (!on) { use(glassP, f, w); glassP.v3("uEdge", Palette.raceEdge); glassP.f("uInside", if (inside) 1f else 0f); mouths(w); GL.glUniform4fv(glassP.loc("uMouth[0]"), 2, mouth, 0); GL.glUniform3fv(glassP.loc("uMouthN[0]"), 2, mouthN, 0); on = true }; q.draw() } }
+        fun lake() { Stray.blend(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, WATER); for ((q, part) in water.withIndex()) if (near(f, part)) { use(waterP, f, w); val l = w.waters[q]; waterP.v4("uWater", l.x.toFloat(), l.z.toFloat(), (l.radius + 26).toFloat(), l.level.toFloat())
             waterP.i("uSoil", 0); tex(0, flow); waterP.i("uMask", 1); tex(1, if (maskTex != 0) maskTex else dry()); waterP.v3("uMaskBox", if (maskTex != 0) maskBox else NO_EDGE); grid(waterP, w.terrain); part.draw() } }
         // The water first, always: the glass itself knows whether there is water before it (6.4.2; it lay over the glass seen in through a mouth, and cut the pipe level with the lake)
         lake(); glass()
@@ -590,10 +590,12 @@ class CourseRenderer(private val context: Context) {
         GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
     }
 
+    /** So much of the water goes its own way, not with its bed (gl/Weaver.kt). */
+    private val WATER = .2f
     /** The falls: over the orbs behind them, as falling water is. */
     fun drawFalls(f: CourseFrame, w: CourseWorld) {
         if (falls.isEmpty()) return
-        GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)
+        GL.glEnable(GL.GL_BLEND); Stray.blend(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, .3f); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE)
         use(fallP, f, w); roofs(fallP, w); fallP.i("uRock", 1); tex(1, flow); for (q in falls) if (near(f, q)) q.draw()
         GL.glBindVertexArray(0); GL.glActiveTexture(GL.GL_TEXTURE0); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
     }
@@ -602,7 +604,7 @@ class CourseRenderer(private val context: Context) {
     fun drawGlows(f: CourseFrame, d: FloatArray, n: Int, right: FloatArray, up: FloatArray) {
         if (n == 0) return
         GL.glUseProgram(glowP.id); glowP.m("uVP", f.vp); GL.glUniform3f(glowP.loc("uCam"), f.camX, f.camY, f.camZ); glowP.v3("uRight", right); glowP.v3("uUp", up); glowP.f("uEncode", f.encode)
-        GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE); GL.glBindVertexArray(emptyVao)
+        GL.glEnable(GL.GL_BLEND); Stray.blend(GL.GL_SRC_ALPHA, GL.GL_ONE); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE); GL.glBindVertexArray(emptyVao)
         for (i in 0 until n) {
             val o = i * GLOW
             GL.glUniform3f(glowP.loc("uAt"), d[o], d[o + 1], d[o + 2]); GL.glUniform3f(glowP.loc("uGround"), d[o + 3], d[o + 4], d[o + 5]); glowP.f("uHigh", d[o + 6]); glowP.f("uSize", d[o + 7])
@@ -616,7 +618,7 @@ class CourseRenderer(private val context: Context) {
         if (k <= 0.01f) return
         GL.glUseProgram(rushP.id); rushP.m("uVP", f.vp); GL.glUniform3f(rushP.loc("uCam"), f.camX, f.camY, f.camZ); GL.glUniform3f(rushP.loc("uGo"), gx, gy, gz); rushP.v3("uMid", mid); rushP.f("uLong", long); rushP.f("uK", k)
         rushP.v3("uCol", FloatArray(3) { .16f + (.55f * f.sky[it] * f.hemi + .10f * f.fog[it]) * (1f - .6f * f.cave) }); rushP.f("uEncode", f.encode)
-        GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE); GL.glBindVertexArray(emptyVao)
+        GL.glEnable(GL.GL_BLEND); Stray.blend(GL.GL_SRC_ALPHA, GL.GL_ONE, 1f); GL.glDepthMask(false); GL.glDisable(GL.GL_CULL_FACE); GL.glBindVertexArray(emptyVao)
         GL.glDrawArraysInstanced(GL.GL_TRIANGLE_STRIP, 0, 4, count)
         GL.glBindVertexArray(0); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
     }

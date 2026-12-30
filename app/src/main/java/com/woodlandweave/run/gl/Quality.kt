@@ -120,7 +120,7 @@ class Features(val quality: Quality, val depthOk: Boolean = true) {
 /** What can be told of a phone by the name of its GPU alone (8.5.0). */
 object Phone {
     /** Pixels per dp of the surface on a middling GPU: the display itself enlarges the rest of the way, for nothing (on others up to GameView.MAX_DENSITY). */
-    const val MODEST_DENSITY = 2.0f
+    const val MODEST_DENSITY = 1.5f
     private val MODEST = Regex("Mali-(T\\d|G[3-6]\\d|G7\\d+ M[CP][1-6]\\b)|Adreno.*?\\b([2-5]\\d\\d|6[0-4]\\d|7[01]\\d|720)\\b|PowerVR|Xclipse 5\\d\\d|Vivante|VideoCore|Tegra", RegexOption.IGNORE_CASE)
     /** A middling or a weak one: the first start begins with a somewhat smaller picture (it earns the full one if it can hold it), and its surface is smaller. */
     fun modest(gpu: String?) = gpu != null && MODEST.containsMatchIn(gpu)

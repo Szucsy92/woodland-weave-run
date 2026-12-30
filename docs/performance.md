@@ -2,6 +2,23 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 8.9.0: a kép az utolsó képekből áll össze (`gl/Weaver.kt`, `gl/PostFx.kt`)
+
+A jelenet továbbra is kicsiben készül, képpontonként egy mintával, de a pontjai képről képre egy kicsit máshová esnek. Két menet rakja össze:
+
+1. **Honnan jött** (`Shaders.wayFs`, a jelenet méretében): minden pontra megmondja, hol volt az előző képen (a mélységből, a kamera mozgásából, a fáknál a szélből is), látszott-e ott egyáltalán, és milyen színek vannak körülötte.
+2. **Összerakás** (`Shaders.WEAVE_FS`, a felület méretében): az eddigi képet odébb viszi, a körülötte lévő színek közé szorítja (ettől nem húz csíkot), és ráteszi az új pontokat. Ahol minden egyforma (ég, levegő, árnyék), rögtön kilép.
+
+Ami nem ott van, ahol a mélység mondja (szikra, hó, fénykoszorú, üvegcső), azt a jelenet alfája jelöli (`Stray`): ott csak a friss kép látszik. A saját orb helyét külön tudja.
+
+**Minőség** 832 x 384 pontos jelenetből, 1664 x 768-ra, egy sokszorosan mintavételezett képhez mérve (SSIM, nagyobb a jobb): állva 0,80 -> 0,93; futás közben 0,83 / 0,83 / 0,79 -> 0,85 / 0,86 / 0,83; pályán ugyanannyi, mint volt.
+
+**Költség.** A felskálázás helyére két menet jött, cserébe a jelenet egy mintás, és a középkategóriás telefon felülete 2 helyett 1,5 képpont/dp (`Phone.MODEST_DENSITY`): a képernyőn mérve ez a 8.8.1 képével egyenértékű, 44 %-kal kevesebb pontból. Telefonon még nincs megmérve: a napló `UP` sora mutatja meg, mennyi az összerakás.
+
+**Mélységélesség** minden fokon: négy nézés, képről képre elforgatva, abban a menetben, amely úgyis lefut. A pályákon nincs, ahogy eddig sem.
+
+**A 60 feladása.** Egy A35 (Mali-G68) a létra alján 31 874 képet vitt 0,6 % késővel, aztán egy nehezebb helyen tíz másodperc után 30-ra váltott, és ott is maradt. Most, ha a legalsó fok már 3000 képen át bírta (4 % késő alatt), összesen 40 másodpercnyi baj kell a feladáshoz, és ebből a jó szakaszok levonódnak. A létra alján van egy új fok is (0,5 képpont/dp).
+
 ## 8.8.1: az A34 feljön a létra aljáról (`gl/AutoTune.kt`), és nincsenek pöttyös fák
 
 **Mit mutatott a naplója (Galaxy A34, Mali-G68 MC4, 8.8.0):** 60,0 kép másodpercenként, 0,00-0,18 % késéssel, de a létra legalján: a jelenet 499 x 230 képpont (a kijelző képpontjainak huszonketted része), élsimítás nélkül, a legkevesebb növénnyel. Tehát volt tartaléka, csak a játék nem használta ki.

@@ -50,7 +50,7 @@ class AutoTuneTest {
             val a = AutoTune(1.5f); val o = play(Phone(ms / 1000.0), a, 40, seed)
             assertTrue("$ms ms: ${late(o, 1, 5)} late in minutes 2-5", late(o, 1, 5) < .045); assertTrue("$ms ms: ${late(o, 5, 40)} late after", late(o, 5, 40) < .02)
             assertTrue("$ms ms: it does not settle: ${o.subList(10, 40).sumOf { it.seen }} changes he saw", o.subList(10, 40).sumOf { it.seen } <= 8); assertTrue(a.eased)
-            assertEquals("$ms ms", if (ms < 50) 60 else 30, a.rate)
+            assertEquals("$ms ms", if (ms < 70) 60 else 30, a.rate)
         }
     }
 
@@ -160,8 +160,15 @@ class AutoTuneTest {
         assertEquals(30, b.rate); assertSame(b.steps[6], b.step); assertEquals(AutoTune.WAIT_RATE * 2, n.waitRate, 0.0)
     }
 
+    /** A Galaxy A35 (8.8.1): nine minutes at the foot with next to nothing late, then a heavier place. */
+    @Test fun oneHeavyPlaceDoesNotCostThePace() {
+        val a = AutoTune(1.5f, false, AutoTune.Memory(at60 = 99)); val d = 1 / 60.0; repeat(60 * 90) { a.picture(d, d, true) }; assertEquals(60, a.rate); assertEquals(a.steps.last().density, a.step.density, 0f)
+        var t = 0.0; while (t < 20) { a.picture(1 / 40.0, d, true); t += 1 / 40.0 }; assertEquals("twenty seconds of trouble", 60, a.rate)
+        while (t < 120) { a.picture(1 / 40.0, d, true); t += 1 / 40.0 }; assertEquals("but not for good", 30, a.rate)
+    }
+
     /** The smooth edges are the last thing to go: without them the enlarging (Shaders.enlarge) has only stairs to work with. */
-    @Test fun theEdgesStaySmoothAlmostToTheFoot() { val s = AutoTune(1.5f).steps; assertTrue(s.count { it.lite >= 4 } <= 2); assertTrue(s.last { it.lite < 4 }.density <= .7f) }
+    @Test fun theEdgesStaySmoothAlmostToTheFoot() { val s = AutoTune(1.5f).steps; assertTrue(s.count { it.lite >= 4 } <= 3); assertTrue(s.last { it.lite < 4 }.density <= .7f) }
 
     @Test fun aMiddlingPhoneBeginsInTheMiddleOfTheLadder() {
         for (g in listOf("Mali-G68 MC4", "Mali-G57 MC2", "Mali-T860", "Mali-G76 MC4", "Adreno (TM) 619", "Adreno (TM) 506", "Adreno (TM) 710", "PowerVR B-Series BXM-8-256", "Samsung Xclipse 540", "ANGLE (ARM, Mali-G68 MC4, OpenGL ES 3.2)")) assertTrue(g, Gpu.modest(g))

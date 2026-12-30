@@ -152,6 +152,7 @@ vec3 air(vec3 col, vec3 w, float dark) {
 }
 vec3 air(vec3 col, vec3 w) { return air(col, w, 0.0); }
 vec3 dry(vec3 col, vec3 w) { return mix(col, uFog, mist(distance(w, uCam))); }
+uniform float uWhole;   // what a solid thing has for an alpha: 1; 0 where the pictures are woven (gl/Weaver.kt)
 vec4 show(vec3 col, float a) { return vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : clamp(col, vec3(0.0), vec3(200.0)), a); }
 """
 
@@ -255,7 +256,7 @@ void main() {
   if (inBore(vW)) discard;
 #endif
   vec3 toCam = uCam - vW; float dist = length(toCam); vec3 v = toCam / max(dist, 1e-3); wP = vW;
-  if (mist(dist) * (1.0 - vLook.y * uCave) > 0.997) { o = show(air(vec3(0.0), vW, vLook.y), 1.0); return; }   // (it is air already: no rock, no soil, no light is worked out)
+  if (mist(dist) * (1.0 - vLook.y * uCave) > 0.997) { o = show(air(vec3(0.0), vW, vLook.y), uWhole); return; }   // (it is air already: no rock, no soil, no light is worked out)
   lands();
   vec3 g = normalize(vN);
   if (uMorph.x > 0.0) { morph(vW, g, dist, uEdge, uVein); wP += mOff; }
@@ -377,7 +378,7 @@ void main() {
 #undef vW
   col += glowing;
   if (uMorph.x > 0.0) { col = mTurn(col, mHue) + uEdge * mRim * mGoing * 0.7; tl = uLampPos - vW; col = mix(col, mVoid + uLampCol * (0.0045 * uLampI / (1.0 + 0.03 * dot(tl, tl))) + uEdge * (line * 1.9 + halo * 0.25), mGone); }
-  o = show(air(col, vW, dark), 1.0);
+  o = show(air(col, vW, dark), uWhole);
 }
 """
 
@@ -407,7 +408,7 @@ void main() {
   vec3 s = floor(d * 190.0); float star = step(0.9972, fract(sin(dot(s, vec3(12.9898, 78.233, 37.719))) * 43758.5453));
   col += vec3(0.8, 0.85, 1.0) * star * uNight * smoothstep(0.05, 0.35, h);
 if (uWater.z > 0.0 && uCam.y < uWater.w && distance(uCam.xz, uWater.xy) < uWater.z) col = mix(col, lakeCol(), 1.0 - exp(-min((uWater.w - uCam.y) / max(d.y, 0.004), 240.0) * 0.024));
-  o = show(col, 1.0);
+  o = show(col, uWhole);
 }
 """
 
@@ -481,7 +482,7 @@ void main() {
   heat = clamp(heat * (0.94 + 0.06 * sin(t * 1.3 + a * 20.0)), 0.0, 1.35);
   vec3 col = mix(vec3(0.035, 0.012, 0.009), vec3(0.85, 0.075, 0.008), smoothstep(0.10, 0.45, heat)); col = mix(col, vec3(2.3, 0.50, 0.045), smoothstep(0.40, 0.80, heat)); col = mix(col, vec3(3.9, 1.75, 0.28), smoothstep(0.78, 1.25, heat));
   vec3 seen = air(col, vW, vDark);
-  o = show(mix(seen, col, uShine * exp(-dist * 0.004) * (1.0 - smoothstep(uFogFar - 8.0, uFogFar + 50.0, distance(vW.xz, uCam.xz)))), 1.0);   // (it shines through its own smoke)
+  o = show(mix(seen, col, uShine * exp(-dist * 0.004) * (1.0 - smoothstep(uFogFar - 8.0, uFogFar + 50.0, distance(vW.xz, uCam.xz)))), uWhole);   // (it shines through its own smoke)
 }
 """
     /** Falling water: vD = across (-1..1), metres fallen, 0. */
@@ -548,7 +549,7 @@ void main() {
   float run = 0.5 + 0.5 * sin(vD.y * 0.444 - uTime * 2.2);
   float in_ = 1.0 - smoothstep(0.006, 0.006 + w, abs(vD.x - 0.142)), inGlow = exp(-abs(vD.x - 0.142) * 42.0);   // (and a thinner one in the bore, for who flies out)
   col += uEdge * (line * (1.5 + 0.7 * run) + line2 * 0.8 + glow * 0.34 + in_ * (1.2 + 0.6 * run) + inGlow * 0.22);
-  o = show(air(col, vW), 1.0);
+  o = show(air(col, vW), uWhole);
 }
 """
     /** The marks on the way (MarkKind): u across (-1..1), v metres along, the kind. */
@@ -590,7 +591,7 @@ ${MORPH}void main() {
   float f = abs(dot(n, v)); float beat = 0.85 + 0.15 * sin(uTime * 1.3 + vD.y * 0.7);
   vec3 col = mix(uCrystal, uCrystalB, vPass) * (0.30 + 0.75 * pow(1.0 - f, 2.0) + 0.55 * pow(f, 6.0)) * beat + vec3(0.6) * pow(max(dot(reflect(-v, n), normalize(uLampPos - vW)), 0.0), 24.0);
   if (uMorph.x > 0.0) { morph(floor(vW / 1.5) * 1.5, vec3(0.0, 1.0, 0.0), distance(vW, uCam), uCrystal, uCrystal); col = mix(mTurn(col, mHue), mix(uCrystal, uCrystalB, vPass) * (0.28 + 0.6 * pow(1.0 - f, 2.0)), mGone); }
-  o = show(air(col, vW, vDark), 1.0);
+  o = show(air(col, vW, vDark), uWhole);
 }
 """
 

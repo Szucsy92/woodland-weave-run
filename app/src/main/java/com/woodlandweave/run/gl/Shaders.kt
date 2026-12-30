@@ -131,7 +131,7 @@ in vec3 vN; in vec3 vW; in vec2 vUv; in float vLY;
 uniform vec3 uColor, uEmissive, uFog, uCam, uFwd, uSky, uGroundC, uMoonDir, uMoon, uLampPos, uLampCol, uRedPos, uRedCol, uFloodDir, uFloodCol, uRedRim;
 uniform vec4 uLocalPos[4]; // xyz = light position, w = intensity
 uniform vec4 uOcc[30];      // trunks that can block a light: xz, radius (6 per light; slots 0..3 pickups, 4 the lamp)
-uniform float uLodBias;
+uniform float uLodBias, uStir;   // (uStir: where the pictures are woven the dots are others in every frame, so they melt into each other)
 uniform vec4 uLocalColor[4]; // rgb = light colour, w = radius
 uniform float uLampSoft;
 #ifndef WILD
@@ -269,7 +269,7 @@ ${INNER_FN}void main() {
 #ifndef NEAR   // (the near trees have a program without a discard: a phone's GPU then rejects what they hide before it is shaded)
   if (uMode == 4 || uMode == 5 || uMode == 7) {
     // (they have the very colour of what is behind them by then: the holes cannot be told from the rest)
-    float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist); float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist); float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uStir);
     if (cover < 1.0 && cover <= dots) discard;
 #ifdef FAR
     if (uSwap.z != 0.0 && (dots - (vStand < 0.0 ? -1.0 - vStand : smoothstep(uSwap.x, uSwap.y, vStand))) * uSwap.z < 0.0) discard;
@@ -678,16 +678,16 @@ layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(locatio
 layout(location=3) in vec4 iA; layout(location=4) in vec4 iB; layout(location=5) in vec4 iC; layout(location=6) in vec4 iD;
 uniform mat4 uVP; uniform vec3 uColor, uFog, uCam, uSky, uGroundC, uMoonDir, uMoon, uLampPos, uLampCol, uRedPos, uRedCol, uFloodDir, uFloodCol, uRedRim;
 uniform vec4 uFill, uLeaf, uOcc[30], uLocalPos[4], uLocalColor[4]; uniform float uRich, uHemi, uLampI, uLampSoft, uRedI, uLights, uRed, uFogOn, uSnow, uBare; uniform vec2 uSnowUp;   // (CARD: a fern far off, one picture that faces the eye: gl/Undergrowth.kt)
-out vec2 vUv; out vec3 vOnce, vTwice, vPlain; out vec4 vAir; out vec2 vFar; flat out float vStand;   // (the light that goes with the photograph's tone, with its square, and with neither; the air before it: its colour, how much)
+out vec2 vUv; out vec3 vOnce, vTwice, vPlain; out vec4 vAir; out vec2 vFar; flat out float vStand; out float vPull;   // (the light that goes with the photograph's tone, with its square, and with neither; the air before it: its colour, how much)
 $WIND_FN${Light.HILL_VS}${Light.HILL_FS.replace("uniform highp vec2 uHillK;\n", "")}$SUN_GAP_FN${Light.AIR}${Light.SHADOW}${Light.POINT}${BulbLight.GLSL}const float CROWN_LEFT = 0.16, PI = 3.14159265;
 $TRUNK_SHADOW_FN
 void main() {
   mat4 m = mat4(iA, iB, iC, iD); vUv = aUv; float stand = distance(m[3].xz, uCam.xz); vStand = iB.w > 0.5 ? -iB.w : stand;   // (as in LIT_VS)
 #ifdef CARD
   vec2 f = (uCam.xz - m[3].xz) / max(stand, 1e-3); vec3 w = m[3].xyz + iB.xyz * aPos.y, e; w.xz += vec2(f.y, -f.x) * (aPos.x * iB.y); vUv.x = (iA.w + aUv.x) / ${TreeCards.SIDES}.0;
-  e = normalize(uCam - w) * iB.y; gl_Position = uVP * vec4(w, 1.0); vec4 q = uVP * vec4(w + e, 1.0); gl_Position.z = q.z / q.w * gl_Position.w; m = mat4(1.0);   // (as near as its front fronds are)
+  e = normalize(uCam - w) * iB.y; gl_Position = uVP * vec4(w, 1.0); vec4 q = uVP * vec4(w + e, 1.0); gl_Position.z = q.z / q.w * gl_Position.w; m = mat4(1.0); vPull = 1.0 - q.w / gl_Position.w;   // (as near as its front fronds are; vPull: by so much of its way to the eye, which the weaving must know: gl/Weaver.kt)
 #else
-  vec3 w = placeVertex(m, aPos).xyz; gl_Position = uVP * vec4(w, 1.0);
+  vec3 w = placeVertex(m, aPos).xyz; gl_Position = uVP * vec4(w, 1.0); vPull = 0.0;
 #endif
   vec3 s2 = vec3(dot(m[0].xyz, m[0].xyz), dot(m[1].xyz, m[1].xyz), dot(m[2].xyz, m[2].xyz)), n = normalize(mat3(m) * (aNor / max(s2, vec3(1e-6)))), v = uCam - w, l;
   float open = min(length(aNor), 1.0), d = length(v); v /= max(d, 1e-4); vFar = vec2(iC.w > 0.5 ? -iC.w : d, w.y);   // (the length of the normal: how much light gets there, gl/Foliage.kt. vFar.x: how far off; or, below 0, how much of what grows there is out yet: gl/Undergrowth.kt)
@@ -742,18 +742,18 @@ void main() {
     private const val CUT_FS = """#version 300 es
 precision highp float;
 //DEFINES
-in vec2 vUv; in vec3 vOnce, vTwice, vPlain; in vec4 vAir; in vec2 vFar; flat in float vStand;
-uniform sampler2D uTex; uniform vec3 uSwap; uniform vec2 uTreeFade, uCutTone, uClip; uniform float uLodBias, uEncode;   // (uCutTone: how much of its own colour the photograph keeps, and its mean brightness)
+in vec2 vUv; in vec3 vOnce, vTwice, vPlain; in vec4 vAir; in vec2 vFar; flat in float vStand; in float vPull;
+uniform sampler2D uTex; uniform vec3 uSwap; uniform vec2 uTreeFade, uCutTone, uClip; uniform float uLodBias, uEncode, uStir, uFine;   // (uFine: how many points this frame has to one of the screen, below 1 where the pictures are woven (gl/Weaver.kt): then the holes and edges are cut as the woven picture shows them. uCutTone: how much of its own colour the photograph keeps, and its mean brightness)
 out vec4 o;
 void main() {
   // Is this point of it there? In the smaller sizes of the picture the holes would win, so what is there is made a little more; the edge is as wide as a pixel, and the smoothed edges take it.
 #ifdef CARD
-  vec4 t = texture(uTex, vUv, uLodBias); float a = t.a, edge = clamp((a - 0.45) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0); if (edge < 0.30) discard; t.rgb /= a; t.rgb *= t.rgb;   // (painted: its root, times how much of it is there)
+  vec4 t = texture(uTex, vUv, uLodBias); float a = t.a, edge = clamp((a - 0.45) / max(fwidth(a) * uFine, 0.02) + 0.5, 0.0, 1.0); if (edge < (uFine < 1.0 ? 0.5 : 0.30)) discard; t.rgb /= a; t.rgb *= t.rgb;   // (painted: its root, times how much of it is there)
 #else
-  vec4 t = texture(uTex, vUv, uLodBias); vec2 size = vec2(textureSize(uTex, 0)), g1 = dFdx(vUv) * size, g2 = dFdy(vUv) * size;
-  float a = t.a * (1.0 + 0.14 * max(0.0, log2(max(dot(g1, g1), dot(g2, g2))))), edge = clamp((a - 0.5) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0); if (edge < 0.30) discard;
+  vec4 t = texture(uTex, vUv, uLodBias); vec2 size = vec2(textureSize(uTex, 0)) * uFine, g1 = dFdx(vUv) * size, g2 = dFdy(vUv) * size;
+  float a = t.a * (1.0 + 0.14 * max(0.0, log2(max(dot(g1, g1), dot(g2, g2))))), edge = clamp((a - 0.5) / max(fwidth(a) * uFine, 0.02) + 0.5, 0.0, 1.0); if (edge < (uFine < 1.0 ? 0.5 : 0.30)) discard;
 #endif
-  float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // (as the trunks and the crowns do it: LIT_FS)
+  float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uStir);   // (as the trunks and the crowns do it: LIT_FS)
   if ((vFar.x < 0.0 ? -1.0 - vFar.x : 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, vFar.x)) <= dots || uClip.x > 0.0 && vFar.y < uClip.y) discard;
   if (uSwap.z != 0.0 && (dots - (vStand < 0.0 ? -1.0 - vStand : smoothstep(uSwap.x, uSwap.y, vStand))) * uSwap.z < 0.0) discard;
 #ifdef CARD
@@ -763,7 +763,11 @@ void main() {
 #endif
   vec3 c = clamp(mix(tone * (vOnce + tone * vTwice) + vPlain, vAir.rgb, vAir.w), 0.0, 60000.0);
   if (uEncode > 0.5) { c = min(c, 1.0); c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
-  o = vec4(c, edge);
+#ifdef HERB
+  o = vec4(c, uFine < 1.0 ? -vPull : edge);
+#else
+  o = vec4(c, uFine < 1.0 ? ${Stray.TREE} : edge);
+#endif
 }
 """
 
@@ -829,7 +833,7 @@ const float SIDES = ${TreeCards.SIDES}.0, KINDS = ${TreeCards.KINDS}.0, FOOT = $
 layout(location=0) in vec2 aCorner; layout(location=1) in vec4 iAt; layout(location=2) in vec4 iSize; layout(location=3) in vec4 iKind;   // (gl/TreeCards.kt, put)
 uniform mat4 uVP; uniform vec3 uCam, uMoonDir, uLampPos, uLampCol, uRedPos, uRedCol, uFloodDir, uFloodCol;
 uniform vec4 uForms[${TreeCards.KINDS}], uCards, uLocalPos[4], uLocalColor[4]; uniform float uLampI, uLampSoft, uRedI, uReal, uSnow; uniform vec2 uSnowUp;   // (uCards: a picture's size in points, how many points a metre has at one metre, the pictures' own bias)
-out vec4 vUv, vAt, vGlow; flat out vec3 vMix; flat out vec3 vSun, vMoss, vTint;   // (vUv: where in the picture, how high up the tree, how much of the sun the leaves have; vAt: from the eye, and how much light shines through; vGlow: the lights of the wood on it, and how much of the sun the bark has; vMix: which size of the picture, how far off it stands (below 0: how much of it is there, as vStand), how much snow lies on it)
+out vec4 vUv, vAt, vGlow; out float vPull; flat out vec3 vMix; flat out vec3 vSun, vMoss, vTint;   // (vUv: where in the picture, how high up the tree, how much of the sun the leaves have; vAt: from the eye, and how much light shines through; vGlow: the lights of the wood on it, and how much of the sun the bark has; vMix: which size of the picture, how far off it stands (below 0: how much of it is there, as vStand), how much snow lies on it)
 $WIND_FN${Light.HILL_VS}${Light.HILL_FS.replace("uniform highp vec2 uHillK;\n", "")}$SUN_GAP_FN${Light.SHADOW}${Light.POINT}
 void main() {
   vec2 to = uCam.xz - iAt.xz; float far = length(to); vec2 f = to / max(far, 1e-3), r = vec2(f.y, -f.x);   // (towards the eye, and to its right)
@@ -842,7 +846,7 @@ void main() {
   float d = distance(uCam, vec3(iAt.x, iAt.y + 11.0, iAt.z)), deep = max(dot(vec4(uVP[0].w, uVP[1].w, uVP[2].w, uVP[3].w), vec4(iAt.x, iAt.y + 11.0, iAt.z, 1.0)), d * 0.35), fine = sqrt(uCards.y / ((form.w - FOOT) * iSize.w) * uCards.x / (2.0 * form.z * iSize.z));   // (its points to a metre; and how deep in the picture it stands: at its side things are larger)
   vMix = vec3(clamp(log2(fine * deep / uCards.z) + uCards.w, 0.0, 4.0), way > 0.5 ? -1.0 - (way - 1.0) / 255.0 : far, max(uSnow, 0.75 * clamp((iAt.y - uSnowUp.x) * uSnowUp.y, 0.0, 1.0)));
   // It is as near as the front of the tree is, or the ground before the stem would cover its roots.
-  vec3 eye = uCam - w; float dist = length(eye); eye /= dist; vec4 c = uVP * vec4(w, 1.0), q = uVP * vec4(w + eye * min(1.7 * iSize.z, dist * 0.3), 1.0); c.z = q.z / q.w * c.w; gl_Position = c;
+  vec3 eye = uCam - w; float dist = length(eye); eye /= dist; vec4 c = uVP * vec4(w, 1.0), q = uVP * vec4(w + eye * min(1.7 * iSize.z, dist * 0.3), 1.0); c.z = q.z / q.w * c.w; gl_Position = c; vPull = 1.0 - q.w / c.w;   // (by so much of its way to the eye: the weaving must know, gl/Weaver.kt)
   vAt = vec4(-eye * dist, pow(clamp(dot(-eye, uMoonDir), 0.0, 1.0), 1.6));
   vSun = vec3(dot(uMoonDir.xz, r), uMoonDir.y, dot(uMoonDir.xz, f)); vMoss = vec3(dot(vec2(-0.62, 0.78), r), 0.10, dot(vec2(-0.62, 0.78), f));
   float own = fract(sin(dot(floor(iAt.xz * 4.0), vec2(12.9898, 78.233))) * 43758.547); vTint = mix(vec3(1.0), mix(vec3(1.10, 0.97, 0.80), vec3(0.88, 1.00, 1.10), own) * (0.90 + 0.18 * fract(own * 7.3)), uReal);   // (as its boughs near by: CUT_VS)
@@ -871,16 +875,16 @@ void main() {
     private val CARD_FS = """#version 300 es
 precision highp float;
 //DEFINES
-in vec4 vUv, vAt, vGlow; flat in vec3 vMix; flat in vec3 vSun, vMoss, vTint;
-uniform sampler2D uTex, uNorm; uniform vec4 uFill; uniform vec3 uColor, uFog, uCam, uSky, uGroundC, uMoonDir, uMoon, uRedRim, uEmissive, uSwap; uniform vec4 uLeaf; uniform vec2 uTreeFade, uClip; uniform float uAlpha, uRich, uHemi, uLights, uRed, uFogOn, uSnow, uBare, uEncode, uReal;
+in vec4 vUv, vAt, vGlow; in float vPull; flat in vec3 vMix; flat in vec3 vSun, vMoss, vTint;
+uniform sampler2D uTex, uNorm; uniform vec4 uFill; uniform vec3 uColor, uFog, uCam, uSky, uGroundC, uMoonDir, uMoon, uRedRim, uEmissive, uSwap; uniform vec4 uLeaf; uniform vec2 uTreeFade, uClip; uniform float uAlpha, uRich, uHemi, uLights, uRed, uFogOn, uSnow, uBare, uEncode, uReal, uStir, uFine;
 out vec4 o;
 const float PI = 3.14159265;
 ${Light.AIR}
 void main() {
-  float dist = length(vAt.xyz), dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // (the same dots as the trees near by: what the one leaves out the other fills)
+  float dist = length(vAt.xyz), dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uStir);   // (the same dots as the trees near by: what the one leaves out the other fills)
   if (dist > uTreeFade.x && 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist) <= dots || uSwap.z != 0.0 && dots > (vMix.y < 0.0 ? -1.0 - vMix.y : smoothstep(uSwap.x, uSwap.y, vMix.y)) || uClip.x > 0.0 && vAt.y + uCam.y < uClip.y) discard;
   // (in the smaller sizes of the picture the holes would win, so what is there is made a little more; the edge is as wide as a pixel: CUT_FS)
-  vec4 t = textureLod(uTex, vUv.xy, vMix.x); float a = t.a * (1.0 + 0.16 * vMix.x), edge = clamp((a - 0.5) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0); if (edge < 0.30) discard;
+  vec4 t = textureLod(uTex, vUv.xy, vMix.x); float a = t.a * (1.0 + 0.16 * vMix.x), edge = clamp((a - 0.5) / max(fwidth(a) * uFine, 0.02) + 0.5, 0.0, 1.0); if (edge < (uFine < 1.0 ? 0.5 : 0.30)) discard;
   vec3 c = uFog, way = vAt.xyz / dist; float air = mist(dist) * uFogOn;
   if (air < 0.995) {
     // (bark and leaves are painted about as bright as they end up: where the one ends and the other begins, nothing between them is brighter than both)
@@ -899,7 +903,7 @@ void main() {
   } else o.a = 1.0;
   if (air > 0.004) c = mix(c, behind(way), air);
   c = clamp(c, 0.0, 60000.0); if (uEncode > 0.5) { c = min(c, 1.0); c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
-  o = vec4(c, uAlpha < 1.0 ? o.a : edge);
+  o = vec4(c, uAlpha <= 0.0 ? uAlpha - vPull : uAlpha < 1.0 ? o.a : edge);   // (0 or less: it is solid, and the pictures are woven)
 }
 """
 
@@ -1035,7 +1039,7 @@ void main() {
 precision highp float;
 in vec3 vW; in vec3 vC; in float vR;
 uniform vec3 uColor, uVeil, uCam, uFog;   // uColor: the glass; uVeil: the ripples inside it (one pair per orb, see Palette)
-uniform float uT, uSteps, uGlow, uAlpha, uFade, uFogNear, uFogFar, uEncode;
+uniform float uT, uSteps, uGlow, uAlpha, uFade, uFogNear, uFogFar, uEncode, uStir;
 uniform float uInk;   // 0 = the ripples only (the power-up orbs); 1 = black ink flows inside as well (the Follow orb)
 out vec4 o;
 vec3 linearToSrgb(vec3 c) {
@@ -1066,7 +1070,7 @@ void main() {
   float accK = 0.0;   // the black ink: a second set of ripples, flowing with the first (only when uInk > 0)
   float n = max(uSteps, 1.0);
   // Each pixel starts its ray a little off the middle of the first step, so the few steps do not stack into visible layers.
-  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uStir) - 0.5;
   for (int i = 0; i < 12; i++) {
     if (float(i) >= n) break;
     vec3 p = (uCam + rd * (t0 + (float(i) + 0.5 + jit * 0.7) / n * (t1 - t0)) - vC) / vR;
@@ -1192,10 +1196,18 @@ uniform mat4 uInvVP, uVP;
 uniform vec3 uCamPos, uMoonDir, uMoonCol;
 uniform float uShaftCave, uShaftMax, uFogDens, uFocus;
 #ifdef Q_PLAIN
-const float uAoK = 0.0, uShaftSteps = 0.0, uDofK = 0.0;
+const float uAoK = 0.0, uShaftSteps = 0.0;
 uniform float uMotion;   // (on through most of a run: the plain pass does it too)
+#ifdef Q_WOVEN
+uniform float uDofK;     // (and the depth of field, 8.9.0)
+#else
+const float uDofK = 0.0;
+#endif
 #else
 uniform float uAoK, uShaftSteps, uDofK, uMotion;
+#endif
+#ifdef Q_WOVEN
+uniform float uStir;     // another number in every picture (gl/Weaver.kt)
 #endif
 // The beams are marched into a small target (a quarter of the pixels), filtered, and composited from it: uShaftTex holds the
 // in-scattered light in rgb and the transmittance in a; uShaftLow is 1 when it holds this frame's beams.
@@ -1295,10 +1307,16 @@ vec3 dofGather(vec2 uv, vec3 c0) {
   float rad = coc * 0.011;
   // The tap spiral is rotated per pixel: fixed taps echo bright and dark edges as regular copies and horizontal stripes,
   // a rotated spiral turns that into fine noise that the dither hides.
+#ifdef Q_WOVEN
+#define LOOKS 4   // (turned on from picture to picture: a few of them woven together have looked everywhere, 8.9.0)
+  float rot = (hpn(gl_FragCoord.xy) + uStir) * 6.2831853;
+#else
+#define LOOKS 8   // (8 since 5.2.0, 12 before: on this small radius they cannot be told apart)
   float rot = hpn(gl_FragCoord.xy) * 6.2831853;
+#endif
   vec3 acc = c0; float ws = 1.0;
-  for (int i = 0; i < 8; i++) {   // (8 since 5.2.0, 12 before: on this small radius they cannot be told apart)
-    float fi = (float(i) + 0.5) / 8.0;
+  for (int i = 0; i < LOOKS; i++) {
+    float fi = (float(i) + 0.5) / float(LOOKS);
     float a = float(i) * 2.39996323 + rot;
     vec2 suv = uv + vec2(cos(a), sin(a)) * sqrt(fi) * rad * vec2(1.0 / asp, 1.0);
     float sz = linZ(texture(uDepth, suv).r);
@@ -1506,7 +1524,7 @@ vec3 backdrop(vec2 uv, float sigmaDp) {
   }
   return acc / wsum;
 }
-${if ("Q_UP" in defines) enlarge(gather) else ""}void main() {
+${if ("Q_UP" in defines) (if ("Q_WOVEN" in defines) WOVEN else enlarge(gather)) else ""}void main() {
 #if defined(Q_SHAFTMARCH) && (defined(Q_SHAFTS) || defined(Q_SHAFTS_LITE))
   {
     // Pass 1: the march, into the small target, to the FARTHEST depth under the texel. The beam of a nearer pixel in the same
@@ -1644,7 +1662,10 @@ $main}
 
     /** The last pass, its second part: what lies over the picture, its colours, and out of linear light ([outS]). */
     private const val POST_COLOUR = """#if defined(Q_GRADE) && defined(Q_PLAIN) && defined(Q_DEPTH)
-  // (no depth of field and no motion blur in this frame: the beams are laid over the picture here, and the prepass falls away)
+  // (no motion blur in this frame, and no depth of field, unless it is one of few looks: the beams are laid over the picture here, and the prepass falls away)
+#ifdef Q_WOVEN
+  if (uDofK > 0.001) c = dofGather(uv, c);
+#endif
   if (uShaftLow > 0.5) { vec4 s = shaftUp(uv, texture(uDepth, uv).r); c = c * s.a + s.rgb; }
 #endif
 #ifdef Q_DEPTH
@@ -1653,7 +1674,9 @@ $main}
     for (int i = 1; i < 6; i++) acc += tap(uv + (0.5 - uv) * uMotion * float(i) / 5.0);
     c = acc / 6.0;
   }
+#if !defined(Q_PLAIN) || !defined(Q_WOVEN)
   if (uDofK > 0.001) c = dofGather(uv, c);
+#endif
 #endif
   if (uSharpen > 0.001) {
     // Detail recovery at one render pixel: bark, edges and leaves gain definition. The boost is capped relative to the
@@ -1716,7 +1739,14 @@ $main}
     /** The end of the pass at the scene's size: the finished picture, dithered (so that eight bits show no bands), and in the alpha how bright it is: that is what the enlarging looks at. */
     private const val POST_GRADED = """  vec2 fc = gl_FragCoord.xy + vec2(fract(time * 7.13) * 31.0, fract(time * 3.77) * 17.0);
   float dn = (ign(fc) + ign(fc + vec2(5.3, 11.7)) - 1.0) / 255.0;
+#ifdef Q_WOVEN
+  // (how much of this point goes its own way, for the weaving: what the scene says, and all of it where an effect moves the picture about)
+  // (128 of 255: it is where the depth says; above: so much of it goes its own way; 127: a tree, which sways; below: it is a picture of one, drawn nearer than it is, by 1/1.6 of the rest)
+  float mark = textureLod(uBackdrop, uv, 0.0).a, own = max(mark, 0.0) * 2.0 + smoothstep(0.35, 1.2, length((uv - vUv) * resolution)) + smoothstep(0.0, 0.4, gl);
+  o = vec4(clamp(outS + dn, 0.0, 1.0), own > 0.004 ? 0.502 + 0.498 * min(own, 1.0) : 0.502 + max(mark, -0.31) * 1.6);
+#else
   o = vec4(clamp(outS + dn, 0.0, 1.0), dot(outS, vec3(0.30, 0.59, 0.11)));
+#endif
 """
 
     /** Instead of the first two: the finished picture, enlarged. */
@@ -1789,7 +1819,7 @@ $main}
      * than its surroundings). It never leaves what the nearest four hold by more than a little, so there are no halos. The colour is the plain mean, brought to that brightness. Where the four are alike (over half
      * of a picture: air, sky, shade) the plain mean is all there is to do. [gather]: four points in one look (OpenGL ES 3.1); without it they are fetched one by one.
      */
-    private fun enlarge(gather: Boolean) = (if (gather) "#define GATHER\n" else "") + """uniform highp sampler2D uSmall;
+    private fun enlarge(gather: Boolean, woven: Boolean = false) = (if (gather) "#define GATHER\n" else "") + (if (woven) "#define BRIGHT(c) dot(c.rgb, vec3(0.30, 0.59, 0.11))\n" else "#define BRIGHT(c) c.a\n") + """uniform highp sampler2D uSmall;
 uniform highp vec4 uSmallSize;
 uniform float uCrisp;
 mediump vec4 armOf(mediump vec4 ox, mediump vec4 oy, mediump vec2 dir, mediump vec2 len, mediump float lob) {
@@ -1808,7 +1838,7 @@ mediump vec3 enlarged(highp vec2 uv) {
   mediump vec4 m = textureGather(uSmall, mid, 3);
 #else
   ivec2 p = ivec2(p0), top = ivec2(uSmallSize.xy) - 1;
-#define LUM(i, j) texelFetch(uSmall, clamp(p + ivec2(i, j), ivec2(0), top), 0).a
+#define LUM(i, j) BRIGHT(texelFetch(uSmall, clamp(p + ivec2(i, j), ivec2(0), top), 0))
   mediump vec4 m = vec4(LUM(0, 1), LUM(1, 1), LUM(1, 0), LUM(0, 0));
 #endif
   mediump float lo = min(min(m.x, m.y), min(m.z, m.w)), hi = max(max(m.x, m.y), max(m.z, m.w));
@@ -1835,17 +1865,117 @@ mediump vec3 enlarged(highp vec2 uv) {
   mediump float y = (dot(wm, m) + dot(ws, s) + dot(wt, t)) / (dot(wm, one) + dot(ws, one) + dot(wt, one));
   mediump float mean = dot(m + s + t, one) / 12.0, more = (hi - lo) * 0.12;
   y = clamp(clamp(y, lo, hi) + (y - mean) * uCrisp * (0.45 + 0.55 * k), lo - more, hi + more);   // (less where there is no edge but a pattern of dots: a tree half in the air)
-  return clamp(c.rgb + (y - c.a), 0.0, 1.0);
+  return clamp(c.rgb + (y - BRIGHT(c)), 0.0, 1.0);
+}
+"""
+
+    /** Instead of the enlarging, where the picture is woven of the last ones ([weaveFs]) and has the screen's size already: a little clearer than it is, and never by more than what lies round a point. */
+    private const val WOVEN = """uniform highp sampler2D uSmall;
+uniform highp vec4 uSmallSize;
+uniform float uCrisp;
+mediump vec3 enlarged(highp vec2 uv) {
+  ivec2 p = ivec2(uv * uSmallSize.xy), top = ivec2(uSmallSize.xy) - 1;
+#define AT(i, j) texelFetch(uSmall, clamp(p + ivec2(i, j), ivec2(0), top), 0).rgb
+  mediump vec3 c = AT(0, 0), l = AT(-1, 0), r = AT(1, 0), d = AT(0, -1), u = AT(0, 1), lo = min(c, min(min(l, r), min(d, u))), hi = max(c, max(max(l, r), max(d, u)));
+  mediump vec3 more = (c * 4.0 - l - r - d - u) * 0.25 * uCrisp, room = (hi - lo) * 0.10 + 0.004;
+  return clamp(c + more, max(lo - room, 0.0), min(hi + room, 1.0));
+}
+"""
+
+    /**
+     * The picture is woven of the last ones (8.9.0, gl/PostFx.kt, gl/Weaver.kt). Each frame is drawn small, with its points a little beside the places they had in the frame before; what they show is laid onto the
+     * picture so far, which is carried along with everything in it (by how far off it is, and how the eye has moved). So after some frames there is a point for every point of the screen, though none of them drew more
+     * than a part of them: edges and leaves as fine as if all of it had been drawn.
+     *  - [uSmall]: this frame, finished; its alpha: how much of a point goes its own way (sparks, snow, the orbs: what is not where the depth says). There this frame alone is shown.
+     *  - What was not to be seen before (behind a stem, beyond the picture's edge) has no picture so far: this frame alone as well, and then it is quickly made up for (the alpha of the woven picture: how many went into it).
+     *  - What comes out of the past is kept within what this frame shows round the point, so nothing trails behind.
+     */
+    /**
+     * The first half, at the frame's own size: where was each point in the last picture, may what was there be laid under it, and what range of colours is there round it? All of that changes little between two points,
+     * so it is asked once for each point that was drawn, not for each of the screen (which are three to twelve times as many).
+     */
+    fun wayVs(gather: Boolean) = (if (gather) POST_VS_31 else POST_VS).replace("out vec2 vUv;", "out vec2 vUv; out vec4 vAgain, vBack; uniform mat4 uAgain, uBack; uniform vec4 uSmallSize, uAt;")
+        .replace("vUv = c;", "vUv = c - uAt.xy * uSmallSize.zw;").replace("gl_Position =", "vec4 at = vec4(vUv * 2.0 - 1.0, 0.0, 1.0); vAgain = uAgain * at; vBack = uBack * at; gl_Position =")
+    fun wayFs(gather: Boolean) = """#version ${if (gather) "310" else "300"} es
+precision highp float; precision highp int; precision highp sampler2D;
+in vec2 vUv; in vec4 vAgain, vBack;        // (where this point lies on the screen: beside its place in the frame)
+uniform mediump sampler2D uSmall; uniform sampler2D uDepth, uWas;   // this frame; how far off things are, and were in the last frame
+uniform vec4 uSmallSize, uSize, uAt;    // this frame's points (and one over them), and the woven picture's; how far this frame's points lie beside their places, and the last one's (in points of a frame)
+uniform mat4 uAgain;                    // from where a thing is in this picture to where it was in the last one
+uniform mediump vec4 uTune;             // how narrow a point's reach is; how much the past weighs, at rest and in motion; how far it may lie from what is there now
+uniform mat4 uBack, uThen; uniform vec4 uWind; uniform vec3 uEye;   // (the trees sway: from the picture to a place, seen from the eye, and from there into the last picture; the wind's time, and how far it moves a top in a frame; where the eye is, y: over the ground)
+uniform vec4 uNF; uniform float uOldOn;                             // (uNF.z: is it known how far off things were in the last frame; w less the depth goes with one over the distance)
+layout(location = 0) out vec4 oWay;           // how far away it was then; how much the past weighs here; how much of the point goes its own way
+layout(location = 1) out mediump vec4 oRange; // the mean of the colours round it, and how far from it the past may lie (0: all alike here)
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), top = ivec2(uSmallSize.xy) - 1, a = max(p - 1, ivec2(0)), b = min(p + 1, top);
+  mediump vec4 s0 = texelFetch(uSmall, p, 0), s1 = texelFetch(uSmall, ivec2(a.x, p.y), 0), s2 = texelFetch(uSmall, ivec2(b.x, p.y), 0), s3 = texelFetch(uSmall, ivec2(p.x, a.y), 0), s4 = texelFetch(uSmall, ivec2(p.x, b.y), 0);
+  mediump vec4 lo = min(min(min(s1, s2), min(s3, s4)), s0), hi = max(max(max(s1, s2), max(s3, s4)), s0);
+  // How far off is it? On a surface: this point. At the edge of a thing (it does not go on evenly from one point to the next): the nearest one round it, so an edge goes with what it is the edge of.
+  float d = texelFetch(uDepth, p, 0).r; vec4 r = vec4(texelFetch(uDepth, ivec2(a.x, p.y), 0).r, texelFetch(uDepth, ivec2(b.x, p.y), 0).r, texelFetch(uDepth, ivec2(p.x, a.y), 0).r, texelFetch(uDepth, ivec2(p.x, b.y), 0).r);
+  mediump float mark = s0.a;
+  if (max(abs(r.x + r.y - 2.0 * d), abs(r.z + r.w - 2.0 * d)) > (uNF.w - d) * 0.12) { if (r.x < d) { d = r.x; mark = s1.a; } if (r.y < d) { d = r.y; mark = s2.a; } if (r.z < d) { d = r.z; mark = s3.a; } if (r.w < d) { d = r.w; mark = s4.a; } }
+  bool sky = d > 0.99999; float near = uNF.w - (uNF.w - d) * (1.0 - max(0.498 - mark, 0.0) * 0.625);   // (a picture of a tree is drawn nearer than it is)
+  // Where was this in the last picture? (The sky is endlessly far off: nothing but the eye's turning moves it.)
+  float deepness = sky ? (uNF.y + uNF.x) / (uNF.y - uNF.x) : near * 2.0 - 1.0; vec4 q = vAgain + uAgain[2] * deepness;
+  if (mark < 0.5 && uWind.y > 0.0) {   // a tree: so far has the wind moved it since then (WIND_FN)
+    vec4 at4 = vBack + uBack[2] * deepness; vec3 at3 = at4.xyz / at4.w; float high = at3.y + uEye.y;
+    if (high > 1.5) { float ph = uWind.x + (at3.x + uEye.x) * 0.21 + (at3.z + uEye.z) * 0.17; vec2 blown = vec2(0.82, 0.57) * (uWind.y * smoothstep(1.5, 15.0, high) * (1.25 * cos(ph) + 1.4375 * cos(ph * 2.3 + 1.7)) * at4.w); q -= uThen[0] * blown.x + uThen[2] * blown.y; }
+  }
+  vec2 was = q.xy / q.w * 0.5 + 0.5; mediump float ok = uOldOn, hid = 0.0;
+  mediump float go = min(length((was - vUv) * uSize.xy), 64.0);
+  if (q.w <= 0.0 || was.x <= 0.0 || was.y <= 0.0 || was.x >= 1.0 || was.y >= 1.0) ok = 0.0;
+  else if (uNF.z > 0.5) {   // Did something else stand before it? Then the last picture knows nothing of it. Where only something close by did, it knows little.
+    float gone = uNF.w * uNF.x / (uNF.w - d) * q.w * 0.90 - 0.10, lim = sky ? 0.99999 : uNF.w - uNF.w * uNF.x / max(gone, 1e-3); vec2 z = was * uSmallSize.xy + uAt.zw - 0.5, zb = floor(z); mediump vec2 h = z - zb;
+${if (gather) "    vec4 old = textureGather(uWas, (zb + 1.0) * uSmallSize.zw);" else "    ivec2 za = clamp(ivec2(zb), ivec2(0), top), zc = min(za + 1, top); vec4 old = vec4(texelFetch(uWas, ivec2(za.x, zc.y), 0).r, texelFetch(uWas, zc, 0).r, texelFetch(uWas, ivec2(zc.x, za.y), 0).r, texelFetch(uWas, za, 0).r);"}
+    mediump vec4 before = vec4(lessThan(old, vec4(lim))); mediump float much = mix(mix(before.w, before.z, h.x), mix(before.x, before.y, h.x), h.y);
+    if (much > 0.5) ok = 0.0; else if (much > 0.0 && go > 1.0) hid = 1.0;
+  }
+  // (The faster it goes, the less the past weighs: it has not been as exactly there.)
+  mediump float run = clamp(go * 0.27 - 0.07, 0.0, 1.0);
+  oWay = vec4(was - vUv, hid > 0.5 ? 1.0 : mix(uTune.y, uTune.z, run), max(1.0 - ok, max(hi.a - 0.504, 0.0) * 2.016)); if (q.w <= 0.0) oWay.xy = vec2(0.0);
+  mediump vec3 span = hi.rgb - lo.rgb, v1 = s1.rgb - s0.rgb, v2 = s2.rgb - s0.rgb, v3 = s3.rgb - s0.rgb, v4 = s4.rgb - s0.rgb, mean = (v1 + v2 + v3 + v4) * 0.2, wide = sqrt(max((v1 * v1 + v2 * v2 + v3 * v3 + v4 * v4) * 0.2 - mean * mean, 0.0));
+  // (air, sky, shade: nothing there that the last pictures could make finer, and that is a good part of a picture)
+  oRange = vec4(s0.rgb + mean, max(span.r, max(span.g, span.b)) < 0.0125 ? 0.0 : (max(wide.r, max(wide.g, wide.b))) * uTune.w * mix(3.2, 1.0 - 0.5 * hid, run) * 2.0 + 0.012);
+}
+"""
+    /** The other half, for every point of the woven picture. */
+    const val WEAVE_FS = """#version 300 es
+precision highp float; precision highp int; precision mediump sampler2D;
+in vec2 vUv;
+uniform sampler2D uSmall, uOld, uRange; uniform highp sampler2D uWay;   // this frame; the picture woven so far; what the first half found
+uniform vec4 uSmallSize, uSize, uAt;
+uniform vec4 uOwn, uOwnWas;             // his own orb: its middle, how wide (in heights of the picture; 0: there is none); where it was, and how much larger
+uniform mediump vec4 uTune;
+out mediump vec4 o;
+#define BEND 0.65
+void main() {
+  vec2 at = vUv * uSmallSize.xy + uAt.xy, uv = at * uSmallSize.zw; mediump vec4 range = textureLod(uRange, uv, 0.0);
+  if (range.a < 0.004) { o = vec4(textureLod(uSmall, uv, 0.0).rgb, 1.0); return; }
+  vec4 way = textureLod(uWay, uv, 0.0); vec2 e = (vUv - uOwn.xy) * vec2(uSize.x * uSize.w, 1.0);
+  if (dot(e, e) < uOwn.z * uOwn.z) way = vec4(uOwnWas.xy + (vUv - uOwn.xy) * uOwnWas.z - vUv, uTune.y, min(way.w, uOwn.w));
+  // This frame: one look, between its points but close to the nearest of them. (The faster it goes the wider a point reaches; and where there is nothing but this frame its stairs are drawn a little wider.)
+  mediump float alone = way.w, point = mix(mix(4.0, uTune.x, clamp((way.z - uTune.z) / (uTune.y - uTune.z), 0.0, 1.0)), 2.6, alone);
+  vec2 p = floor(at) + 0.5; mediump vec2 f = at - p, n = abs(f), k = exp2(-1.4427 * point * (1.0 - 2.0 * n)), w = exp2(-1.4427 * point * n * n) * (1.0 + k);
+  mediump vec3 c = textureLod(uSmall, (p + sign(f) * (k / (1.0 + k))) * uSmallSize.zw, 0.0).rgb; if (alone > 0.98) { o = vec4(c, 0.0); return; }
+  // The picture so far between its points, as clear as it is (Catmull and Rom's curve, in five looks; a little clearer than theirs: what is carried along from picture to picture gets softer each time).
+  vec2 s = (vUv + way.xy) * uSize.xy, t = floor(s - 0.5) + 0.5; mediump vec2 r = s - t, i = 1.0 - r;
+  mediump vec2 A = -BEND * r * i * i, D = -BEND * r * r * i, C = r * (BEND + r * (3.0 - 2.0 * BEND + (BEND - 2.0) * r)), M = 1.0 - A - D;
+  vec2 q0 = (t - 1.0) * uSize.zw, q1 = (t + C / M) * uSize.zw, q3 = (t + 2.0) * uSize.zw; mediump float k0 = M.x * M.y, k1 = M.x * A.y, k2 = A.x * M.y, k3 = D.x * M.y, k4 = M.x * D.y;
+  mediump vec4 mid = textureLod(uOld, q1, 0.0); mediump vec3 h = (mid.rgb * k0 + textureLod(uOld, vec2(q1.x, q0.y), 0.0).rgb * k1 + textureLod(uOld, vec2(q0.x, q1.y), 0.0).rgb * k2 + textureLod(uOld, vec2(q3.x, q1.y), 0.0).rgb * k3 + textureLod(uOld, vec2(q1.x, q3.y), 0.0).rgb * k4) / (k0 + k1 + k2 + k3 + k4);
+  // It is kept within what this frame shows round the point.
+  mediump float wide = range.a * 0.5; h = clamp(h, range.rgb - wide, range.rgb + wide);
+  mediump float all = w.x * w.y; o = vec4(clamp(mix(h, c, max(alone, all / (all + mix(1.0, way.z, mid.a)))), 0.0, 1.0), min(mid.a + 0.34, 1.0) * (1.0 - alone));
 }
 """
 
     /** The enlarging alone, with no glass over it: the last thing a run draws. The noise is that of the whole program (one share of it for the dither and the grain together). */
-    fun upFs(gather: Boolean) = """#version ${if (gather) "310" else "300"} es
+    fun upFs(gather: Boolean, woven: Boolean = false) = """#version ${if (gather) "310" else "300"} es
 precision highp float;
 in vec2 vUv;
 uniform float time, uGrain;
 out vec4 o;
-${enlarge(gather)}float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+${if (woven) WOVEN else enlarge(gather)}float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
   vec2 fc = gl_FragCoord.xy + vec2(fract(time * 7.13) * 31.0, fract(time * 3.77) * 17.0);
   float dn = (ign(fc) + ign(fc + vec2(5.3, 11.7)) - 1.0) * (1.0 / 255.0 + uGrain * 0.32);
