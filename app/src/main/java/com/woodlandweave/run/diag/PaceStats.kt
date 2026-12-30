@@ -17,6 +17,9 @@ class PaceStats {
         gaps[(gapMs * 2).toInt().coerceIn(0, gaps.size - 1)]++
     }
 
+    /** Hardly any of them came late (and there were enough to tell). */
+    val onTime get() = frames > 200 && late < frames * .01
+
     fun clear() { gaps.fill(0); frames = 0; late = 0; gap = 0.0; worst = 0.0; sim = 0.0; draw = 0.0 }
 
     private fun at(part: Double): Double { var n = 0; for (i in gaps.indices) { n += gaps[i]; if (n >= frames * part) return (i + 1) / 2.0 }; return gaps.size / 2.0 }

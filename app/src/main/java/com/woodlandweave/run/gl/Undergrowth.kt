@@ -2,8 +2,8 @@
  * Woodland Weave Run - gl/Undergrowth.kt
  * What grows on the floor of the woods (8.6.0, the life-like look): ferns, grass, young trees and toadstools round the runner, and the leaves that lie there (8.7.0). Every place has its own for good (it comes from the place's
  * numbers), and nothing of them is in anyone's way: they are only seen. Each kind is one mesh and one draw.
- * Far off, where they are a few points high, they come out of the air in a fine screen of dots (8.8.0; they used to grow out of the ground right before the runner). A fern has seventy-two faces near by; from [NEAR_FERN] on it
- * is its own picture on a card of two, always the same side of it, and the real one is put there turned as the card showed it, like the trees (gl/TreeCards.kt).
+ * Far off, where they are a few points high, they come out of the air, each in a moment as it comes near enough (8.8.1; until then the farthest of them all stood there in dots, by how far off they were). A fern has
+ * seventy-two faces near by; from [NEAR_FERN] on it is its own picture on a card of two, always the same side of it, and the real one is put there turned as the card showed it, like the trees (gl/TreeCards.kt).
  */
 package com.woodlandweave.run.gl
 
@@ -23,10 +23,12 @@ class Undergrowth {
         const val FERN = 0; const val GRASS = 1; const val YOUNG = 2; const val TOADSTOOL = 3; const val LEAVES = 4; const val KINDS = 5; const val FERN_CARD = 5
         /** The side of a cell (m). */
         const val CELL = 4.0
-        /** By how much the phone can take ([AutoTune.Step.lite]): how far off they are seen (m), how many of them there are, from how far off (m) a fern is a card; and over how many metres the one goes over into the other. */
-        val REACH = doubleArrayOf(34.0, 32.0, 28.0, 25.0, 25.0); val PART = doubleArrayOf(1.0, 1.0, .8, .6, .6); val NEAR_FERN = doubleArrayOf(12.0, 11.0, 9.0, 7.5, 7.5); const val SWAP = 2.5
-        /** So much of [REACH] each kind is seen, and from how much of that on it comes out of the air. */
-        private val SEEN = doubleArrayOf(1.0, .92, 1.0, .62, .46); const val FADE = .74
+        /** By how much the phone can take ([AutoTune.Step.lite]): how far off they are seen (m), how many of them there are, from how far off (m) a fern is a card (in the middle of [SWAP] m more). */
+        val REACH = doubleArrayOf(34.0, 33.0, 32.0, 30.0, 28.0); val PART = doubleArrayOf(1.0, 1.0, 1.0, .9, .8); val NEAR_FERN = doubleArrayOf(12.0, 11.0, 10.0, 9.0, 8.0); const val SWAP = 2.5
+        /** So much of [REACH] each kind is seen, and at how much of that it comes out of the air. */
+        private val SEEN = doubleArrayOf(1.0, .92, 1.0, .62, .46); const val FADE = .88
+        /** That takes so long (s), and a fern so long to become its card or the other way; and so far (m) to both sides of either place nothing changes, so nothing goes to and fro. */
+        private const val COMES = .35; private const val TURNS = .2; private const val BACK = .35
         /** A painted fern: its picture's size, and from how high over the ground it is painted. */
         private const val CARD_W = 128; private const val CARD_H = 72; private const val EYE = 2.2
         private const val MOST = 900
@@ -75,12 +77,14 @@ class Undergrowth {
             return b.mesh() }
     }
 
-    /** [away]: these ferns are so far off that they are cards. */
-    class Cell(val i: Int, val j: Int, val kind: IntArray, val m: FloatArray) { var seen = 0; val away = BooleanArray(kind.size) }
+    /** [away]: these ferns are so far off that they are cards; [mix]: how far they are on their way to it (0..1), [out]: how much of each plant is there already (below 0: nobody has asked yet). [shown]: when it was last looked at. */
+    class Cell(val i: Int, val j: Int, val kind: IntArray, val m: FloatArray) { var seen = 0; var shown = -9; val away = BooleanArray(kind.size); val mix = FloatArray(kind.size) { -1f }; val out = FloatArray(kind.size) { -1f } }
     private val cells = HashMap<Long, Cell>(); private var tick = 0
     private var meshes = arrayOfNulls<Mesh>(KINDS + 1)
     private val bufs = Array(KINDS + 1) { ByteBuffer.allocateDirect(MOST * 64).order(ByteOrder.nativeOrder()).asFloatBuffer() }
     val counts = IntArray(KINDS + 1)
+    /** So many plants are on their way right now, out of the air or over into a card. */
+    var underway = 0; private set
     /** The painted fern (0: there is none yet, all of them are whole), and how far off (m) it was painted from. */
     var cardTex = 0; private set
     private var paintedFrom = 0.0; private val ferny by lazy { fern() }
@@ -111,9 +115,6 @@ class Undergrowth {
         if (cardTex != 0) GL.glDeleteTextures(1, intArrayOf(cardTex), 0); cardTex = t[1]; meshes[FERN_CARD]?.release(); meshes[FERN_CARD] = Mesh(card(form), MOST)
     }
     private val UNTURNED = FloatArray(16) { if (it % 5 == 0) 1f else 0f }
-    /** Kind [kind] comes out of the air between these distances (m). */
-    fun from(kind: Int, reach: Double) = (reach * SEEN[if (kind == FERN_CARD) FERN else kind] * FADE).toFloat(); fun till(kind: Int, reach: Double) = (reach * SEEN[if (kind == FERN_CARD) FERN else kind]).toFloat()
-
     /** Turns the plant at [o] in [m] so that the eye, ([dx], [dz]) from it, sees its painted side: upright and leaning with the ground as before ([grow]). */
     private fun turn(m: FloatArray, o: Int, dx: Double, dz: Double) {
         val a = side(m[o + 12].toDouble(), m[o + 14].toDouble()) * 2 * PI / TreeCards.SIDES - atan2(dx, dz); val c = cos(a).toFloat(); val s = sin(a).toFloat(); val size = m[o + 5]; val sx = -m[o + 4]; val sz = -m[o + 6]
@@ -151,25 +152,40 @@ class Undergrowth {
     private val FALLEN = floatArrayOf(.80f, .0f, .55f, .45f, .35f, .30f, .0f, .0f)
     private val GREEN = floatArrayOf(.85f, .10f, .35f, .25f, .55f, .30f, .0f, .05f); private val WET = floatArrayOf(1f, .0f, .25f, .10f, .30f, .20f, .0f, .0f)
 
-    /** What is seen from the eye at ([ex], [ez]) looking along ([fx], [fz]), out to [reach]; [part] of it (0..1); a fern is whole up to [near] and [SWAP] m more; [pit]: a hole in the ground (x, z, radius: a day gate's), over which nothing stands. A few new cells a frame: they lie at the edge, where nothing is to be seen yet. */
-    fun gather(ex: Double, ez: Double, fx: Double, fz: Double, reach: Double, part: Double, near: Double, atOnce: Boolean, pit: DoubleArray?, stem: (Double, Double, Double) -> Boolean) {
-        counts.fill(0); tick++; var made = 0; val n = ceil((reach + 2) / CELL).toInt(); val ci = floor(ex / CELL).toInt(); val cj = floor(ez / CELL).toInt(); val l = hypot(fx, fz).coerceAtLeast(1e-6); val ux = fx / l; val uz = fz / l
+    /** What is seen from the eye at ([ex], [ez]) looking along ([fx], [fz]), out to [reach]; [part] of it (0..1); a fern is whole up to [near] and [SWAP] m more; [pit]: a hole in the ground (x, z, radius: a day gate's), over which nothing stands. A few new cells a frame: they lie at the edge, where nothing is to be seen yet. [dt]: s since the last one; [once]: the eye was
+     * put somewhere else: nothing is on its way. */
+    fun gather(ex: Double, ez: Double, fx: Double, fz: Double, reach: Double, part: Double, near: Double, atOnce: Boolean, pit: DoubleArray?, dt: Double, once: Boolean, stem: (Double, Double, Double) -> Boolean) {
+        val comes = (dt / COMES).toFloat(); val turns = (dt / TURNS).toFloat()
+        counts.fill(0); underway = 0; tick++; var made = 0; val n = ceil((reach + 2) / CELL).toInt(); val ci = floor(ex / CELL).toInt(); val cj = floor(ez / CELL).toInt(); val l = hypot(fx, fz).coerceAtLeast(1e-6); val ux = fx / l; val uz = fz / l
         for (dj in -n..n) for (di in -n..n) {
             val mx = (ci + di + .5) * CELL - ex; val mz = (cj + dj + .5) * CELL - ez; val d = hypot(mx, mz); if (d > reach + 5) continue
             var c = cells[key(ci + di, cj + dj)]
             if (c == null) { if (!atOnce && made >= 3) continue; made++; c = grow(ci + di, cj + dj, stem); cells[key(ci + di, cj + dj)] = c }
             c.seen = tick
             val ahead = mx * ux + mz * uz; if (ahead < -4 || d > 7 && ahead < d * .30) continue
+            val fresh = once || atOnce || c.shown != tick - 1; c.shown = tick
             for (k in c.kind.indices) { val kind = c.kind[k]; if (counts[kind] >= MOST) continue; if (part < 1 && (k * 7 + 3) % 10 >= part * 10) continue
-                val o = k * 16; val x = c.m[o + 12] - ex; val z = c.m[o + 14] - ez; val far = hypot(x, z); if (far > reach * SEEN[kind]) continue
+                val o = k * 16; val x = c.m[o + 12] - ex; val z = c.m[o + 14] - ez; val far = hypot(x, z); val out = way(c.out, k, far < reach * SEEN[kind] * FADE + (if (c.out[k] > 0f) BACK else 0.0), comes, fresh); if (out <= 0f) continue
                 if (pit != null && hypot(c.m[o + 12] - pit[0], c.m[o + 14] - pit[1]) < pit[2]) continue
+                var mix = 0f
                 if (kind == FERN && cardTex != 0) {
-                    if (far >= near + SWAP) c.away[k] = true else if (c.away[k]) { c.away[k] = false; turn(c.m, o, -x, -z) }
-                    if (far >= near && counts[FERN_CARD] < MOST) { System.arraycopy(c.m, o, one, 0, 16); one[3] = side(c.m[o + 12].toDouble(), c.m[o + 14].toDouble()).toFloat(); val b = bufs[FERN_CARD]; b.position(counts[FERN_CARD] * 16); b.put(one); counts[FERN_CARD]++; if (c.away[k]) continue }
+                    if (far >= near + SWAP / 2 + (if (c.away[k]) -BACK else BACK)) c.away[k] = true else if (c.away[k]) { c.away[k] = false; turn(c.m, o, -x, -z) }
+                    mix = way(c.mix, k, c.away[k], turns, fresh)
+                    if (mix > 0f && counts[FERN_CARD] < MOST) { put(FERN_CARD, c.m, o, mix, out, side(c.m[o + 12].toDouble(), c.m[o + 14].toDouble()).toFloat()); if (mix >= 1f) continue }
                 }
-                val b = bufs[kind]; b.position(counts[kind] * 16); b.put(c.m, o, 16); counts[kind]++ }
+                put(kind, c.m, o, mix, out, 0f) }
         }
         if (tick % 120 == 0) cells.values.removeAll { tick - it.seen > 240 }
+    }
+
+    /** One value a little further on its way to there ([on]) or not; at once if nobody has seen it before. */
+    private fun way(of: FloatArray, k: Int, on: Boolean, step: Float, once: Boolean): Float {
+        val to = if (on) 1f else 0f; val was = of[k]; if (was >= 0f && was != to && !once) underway++
+        val v = if (was < 0f || once) to else if (was < to) min(to, was + step) else max(to, was - step); of[k] = v; return v
+    }
+    /** Into the batch of [kind]; what the shaders are told of it stands in the corners of its matrix that are always 0 (Shaders.CUT_VS): which side a card shows, how far a fern is on its way to it, how much of the plant is there. */
+    private fun put(kind: Int, m: FloatArray, o: Int, mix: Float, out: Float, side: Float) {
+        System.arraycopy(m, o, one, 0, 16); one[3] = side; one[7] = 1f + mix; one[11] = 1f + out; val b = bufs[kind]; b.position(counts[kind] * 16); b.put(one); counts[kind]++
     }
 
     fun draw(kind: Int) { meshes[kind]?.draw(bufs[kind], counts[kind]) }

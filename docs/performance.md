@@ -2,6 +2,36 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 8.8.1: az A34 feljön a létra aljáról (`gl/AutoTune.kt`), és nincsenek pöttyös fák
+
+**Mit mutatott a naplója (Galaxy A34, Mali-G68 MC4, 8.8.0):** 60,0 kép másodpercenként, 0,00-0,18 % késéssel, de a létra legalján: a jelenet 499 x 230 képpont (a kijelző képpontjainak huszonketted része), élsimítás nélkül, a legkevesebb növénnyel. Tehát volt tartaléka, csak a játék nem használta ki.
+
+**Miért maradt ott:**
+- Az első indulás a film mögött méri ki a telefont, és a világ betöltését is beleszámolta: a betöltés akadásai egyenesen a létra aljára tolták.
+- Egyetlen fokért 45 s tiszta futást kért, és csak két futás között próbálhatott. Rövid futásokkal, bekapcsolt naplóval ez fokonként több játékot jelentett.
+
+**Most:**
+
+| Mi | Eddig | Most |
+|---|---|---|
+| Betöltés a film mögött | beleszámított | nem számít: a mérés akkor kezdődik, amikor minden megvan |
+| Az első perc, amíg a telefon a kódot fordítja (frissítés után) | beleszámított | ha maga a szál volt lassú, az nem a kép hibája |
+| Jobb fok próbája | a következő futásban, a játékos szeme előtt | az eredmény vagy a szünet panelje mögött: ott a kép áll, amíg eldől (fokonként kb. 1,3 s). Induláskor a film mögött is, de csak egy |
+| Mit próbál | mindig a következőt | a még nem próbáltak közepét, így 11 fokból 3-4 próba elég. Ami nem ment, azt megjegyzi, és csak ritkán kérdezi újra |
+| Meddig vár | 45 s tiszta futás fokonként | 12 s, ha a fok ellen semmi sem szól; 45 s és egyre több, ha egyszer már nem ment |
+| Mivel megy tovább | azzal, ami épp ment | két fokkal olcsóbbal, mint a legjobb, ami állva ment: futás közben több a munka |
+
+A korábban mért értékek elavultak, a telefon egyszer újra méri magát (`perf881`); amelyik a teljes képet bírta, annál nem változik semmi.
+
+Kitalált telefonokon (40 s-os futások, 7 s-os szünetek, a teljes kép 18-75 ms; `AutoTuneTest`): mindegyik három percen belül azon a fokon van, amelyet bír, vagy eggyel mellette; a játékos által látott késő képek aránya az első öt percben 0,3-1,4 % (egy határesetnél 2,7 %), utána 0,2-1,3 %. A létra aljáról az első futás után feljön.
+
+**Ugyanannyi munkából szebb kép az alsóbb fokokon:**
+- **Nincs több pöttyös fa.** Eddig a távolság döntött: aki megállt, a 2,5 m-es sávban álló fákat, páfrányokat és a távoli növényeket félig pöttyökből látta, kis képen durván. Most mindegyik magától, egy pillanat alatt (0,2-0,35 s) megy át. Kevesebb fa rajzolódik kétszer.
+- **Dúsabb aljnövényzet, mozgó lombok:** a 2-4. szinten a növények 100/90/80 %-a látszik (volt 80/60/60), 32/30/28 m-ig (volt 28/25/25), és a szél a 3. szintig mozgatja a fákat (eddig csak a legszebben).
+- **Az orb belseje nem szemcsés** kis képen: 12 lépés 6 helyett, és alig takar valamit a képből.
+
+Szoftveresen mérve (öreg erdő, dűnék; két futás legjobbja): az 5. fok 467/484 -> 460/456 ms, a 7. 384/357 -> 383/357 ms, a 9. 283/263 -> 302/283 ms. Telefonon nem mértem: a naplóban a `fokok` sor mutatja meg, melyik fok mennyi időt kér (docs/run-log.md).
+
 ## 8.8.0: a távoli fák egy-egy kép, és semmi sem telik fel menet közben (`gl/TreeCards.kt`, `gl/Dress.kt`)
 
 **Miért ugrott a lomb:** 8.7.0-ig a távolabbi fa egy durvább alak volt kevés, nagy lombkártyával, közelebb érve egyszerre jött meg a többi. Ráadásul a kép lapjainak a felét ezek a távoli fák adták.

@@ -724,6 +724,8 @@ class PostFx {
         fading.begin(seconds); kept = true
     }
     private var kept = false
+    /** The kept picture stands in front, wholly, until this is let go: behind it steps of the picture are tried that nobody is to see (gl/AutoTune.kt, 8.8.1). */
+    var held = false
 
     /** After the plain pass: the glass panels, with the whole program, each in its own rectangle only. */
     private fun panelsOver() {
@@ -749,7 +751,7 @@ class PostFx {
     /** What is left of the old picture, over the new one. */
     private fun over(dt: Double) {
         if (!fading.on) return
-        fading.step(dt); val k = fading.share; if (k <= .002f || wasW != sw || wasH != sh) { fading.stop(); return }
+        if (!held) fading.step(dt); val k = fading.share; if (k <= .002f || wasW != sw || wasH != sh) { fading.stop(); return }
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
         GL.glUseProgram(overProg); tex(0, wasTex); GL.glUniform1i(loc(overProg, "uWas"), 0); GL.glUniform1f(loc(overProg, "uK"), k)
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4); GL.glDisable(GL.GL_BLEND)

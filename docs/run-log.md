@@ -33,6 +33,11 @@ To read a video against it: the `t=` of the moment (the distance counter `d` is 
 
 Since 5.1.0 also: `HOLE`, `PORTAL to <sight>` (with how long the throw waited for the ground there) and `OUT of the hole` in Freeroam; `SIGHT it flees to <sight>` and `SIGHT reached` in Follow. The sights are named by kind and number (`fall22`, `water33`; `world/Sights.kt`).
 
+## What the phone can do (`AUTO`, `fokok`; 8.8.1)
+
+- `AUTO menet közben / futások között / takarásban: <before> -> <after>; ... load 131 %, késő 31 %`: the game has gone over to another step of its ladder (`gl/AutoTune.kt`): in a run, between two, or where nobody sees it (behind a panel or the film of a start). `load` is how far apart the pictures came against how far they should have.
+- `fokok 60 képnél (a megnyitás óta): 1.00/2: 3120 kép, 0.1 % késő, átlag 16.7 ms; 1.25/0: 31 kép, 84.0 % késő, átlag 27.3 ms | most 1.00/2, a legjobb, amit nem bírt: 1.25/0, tiszta futás 38 s`: how every step (pixels per dp / effects taken back) has done since the app was opened. A step that is too much shows by its mean **how long the phone needs for a picture** there: that, not the GPU times, is the room there is. On a GPU that draws in tiles (Mali, Adreno) the passes overlap, and their sum is more than the frame.
+
 ## Loading and frame times (6.0.1 and 6.0.2; off since 6.0.3)
 
 The hitches are found, so nothing of this is written any more. With `LoadLog.ON = true` it is back, in every run, **also while the Run log is switched off** (*Save .txt* is there then too). `diag/LoadLog.kt`. The numbers are only added up on the game's thread, the lines are made on another.

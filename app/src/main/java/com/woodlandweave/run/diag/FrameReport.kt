@@ -35,7 +35,8 @@ class FrameReport {
 
     fun clear() { whys.fill(0); plains = 0; frames = 0; sum.fill(0.0); worst.fill(0.0); drawn.fill(0); over = 0; budgets = 0.0; scales = 0.0; lites = 0.0 }
 
-    fun lines(label: String, cpuDrawMs: Double, lightsMs: Double): List<String> {
+    /** [onTime]: hardly any of these pictures came late. */
+    fun lines(label: String, cpuDrawMs: Double, lightsMs: Double, onTime: Boolean = false): List<String> {
         if (frames < MIN_FRAMES) return listOf("  GPU $label: csak $frames mért képkocka, ebből nem érdemes következtetni")
         val total = sum.sum() / frames; val budget = budgets / frames
         val out = ArrayList<String>()
@@ -48,7 +49,8 @@ class FrameReport {
         val causes = WHY.indices.filter { whys[it] > 0 }.sortedByDescending { whys[it] }.joinToString { "${WHY[it]} ${f(100.0 * whys[it] / frames)} %" }
         if (causes.isNotEmpty()) out += "    teljes végső program oka (egy képkockán több is lehet): $causes"
         out += "    CPU: kirajzolás ${f(cpuDrawMs)} ms, ebből kristályfények ${f(lightsMs)} ms"
-        out += "    ÉRTÉKELÉS: " + verdict(total, budget)
+        // (a GPU that draws in tiles works on two passes at once, and each is timed from its first to its last: their sum is more than the frame took. An A34: 21 ms of 16.7, and every picture on time)
+        out += "    ÉRTÉKELÉS: " + if (onTime && total > budget) "minden kép időben érkezik; a menetek egymásba nyúlnak, ezért több az összegük a keretnél. Hogy mennyi tartalék van, azt a fokok sora mutatja" else verdict(total, budget)
         if (lightsMs > LIGHTS_WORTH_MS) out += "    ÉRTÉKELÉS: a kristályfények keresése mérhető, érdemes térbeli rácsot kipróbálni"
         return out
     }

@@ -105,7 +105,7 @@ layout(location=4) in vec4 iB;
 layout(location=5) in vec4 iC;
 layout(location=6) in vec4 iD;
 uniform mat4 uVP;
-out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; flat out float vStand;   // (vStand: how far off the tree itself stands)
+out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY; flat out float vStand;   // (vStand: how far off the tree itself stands; or, below 0, how far it is on its way over into its card: -1 it has not begun .. -2 it is there. GameRenderer.fillInstances)
 uniform vec3 uCam;
 ${Light.HILL_VS}out float vHill; flat out vec4 vStone; flat out vec2 vSign; uniform float uSnow; uniform vec2 uSnowUp;   // (a stone's place, how thick and how high it is, and its land: its signs; how much snow lies on it: on a course's mountain more and more from a height on)
 $WIND_FN
@@ -115,7 +115,7 @@ void main() {
   vec4 w = placeVertex(m, aPos);
   vec3 s2 = vec3(dot(m[0].xyz, m[0].xyz), dot(m[1].xyz, m[1].xyz), dot(m[2].xyz, m[2].xyz));
   vN = normalize(mat3(m) * (aNor / max(s2, vec3(1e-6)))) * length(aNor);   // (its length: how much light gets there, gl/Foliage.kt; everywhere else 1)
-  vW = w.xyz; vUv = aUv; vStand = distance(m[3].xz, uCam.xz); vHill = hillAt(vW);
+  vW = w.xyz; vUv = aUv; vStand = iB.w > 0.5 ? -iB.w : distance(m[3].xz, uCam.xz); vHill = hillAt(vW);
   gl_Position = uVP * w;
 }
 """
@@ -152,7 +152,8 @@ uniform float uDim;   // how much of the sky's light does not get there (a pilla
 uniform vec4 uLeaf;   // what the light finds in the leaves (rgb), and how much of the wood's purple-green shimmer they have (a)
 uniform float uRich;   // 1: what shines through a leaf is warmer and brighter
 #ifdef FAR
-// A tree goes over from its whole shape to the one with fewer faces (5.2.2): between uSwap.x and .y metres both are drawn, and each fills exactly the dots the other leaves. z: 1 the whole one, -1 the other.
+// A tree goes over from its whole shape into the picture of itself: for that while both are drawn, and each fills exactly the dots the other leaves. In the wood each does so by itself, in a moment (8.8.1); on a course
+// between uSwap.x and .y metres. z: 1 the whole one, -1 the other.
 flat in float vStand; uniform vec3 uSwap;
 #endif
 #ifdef HILL
@@ -271,7 +272,7 @@ ${INNER_FN}void main() {
     float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist); float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     if (cover < 1.0 && cover <= dots) discard;
 #ifdef FAR
-    if (uSwap.z != 0.0 && (dots - smoothstep(uSwap.x, uSwap.y, vStand)) * uSwap.z < 0.0) discard;
+    if (uSwap.z != 0.0 && (dots - (vStand < 0.0 ? -1.0 - vStand : smoothstep(uSwap.x, uSwap.y, vStand))) * uSwap.z < 0.0) discard;
 #endif
   }
 #endif
@@ -681,15 +682,15 @@ out vec2 vUv; out vec3 vOnce, vTwice, vPlain; out vec4 vAir; out vec2 vFar; flat
 $WIND_FN${Light.HILL_VS}${Light.HILL_FS.replace("uniform highp vec2 uHillK;\n", "")}$SUN_GAP_FN${Light.AIR}${Light.SHADOW}${Light.POINT}${BulbLight.GLSL}const float CROWN_LEFT = 0.16, PI = 3.14159265;
 $TRUNK_SHADOW_FN
 void main() {
-  mat4 m = mat4(iA, iB, iC, iD); vUv = aUv; vStand = distance(m[3].xz, uCam.xz);
+  mat4 m = mat4(iA, iB, iC, iD); vUv = aUv; float stand = distance(m[3].xz, uCam.xz); vStand = iB.w > 0.5 ? -iB.w : stand;   // (as in LIT_VS)
 #ifdef CARD
-  vec2 f = (uCam.xz - m[3].xz) / max(vStand, 1e-3); vec3 w = m[3].xyz + iB.xyz * aPos.y, e; w.xz += vec2(f.y, -f.x) * (aPos.x * iB.y); vUv.x = (iA.w + aUv.x) / ${TreeCards.SIDES}.0;
+  vec2 f = (uCam.xz - m[3].xz) / max(stand, 1e-3); vec3 w = m[3].xyz + iB.xyz * aPos.y, e; w.xz += vec2(f.y, -f.x) * (aPos.x * iB.y); vUv.x = (iA.w + aUv.x) / ${TreeCards.SIDES}.0;
   e = normalize(uCam - w) * iB.y; gl_Position = uVP * vec4(w, 1.0); vec4 q = uVP * vec4(w + e, 1.0); gl_Position.z = q.z / q.w * gl_Position.w; m = mat4(1.0);   // (as near as its front fronds are)
 #else
   vec3 w = placeVertex(m, aPos).xyz; gl_Position = uVP * vec4(w, 1.0);
 #endif
   vec3 s2 = vec3(dot(m[0].xyz, m[0].xyz), dot(m[1].xyz, m[1].xyz), dot(m[2].xyz, m[2].xyz)), n = normalize(mat3(m) * (aNor / max(s2, vec3(1e-6)))), v = uCam - w, l;
-  float open = min(length(aNor), 1.0), d = length(v); v /= max(d, 1e-4); vFar = vec2(d, w.y);   // (the length of the normal: how much light gets there, gl/Foliage.kt)
+  float open = min(length(aNor), 1.0), d = length(v); v /= max(d, 1e-4); vFar = vec2(iC.w > 0.5 ? -iC.w : d, w.y);   // (the length of the normal: how much light gets there, gl/Foliage.kt. vFar.x: how far off; or, below 0, how much of what grows there is out yet: gl/Undergrowth.kt)
   vAir = vec4(uFog, mist(d) * uFogOn); if (vAir.w > 0.004) vAir.rgb = behind(-v);
   float hill = inHill(hillAt(w)), own; vec3 sheen = vec3(0.0), light, moon = uMoon / PI, all;   // (light: what a white thing would send back here)
 #ifdef HERB
@@ -753,8 +754,8 @@ void main() {
   float a = t.a * (1.0 + 0.14 * max(0.0, log2(max(dot(g1, g1), dot(g2, g2))))), edge = clamp((a - 0.5) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0); if (edge < 0.30) discard;
 #endif
   float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // (as the trunks and the crowns do it: LIT_FS)
-  if (vFar.x > uTreeFade.x && 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, vFar.x) <= dots || uClip.x > 0.0 && vFar.y < uClip.y) discard;
-  if (uSwap.z != 0.0 && (dots - smoothstep(uSwap.x, uSwap.y, vStand)) * uSwap.z < 0.0) discard;
+  if ((vFar.x < 0.0 ? -1.0 - vFar.x : 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, vFar.x)) <= dots || uClip.x > 0.0 && vFar.y < uClip.y) discard;
+  if (uSwap.z != 0.0 && (dots - (vStand < 0.0 ? -1.0 - vStand : smoothstep(uSwap.x, uSwap.y, vStand))) * uSwap.z < 0.0) discard;
 #ifdef CARD
   vec3 tone = t.rgb;
 #else
@@ -828,7 +829,7 @@ const float SIDES = ${TreeCards.SIDES}.0, KINDS = ${TreeCards.KINDS}.0, FOOT = $
 layout(location=0) in vec2 aCorner; layout(location=1) in vec4 iAt; layout(location=2) in vec4 iSize; layout(location=3) in vec4 iKind;   // (gl/TreeCards.kt, put)
 uniform mat4 uVP; uniform vec3 uCam, uMoonDir, uLampPos, uLampCol, uRedPos, uRedCol, uFloodDir, uFloodCol;
 uniform vec4 uForms[${TreeCards.KINDS}], uCards, uLocalPos[4], uLocalColor[4]; uniform float uLampI, uLampSoft, uRedI, uReal, uSnow; uniform vec2 uSnowUp;   // (uCards: a picture's size in points, how many points a metre has at one metre, the pictures' own bias)
-out vec4 vUv, vAt, vGlow; flat out vec3 vMix; flat out vec3 vSun, vMoss, vTint;   // (vUv: where in the picture, how high up the tree, how much of the sun the leaves have; vAt: from the eye, and how much light shines through; vGlow: the lights of the wood on it, and how much of the sun the bark has; vMix: which size of the picture, how far off it stands, how much snow lies on it)
+out vec4 vUv, vAt, vGlow; flat out vec3 vMix; flat out vec3 vSun, vMoss, vTint;   // (vUv: where in the picture, how high up the tree, how much of the sun the leaves have; vAt: from the eye, and how much light shines through; vGlow: the lights of the wood on it, and how much of the sun the bark has; vMix: which size of the picture, how far off it stands (below 0: how much of it is there, as vStand), how much snow lies on it)
 $WIND_FN${Light.HILL_VS}${Light.HILL_FS.replace("uniform highp vec2 uHillK;\n", "")}$SUN_GAP_FN${Light.SHADOW}${Light.POINT}
 void main() {
   vec2 to = uCam.xz - iAt.xz; float far = length(to); vec2 f = to / max(far, 1e-3), r = vec2(f.y, -f.x);   // (towards the eye, and to its right)
@@ -836,9 +837,10 @@ void main() {
   // Where that is in the world: the stem as thick and as high as this tree's, the crown as wide.
   float high = row < 2.5 ? GROUND + (y - GROUND) * iSize.y : y * iSize.w; vec3 w = vec3(iAt.x, iAt.y + high, iAt.z); w.xz += iKind.zw * high; if (uSway.x > 0.0) w.xz += swayOf(w, high - GROUND);
   vec3 stem = w; w.xz += r * (aCorner.x * wide * (row < 2.5 ? iSize.x : iSize.z));
-  vUv = vec4((iKind.y + 0.5 + aCorner.x * wide / form.z * (0.5 - RIM / uCards.x)) / SIDES, (iKind.x + mix(RIM / uCards.y, 1.0 - RIM / uCards.y, (y - FOOT) / (form.w - FOOT))) / KINDS, y, 0.0);
+  float way = floor(iKind.y / SIDES + 0.01);   // (0: it goes over by how far off it is; else how much of it is there already, 1..256: GameRenderer.fillInstances)
+  vUv = vec4((iKind.y - SIDES * way + 0.5 + aCorner.x * wide / form.z * (0.5 - RIM / uCards.x)) / SIDES, (iKind.x + mix(RIM / uCards.y, 1.0 - RIM / uCards.y, (y - FOOT) / (form.w - FOOT))) / KINDS, y, 0.0);
   float d = distance(uCam, vec3(iAt.x, iAt.y + 11.0, iAt.z)), deep = max(dot(vec4(uVP[0].w, uVP[1].w, uVP[2].w, uVP[3].w), vec4(iAt.x, iAt.y + 11.0, iAt.z, 1.0)), d * 0.35), fine = sqrt(uCards.y / ((form.w - FOOT) * iSize.w) * uCards.x / (2.0 * form.z * iSize.z));   // (its points to a metre; and how deep in the picture it stands: at its side things are larger)
-  vMix = vec3(clamp(log2(fine * deep / uCards.z) + uCards.w, 0.0, 4.0), far, max(uSnow, 0.75 * clamp((iAt.y - uSnowUp.x) * uSnowUp.y, 0.0, 1.0)));
+  vMix = vec3(clamp(log2(fine * deep / uCards.z) + uCards.w, 0.0, 4.0), way > 0.5 ? -1.0 - (way - 1.0) / 255.0 : far, max(uSnow, 0.75 * clamp((iAt.y - uSnowUp.x) * uSnowUp.y, 0.0, 1.0)));
   // It is as near as the front of the tree is, or the ground before the stem would cover its roots.
   vec3 eye = uCam - w; float dist = length(eye); eye /= dist; vec4 c = uVP * vec4(w, 1.0), q = uVP * vec4(w + eye * min(1.7 * iSize.z, dist * 0.3), 1.0); c.z = q.z / q.w * c.w; gl_Position = c;
   vAt = vec4(-eye * dist, pow(clamp(dot(-eye, uMoonDir), 0.0, 1.0), 1.6));
@@ -876,7 +878,7 @@ const float PI = 3.14159265;
 ${Light.AIR}
 void main() {
   float dist = length(vAt.xyz), dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // (the same dots as the trees near by: what the one leaves out the other fills)
-  if (dist > uTreeFade.x && 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist) <= dots || uSwap.z != 0.0 && dots > smoothstep(uSwap.x, uSwap.y, vMix.y) || uClip.x > 0.0 && vAt.y + uCam.y < uClip.y) discard;
+  if (dist > uTreeFade.x && 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist) <= dots || uSwap.z != 0.0 && dots > (vMix.y < 0.0 ? -1.0 - vMix.y : smoothstep(uSwap.x, uSwap.y, vMix.y)) || uClip.x > 0.0 && vAt.y + uCam.y < uClip.y) discard;
   // (in the smaller sizes of the picture the holes would win, so what is there is made a little more; the edge is as wide as a pixel: CUT_FS)
   vec4 t = textureLod(uTex, vUv.xy, vMix.x); float a = t.a * (1.0 + 0.16 * vMix.x), edge = clamp((a - 0.5) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0); if (edge < 0.30) discard;
   vec3 c = uFog, way = vAt.xyz / dist; float air = mist(dist) * uFogOn;
@@ -1065,7 +1067,7 @@ void main() {
   float n = max(uSteps, 1.0);
   // Each pixel starts its ray a little off the middle of the first step, so the few steps do not stack into visible layers.
   float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 12; i++) {
     if (float(i) >= n) break;
     vec3 p = (uCam + rd * (t0 + (float(i) + 0.5 + jit * 0.7) / n * (t1 - t0)) - vC) / vR;
     float r2 = dot(p, p);

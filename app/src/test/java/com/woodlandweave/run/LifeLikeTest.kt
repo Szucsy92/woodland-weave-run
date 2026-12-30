@@ -56,9 +56,18 @@ class LifeLikeTest {
 
     /** Over a day gate's hole there is no floor, so nothing grows there; farther off than a kind is seen there is none of it, and on foot nothing comes up all at once. */
     @Test fun nothingStandsOverAHole() {
-        Footing.none(); Footing.prepare(); val u = Undergrowth(); fun all(pit: DoubleArray?, reach: Double = 25.0): Int { u.gather(0.0, 0.0, 0.0, 1.0, reach, 1.0, 9.0, true, pit) { _, _, _ -> false }; return u.counts.sum() }
+        Footing.none(); Footing.prepare(); val u = Undergrowth(); fun all(pit: DoubleArray?, reach: Double = 25.0): Int { u.gather(0.0, 0.0, 0.0, 1.0, reach, 1.0, 9.0, true, pit, 1 / 60.0, true) { _, _, _ -> false }; return u.counts.sum() }
         val open = all(null); assertTrue("$open plants", open > 60); assertTrue(all(doubleArrayOf(0.0, 9.0, 6.0)) < open); assertEquals(0, all(doubleArrayOf(0.0, 0.0, 60.0))); assertTrue(all(null, 12.0) < open)
-        for (k in 0 until Undergrowth.KINDS) { assertTrue(u.from(k, 30.0) < u.till(k, 30.0)); assertTrue(u.till(k, 30.0) <= 30f) }
+    }
+
+    /** Each plant comes out of the air by itself, in a moment, as he comes near enough; whoever stands still sees none of them half there (8.8.1). */
+    @Test fun whoeverStandsStillSeesNothingHalfThere() {
+        Footing.none(); Footing.prepare(); val u = Undergrowth(); var z = 0.0; var most = 0; fun go(by: Double, once: Boolean = false) { z += by; u.gather(0.0, z, 0.0, 1.0, 28.0, 1.0, 9.0, once, null, 1 / 60.0, once) { _, _, _ -> false } }
+        go(0.0, true); assertEquals("all there at once where he is set down", 0, u.underway); val before = u.counts.sum()
+        repeat(60) { go(.17); most = maxOf(most, u.underway) }; assertTrue("some come as he runs: $most", most > 0); assertTrue("but few at a time: $most of ${u.counts.sum()}", most < u.counts.sum() * .25)
+        repeat(30) { go(0.0) }; assertEquals("and then he stands", 0, u.underway); assertTrue(before > 60)
+        // to and fro over the same place: nothing goes over and over
+        var turns = 0; repeat(40) { go(if (it % 2 == 0) .15 else -.15); turns = maxOf(turns, u.underway) }; assertTrue("$turns", turns <= 3)
     }
 
     /** Every land has a ground of its own to be read under the life-like look, all but the Dusk's crystal floor, which is drawn. */

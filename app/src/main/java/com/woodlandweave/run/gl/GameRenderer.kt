@@ -79,6 +79,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         /** The lens's own size against the black body's: the light bent round it lies right on the rim of what one sees of it. */
         private const val SIGHT_REACH = 3.0
         private const val COVER_LEAST = 10; private const val COVER_QUICK = 40_000_000L; private const val COVER_MOST = 3.5; private const val COVER_LEARN = 6.0
+        /** So long (s) after all of it is there a step of the picture may still be tried behind the film: one, at a start. */
+        private const val COVER_TRY = .9
         /** The game's step meanwhile (s): it stands. */
         private const val COVERED_DT = 1e-4
         const val FAR_PLANE = 1500f
@@ -115,6 +117,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val K_STONE = 10; const val K_PILLAR = 13; const val K_STONE_1 = 16   // (the three free batches: standing stones in two shapes, the caves' pillars)
         /** From so far off (m) a tree is a picture of itself (gl/TreeCards.kt), by how much the phone can take ([AutoTune.Step.lite]): in the wood, on a course. And over how many metres the one goes over into the other. */
         val CARDS_FROM = doubleArrayOf(27.0, 24.0, 19.0, 16.0, 14.0); val CARDS_FROM_COURSE = doubleArrayOf(70.0, 62.0, 54.0, 46.0, 42.0); const val SWAP = 2.5f; const val SWAP_COURSE = 5f
+        /** In the wood it goes over in so long (s), in the middle of that stretch; and so far (m) to both sides of it nothing changes, so none goes to and fro. */
+        private const val SWAP_TIME = .2; private const val SWAP_BACK = .5f
         /** How much thicker the dust stands in the beams that fall into a cave (0: as outside). */
         const val CAVE_DUST = 1.5f
         val ALL_CROWNS = CROWN_KINDS + CROWN_FAR_KINDS
@@ -358,6 +362,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         var far = 0.0                // how far off it is, this frame
         /** How it is drawn near by: turned as its card shows it, from the moment it takes the card's place ([m] itself: it was never one). Its shadow does not turn along. */
         var seen = m; var turned: FloatArray? = null; var away = false
+        /** How far it is on its way over into its card, 0..1 (below 0: nobody has asked yet). And is it in the picture, this frame? */
+        var mix = -1f; var inView = false
         var boxEpoch = -1
         var offScreen = false        // this frame: left out of the view only because it is outside it (it still casts its shadow)
     }
@@ -489,10 +495,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // moves (a panel animates, the run starts) the full rate is back. A run is never held back.
         // (On the very first start the menu keeps the full rate for some seconds: in that time the game finds out what this phone can do, before the first run.)
         if (tuner.choose(onCourse)) LoadLog.load(LoadLog.Load.TARGET) { pp.lite = tuner.auto.step.lite; post.setMsaa(if (pp.lite >= 4) 1 else 2); post.setScale(tuner.scale) }
-        val auto = tuner.auto; val filmed = engine.menuClip != null; val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S && (filmed || !auto.learning)
+        val auto = tuner.auto; val filmed = engine.menuClip != null; val still = engine.idleScreen && glassStill >= IDLE_AFTER_S
+        // Nobody sees now how evenly the pictures come: a pause's or a result's panel stands before a still world, or the film still covers a start. Now better steps are tried, if there are any to be tried (gl/AutoTune.kt, 8.8.1).
+        val calm = still && !filmed && worn != null && warm.done && gathering == null && !mapping && !landing
+        unseen = calm || covering && covered && !auto.learning && (auto.looking || coveredFor < coveredAt + COVER_TRY)
+        val idle = still && (filmed || !auto.learning && !(calm && auto.curious))
         LoadLog.x = engine.sim.x; LoadLog.z = engine.sim.z; LoadLog.v = engine.paceNow; LoadLog.scale = tuner.scale.toDouble(); LoadLog.lite = pp.lite
         // The time is that of the screen's beat, not of when this thread came to it: the steps are as even as the pictures (6.0.2).
-        val begun = System.nanoTime(); val heard = tick; val now = if (heard > lastNs) heard else max(lastNs + 1_000_000L, begun)
+        val begun = System.nanoTime(); val ownFrom = android.os.Debug.threadCpuTimeNanos(); val heard = tick; val now = if (heard > lastNs) heard else max(lastNs + 1_000_000L, begun)
         LoadLog.hz = 1e9 / beat.period; LoadLog.frame(engine.playing, engine.stillRun, beat.stands / 1e6, engine.settings.runLog, engine::runHeader, engine.runLog, now)
         if (idle != idleCap) idleCap = idle
         // The same even 30 fps holds a run on a phone that cannot keep 60 even with the lightest picture (gl/AutoTune.kt). The screen is asked for 30 Hz too (GameView).
@@ -509,22 +519,25 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val real = if (lastNs == 0L) 1.0 / 60 else (now - lastNs) / 1e9
         lastNs = now
         // did the picture before this one come on time? (not asked while the world is being made, or on a still screen held at 30)
-        if (idle != wasIdle || engine.playing != wasPlaying) { if (engine.playing != wasPlaying) herbs.forget(); wasIdle = idle; wasPlaying = engine.playing; auto.pardon(.6) }
+        if (idle != wasIdle || engine.playing != wasPlaying) { if (engine.playing != wasPlaying) { herbs.forget(); if (wasPlaying) auto.dirty = true }; wasIdle = idle; wasPlaying = engine.playing; auto.pardon(.6) }
         sweepStep(real, engine.settings.runLog && engine.playing && !covering && !landing && sweep.due(real))
         val before = if (engine.settings.runLog) autoState() else ""
         // (during the cost sweep only the stretches with the whole picture count. Until 8.5.0 none of it did, and with the log on, that is seven tenths of the time: a phone could hardly earn anything back)
-        if (auto.picture(real, dueNs / 1e9, engine.playing, (!sweeping || cut == CostSweep.Cut.NONE && sweepTag >= 0) && !idle && !filmed && (engine.playing || warm.done))) {
+        // (nor while the world is being loaded behind the film, 8.8.1: an A34 was pushed to the foot of the ladder there, by nothing but the loading. And a try waits till the far trees are painted for it)
+        val judged = (!sweeping || cut == CostSweep.Cut.NONE && sweepTag >= 0) && !idle && !filmed && (if (covering) covered else engine.playing || warm.done) && !(unseen && cards.busy)
+        if (auto.picture(real, dueNs / 1e9, engine.playing, judged, unseen, ownNs > .8 * dueNs)) {
+            if (calm) post.keep(DISSOLVE_CALM)   // (the still picture stands for as long as steps are tried behind it, and goes softly over into what comes out of it)
             if (sweeping) sweep.clear()   // (what was measured was another picture)
             LoadLog.load(LoadLog.Load.TARGET) { pp.lite = auto.step.lite; post.setMsaa(if (pp.lite >= 4) 1 else 2); post.setScale(tuner.scale) }
-            if (engine.settings.runLog) engine.runLog.line("  AUTO ${if (engine.playing) "menet közben" else "futások között"}: $before -> ${autoState()}; képköz most ${"%.1f".format(java.util.Locale.US, real * 1000)} ms; ${phoneState()}${if (auto.why.isEmpty()) "" else "; ${auto.why}"}")
+            if (engine.settings.runLog) engine.runLog.line("  AUTO ${if (unseen) "takarásban" else if (engine.playing) "menet közben" else "futások között"}: $before -> ${autoState()}; képköz most ${"%.1f".format(java.util.Locale.US, real * 1000)} ms; ${phoneState()}${if (auto.why.isEmpty()) "" else "; ${auto.why}"}")
         }
-        dueNs = beat.stands; tuner.keep(real); PerfStatus.say(auto)
+        post.held = calm && auto.curious; dueNs = beat.stands; tuner.keep(real); PerfStatus.say(auto)
         val even = pace.step(real); val dt = if (heard != 0L) real else even   // the screen's even beat, not the clock's jitter (gl/FramePace.kt)
         // (while the film still covers what is being loaded, the game's time waits: it begins with the first picture that is seen of it)
         engine.frame(if (covering) COVERED_DT else dt, dt, covering || landing); post.haze = engine.haze.now.toFloat(); val mid = System.nanoTime()
         if (!filmed) engine.stageAhead?.let { course.ahead(it, 700_000L) }
         notWorld = covering || landing; if (film(dt)) { notWorld = true; measureEnd(0) } else { val drawFrom = System.nanoTime(); if (!covering && !landing) measureBegin(); draw(if (covering) COVERED_DT else dt); measureEnd(System.nanoTime() - drawFrom); if (covering) cover(dt, System.nanoTime() - mid) else if (landing) land(dt, System.nanoTime() - mid) }
-        val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid)
+        val end = System.nanoTime(); LoadLog.work(mid - begun, end - mid); ownNs = android.os.Debug.threadCpuTimeNanos() - ownFrom
         if (engine.settings.runLog && engine.playing && !covering && !landing && !notWorld) {
             if (sweeping) sweep.frame(sweepTag, real * 1000, (end - begun) / 1e6)
             else paceStats.add(real * 1000, dueNs / 1e6, (mid - begun) / 1e6, (end - mid) / 1e6)
@@ -603,15 +616,17 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     }
 
     private fun measureTell() {
+        val onTime = paceStats.onTime
         if (paceStats.frames > 0) {
             engine.runLog.line("  ÁLLAPOT $gpuLabel: ${autoState()}; ${phoneState()}")
             engine.runLog.line(paceStats.line())
+            engine.runLog.line("    fokok 60 képnél (a megnyitás óta): ${tuner.auto.told()}")
             engine.runLog.flush()
         }
         paceStats.clear()
         if (gpuReport.frames > 0) {
             val n = max(cpuFrames, 1)
-            for (line in gpuReport.lines(gpuLabel, cpuDrawNs / 1e6 / n, lightsNs / 1e6 / n)) engine.runLog.line(line)
+            for (line in gpuReport.lines(gpuLabel, cpuDrawNs / 1e6 / n, lightsNs / 1e6 / n, onTime)) engine.runLog.line(line)
             engine.runLog.flush()
         }
         gpuReport.clear(); gpu.forget(); cpuDrawNs = 0; lightsNs = 0; cpuFrames = 0
@@ -821,6 +836,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var filmTime = 0.0; private var filmGoes = false; private var stillFor = 0.0; private var quietN = 0
     /** The film is still in front of a world that has just been asked for (a run, a race, a replay), until that is all there: so long (s) already, and so many quick pictures in a row. */
     private var covering = false; private var coveredFor = 0.0; private var coveredN = 0; private var quick = 0
+    /** All of it is there, behind the film: now the pictures tell what the phone can do ([unseen]: and nobody sees how they come). And how long (ns) this thread itself was at work on the last one. */
+    private var covered = false; private var coveredAt = 0.0; private var unseen = false; private var ownNs = 0L
     /** The menu's picture, if it is a film. False: the game is to be drawn. */
     private fun film(dt: Double): Boolean {
         if (clips.failed && engine.films) { engine.noFilms(); clips.want(null) }
@@ -833,7 +850,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (engine.map == null && !landing && atlas.tex != 0) atlas.rest()   // (the run has begun on the ground: the map's memory is wanted elsewhere)
             if (covering) return false
             // (with friends the clock runs on: nothing covers it then)
-            if (post.filming) { if (clips.showing && !engine.netRace && !clips.failed) { covering = true; coveredFor = 0.0; coveredN = 0; quick = 0 } else { post.keep(DISSOLVE_CALM); clips.want(null); if (engine.wakes) { engine.haze.set(); post.haze = 1f } } }
+            if (post.filming) { if (clips.showing && !engine.netRace && !clips.failed) { covering = true; covered = false; coveredFor = 0.0; coveredN = 0; quick = 0 } else { post.keep(DISSOLVE_CALM); clips.want(null); if (engine.wakes) { engine.haze.set(); post.haze = 1f } } }
             return false
         }
         if (covering) covering = false   // (he has gone back meanwhile)
@@ -878,9 +895,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** The film once more, over what was drawn just now ([took] ns); or, when all of it is there, softly over into the game. On the very first run it also finds out what the phone can do (gl/AutoTune.kt). */
     private fun cover(dt: Double, took: Long) {
         coveredFor += dt; coveredN++; quick = if (took < COVER_QUICK) quick + 1 else 0; filmTime += dt; trackGlass(dt)
-        val there = gathering == null && coveredN >= COVER_LEAST && quick >= 4 && !tuner.auto.learning && (engine.haze.full || !engine.wakes)   // (the film is in the haze by then: he sees it blur, not change)
+        if (gathering == null && coveredN >= COVER_LEAST && quick >= 4 && !cards.busy && !covered) { covered = true; coveredAt = coveredFor; tuner.auto.ready() }
+        val there = covered && quick >= 4 && !tuner.auto.learning && !(unseen && tuner.auto.curious) && (engine.haze.full || !engine.wakes)   // (the film is in the haze by then: he sees it blur, not change)
         clips.draw(dt); post.film(clips.tex, clips.w, clips.h, engine.glass, dt, filmTime)
-        if (there || coveredFor > (if (tuner.auto.learning) COVER_LEARN else COVER_MOST)) { covering = false; post.keep(DISSOLVE_CALM); clips.want(null); tuner.auto.pardon(.6) }
+        if (there || coveredFor > (if (tuner.auto.learning || unseen && tuner.auto.looking) COVER_LEARN else COVER_MOST)) { covering = false; post.keep(DISSOLVE_CALM); clips.want(null); tuner.auto.pardon(.6) }
     }
 
     private fun draw(dt: Double) {
@@ -890,7 +908,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         pp.idle = idleCap && !e.showing; pp.dt = dt
         // (before anything of this frame is drawn: the last picture goes softly over into it where the eye was put somewhere else)
         val jumped = cuts.seen(cam.ex, cam.ey, cam.ez, cam.tx, cam.ty, cam.tz, if (onCourse) 1 + RaceTrack.scene else 0, dt); val ownWay = s.warp >= 0 || s.warpOut >= 0 || s.holeIn >= 0 || s.dive >= 0 || s.portalN != portalSeen
-        portalSeen = s.portalN
+        portalSeen = s.portalN; if (jumped) swapAtOnce = true
         // (in the gallery only another element is another place: however fast a finger turns the camera, it is one look round, 6.7.0)
         if (jumped && !ownWay && !Gallery.active || e.cutAsked != cutSeen) { post.keep(e.dissolve); if (e.showing) tuner.auto.pardon(.6) }
         cutSeen = e.cutAsked
@@ -1052,7 +1070,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         sortTrees(s, cam); if (solidDue || crownDue && !farMap) fillCasters(s, cam)
         if (real && !onCourse && wholeWorld && only[HERBS] != 0) { val lite = pp.lite.coerceIn(0, 4); herbsReach = min(Undergrowth.REACH[lite], fogReach() - 3)
             if (only[FERNS] != 0 && cards.nothing != 0) herbs.paint(lite, herbTex, cards.painter, cards.shrinker, HERB_TONE, cards.nothing)
-            herbs.gather(cam.ex, cam.ez, cam.tx - cam.ex, cam.tz - cam.ez, herbsReach, Undergrowth.PART[lite], Undergrowth.NEAR_FERN[lite], herbsAtOnce, e.dayGates.firstOrNull { hypot(it.x - cam.ex, it.z - cam.ez) < herbsReach + 6 }?.let { doubleArrayOf(it.x, it.z, Visuals.GateRing.RADIUS + .5) }) { x, z, r -> props.any { val dx = it.x - x; val dz = it.z - z; val g = it.girth * 1.25 + r; dx * dx + dz * dz < g * g } }; herbsAtOnce = false }
+            herbs.gather(cam.ex, cam.ez, cam.tx - cam.ex, cam.tz - cam.ez, herbsReach, Undergrowth.PART[lite], Undergrowth.NEAR_FERN[lite], herbsAtOnce, e.dayGates.firstOrNull { hypot(it.x - cam.ex, it.z - cam.ez) < herbsReach + 6 }?.let { doubleArrayOf(it.x, it.z, Visuals.GateRing.RADIUS + .5) }, dt, unseen || covering || landing) { x, z, r -> props.any { val dx = it.x - x; val dz = it.z - z; val g = it.girth * 1.25 + r; dx * dx + dz * dz < g * g } }; herbsAtOnce = false }
         val smap = shadow; val cmap = crownMap
         if (smap != null && cmap != null && shadowActive) {
             if (solidDue || crownDue) {
@@ -1210,7 +1228,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             for (far in 0..1) { val p = only[if (far == 0) HERBS else FERNS]; if (far == 1 && (p == 0 || herbs.cardTex == 0 || herbs.counts[Undergrowth.FERN_CARD] == 0)) continue
                 cutOut(p, if (far == 0) herbTex else herbs.cardTex, false) { material(p, herbTone, mode = 6, rough = .9f); GL.glUniform2f(loc(p, "uCutTone"), HERB_TONE[0], HERB_TONE[1]); val near = Undergrowth.NEAR_FERN[pp.lite.coerceIn(0, 4)].toFloat()
                     for (k in if (far == 0) 0 until Undergrowth.KINDS else Undergrowth.FERN_CARD..Undergrowth.FERN_CARD) { if (herbs.counts[k] == 0) continue
-                        GL.glUniform2f(loc(p, "uTreeFade"), herbs.from(k, herbsReach), herbs.till(k, herbsReach)); u3(p, "uSwap", near, near + Undergrowth.SWAP.toFloat(), if (far == 1) -1f else if (k == Undergrowth.FERN && herbs.cardTex != 0) 1f else 0f); herbs.draw(k) } } }
+                        u3(p, "uSwap", near, near + Undergrowth.SWAP.toFloat(), if (far == 1) -1f else if (k == Undergrowth.FERN && herbs.cardTex != 0) 1f else 0f); herbs.draw(k) } } }
         }
         fun forest() {
             if (!Gallery.shows("trees")) return   // (the element viewer: only the layers of the element on show)
@@ -1218,7 +1236,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val g = e.ghostK.toFloat()
             bindMaps(barkTex, barkN, barkR)
             // (the sway is also dropped by the first low-end level: it is not seen while running)
-            val sway = feat.wind && e.settings.treeSway && pp.lite < 1 && cut != CostSweep.Cut.SWAY
+            val sway = feat.wind && e.settings.treeSway && pp.lite < 4 && cut != CostSweep.Cut.SWAY
             if (sway) setSway(litProg, TREE_SWAY, 0f, 0f)
             // The merged trunk/roots/limbs are closed outward-facing tubes. Cull their back faces in
             // both normal and ghost rendering so translucent power-ups cannot reveal hidden limb backs.
@@ -2133,7 +2151,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glUniformMatrix4fv(loc(p, "uVP"), 1, false, vp, 0)
         u3(p, "uCam", cam.ex.toFloat(), if (otherWorld) eyeY else cam.ey.toFloat(), cam.ez.toFloat())   // (in a day gate's other world the eye is mirrored too)
         u3(p, "uFog", airHere()); u1(p, "uFogNear", fogNear); u1(p, "uFogFar", fogFar); u1(p, "uEncode", encode)
-        u1(p, "uT", animT.toFloat()); u1(p, "uSteps", (4 + min(feat.rank, 2)).toFloat())
+        u1(p, "uT", animT.toFloat()); u1(p, "uSteps", (4 + min(feat.rank, 2) + (if (feat.rank >= 2 && post.targetH < 1.3f * post.screenH / surfaceDensity) 6 else 0)).toFloat())   // (in a smaller picture the few steps show as coarse grain, 8.8.1: an orb covers little of it, so twice as many cost nothing)
         u1(p, "uGlow", Visuals.OrbSphere.EMISSIVE * .8f); u1(p, "uAlpha", Visuals.OrbSphere.ALPHA); u1(p, "uFade", fadeMul)
         u1(p, "uInk", 0f)   // the power-up orbs have no black ink; only the Follow orb does (below)
         // Premultiplied: the veils and rim add light, the glass body darkens a little. No depth write, front faces only.
@@ -2375,7 +2393,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     private fun emit(kind: Int, src: FloatArray, off: Int) {
         val b = bufs[kind]
-        b.position(counts[kind] * 16); b.put(src, off, 16); counts[kind]++
+        b.position(counts[kind] * 16); b.put(src, off, 16); if (way != 0f) b.put(counts[kind] * 16 + 7, way); counts[kind]++
     }
 
     /** The left, right, bottom, top and near planes of the view [m] (column-major), pointing inwards. */
@@ -2429,7 +2447,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         frustumPlanes(vp, viewPlanes)
         for (b in depthBuckets) b.clear()
         for (pi in props.indices) { val p = props[pi]
-            p.offScreen = false
+            p.offScreen = false; p.inView = false
             val dx = p.x - cam.ex; val dz = p.z - cam.ez
             val dist = sqrt(dx * dx + dz * dz); p.far = dist
             if (dist > reach) continue
@@ -2438,7 +2456,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             if (age >= SHOCKWAVE_DISSOLVE) continue
             // A tree the wave is throwing about leaves its box, so it is always drawn.
             if (age < 0 && !treeInView(p)) { p.offScreen = true; continue }
-            depthBuckets[(dist / reach * depthBuckets.size).toInt().coerceIn(0, depthBuckets.size - 1)].add(p)
+            p.inView = true; depthBuckets[(dist / reach * depthBuckets.size).toInt().coerceIn(0, depthBuckets.size - 1)].add(p)
         }
     }
 
@@ -2465,6 +2483,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
     }
 
+    /** What the shaders are told of the tree that is being put into the batches: 1 + how far it is on its way over into its card (0: nothing). And: the eye was put somewhere else, so none is on its way. */
+    private var way = 0f; private var swapAtOnce = true
     /** What is drawn of them: the whole trees, and the cards of the others. */
     private fun fillInstances(s: Simulation, cam: CameraPose) {
         counts.fill(0); val reach = if (onCourse) TREES_WHOLE else fogReach() + 8 + Gallery.fogPush
@@ -2472,17 +2492,22 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (whole trees: nothing of one so near, its top 24 m up included, reaches the distance where they begin to dissolve)
         val fade = if (onCourse) TREES_WHOLE - 9.0 else min(fogFar.toDouble(), fogReach() + 5 + Gallery.fogPush); var whole = sqrt(max(0.0, fade * fade - 24.0 * 24.0)) - 7.0
         // From here on each is its own picture; the place where that begins only ever moves slowly, so no tree changes at once.
-        val drawn = cards.ready && cardP != 0; val want = (if (onCourse) CARDS_FROM_COURSE else CARDS_FROM)[pp.lite.coerceIn(0, 4)].toFloat(); swapFrom = if (!drawn) 1e6f else if (swapFrom <= 0f || swapFrom > 1e5f || abs(want - swapFrom) > 25) want else swapFrom + (want - swapFrom).coerceIn(-frameDt.toFloat() * 2, frameDt.toFloat() * 2)
-        swapTo = swapFrom + (if (onCourse) SWAP_COURSE else SWAP); whole = min(whole, swapFrom.toDouble()); cardN = 0; cardBuf.clear()
+        val drawn = cards.ready && cardP != 0; val want = (if (onCourse) CARDS_FROM_COURSE else CARDS_FROM)[pp.lite.coerceIn(0, 4)].toFloat(); swapFrom = if (!drawn) 1e6f else if (swapFrom <= 0f || swapFrom > 1e5f || abs(want - swapFrom) > 25 || unseen) want else swapFrom + (want - swapFrom).coerceIn(-frameDt.toFloat() * 2, frameDt.toFloat() * 2)
+        swapTo = swapFrom + (if (onCourse) SWAP_COURSE else SWAP); if (onCourse) whole = min(whole, swapFrom.toDouble()); cardN = 0; cardBuf.clear()
+        // In the wood each tree goes over by itself, in a moment, when he comes by the middle of that stretch (8.8.1; until then by how far off it was: whoever stood still saw the trees that stood right there in dots).
+        val middle = swapFrom + SWAP / 2; val step = (frameDt / SWAP_TIME).toFloat(); val once = swapAtOnce || unseen || covering || landing; swapAtOnce = false
         // One that comes near is put there as its card showed it: turned with that side to the eye. (Not one that was near from the first: it stands as it stood.)
-        for (pi in props.indices) { val p = props[pi]; val c = p.card ?: continue; val away = drawn && p.far >= swapTo; if (away) p.away = true else if (p.away) { p.away = false; val t = p.turned ?: FloatArray(p.m.size).also { p.turned = it }; TreeCards.turn(t, p.m, cam.ex - p.x, cam.ez - p.z, c[9].toInt()); p.seen = t } }
+        for (pi in props.indices) { val p = props[pi]; val c = p.card ?: continue; val away = drawn && p.far >= (if (onCourse) swapTo else middle + (if (p.away) -SWAP_BACK else SWAP_BACK))
+            if (!onCourse) { val to = if (away) 1f else 0f; p.mix = if (p.mix < 0f || once || !p.inView) to else if (p.mix < to) min(to, p.mix + step) else max(to, p.mix - step) }
+            if (away) p.away = true else if (p.away) { p.away = false; val t = p.turned ?: FloatArray(p.m.size).also { p.turned = it }; TreeCards.turn(t, p.m, cam.ex - p.x, cam.ez - p.z, c[9].toInt()); p.seen = t } }
         // First those that are whole (and the stones, and what a wave throws about), then those on their way over; and the cards, from where they begin on.
         for (group in 0..1) { for (bucket in depthBuckets) for (pi in bucket.indices) { val p = bucket[pi]
-            val card = p.card; val g = if (s.elapsed >= p.clearedAt || card == null || p.far < whole) 0 else if (p.far < swapTo) 1 else 2
-            if (group == 1 && g > 0 && card != null) { if (p.far >= swapFrom && !onCourse && cardN < TreeCards.MOST) { cardBuf.put(card); cardN++ }; if (g == 2 && !feat.shadows) emit(K_SHADOW, p.m, 16) }
+            val card = p.card; val g = if (s.elapsed >= p.clearedAt || card == null) 0 else if (!onCourse && p.mix >= 1f) 2 else if (p.far < whole && (onCourse || p.mix <= 0f)) 0 else if (onCourse && p.far >= swapTo) 2 else 1
+            way = if (onCourse || card == null || !drawn) 0f else if (s.elapsed >= p.clearedAt) 1f else 1f + max(0f, p.mix)
+            if (group == 1 && g > 0 && card != null) { if (!onCourse && drawn && p.mix > 0f && cardN < TreeCards.MOST) { cardBuf.put(card); cardBuf.put(cardN * TreeCards.FLOATS + 9, card[9] + TreeCards.SIDES * (1 + Math.round(p.mix * 255))); cardN++ }; if (g == 2 && !feat.shadows) emit(K_SHADOW, p.m, 16) }
             if (g == group) emitTree(s, p, p.seen, p.parts)
         }; if (group == 0) System.arraycopy(counts, 0, nearCounts, 0, KINDS) }
-        cardBuf.position(0)
+        cardBuf.position(0); way = 0f
     }
 
     /** What throws a shadow, for a map that is due: the trees of the view, near and far, and those beyond it. */
@@ -3084,7 +3109,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      */
     private fun buildXmasLights(s: Simulation, cam: CameraPose, t: Double) {
         val at = bulbsAt[if (real) 1 else 0] ?: Foliage.lights(real).also { bulbsAt[if (real) 1 else 0] = it }; val n = at.size / 3
-        val airy = 1.0 - dayLevel * .35; val reach = if (onCourse) XMAS_REACH_COURSE else XMAS_REACH; val sway = feat.wind && engine.settings.treeSway && pp.lite < 1; val gust0 = animT * 1.25
+        val airy = 1.0 - dayLevel * .35; val reach = if (onCourse) XMAS_REACH_COURSE else XMAS_REACH; val sway = feat.wind && engine.settings.treeSway && pp.lite < 4; val gust0 = animT * 1.25
         for (p in props) {
             val c = p.card ?: continue; if (c[8].toInt() / TreeStand.SHAPES != 1 || p.far > reach) continue
             val age = s.elapsed - p.clearedAt; if (age >= SHOCKWAVE_DISSOLVE) continue
@@ -3322,14 +3347,17 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         private val weak = (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.let {
             it.isLowRamDevice || (Runtime.getRuntime().availableProcessors() <= 4 && it.memoryClass <= 192)
         } ?: false
-        private val prefs = context.getSharedPreferences("perf85", Context.MODE_PRIVATE)   // (what was found before 8.5.0 was found with a dearer last pass: it is found anew)
+        // (what was found before 8.8.1 was found while the world was being loaded, and with a dearer one: it is found anew. But a phone that had the full picture keeps it)
+        private val prefs = context.getSharedPreferences("perf881", Context.MODE_PRIVATE).also { p -> if (!p.contains("at60")) context.getSharedPreferences("perf85", Context.MODE_PRIVATE).let { was ->
+            p.edit().also { e -> if (was.getInt("at60", -1) == 0 && !was.getBoolean("held30", false)) { e.putInt("at60", 0); if (was.getInt("race_at60", -1) == 0) e.putInt("race_at60", 0) }; e.putBoolean("modest", was.getBoolean("modest", false)) }.apply() } }
         /** A middling GPU, by its name (gl/Quality.kt, Phone). */
         var modest = prefs.getBoolean("modest", false); private set
         fun meet(gpu: String?) { val m = Phone.modest(gpu); if (m != modest) { modest = m; prefs.edit().putBoolean("modest", m).apply() }; own.auto.expect(m) }
         /** The woods and the course cost differently: each keeps what was found for it. The course begins, the first time, where the woods are. */
         private inner class Own(val key: String, from: AutoTune.Memory?) {
             val memory = AutoTune.Memory(prefs.getInt(key + "at60", from?.at60 ?: -1), prefs.getInt(key + "at30", from?.at30 ?: -1), prefs.getBoolean(key + "held30", from?.held30 ?: false),
-                prefs.getFloat(key + "wait", AutoTune.WAIT.toFloat()).toDouble(), prefs.getFloat(key + "waitRate", AutoTune.WAIT_RATE.toFloat()).toDouble())
+                prefs.getFloat(key + "wait", AutoTune.WAIT.toFloat()).toDouble(), prefs.getFloat(key + "waitRate", AutoTune.WAIT_RATE.toFloat()).toDouble(),
+                prefs.getInt(key + "no60", from?.no60?.let { max(-1, it - 2) } ?: -1), prefs.getInt(key + "no30", from?.no30?.let { max(-1, it - 2) } ?: -1), prefs.getInt(key + "ok60", -1), prefs.getInt(key + "ok30", -1), prefs.getFloat(key + "clean", 0f).toDouble())
             val auto = AutoTune(minOf(START_DENSITY, surfaceDensity), weak, memory)
         }
         private val woods = Own("", null)
@@ -3350,6 +3378,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         /** Kept once it has stood for some seconds, and as the app goes away. */
         fun keep(dt: Double) { if (!auto.dirty) return; saveIn -= dt; if (saveIn < 0) save() }
         fun save() { auto.dirty = false; saveIn = 4.0; val memory = own.memory; val key = own.key
-            prefs.edit().putInt(key + "at60", memory.at60).putInt(key + "at30", memory.at30).putBoolean(key + "held30", memory.held30).putFloat(key + "wait", memory.wait.toFloat()).putFloat(key + "waitRate", memory.waitRate.toFloat()).apply() }
+            prefs.edit().putInt(key + "at60", memory.at60).putInt(key + "at30", memory.at30).putBoolean(key + "held30", memory.held30).putFloat(key + "wait", memory.wait.toFloat()).putFloat(key + "waitRate", memory.waitRate.toFloat())
+                .putInt(key + "no60", memory.no60).putInt(key + "no30", memory.no30).putInt(key + "ok60", memory.ok60).putInt(key + "ok30", memory.ok30).putFloat(key + "clean", memory.clean.toFloat()).apply() }
     }
 }

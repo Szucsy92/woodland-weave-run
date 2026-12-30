@@ -12,6 +12,10 @@ class FrameReportTest {
     @Test fun fewFramesGiveNoVerdict() = assertTrue("nem érdemes" in text(report(10, 1.0, 2.0, 1.0, 1.0, 1.0)))
     @Test fun roomInTheBudget() = assertTrue("nem indokolt" in text(report(600, 1.0, 4.0, 1.0, 1.0, 1.0)))
     @Test fun dearestPassIsNamed() = assertTrue("menet: fénysugarak" in text(report(600, 1.0, 4.0, 1.0, 9.0, 1.0)))
+    /** An A34 (8.8.0): the passes add up to 21 ms of the 16.7 there are, and every picture is on time: they are worked on at once. */
+    @Test fun passesThatOverlapAreNoTrouble() {
+        val r = report(600, .4, 4.5, 5.2, 1.7, 5.4, 4.3); assertTrue("időben" in r.lines("teszt", 6.0, 0.0, true).joinToString()); assertTrue("legdrágább" in r.lines("teszt", 6.0, 0.0, false).joinToString())
+    }
     @Test fun lightsAreToldOnlyWhenTheyCost() {
         val r = report(600, 1.0, 4.0, 1.0, 1.0, 1.0)
         assertTrue("térbeli rácsot" !in text(r, .05))

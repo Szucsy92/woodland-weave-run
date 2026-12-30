@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 8.8.0; the 7s were *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 8.8.1; the 7s were *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -155,7 +155,8 @@ Every source file opens with a short header saying what it is and what it is for
   field, motion blur, bloom). `Quality.LOW` / `MEDIUM` exist only as a fallback when a device cannot compile the shaders or
   allocate the float / depth targets (`PostFx.configure`, `GameRenderer.applyQuality`).
 - The game sets itself to the phone (`gl/AutoTune.kt`): the scene starts at 1.5x the device density (capped at the device's own); late pictures
-  lead down a ladder of 12 steps (resolution, then the mildest effects), and from 60 to an even 30 fps where the ladder's foot is not enough. What was
+  lead down a ladder of 12 steps (resolution, then the mildest effects), and from 60 to an even 30 fps where the ladder's foot is not enough. Better steps
+  are tried where nobody sees how the pictures come: behind the panel of a result or a pause, whose still picture stands until it is decided, and behind the film of a start. What was
   found is kept for the next start, for the woods and the courses apart; the settings show it (`PerfStatus`). A middling GPU (`Phone.modest`) begins in the middle of the ladder, with a surface of 2 pixels per dp that
   the display itself enlarges.
 - The surface asks for 60 fps on high-refresh screens (`GameView`). A still menu or pause screen (glass panels unmoved for 0.35 s) is
@@ -185,7 +186,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 | `HarmTest` | Deep water and lava: the first touch, then every three seconds; in water only with the head under; the Ghost orb keeps it off; the Follow orb leads into neither. |
 | `DazeTest` | The dazed sound of a hit: the curves, the reverb, no click. |
 | `RunLogTest` | The run diary (lines, events, cap, build and date-time). |
-| `AutoTuneTest` | The game sets itself to the phone: made-up phones, strong to very weak, hot, busy and uneven, are smooth within a minute and stay so; a strong one is left alone; at 30 the full pace is tried before a finer picture; which GPUs are middling ones. |
+| `AutoTuneTest` | The game sets itself to the phone: made-up phones, strong to very weak, hot, busy and uneven, are smooth within a minute and stay so; a strong one is left alone; one that was pushed to the foot of the ladder by mistake is off it after one run; a try out of sight that fails is never seen; a thread that is slow by itself says nothing of the picture; at 30 the full pace is tried before a finer picture; which GPUs are middling ones. |
 | `FlightTest` | Where an orb flies on a course nothing is in its way: no roof (the Volcano's fire cave of the run log), no stalactite; a glass pipe's mouth is clear of the land. |
 | `ActionSceneTest` | The Action camera: every big leap of every course is a scene, once round the orb, at a pace that does not make dizzy; the finger looks round and nothing is lost by it; with friends nothing is slowed; a ram under the boost costs the other 5 to 10 %. |
 | `CourseWorldsTest` | Paging through the course cards: what stands is there at once, what was passed by is not built; the noise gives the same numbers in any order. |
