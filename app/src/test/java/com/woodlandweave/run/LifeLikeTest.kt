@@ -9,6 +9,7 @@ import com.woodlandweave.run.gl.MeshData
 import com.woodlandweave.run.gl.Undergrowth
 import com.woodlandweave.run.sim.Footing
 import com.woodlandweave.run.sim.groundHeight
+import com.woodlandweave.run.world.CourseCatalog
 import com.woodlandweave.run.world.Wilds
 import org.junit.Assert.*
 import org.junit.Test
@@ -40,7 +41,7 @@ class LifeLikeTest {
             assertTrue("$sp", wide(core) < wide(whole) * .95f) }
     }
 
-    @Test fun theHerbsAreSound() { sound("fern", Undergrowth.fern()); sound("grass", Undergrowth.grass()); sound("young", Undergrowth.young()); sound("toadstool", Undergrowth.toadstool()) }
+    @Test fun theHerbsAreSound() { sound("fern", Undergrowth.fern()); sound("grass", Undergrowth.grass()); sound("young", Undergrowth.young()); sound("toadstool", Undergrowth.toadstool()); sound("leaves", Undergrowth.leaves()); assertTrue(Undergrowth.leaves().idx.size / 3 <= 20) }
 
     /** Every place has its own for good; nothing grows in the water, in a cave, in the snow, on a steep bank or in a trunk; it stands on the ground. */
     @Test fun whatGrowsStandsWhereItCan() {
@@ -52,5 +53,12 @@ class LifeLikeTest {
                 Wilds.pondAt(x, z)?.let { assertTrue("in the water at $x, $z", y > it.level) }; assertTrue(Footing.dark(x, z) <= .02); Wilds.shares(x, z, share); assertTrue(Wilds.snow(y, share, x, z) < .45) }
         }
         assertTrue("$all plants", all > 1500); assertTrue(kinds.joinToString(), kinds.all { it > 20 } && kinds[Undergrowth.TOADSTOOL] < kinds[Undergrowth.FERN])
+    }
+
+    /** Every land has a ground of its own to be read under the life-like look, all but the Dusk's crystal floor, which is drawn. */
+    @Test fun everyGroundHasItsPicture() {
+        val at = java.io.File("src/main/assets"); if (!at.exists()) return   // (run from the app module by Gradle)
+        for (s in CourseCatalog.specs.map { it.look.soil }.distinct()) { assertTrue(s, java.io.File(at, "$s.jpg").exists()); if (s != "soil_neon") assertTrue(s, java.io.File(at, "real/$s.jpg").exists()) }
+        for (f in listOf("boughs.png", "undergrowth.png", "bark.jpg", "bark-normal.jpg", "bark-rough.jpg", "leaves.jpg", "needles.jpg", "ground-normal.jpg", "rock.jpg", "snow.jpg", "LICENSE.txt")) assertTrue(f, java.io.File(at, "real/$f").exists())
     }
 }

@@ -2,6 +2,10 @@
 
 A kinézet és a hang változatlan; csak az fut le, ami látszik, és a terhelés-szabályzó gyorsabban reagál.
 
+## 8.7.0: fényképezett talajok és hó (`docs/real-look.md`)
+
+Ugyanannyi textúrát olvas, mint a rajzolt talajokkal, ezért a sebesség a 8.6.0-éval egyezik (szoftveresen mérve: 1031 és 1055 ms az erdőben, 903 és 868 ms a Gorge-ban). A hónak lett saját képe, az ott 2-8 %-kal több munka. A talajok a memóriából 45 MB-ot kérnek a korábbi 10 helyett. Betöltésnél képkockánként ugyanannyi adat megy fel, mint eddig, csak tovább tart. Telefonon nem mértem.
+
 ## 8.6.0: élethű növényzet (`docs/real-look.md`)
 
 Szoftveres mérés, 1664 x 768-as felület, ugyanaz a két hely, a teljes kép ideje:

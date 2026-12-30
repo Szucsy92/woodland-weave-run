@@ -153,7 +153,7 @@ uniform sampler2D uSoilB, uSoilC, uRockT;       // rg: the bumps' slope, b: how 
 uniform vec3 uWB[3], uWC[3], uWRock[2], uVein;  // a land: its soil, what grows on it, (its scale, -, -); the rock: lit, dark; the crystals' light
 uniform highp float uHot;                             // 1: the volcano is near, and vWild.b is no snow but how warm it is by the lava
 uniform vec4 uWater; uniform float uRockAll;    // the water nearby: middle x, z, reach, level (reach 0: none); 1: this is a vault, rock all over
-${CourseShaders.VEINS}void soilOf(sampler2D t, vec3 k[3], float patches, vec3 g, float near, out vec3 col, out vec3 n) {
+${CourseShaders.VEINS}${CourseShaders.SNOW}void soilOf(sampler2D t, vec3 k[3], float patches, vec3 g, float near, out vec3 col, out vec3 n) {
   vec3 a = texture(t, vW.xz * k[2].x).rgb, b = texture(t, vW.zx * k[2].x * 0.29 + 0.21).rgb;
   float l = mix(a.b, b.b, 0.38); float grow = smoothstep(0.34, 0.70, patches * 0.62 + b.b * 0.42 - (1.0 - g.y) * 1.4 + 0.10);
   col = mix(k[0], k[1], grow * 0.88) * (0.40 + 1.05 * l) * (0.80 + 0.40 * patches);
@@ -372,7 +372,8 @@ void main() {
     }
     n = normalize(m); 
     wildEmber = smoothstep(0.80, 0.99, wildHot + (patches - 0.5) * 0.26 + (texture(uRockT, vW.xz * 0.105).b - 0.5) * 0.18);
-    wildSnow = (1.0 - uHot) * vWild.b * (1.0 - wildDark) * smoothstep(0.60, 0.86, n.y); a = mix(a, vec3(0.46, 0.52, 0.62), wildSnow); ro = mix(ro, 0.7, wildSnow);
+    wildSnow = (1.0 - uHot) * vWild.b * (1.0 - wildDark) * smoothstep(0.60, 0.86, n.y); vec3 white = vec3(0.46, 0.52, 0.62); vec2 sx = dFdx(vW.xz), sy = dFdy(vW.xz); if (uSnowK > 0.5 && wildSnow > 0.01) white *= snowAt(vW.xz, sx, sy, wildSnow, near, n);
+    a = mix(a, white, wildSnow); ro = mix(ro, 0.7, wildSnow);
     // the water's edge is wet, and what lies in the water darker still
     if (uWater.z > 0.0 && distance(vW.xz, uWater.xy) < uWater.z) { float w = 1.0 - smoothstep(uWater.w + 0.02, uWater.w + 0.45, vW.y + (patches - 0.5) * 0.3); a *= 1.0 - 0.55 * w; ro = mix(ro, 0.32, w * 0.8);
       // the deep: the light goes out of it, the red first, and the water's own colour comes up

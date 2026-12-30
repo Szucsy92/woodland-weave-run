@@ -126,7 +126,7 @@ class CourseRenderer(private val context: Context) {
         /** This far (m) behind the last whole tree the far ones go over to their coarser shape. */
         const val TREE_LEVEL = 95f
         /** Units nothing else uses: a colour texture left on the unit of a shadow sampler (4, 5) makes GLES drop the draw that has it. */
-        const val HEIGHT_UNIT = 10; const val LOOK_UNIT = 11
+        const val HEIGHT_UNIT = 10; const val LOOK_UNIT = 11; const val SNOW_UNIT = 16
         fun hex(c: Int) = Palette.linear(c)
     }
 
@@ -151,7 +151,7 @@ class CourseRenderer(private val context: Context) {
 
     /** A new GL context: everything of the old one is gone. */
     fun create() {
-        ground = null; bored = null; solid = null; viewers.clear(); soils.clear(); soilsComing.clear(); rockTex = 0; shown = null; next = null; heightT.lost(); lookT.lost(); hillT.lost(); hillGoes = -1; world = null; hillVersion = -1
+        ground = null; bored = null; solid = null; viewers.clear(); soils.clear(); soilsComing.clear(); rockTex = 0; snowTex = 0; shown = null; next = null; heightT.lost(); lookT.lost(); hillT.lost(); hillGoes = -1; world = null; hillVersion = -1
         parts = emptyList(); marks = null; crystals = null; posts = null; falls = emptyList(); lava = emptyList(); water = emptyList(); dryTex = 0; landGround = null; landSolid = null; landsOf = null; felt = null; groves = emptyList(); treeVao.fill(0); shadeVao.fill(0); shadeP = null; maskTex = 0; kit = null; coming = null
         skyP = Prog(GlUtil.program(CourseShaders.SKY_VS, CourseShaders.SKY_FS))
         waterP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.WATER_FS)); fallP = Prog(GlUtil.program(CourseShaders.SHEET_VS, CourseShaders.FALL_FS))
@@ -363,7 +363,7 @@ class CourseRenderer(private val context: Context) {
     // ---- drawing ----
 
     internal fun use(p: Prog, f: CourseFrame, w: CourseWorld?) {
-        GL.glUseProgram(p.id)
+        GL.glUseProgram(p.id); snow(p)
         p.m("uVP", f.vp); GL.glUniform3f(p.loc("uCam"), f.camX, f.camY, f.camZ)
         p.v3("uFog", f.fog); p.v3("uSky", f.sky); p.v3("uGroundC", f.bounce); p.v3("uMoonDir", f.sunDir); p.v3("uMoon", f.sun); p.v3("uSunGlow", f.sunGlow); p.v3("uSunCol", f.sun)
         p.v3("uLampPos", f.lamp); p.v3("uLampCol", f.lampCol); p.f("uLampI", f.lampI); p.f("uLampSoft", f.lampSoft); p.f("uLights", f.lights)
@@ -453,10 +453,22 @@ class CourseRenderer(private val context: Context) {
     fun soilsAhead(rows: Int) {
         if (soils.size >= SOILS.size) return
         val name = SOILS.first { it !in soils }; val s = coming(name)
-        val id = LoadLog.load(LoadLog.Load.SOIL) { s.step(rows, false) }; if (id != 0) keep(name, s)
+        val id = LoadLog.load(LoadLog.Load.SOIL) { s.step(if (photographed) max(rows / 2, 8) else rows, false) }; if (id != 0) keep(name, s)   // (a photograph is twice as wide: as much of it a frame as of a drawn one)
     }
     private val soilsComing = HashMap<String, StagedPicture>()
-    private fun coming(name: String): StagedPicture { if (soilsComing.isEmpty() && soils.isEmpty()) for (q in SOILS) soilsComing[q] = StagedPicture(maker, context, "$q.jpg"); return soilsComing.getOrPut(name) { StagedPicture(maker, context, "$name.jpg") } }
+    private fun coming(name: String): StagedPicture { if (soilsComing.isEmpty() && soils.isEmpty()) for (q in SOILS) soilsComing[q] = StagedPicture(maker, context, picture(q)); return soilsComing.getOrPut(name) { StagedPicture(maker, context, picture(name)) } }
+    /** The life-like look (8.7.0): the grounds are photographs. The Dusk's crystal floor stays as it was drawn: there is no such thing to be photographed. */
+    private var photographed = false; private fun picture(name: String) = if (photographed && name != "soil_neon") "real/$name.jpg" else "$name.jpg"
+    /** The photograph of the snow; 0 without the life-like look. */
+    private var snowTex = 0
+    /** Its unit is nothing else's (the first of the second sixteen: every ES 3.0 phone has thirty-two for a program; the effects' shadow sampler has 4): a program that has to do with snow is told of it once a frame. */
+    internal fun snow(p: Prog) { val at = p.loc("uSnowK"); if (at < 0) return; GL.glUniform1f(at, if (snowTex != 0) 1f else 0f); p.i("uSnowT", SNOW_UNIT); if (snowTex != 0) tex(SNOW_UNIT, snowTex) }
+    /** The grounds of the life-like look, or the drawn ones. What is there already is exchanged at once: the picture of before stands over it and dissolves (GameRenderer.dress). */
+    internal fun soilsOf(photos: Boolean) {
+        if (snowTex != 0) { GL.glDeleteTextures(1, intArrayOf(snowTex), 0); snowTex = 0 }; if (photos) snowTex = GlUtil.assetTexture(context, "real/snow.jpg")
+        if (photos == photographed) return
+        photographed = photos; val had = soils.keys.toList(); if (had.isNotEmpty()) GL.glDeleteTextures(had.size, soils.values.toIntArray(), 0); soils.clear(); soilsComing.clear(); for (q in had) soil(q)
+    }
     private fun keep(name: String, s: StagedPicture): Int { soils[name] = s.id; soilsComing.remove(name); return s.id }
     private val SOILS = CourseCatalog.specs.map { it.look.soil }.distinct()
     internal fun rock() = rockTex

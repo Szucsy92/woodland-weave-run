@@ -436,7 +436,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         real = to; val d = if (to) "real/" else ""
         leafTex = GlUtil.assetTexture(context, d + "leaves.jpg"); needleTex = GlUtil.assetTexture(context, d + "needles.jpg")
         barkTex = GlUtil.assetTexture(context, if (to) "real/bark.jpg" else "tree-bark-atlas.jpg", srgb = true); barkN = GlUtil.assetTexture(context, if (to) "real/bark-normal.jpg" else "tree-bark-normal-atlas.jpg")
-        barkR = GlUtil.assetTexture(context, if (to) "real/bark-rough.jpg" else "tree-bark-rough-atlas.jpg", gray = true); floorN = GlUtil.assetTexture(context, d + "ground-normal.jpg"); course.rockOf(d + "rock.jpg")
+        barkR = GlUtil.assetTexture(context, if (to) "real/bark-rough.jpg" else "tree-bark-rough-atlas.jpg", gray = true); floorN = GlUtil.assetTexture(context, d + "ground-normal.jpg"); course.rockOf(d + "rock.jpg"); course.soilsOf(to)
         boughTex = if (to) GlUtil.cutTexture(context, "real/boughs.png") else 0; herbTex = if (to) GlUtil.cutTexture(context, "real/undergrowth.png") else 0
         if (to && boughs[0] == null) { for (i in 0..2) { boughs[i] = Mesh(Foliage.boughs(i, false), MAX_PROPS); farBoughs[i] = Mesh(Foliage.boughs(i, true), MAX_PROPS) }; herbs.create() }
     }

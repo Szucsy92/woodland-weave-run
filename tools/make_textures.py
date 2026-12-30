@@ -2,7 +2,7 @@
 """
 Woodland Weave Run - tools/make_textures.py
 Makes the life-like look's textures (assets/real/) out of photographs: boughs of leaves for the cards round the near crowns, the leaves of the crowns themselves, the bark of the three kinds
-of tree, the undergrowth. Usage: make_textures.py SOURCES OUT (docs/real-look.md says where every source comes from). Needs Pillow and numpy.
+of tree, the undergrowth, the lands' grounds and the snow. Usage: make_textures.py SOURCES OUT (docs/real-look.md says where every source comes from). Needs Pillow, numpy and scipy.
 """
 import sys, math, random
 import numpy as np
@@ -103,26 +103,6 @@ def ground():
     n = np.dstack([-gx, gy, np.ones_like(h)]); n /= np.linalg.norm(n, axis=2, keepdims=True); Image.fromarray(((n * .5 + .5) * 255 + .5).astype(np.uint8)).save(f'{OUT}/ground-normal.jpg', quality=88, subsampling=0)
     m = Image.open(f'{SRC}/ground037_alb_ht.png').convert('RGB').resize((512, 512), Image.LANCZOS); m.save(f'{OUT}/moss.jpg', quality=88, subsampling=0)
 
-def frond(seed, old):
-    """A fern's leaf, foot at the bottom: pinnae on either hand, each cut into lobes, shorter towards the tip."""
-    r = random.Random(seed); K = 4; W, H = 256 * K, 1024 * K; im = Image.new('RGBA', (W, H)); d = ImageDraw.Draw(im); n = 26
-    def tone(q, l): g = np.array([84, 138, 40]) * (1 - q * .10) * l; b = np.array([128, 92, 38]) * l; k = old * (.35 + .65 * q) if old else 0; k = min(1, max(0, k + r.uniform(-.1, .1) * (1 if old else 0))); return tuple(int(min(255, v)) for v in g * (1 - k) + b * k) + (255,)
-    mid = lambda t: W / 2 + math.sin(t * 2.2 + seed) * W * .015
-    for i in range(n):
-        t = .10 + .895 * (i / (n - 1)) ** .92; y = H * (1 - t) ; env = math.sin(min(1, (t + .06) / .36) * math.pi / 2) * (1 - max(0, t - .26) / .75) ** .8; ln = W * .47 * env
-        if ln < W * .012: continue
-        for side in (-1, 1):
-            a = math.radians(18 + 30 * t + r.uniform(-5, 5)); ux, uy = side * math.cos(a), -math.sin(a); px, py = -uy, ux; L = ln * r.uniform(.94, 1.04); m = max(4, int(4 + 15 * env)); w0 = H / n * .36
-            lit = r.uniform(.80, 1.22) * (1.08 if side > 0 else .92)
-            for j in range(m):
-                s = (j + .5) / m; bend = s * s * L * .10; cx = mid(t) + ux * L * s; cy = y + uy * L * s + bend; lw = w0 * (1 - s) ** .55 * (1.0 if j else .8) + 1.5 * K
-                for up in (-1, 1):
-                    tip = (cx + px * up * lw + ux * lw * .55, cy + py * up * lw + uy * lw * .55); bw = L / m * .62; q = [(cx - ux * bw, cy - uy * bw), ((cx + tip[0]) / 2 - ux * bw * .75, (cy + tip[1]) / 2 - uy * bw * .75), tip, ((cx + tip[0]) / 2 + ux * bw * .75, (cy + tip[1]) / 2 + uy * bw * .75), (cx + ux * bw, cy + uy * bw)]
-                    d.polygon(q, fill=tone(s, lit * (1.12 if up > 0 else .86) * r.uniform(.9, 1.1)))
-            d.line([(mid(t), y), (mid(t) + ux * L * .5, y + uy * L * .5 + L * .025), (mid(t) + ux * L * .95, y + uy * L * .95 + L * .09)], fill=tone(.0, lit * 1.35), width=int(1.6 * K))
-    d.line([(mid(k / 40), H * (1 - k / 40)) for k in range(41)], fill=(96, 104, 44, 255), width=int(4 * K)); 
-    a = np.asarray(im.resize((256, 1024), Image.LANCZOS)).astype(np.float32); a[..., :3] *= (1 + .16 * nrs.randn(256, 64).repeat(4, 0).repeat(4, 1))[..., None]; return bleed(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), 'RGBA'))
-
 def toadstools():
     K = 4; S = 256 * K; im = Image.new('RGBA', (S, S)); r = random.Random(5)
     for (x, h, w) in ((.30, .52, .17), (.62, .78, .25), (.86, .36, .12)):
@@ -136,23 +116,67 @@ def toadstools():
         a[body, :3] = np.clip(col, 0, 255)[body]; a[body, 3] = 255; im = Image.fromarray(a, 'RGBA')
     return bleed(im.resize((256, 256), Image.LANCZOS))
 
+# ---- 8.7.0: the lands' grounds, the snow, a real fern, fallen leaves (Poly Haven and ambientCG, CC0) ----
+def surface(name, colour=.6, height=.8):
+    """Of a photographed ground (NAME_col, _nor, _disp): how its bumps lean (n, 1024, 1024, 2) and how light it is, each as so much more or less than its middle, one being the usual."""
+    im = lambda k: np.asarray(Image.open(f'{SRC}/{name}_{k}.jpg').convert('RGB').resize((1024, 1024), Image.LANCZOS)).astype(np.float32) / 255
+    l = im('col') @ np.array([.3, .59, .11], np.float32); l = l / np.maximum(blur(l, 120), .03); h = im('disp')[..., 0]; h = h - blur(h, 160)
+    norm = lambda a: (a - a.mean()) / max(float(a.std()), 1e-4)
+    s = im('nor')[..., :2] - .5; s = s - s.mean((0, 1)); s[..., 1] *= -1; return s / s.std(), np.clip(norm(norm(l) * colour + norm(h) * height), -3, 3)
+
+def soil(out, parts, light, spread, slope):
+    """A ground as the game reads it (r, g the slope of its bumps, b how light it is; its colours are the land's own, world/CourseCatalog.kt), as light and as rough on the whole as the drawn one was."""
+    s = 0; b = 0
+    for (name, k, colour, height) in parts: q, l = surface(name, colour, height); s = s + q * k; b = b + l * k
+    s = s / s.std() * slope + .5; b = (b - b.mean()) / b.std() * spread + light
+    Image.fromarray((np.clip(np.dstack([s, b]), 0, 1) * 255 + .5).astype(np.uint8)).save(f'{OUT}/{out}.jpg', quality=88, subsampling=0)
+
+def soils():
+    soil('soil_dune', [('Ground094A', 1, .4, 1)], .525, .095, .125)
+    soil('soil_clay', [('mud_cracked_dry_03', 1, .5, .9)], .534, .115, .155)
+    soil('soil_canyon', [('rocky_trail_02', 1, .7, .7)], .474, .140, .170)
+    soil('soil_alpine', [('rocky_trail', 1, .7, .7)], .440, .145, .190)
+    soil('soil_cave', [('rock_face_04', 1, .5, .7)], .484, .080, .110)
+    soil('soil_ash', [('Rock033', 1, .5, .7), ('Ground031', .8, .3, 1)], .498, .095, .110)   # a crust: rough, and cracked (in the cracks the glow comes through, near the lava)
+    soil('soil_forest', [('leaves_forest_ground', 1, .9, .5)], .453, .110, .125)
+    soil('snow', [('Ground101', 1, 0, 1), ('snow_floor', .55, .5, .8)], .5, .14, .10)          # blown into soft drifts, and the grain of it
+
+def real_frond(box, green, wide=1.0):
+    """A photographed frond, foot at the bottom, its stem made straight; what is leaf is told by how rough it is (the picture has no alpha of its own)."""
+    from scipy import ndimage as nd
+    x0, x1, y0, y1 = box; c = np.asarray(Image.open(f'{SRC}/fern_02_diff.jpg').convert('RGB')).astype(np.float32); m = (np.asarray(Image.open(f'{SRC}/fern_02_arm.jpg').convert('RGB'))[..., 1].astype(np.float32))
+    c = c[y0:y1, max(0, x0 - 60):x1 + 60]; a = np.clip((226 - m[y0:y1, max(0, x0 - 60):x1 + 60]) / 26, 0, 1); lab, n = nd.label(nd.binary_dilation(a > .5, iterations=4)); big = 1 + int(np.argmax(nd.sum(a, lab, range(1, n + 1)))); a = a * (lab == big)
+    w = a.sum(1); t = np.linspace(-1, 1, a.shape[0]); mid = np.polyval(np.polyfit(t, (a * np.arange(a.shape[1])).sum(1) / np.maximum(w, 1), 7, w=np.minimum(w, 40) ** .5 + 1e-3), t); W = 300; o = np.zeros((a.shape[0], W, 4), np.float32)
+    for y in range(a.shape[0]):
+        q = mid[y] + (np.arange(W) - W / 2) / wide; 
+        for k in range(3): o[y, :, k] = np.interp(q, np.arange(a.shape[1]), c[y, :, k])
+        o[y, :, 3] = np.interp(q, np.arange(a.shape[1]), a[y], 0, 0) * 255
+    on = o[..., 3] > 128; l = o[..., :3] @ np.array([.3, .59, .11], np.float32); soft = nd.gaussian_filter(np.where(on, l, 0), 22) / np.maximum(nd.gaussian_filter(on.astype(np.float32), 22), .02); k = np.clip(l / np.maximum(soft, 8), .35, 2.2)
+    own = o[..., :3] / np.maximum(l[..., None], 6); own = own / np.maximum(own @ np.array([.3, .59, .11], np.float32), .1)[..., None]                       # its shades go (the light here is the game's own), its colour and its veins stay
+    g = np.array(green, np.float32); g = g / (g @ np.array([.3, .59, .11], np.float32)); o[..., :3] = np.clip((own * .55 + g * .45) * (k ** 1.7)[..., None] * (np.array(green) @ np.array([.3, .59, .11])), 0, 255)
+    return bleed(Image.fromarray(o.astype(np.uint8), 'RGBA').resize((256, 1024), Image.LANCZOS))
+
+def fallen():
+    """Four leaves that lie about: oak, beech, maple, red oak, seen from above, the stem to the left."""
+    o = Image.new('RGBA', (256, 256))
+    for i, (name, box, turn, k) in enumerate((('LeafSet012', (63, 454, 562, 737), 180, .62), ('LeafSet011', (69, 283, 28, 521), -90, .74), ('LeafSet027', (39, 313, 366, 664), -90, .66), ('LeafSet030', (268, 508, 307, 446), 0, .60))):
+        x0, x1, y0, y1 = box; c = Image.open(f'{SRC}/{name}_col.jpg').convert('RGB'); c.putalpha(Image.open(f'{SRC}/{name}_alpha.jpg').convert('L')); c = shade(c.crop((x0 - 3, y0 - 3, x1 + 3, y1 + 3)), k, .10).rotate(turn, expand=True); q = 116 / max(c.size)
+        c = c.resize((max(1, int(c.width * q)), max(1, int(c.height * q))), Image.LANCZOS); p = Image.new('RGBA', (128, 128)); p.paste(c, ((128 - c.width) // 2, (128 - c.height) // 2)); o.paste(bleed(p), (i % 2 * 128, i // 2 * 128))
+    return o
+
 def undergrowth():
-    o = Image.new('RGBA', (1024, 1024)); o.paste(frond(1, 0), (0, 0)); o.paste(frond(2, .8), (256, 0))
+    o = Image.new('RGBA', (1024, 1024)); o.paste(real_frond((1044, 1293, 1040, 1982), (72, 118, 34)), (0, 0)); o.paste(real_frond((1195, 1354, 50, 1029), (100, 116, 40), .92), (256, 0))
     g = np.asarray(load('grass_0.webp').convert('RGBA').resize((512, 512), Image.LANCZOS)).astype(np.float32); y = np.linspace(1, 0, 512)[:, None]; l = g[..., :3].mean(2) / 255
     t = np.clip(y * 1.25, 0, 1)[..., None]; c = (np.array([44, 66, 20]) * (1 - t) + np.array([142, 158, 62]) * t) * (.35 + 1.0 * l)[..., None]; g[..., :3] = np.clip(c, 0, 255); o.paste(bleed(Image.fromarray(g.astype(np.uint8), 'RGBA')), (512, 0))
     s = Image.new('RGBA', (1024, 1024)); beech = crop_alpha(load('beech.png'))
     for i, (x, y, sz, a) in enumerate(((512, 1010, 470, -16), (512, 940, 440, 17), (512, 760, 420, -9), (512, 700, 400, 8), (512, 1016, 700, 0))): put_in(s, beech, x, y, sz, a, .62 + .10 * i)
     o.paste(bleed(s.crop((200, 0, 824, 1024)).resize((256, 512), Image.LANCZOS)), (512, 512))
     o.paste(toadstools(), (768, 512))
-    # dry leaves lying about, seen from above
-    oak = crop_alpha(load('oakleaf.png')); lf = np.asarray(oak).astype(np.float32); lum = lf[..., :3].mean(2, keepdims=True) / 255; lf[..., :3] = np.clip(lum * np.array([215, 128, 58]) * 1.5, 0, 255); dry = Image.fromarray(lf.astype(np.uint8), 'RGBA'); s = Image.new('RGBA', (1024, 1024))
-    r = random.Random(3)
-    for i in range(5): put_in(s, dry, 512 + r.uniform(-170, 170), 512 + r.uniform(40, 260), 430 * r.uniform(.8, 1.1), r.uniform(-180, 180), .6 + i * .1)
-    o.paste(bleed(s.resize((256, 256), Image.LANCZOS)), (768, 768)); o.save(f'{OUT}/undergrowth.png', optimize=True)
+    o.paste(fallen(), (768, 768)); o.save(f'{OUT}/undergrowth.png', optimize=True)
 def put_in(c, sp, x, y, size, turn, k):
     big = Image.new('RGBA', (c.width * 3, c.height * 3)); big.paste(c, (c.width, c.height)); put(big, sp, x + c.width, y + c.height, size, turn, k, 0); c.paste(big.crop((c.width, c.height, c.width * 2, c.height * 2)), (0, 0))
 
 if __name__ == '__main__':
-    foliage(); undergrowth(); bark(); ground(); rock()
+    foliage(); undergrowth(); bark(); ground(); rock(); soils()
     crown([crop_alpha(load('oakleaf.png')), crop_alpha(load('beech.png'))], 21, 'leaves.jpg', 175, 620)
     crown([crop_alpha(load('pineleaf.png')), crop_alpha(load('evergreen.png'))], 22, 'needles.jpg', 190, 620)

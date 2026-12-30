@@ -82,7 +82,7 @@ class WildsRenderer(private val context: Context, private val course: CourseRend
     private fun lay(p: CourseRenderer.Prog, w: WildPatch, rock: Float, stone: FloatArray = rockNow) {
         val b = CourseCatalog.specs[w.b].look; val c = CourseCatalog.specs[w.c].look
         // (units 3, 7, 8, 9: nothing else of the scene lives there while the ground is drawn)
-        p.i("uSoilB", 7); p.i("uSoilC", 8); p.i("uRockT", 9); course.tex(7, course.soil(b.soil)); course.tex(8, course.soil(c.soil)); course.tex(9, course.rock())
+        course.snow(p); p.i("uSoilB", 7); p.i("uSoilC", 8); p.i("uRockT", 9); course.tex(7, course.soil(b.soil)); course.tex(8, course.soil(c.soil)); course.tex(9, course.rock())
         fun soil(n: String, l: LookSpec) { val g = Palette.linear(l.ground); val r = Palette.linear(l.growth); GL.glUniform3fv(p.loc("$n[0]"), 3, floatArrayOf(g[0], g[1], g[2], r[0], r[1], r[2], (1.0 / l.soilScale).toFloat(), 0f, 0f), 0) }
         soil("uWB", b); soil("uWC", c)
         GL.glUniform3fv(p.loc("uWRock[0]"), 2, stone, 0)

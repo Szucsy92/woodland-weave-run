@@ -19,6 +19,13 @@ float passed(vec2 w) { if (dot(uPass.zw, uPass.zw) < 0.5) return 0.0; vec2 d = w
      * The veins of light in a cave's rock, looked for from three sides (w3: how much of each), so none is drawn out into streaks; and never thinner than the picture can show, so none glitters as one goes by.
      * x: the vein itself, y: its soft glow.
      */
+    /** The photograph of the snow (8.7.0): soft drifts and their grain. How light it is at a place; [n] leans as it does there. The slopes are taken outside, where every point goes. */
+    const val SNOW = """uniform sampler2D uSnowT; uniform float uSnowK;
+float snowAt(vec2 p, vec2 gx, vec2 gy, float much, float near, inout vec3 n) {
+  vec3 a = textureGrad(uSnowT, p * 0.17, gx * 0.17, gy * 0.17).rgb, b = textureGrad(uSnowT, p.yx * 0.047 + 0.31, gx.yx * 0.047, gy.yx * 0.047).rgb;
+  n = normalize(n + vec3(a.r - 0.5, 0.0, a.g - 0.5) * (much * (0.25 + 1.0 * near)) + vec3(b.g - 0.5, 0.0, b.r - 0.5) * (much * 0.65)); return 0.68 + 0.42 * a.b + 0.22 * b.b;
+}
+"""
     const val VEINS = """
 vec2 veins(sampler2D t, vec3 w, vec3 w3, float l) {
   vec3 p = w * 0.021; float q = texture(t, p.zy, 1.5).b * w3.x + texture(t, p.xz + 0.31, 1.5).b * w3.y + texture(t, p.xy + 0.67, 1.5).b * w3.z + (l - 0.5) * 0.04;
@@ -222,7 +229,7 @@ vec3 grain(vec2 p) { return texture(uSoil, p).rgb; }
 #define ASH uFire
 #define TRODDEN 1.0
 #endif
-uniform vec4 uKind;               // x: 0 ground, 1 rock, 2 ribbon; y: the soil's scale (1/m), z: the snow line (m), w: how strata show
+${CourseShaders.SNOW}uniform vec4 uKind;               // x: 0 ground, 1 rock, 2 ribbon; y: the soil's scale (1/m), z: the snow line (m), w: how strata show
 uniform vec4 uLocalPos[4], uLocalColor[4];
 uniform float uFire; uniform float uLampSoft, uSnow, uPulse;   // (uFire 1: there is lava here, and vLook.w says how near)
 ${Light.SHADOW}${Light.HILL_FS}const float CROWN_LEFT = 0.14;   // of the sun, in the shade of a crown: leaves let a little through
@@ -291,7 +298,8 @@ void main() {
   // ---- snow
   float cold = max(smoothstep(SNOW_AT - 26.0, SNOW_AT + 16.0, vW.y + (big.b - 0.5) * 60.0), uSnow * (1.0 - 0.72 * ASH)) * (1.0 - smoothstep(0.10, 0.45, uFire * vLook.w)) * smoothstep(0.52, 0.74, n.y + (sl - 0.5) * 0.35) * (1.0 - 0.72 * worn) * (1.0 - vLook.y);
   if (uWater.z > 0.0 && distance(vW.xz, uWater.xy) < uWater.z) cold *= smoothstep(-0.2, 0.8, vW.y - uWater.w);   // (none lies under water)
-  albedo = mix(albedo, vec3(0.50, 0.56, 0.66), cold); gloss = mix(gloss, 0.12, cold);
+  vec3 white = vec3(0.50, 0.56, 0.66); vec2 sx = dFdx(vW.xz), sy = dFdy(vW.xz); if (uSnowK > 0.5 && cold > 0.01) white *= snowAt(vW.xz, sx, sy, cold, near, n);
+  albedo = mix(albedo, white, cold); gloss = mix(gloss, 0.12, cold);
   vec3 glowing = vec3(0.0);
 #if defined(LANDS) && defined(SOLID)
   if (vLook.x > 9.5) {   // cut into the rock, dark until he comes; then awake from the foot up, early enough to show him the way

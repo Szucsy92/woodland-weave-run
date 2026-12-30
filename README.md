@@ -97,7 +97,7 @@ Power-ups (a quarter each): **Ghost** (through the trunks; the orbs are seen thr
 **Boost** (+30 % pace; with it the Follow orb can be caught). In `sim/Simulation.kt`: `levelOf`, `BOOST_FAST`, `POWERUP_DURATION`.
 
 ## Technical notes
-Native Android, written in Kotlin. The version name is in `VERSION` (now 8.6.0; the 7s were *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
+Native Android, written in Kotlin. The version name is in `VERSION` (now 8.7.0; the 7s were *Millennium Gold*, the version of the thousandth build); `docs/changelog.md` lists what each version changed.
 
 Pure Kotlin. No WebView, no Capacitor, no JavaScript. The network is used for two things: the in-app update check and download from this game's own GitHub
 releases, and the Racer's races with friends (phone to phone over WebRTC, the signalling over public Nostr relays; reached for only on the Racer's tab or once there is a room).
@@ -211,7 +211,7 @@ Pure JVM unit tests in `app/src/test` (`./gradlew testDebugUnitTest`; the workfl
 
 ## Docs
 - `docs/world.md`: the world of the running modes. `docs/racer.md`, `docs/racer-courses.md`, `docs/racer-multiplayer.md`: the Racer.
-- `docs/real-look.md`: the life-like look (8.6.0): photographed boughs and bark, the undergrowth, what they cost, and where the pictures come from.
+- `docs/real-look.md`: the life-like look (8.6.0, 8.7.0): photographed boughs, bark, ferns, grounds and snow, what they cost, and where the pictures come from.
 - `docs/light.md`: the one light and air of the game: fog, panorama, shadow, and what they cost.
 - `docs/follow-orb.md`: the Follow orb, how it moves (current state first, then the history by version and log).
 - `docs/modes-and-powerups.md`: the modes and power-ups, catching the orb with the Boost.
