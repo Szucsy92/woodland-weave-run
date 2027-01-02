@@ -50,6 +50,8 @@ class ForestAudio(private val context: Context) {
         const val RATE = 44100
         /** Length of the equal-power crossfade between the base and the Christmas forest loop. */
         const val LOOP_XFADE_S = 3f
+        /** How long a new land (or setting) must hold before its loop is taken. */
+        const val LOOP_HOLD_NS = 1_500_000_000L
         const val MUFFLED_HZ = 380f
         const val MENU_HZ = 220f
         const val RUN_HZ = 4000f
@@ -59,6 +61,7 @@ class ForestAudio(private val context: Context) {
     @Volatile private var music = true     // the forest music (the loops; 4.0.8: a switch of its own)
     @Volatile private var running = false
     @Volatile private var christmas = false
+    @Volatile private var land = 0         // the land he is in (Wilds.kind), -1: none (a race): the old forest loop
     @Volatile private var foreground = true
     @Volatile private var muffled = false
     @Volatile private var around = Around.NONE   // the place itself: falls, lava, the pipe, under water (Surround)
@@ -118,6 +121,15 @@ class ForestAudio(private val context: Context) {
             }
         }
     }
+    /** The land whose orchestra plays (Wilds.WOOD ... Wilds.VOLCANIC); -1: the forest loop. */
+    fun setLand(value: Int) { land = value }
+
+    private val landLoops = intArrayOf(R.raw.land_wood, R.raw.land_dunes, R.raw.land_gorge, R.raw.land_canyon,
+        R.raw.land_mountain, R.raw.land_highland, R.raw.land_dusk, R.raw.land_volcano)   // in the order of Wilds' lands
+    private fun wantedLoop(): Int = if (christmas) R.raw.forest_loop_xmas else landLoops.getOrNull(land) ?: R.raw.forest_loop
+    /** The land loops are cut to loop exactly; only the two old ones need their seam softened. */
+    private fun loadLoop(res: Int): ShortArray = decodeOgg(res).let { if (res in landLoops) it else soften(it) }
+
     fun setMuffled(value: Boolean) { muffled = value }
     /** What is round the ear (Surround): the falls, the lava, the pipe, the water over it, the slow motion. */
     fun setAround(a: Around) { around = a }
@@ -196,8 +208,15 @@ class ForestAudio(private val context: Context) {
 
         override fun run() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            var selectedChristmas = christmas
-            var pcm = try { soften(decodeOgg(if (selectedChristmas) R.raw.forest_loop_xmas else R.raw.forest_loop)) } catch (_: Exception) { return }
+            var selected = wantedLoop()
+            var pcm = try { loadLoop(selected) } catch (_: Exception) { return }
+            // The next loop is decoded on a thread of its own: decoding here would leave a hole in the sound at every new land.
+            val ready = java.util.concurrent.atomic.AtomicReference<Pair<Int, ShortArray?>?>(null)
+            var decoding = false
+            var inStep = false   // the two loops of a fade share their bed and their beat
+            var failed = 0
+            var candidate = selected
+            var since = System.nanoTime()
             var frames = pcm.size / 2
             // Outgoing loop while a base <-> Christmas crossfade is running (null = no fade in progress).
             var oldPcm: ShortArray? = null
@@ -230,22 +249,32 @@ class ForestAudio(private val context: Context) {
             val place = Surround(RATE); val sumL = FloatArray(chunkFrames); val sumR = FloatArray(chunkFrames); val loopL = FloatArray(chunkFrames); val loopR = FloatArray(chunkFrames)
             try {
                 while (!released && !isInterrupted) {
-                    // The setting can change while the app is running; reload the source at the next audio chunk.
-                    val requestedChristmas = christmas
-                    // A switch that arrives mid-fade waits until the running fade has finished.
-                    if (requestedChristmas != selectedChristmas && oldPcm == null) {
-                        val replacement = try {
-                            soften(decodeOgg(if (requestedChristmas) R.raw.forest_loop_xmas else R.raw.forest_loop))
-                        } catch (_: Exception) { null }
-                        if (replacement != null && replacement.size >= 4) {
-                            if (track != null) {
-                                // Audible: keep the old loop running and fade it out while the new one fades in.
-                                oldPcm = pcm; oldFrames = frames; oldPos = pos; fadeDone = 0
-                            }
+                    // A new loop only once the wish has held for a while, so walking along a border does not flip it back and forth.
+                    val wanted = wantedLoop()
+                    if (wanted != candidate) { candidate = wanted; since = System.nanoTime() }
+                    if (!decoding && candidate != selected && candidate != failed && System.nanoTime() - since > LOOP_HOLD_NS) {
+                        decoding = true
+                        val res = candidate
+                        Thread({
+                            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                            ready.set(res to try { loadLoop(res) } catch (_: Exception) { null })
+                        }, "forest-loop-load").start()
+                    }
+                    // A loop that arrives mid-fade waits until the running fade has finished.
+                    val next = if (oldPcm == null) ready.getAndSet(null) else null
+                    if (next != null) {
+                        decoding = false
+                        val replacement = next.second
+                        if (replacement == null || replacement.size < 4) failed = next.first
+                        else {
+                            // Audible: keep the old loop running and fade it out while the new one fades in.
+                            if (track != null) { oldPcm = pcm; oldFrames = frames; oldPos = pos; fadeDone = 0 }
                             pcm = replacement
                             frames = pcm.size / 2
-                            pos = 0
-                            selectedChristmas = requestedChristmas
+                            // Land to land (and the old forest loop) goes on from the same place; the Christmas loop starts afresh.
+                            inStep = selected != R.raw.forest_loop_xmas && next.first != R.raw.forest_loop_xmas
+                            pos = if (inStep) pos % frames else 0
+                            selected = next.first
                         }
                     }
                     if (!canStream()) {
@@ -298,9 +327,9 @@ class ForestAudio(private val context: Context) {
                         var l = pcm[pos * 2].toFloat()
                         var r = pcm[pos * 2 + 1].toFloat()
                         if (fadeSrc != null && fadeDone < fadeTotal) {
-                            // Equal-power crossfade: new loop up with sin, old loop down with cos.
-                            val ft = fadeDone.toFloat() / fadeTotal * (PI.toFloat() / 2)
-                            val up = sin(ft); val down = kotlin.math.cos(ft)
+                            // In step: a straight fade, the shared bed keeps its level. Otherwise equal power (sin up, cos down).
+                            val part = fadeDone.toFloat() / fadeTotal; val ft = part * (PI.toFloat() / 2)
+                            val up = if (inStep) part else sin(ft); val down = if (inStep) 1f - part else kotlin.math.cos(ft)
                             l = l * up + fadeSrc[oldPos * 2] * down
                             r = r * up + fadeSrc[oldPos * 2 + 1] * down
                             if (++oldPos >= oldFrames) oldPos = 0

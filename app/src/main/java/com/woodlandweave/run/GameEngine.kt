@@ -1148,6 +1148,7 @@ class GameEngine(
             onPhase(s.phase, floor(s.distance).toInt())
         }
         audio.setMode(settings.sound, settings.music, inRun())
+        audio.setLand(if (s.mode.pod) -1 else com.woodlandweave.run.world.Wilds.kind(s.x, s.z))   // each land has its own orchestra
         if (s.mode.pod && s.race.shovedAt != lastShoved) { lastShoved = s.race.shovedAt; if (lastShoved >= 0) buzz((14 + 34 * abs(s.race.shovedK)).toLong()) }   // (an orb shoved it)
         if (s.mode.pod) { val hit = max(s.race.ramAt, s.race.rammedAt); if (hit != lastRam) { lastRam = hit; if (hit > 0) { audio.cue(Cue.RAM); if (hit == s.race.rammedAt) buzz(80, 30, 40) } } }   // (a blow under a boost: mine, or one that hit me)
         if (s.impact > 0 && lastImpact <= 0) { buzz(65); audio.impactDip(if (s.mode.pod) 0.5 else 1.0) }   // (a race dulls the music half as deep)
