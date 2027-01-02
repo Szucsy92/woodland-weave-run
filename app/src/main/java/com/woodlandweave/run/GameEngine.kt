@@ -1831,7 +1831,7 @@ class GameEngine(
         audio.setLand(if (sim.mode.pod) com.woodlandweave.run.world.Waymarks.land(RaceTrack.world.look(lookArc)) else com.woodlandweave.run.world.Wilds.kind(sim.x, sim.z))
         val s = sim; val gallery = Gallery.active; val race = s.mode.pod && Footing.patch == null
         val on = gallery || replay == null && look == null && !flying && (s.phase == Phase.RUNNING || s.phase == Phase.AWAKENING || s.phase == Phase.FALLING) && s.pause != PauseState.PAUSED
-        if (!on) { audio.setAround(Around.NONE); wasUnder = false; underFor = 0.0; return }
+        if (!on) { audio.setAround(Around.NONE); if (s.pause != PauseState.PAUSED) wasUnder = false; underFor = 0.0; return }
         val c = camera; val own = race && !(gallery && Gallery.item?.view != GalleryView.RACE); val out = !gallery && !race && runner.out > .5
         // (where it will be in a moment: the sound is on its way through the mixer for a sixth of a second)
         val ahead = if (own) EAR_AHEAD * scene.pace else 0.0; val o = s.race.orb

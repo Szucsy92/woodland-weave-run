@@ -18,8 +18,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import com.woodlandweave.run.R
+import com.woodlandweave.run.sim.Christmas
 import com.woodlandweave.run.sim.ChristmasMode
-import java.time.LocalDate
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.exp
@@ -60,7 +60,7 @@ class ForestAudio(private val context: Context) {
     @Volatile private var enabled = true   // the sound effects (stings, cues, the orb's drone)
     @Volatile private var music = true     // the forest music (the loops; 4.0.8: a switch of its own)
     @Volatile private var running = false
-    @Volatile private var christmas = false
+    @Volatile private var christmas = ChristmasMode.OFF
     @Volatile private var land = 0         // the land he is in, on foot or on a track (Wilds.WOOD ... VOLCANIC)
     @Volatile private var foreground = true
     @Volatile private var muffled = false
@@ -111,22 +111,13 @@ class ForestAudio(private val context: Context) {
     fun setMode(enabled: Boolean, music: Boolean, running: Boolean) { this.enabled = enabled; this.music = music; this.running = running }
 
     /** Selects the actual music source from the same Christmas setting used by the renderer. */
-    fun setChristmas(mode: ChristmasMode) {
-        christmas = when (mode) {
-            ChristmasMode.ON -> true
-            ChristmasMode.OFF -> false
-            ChristmasMode.AUTO -> {
-                val date = LocalDate.now()
-                date.monthValue == 12 && date.dayOfMonth in 24..31
-            }
-        }
-    }
+    fun setChristmas(mode: ChristmasMode) { christmas = mode }
     /** The land whose choir is sung over the forest loop (Wilds.WOOD ... Wilds.VOLCANIC); none such: the forest loop alone. */
     fun setLand(value: Int) { land = value }
 
     private val landLoops = intArrayOf(R.raw.land_wood, R.raw.land_dunes, R.raw.land_gorge, R.raw.land_canyon,
         R.raw.land_mountain, R.raw.land_highland, R.raw.land_dusk, R.raw.land_volcano)   // in the order of Wilds' lands
-    private fun wantedLoop(): Int = if (christmas) R.raw.forest_loop_xmas else landLoops.getOrNull(land) ?: R.raw.forest_loop
+    private fun wantedLoop(): Int = if (Christmas.on(christmas)) R.raw.forest_loop_xmas else landLoops.getOrNull(land) ?: R.raw.forest_loop
     /** The land loops are cut to loop exactly; only the two old ones need their seam softened. */
     private fun loadLoop(res: Int): ShortArray = decodeOgg(res).let { if (res in landLoops) it else soften(it) }
 
@@ -266,7 +257,8 @@ class ForestAudio(private val context: Context) {
                         decoding = false
                         val replacement = next.second
                         if (replacement == null || replacement.size < 4) failed = next.first
-                        else {
+                        // (he went back, or on, while it was being decoded: not wanted any more)
+                        else if (next.first == candidate) {
                             // Audible: keep the old loop running and fade it out while the new one fades in.
                             if (track != null) { oldPcm = pcm; oldFrames = frames; oldPos = pos; fadeDone = 0 }
                             pcm = replacement
