@@ -1148,7 +1148,6 @@ class GameEngine(
             onPhase(s.phase, floor(s.distance).toInt())
         }
         audio.setMode(settings.sound, settings.music, inRun())
-        audio.setLand(if (s.mode.pod) -1 else com.woodlandweave.run.world.Wilds.kind(s.x, s.z))   // each land has its own orchestra
         if (s.mode.pod && s.race.shovedAt != lastShoved) { lastShoved = s.race.shovedAt; if (lastShoved >= 0) buzz((14 + 34 * abs(s.race.shovedK)).toLong()) }   // (an orb shoved it)
         if (s.mode.pod) { val hit = max(s.race.ramAt, s.race.rammedAt); if (hit != lastRam) { lastRam = hit; if (hit > 0) { audio.cue(Cue.RAM); if (hit == s.race.rammedAt) buzz(80, 30, 40) } } }   // (a blow under a boost: mine, or one that hit me)
         if (s.impact > 0 && lastImpact <= 0) { buzz(65); audio.impactDip(if (s.mode.pod) 0.5 else 1.0) }   // (a race dulls the music half as deep)
@@ -1828,6 +1827,8 @@ class GameEngine(
     private val surroundings = Surroundings(); private var heardAt = 0; private var wasUnder = false; private var underFor = 0.0
     /** What the place itself sounds like (audio/Surround.kt): the falls and the lava from where they are, the ring of the pipe, the water over the ear. The ear is in the orb; round the element viewer's elements it is the camera's. */
     private fun hear(raw: Double) {
+        // Each land has its own choir: on foot by where he is, on a track by the look that is on the screen there.
+        audio.setLand(if (sim.mode.pod) com.woodlandweave.run.world.Waymarks.land(RaceTrack.world.look(lookArc)) else com.woodlandweave.run.world.Wilds.kind(sim.x, sim.z))
         val s = sim; val gallery = Gallery.active; val race = s.mode.pod && Footing.patch == null
         val on = gallery || replay == null && look == null && !flying && (s.phase == Phase.RUNNING || s.phase == Phase.AWAKENING || s.phase == Phase.FALLING) && s.pause != PauseState.PAUSED
         if (!on) { audio.setAround(Around.NONE); wasUnder = false; underFor = 0.0; return }

@@ -48,7 +48,7 @@ enum class Cue { GHOST, RING, END, SECRET, ORB, SPLASH, BURN, DIVE, RISE, RAM }
 class ForestAudio(private val context: Context) {
     private companion object {
         const val RATE = 44100
-        /** Length of the equal-power crossfade between the base and the Christmas forest loop. */
+        /** Length of the crossfade from one loop to the next. */
         const val LOOP_XFADE_S = 3f
         /** How long a new land (or setting) must hold before its loop is taken. */
         const val LOOP_HOLD_NS = 1_500_000_000L
@@ -61,7 +61,7 @@ class ForestAudio(private val context: Context) {
     @Volatile private var music = true     // the forest music (the loops; 4.0.8: a switch of its own)
     @Volatile private var running = false
     @Volatile private var christmas = false
-    @Volatile private var land = 0         // the land he is in (Wilds.kind), -1: none (a race): the old forest loop
+    @Volatile private var land = 0         // the land he is in, on foot or on a track (Wilds.WOOD ... VOLCANIC)
     @Volatile private var foreground = true
     @Volatile private var muffled = false
     @Volatile private var around = Around.NONE   // the place itself: falls, lava, the pipe, under water (Surround)
@@ -121,7 +121,7 @@ class ForestAudio(private val context: Context) {
             }
         }
     }
-    /** The land whose orchestra plays (Wilds.WOOD ... Wilds.VOLCANIC); -1: the forest loop. */
+    /** The land whose choir is sung over the forest loop (Wilds.WOOD ... Wilds.VOLCANIC); none such: the forest loop alone. */
     fun setLand(value: Int) { land = value }
 
     private val landLoops = intArrayOf(R.raw.land_wood, R.raw.land_dunes, R.raw.land_gorge, R.raw.land_canyon,
